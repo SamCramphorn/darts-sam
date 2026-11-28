@@ -1,6 +1,8 @@
 {
   "version": "1.10.1",
-  "unreleased": [],
+  "unreleased": [
+    "Players can now pick any country for their flag: the list holds every country in the world (and England, Scotland, Wales and Northern Ireland), in order of name, where before it had 34."
+  ],
   "notes": {
     "1.0": [
       "First release."
