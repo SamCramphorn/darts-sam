@@ -30,7 +30,7 @@ import { closeSection, listShown, openSection, renderSettings, sectShown, settin
 import { boardAct } from './screens/boardspanel.js';
 import { loadRelease } from './screens/release.js';
 import { deep, drawPlayers, exportStatsCsv, renderPlayers, renderSheet, sheet, statsData, statsView } from './screens/stats.js';
-import { avgAsked, careerEnabled, followSuggestion, loadAverages, loadRules, loadTotals, menu, quickPresets, renderHome } from './screens/home.js';
+import { avgAsked, careerEnabled, followSuggestion, loadAverages, loadRules, loadTotals, menu, renderHome, switchHomeTab, tabOfGame } from './screens/home.js';
 import { slipTapped } from './screens/earned.js';
 import {
   askQuit, botThrow, botTimer, botUp, bustVisit, closeQuit, confirmNewGame, endHold, finishWarmup, handleVoice, micState, noScore, numPad, padCommit, padKey, padQuick, push, renderGame, toggleMatchStats, undo
@@ -679,8 +679,7 @@ $app.addEventListener('click', e => {
   if (!/darts$/.test(d.act ?? '')) roster.dartsError = null;
   if (d.act !== 'addplayer') roster.adding = d.act === 'newplayer';
   if (d.hometab) {
-    menu.tab = d.hometab;
-    menu.rulesOpen = false;
+    if (switchHomeTab(d.hometab)) saveSetup();
     return renderHome();
   }
   if (d.act === 'homedetails') {
@@ -689,10 +688,13 @@ $app.addEventListener('click', e => {
   }
   if (d.game) {
     // chosen: on to the next step, or to the players when nobody is down to play
+    const g = gameById(d.game);
+    const tab = tabOfGame(g);
     setup.gameId = d.game;
-    menu.tab = gameById(d.game).kind === 'match' ? 'matches' : 'practice';
+    setup.lastGame = { ...setup.lastGame, [tab]: d.game };
+    menu.tab = tab;
     menu.optHelp = null;  // the "?" that was open belonged to the last game's options
-    menu.step = gameById(d.game).options.length ? 'options' : setup.players.length ? null : 'players';
+    menu.step = g.options.length ? 'options' : setup.players.length ? null : 'players';
     menu.stepMoved = true;
     saveSetup();
     return renderHome();
@@ -746,20 +748,6 @@ $app.addEventListener('click', e => {
   if (d.key === 'cancel') { numPad.ask = null; numPad.value = ''; return renderGame(); }
   if (d.key) return padKey(d.key);
   if (d.quick !== undefined) return padQuick(+d.quick);
-  if (d.quickstart !== undefined) {
-    const preset = quickPresets()[+d.quickstart];
-    if (!preset) return;
-    return confirmNewGame(() => {
-      setup.gameId = preset.gameId;
-      setup.opts = { ...preset.opts };
-      setup.players = [...preset.players];
-      if (preset.bot != null) setup.bot = preset.bot;
-      cleanSetup();
-      saveSetup();
-      if (seats().length > 1) return askFirst('start', homePlay());
-      return startMatch('start', homePlay());
-    });
-  }
   if (d.fin) return padCommit(numPad.ask.total, +d.fin);
   if (d.theme) { settings.theme = d.theme; saveSettings(); applyTheme(); renderSettings(); return mark(); }
   if (d.wtheme) { settings.theme = d.wtheme; saveSettings(); applyTheme(); return renderWelcome(); }

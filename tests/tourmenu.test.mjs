@@ -132,3 +132,37 @@ test('menu: a game in progress shows a distinct Resume button with game and play
   assert.match(app.$app.innerHTML, /class="start resume" data-act="resume"/);
   assert.match(text(), /Resume game in progress 501 · Sam v Phil/);
 });
+
+test('menu: toggling between Matches, Practice and Modes remembers the last game for each mode', () => {
+  fresh();
+  app.setup.gameId = 'killer';
+  delete app.setup.lastGame;
+  On.renderHome();
+  assert.equal(On.menu.tab, 'matches');
+
+  // Switch to Practice: defaults to Around the Clock ('clock') while remembering 'killer' for Matches.
+  On.switchHomeTab('practice');
+  On.renderHome();
+  assert.equal(On.menu.tab, 'practice');
+  assert.equal(app.setup.gameId, 'clock');
+  assert.equal(app.setup.lastGame.matches, 'killer');
+
+  // Pick Bob's 27 in Practice, switch to Modes, then back to Matches -> restores 'killer'.
+  app.setup.gameId = 'bobs27';
+  On.renderHome();
+  On.switchHomeTab('modes');
+  On.renderHome();
+  assert.equal(On.menu.tab, 'modes');
+
+  On.switchHomeTab('matches');
+  On.renderHome();
+  assert.equal(On.menu.tab, 'matches');
+  assert.equal(app.setup.gameId, 'killer');
+
+  // Switch back to Practice -> restores 'bobs27'.
+  On.switchHomeTab('practice');
+  On.renderHome();
+  assert.equal(On.menu.tab, 'practice');
+  assert.equal(app.setup.gameId, 'bobs27');
+  On.menu.tab = null;
+});
