@@ -1,8 +1,6 @@
 {
-  "version": "1.10.1",
-  "unreleased": [
-    "Players can now pick any country for their flag: the list holds every country in the world (and England, Scotland, Wales and Northern Ireland), in order of name, where before it had 34."
-  ],
+  "version": "1.10.2",
+  "unreleased": [],
   "notes": {
     "1.0": [
       "First release."
@@ -130,6 +128,10 @@
       "121 Checkout: Highest checkout now records the 3-dart finishing checkout you hit, rather than the starting target score.",
       "121 Checkout with two or more players: head to head on the same target — first to check it out wins the leg, and the most legs wins.",
       "Delay between turns (2+ players): after a visit ends, throws for the next player wait 4 seconds before counting to prevent accidental double-counting (change or switch off under Settings › In a game)."
+    ],
+    "1.10.2": [
+      "Players can now pick any country for their flag: the list holds every country in the world (and England, Scotland, Wales and Northern Ireland), in order of name, where before it had 34.",
+      "Daily Warm-up: 121 Checkout now starts with its intended 10 rounds and 12 darts per target."
     ]
   }
 }
