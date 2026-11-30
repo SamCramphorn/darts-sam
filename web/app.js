@@ -527,8 +527,11 @@ addEventListener('keydown', () => sfx.unlock(), { capture: true });
 // of the page scrolls instead (see STACKED and style.css), so nothing gets too
 // small to read or to tap.
 export function fit() {
-  for (const el of $app.querySelectorAll('.page, .side, .tvbar')) {
-    el.style.zoom = '';
+  for (const el of $app.querySelectorAll('.page, .side, .tvbar, .pick, .setup')) el.style.zoom = '';
+  const home = $app.querySelector?.('.home-body');
+  const homeGrid = home && globalThis.getComputedStyle?.(home).overflowY !== 'auto';
+  const els = homeGrid ? (home.querySelectorAll?.(':scope > .pick, :scope > .setup') ?? []) : $app.querySelectorAll('.page, .side, .tvbar');
+  for (const el of els) {
     const spills = () => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
     for (let z = 0.95; z >= 0.4 && spills(); z -= 0.05) el.style.zoom = z.toFixed(2);
   }

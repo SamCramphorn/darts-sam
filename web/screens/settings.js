@@ -31,25 +31,26 @@ export const sectShown = id => settingsView.tab === id && (!STACKED.matches || S
 // How long a person's darts stay up after their visit, to be put right: a drop-down of seconds.
 function visitHoldPicker() {
   const now = visitHoldSecs();
-  return `<div class="picks"><label class="pick"><span>${t('Keep my darts up after a visit')}</span><select data-visithold>
+  return `<div class="setfield"><div class="picks"><label class="pick"><span>${t('Keep my darts up after a visit')}</span><select data-visithold>
       ${Array.from({ length: VISIT_HOLD_MAX + 1 }, (_, n) =>
-    `<option value="${n}" ${n === now ? 'selected' : ''}>${n ? tp(n, '{n} second', '{n} seconds') : t('No, move on at once')}</option>`).join('')}</select></label></div>`;
+    `<option value="${n}" ${n === now ? 'selected' : ''}>${n ? tp(n, '{n} second', '{n} seconds') : t('Off (clear at once)')}</option>`).join('')}</select></label></div>
+    <p class="muted small">${t('Leaves your three darts on the board and in the slots so you can check and undo a misread dart; any new throw clears them early.')}</p></div>`;
 }
 // How long to wait between visits with two or more players, to stop double counting: a drop-down of seconds.
 function turnHoldPicker() {
   const now = turnHoldSecs();
-  return `<div class="picks"><label class="pick"><span>${t('Delay between turns (2+ players)')}</span><select data-turnhold>
+  return `<div class="setfield"><div class="picks"><label class="pick"><span>${t('Delay between turns (2+ players)')}</span><select data-turnhold>
       ${Array.from({ length: TURN_HOLD_MAX + 1 }, (_, n) =>
     `<option value="${n}" ${n === now ? 'selected' : ''}>${n ? tp(n, '{n} second', '{n} seconds') : t('No wait')}${n === TURN_HOLD_USUAL ? ` ${t('Default')}` : ''}</option>`).join('')}</select></label></div>
-    <p class="muted small">${t('With two or more players, how long after a visit before the next player\'s throws count, to stop double counting.')}</p>`;
+    <p class="muted small">${t('With two or more players, how long after a visit before the next player\'s throws count, to stop double counting.')}</p></div>`;
 }
 // How long the computer waits after a person's visit before it throws: a drop-down of seconds.
 function botHoldPicker() {
   const now = botHoldSecs();
-  return `<div class="picks"><label class="pick"><span>${t('Bot waits before it throws')}</span><select data-bothold>
+  return `<div class="setfield"><div class="picks"><label class="pick"><span>${t('Bot waits before it throws')}</span><select data-bothold>
       ${Array.from({ length: BOT_HOLD_MAX + 1 }, (_, n) =>
     `<option value="${n}" ${n === now ? 'selected' : ''}>${n ? tp(n, '{n} second', '{n} seconds') : t('No wait')}${n === BOT_HOLD_USUAL ? ` ${t('Default')}` : ''}</option>`).join('')}</select></label></div>
-    <p class="muted small">${t('Against the computer, the time you have after your visit to undo a wrongly scored dart before it throws.')}</p>`;
+    <p class="muted small">${t('Against the computer, the time you have after your visit to undo a wrongly scored dart before it throws.')}</p></div>`;
 }
 // Voices can be listed a moment after the page loads: show them once they are.
 globalThis.speechSynthesis?.addEventListener?.('voiceschanged', () => { if (screen === 'settings') renderSettings(); });
@@ -61,10 +62,10 @@ function voicePicker() {
   const names = voice.voices();
   if (!names.length) return '';
   const chosen = store.get('voiceName', '');
-  return `<div class="picks"><label class="pick"><span>${t('Voice')}</span><select data-voicename>
+  return `<div class="setfield"><div class="picks"><label class="pick"><span>${t('Voice')}</span><select data-voicename>
       <option value="" ${chosen ? '' : 'selected'}>${t('Best available ({name})', { name: esc(names[0]) })}</option>
       ${names.map(n => `<option value="${esc(n)}" ${n === chosen ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label></div>
-    <p class="muted small">${t('Missing a voice? Natural-sounding ones can be added in your device\'s speech settings.')}</p>`;
+    <p class="muted small">${t('Missing a voice? Natural-sounding ones can be added in your device\'s speech settings.')}</p></div>`;
 }
 
 // ---------- settings ----------
@@ -104,25 +105,41 @@ export function renderSettings(jump) {
   const look = `<div class="settings"><div class="rows" role="radiogroup" aria-label="${esc(t('Theme'))}">${THEMES.map(th =>
     pickRow(t(th.name), th.id === theme.id, `data-theme="${th.id}"`, t(th.blurb))).join('')}</div></div>`;
   const hints = settings.checkouts !== false;
-  const game = `<div class="settings"><div class="rows">
-    ${switchRow(t('Sound effects'), sfxOn(), `data-sfx="${sfxOn() ? 'off' : 'on'}"`, t('Dart thuds, bust buzzes, and fanfares on 100+, 140+, 180 and checkouts.'))}
-    ${switchRow(t('Voice caller'), settings.voice, `data-voice="${settings.voice ? 'off' : 'on'}"`, t('Calls each visit\'s total, busts, what you require and game shot.'))}
-    ${settings.voice ? `${switchRow(t('Call each dart'), !!settings.eachDart, `data-eachdart="${settings.eachDart ? 'off' : 'on'}"`, t('Say every dart as it lands too, not just the total. Cricket, Killer and the practice games call each dart anyway.'))}
-    ${voicePicker()}` : ''}
-    ${switchRow(t('Show each visit\'s score large'), flashOn(), `data-visitflash="${flashOn() ? 'off' : 'on'}"`, t('For a couple of seconds after a visit, what it scored takes over the scores, for when the voice can\'t be heard.'))}
-    ${flashOn() ? switchRow(t('Keep score up until darts are pulled'), flashHoldOn(), `data-flashhold="${flashHoldOn() ? 'off' : 'on'}"`, t('When using a camera, keep the visit\'s score on screen until you pull your darts out (not for bots).')) : ''}
-    ${visitHoldPicker()}
-    ${turnHoldPicker()}
-    ${switchRow(t('Checkout hints'), hints, `data-checkouts="${hints ? 'off' : 'on'}"`, t('Switch off to practise working out your finishes yourself.'))}
-    ${hints ? switchRow(t('Highlight checkout bed on the board'), settings.checkoutHighlight !== false, `data-checkouthighlight="${settings.checkoutHighlight !== false ? 'off' : 'on'}"`, t('Pulses the next recommended bed on the dartboard when you are on a finish.')) : ''}
-    ${switchRow(t('Camera close-up in TV view'), settings.tvPip !== false, `data-tvpip="${settings.tvPip !== false ? 'off' : 'on'}"`, t('When cameras are connected, show a zoomed live camera picture in TV view on a checkout or 180.'))}
-    ${switchRow(t('Show achievements as they are earned'), achievementsOn(), `data-achievements="${achievementsOn() ? 'off' : 'on'}"`, t('A first 180, a big finish and the like are shown, and called, as they happen. Off, they are still kept on the Stats page.'))}
-    ${switchRow(t('Keep a picture of the board with an achievement'), photosOn() === true, `data-photos="${photosOn() === true ? 'off' : 'on'}"`, t('When a camera scores the dart that earns one. Kept with your games and nowhere else, and deleted with the game.'))}
-    ${switchRow(t('Show the bot\'s darts landing'), settings.flight !== false, `data-flight="${settings.flight !== false ? 'off' : 'on'}"`, t('Against the computer, each of its darts flies in to where it lands on the board.'))}
-    ${botHoldPicker()}
-    ${account.hosted ? '' : `<div class="srow obsrow"><span><b>${t('OBS live scoreboard overlay')}</b><small>${esc((typeof location !== 'undefined' && location.origin ? location.origin + location.pathname : '') + '#/overlay')}: ${t('a transparent scoreboard for an OBS Browser Source (add ?pos=top, ?compact=1 or ?idle=1)')}</small></span>
-      <span class="row"><button data-act="copy-overlay">${t('Copy URL')}</button><a class="btn ghost" href="#/overlay" target="_blank" rel="noopener">${t('Open')}</a><a class="btn ghost" href="howto.html#obs" target="_blank" rel="noopener">${t('Guide')}</a></span></div>`}
-    </div></div>`;
+  const setGroup = (title, body) => `<section class="setgroup" aria-label="${esc(title)}">
+    <h3 class="setgroup-head">${title}</h3>
+    <div class="rows">${body}</div>
+  </section>`;
+  const game = `<div class="settings setgroups">
+    ${setGroup(t('Sound and voice'), `
+      ${switchRow(t('Sound effects'), sfxOn(), `data-sfx="${sfxOn() ? 'off' : 'on'}"`, t('Dart thuds, bust buzzes, and fanfares on 100+, 140+, 180 and checkouts.'))}
+      ${switchRow(t('Voice caller'), settings.voice, `data-voice="${settings.voice ? 'off' : 'on'}"`, t('Calls each visit\'s total, busts, what you require and game shot.'))}
+      ${settings.voice ? `<div class="setsub">
+        ${switchRow(t('Call each dart'), !!settings.eachDart, `data-eachdart="${settings.eachDart ? 'off' : 'on'}"`, t('Say every dart as it lands too, not just the total. Cricket, Killer and the practice games call each dart anyway.'))}
+        ${voicePicker()}
+      </div>` : ''}`)}
+    ${setGroup(t('Visits and turns'), `
+      ${switchRow(t('Show each visit\'s score large'), flashOn(), `data-visitflash="${flashOn() ? 'off' : 'on'}"`, t('For a couple of seconds after a visit, what it scored takes over the scores, for when the voice can\'t be heard.'))}
+      ${flashOn() ? `<div class="setsub">
+        ${switchRow(t('Keep score up until darts are pulled'), flashHoldOn(), `data-flashhold="${flashHoldOn() ? 'off' : 'on'}"`, t('When using a camera, keep the visit\'s score on screen until you pull your darts out (not for bots).'))}
+      </div>` : ''}
+      ${visitHoldPicker()}
+      ${turnHoldPicker()}`)}
+    ${setGroup(t('Checkouts'), `
+      ${switchRow(t('Checkout hints'), hints, `data-checkouts="${hints ? 'off' : 'on'}"`, t('Switch off to practise working out your finishes yourself.'))}
+      ${hints ? `<div class="setsub">
+        ${switchRow(t('Highlight checkout bed on the board'), settings.checkoutHighlight !== false, `data-checkouthighlight="${settings.checkoutHighlight !== false ? 'off' : 'on'}"`, t('Pulses the next recommended bed on the dartboard when you are on a finish.'))}
+      </div>` : ''}`)}
+    ${setGroup(t('Against the computer'), `
+      ${switchRow(t('Show the bot\'s darts landing'), settings.flight !== false, `data-flight="${settings.flight !== false ? 'off' : 'on'}"`, t('Against the computer, each of its darts flies in to where it lands on the board.'))}
+      ${botHoldPicker()}`)}
+    ${setGroup(t('Achievements'), `
+      ${switchRow(t('Show achievements as they are earned'), achievementsOn(), `data-achievements="${achievementsOn() ? 'off' : 'on'}"`, t('A first 180, a big finish and the like are shown, and called, as they happen. Off, they are still kept on the Stats page.'))}
+      ${switchRow(t('Keep a picture of the board with an achievement'), photosOn() === true, `data-photos="${photosOn() === true ? 'off' : 'on'}"`, t('When a camera scores the dart that earns one. Kept with your games and nowhere else, and deleted with the game.'))}`)}
+    ${setGroup(account.hosted ? t('TV view') : t('TV view and streaming'), `
+      ${switchRow(t('Camera close-up in TV view'), settings.tvPip !== false, `data-tvpip="${settings.tvPip !== false ? 'off' : 'on'}"`, t('When cameras are connected, show a zoomed live camera picture in TV view on a checkout or 180.'))}
+      ${account.hosted ? '' : `<div class="srow obsrow"><span><b>${t('OBS live scoreboard overlay')}</b><small>${esc((typeof location !== 'undefined' && location.origin ? location.origin + location.pathname : '') + '#/overlay')}: ${t('a transparent scoreboard for an OBS Browser Source (add ?pos=top, ?compact=1 or ?idle=1)')}</small></span>
+        <span class="row"><button data-act="copy-overlay">${t('Copy URL')}</button><a class="btn ghost" href="#/overlay" target="_blank" rel="noopener">${t('Open')}</a><a class="btn ghost" href="howto.html#obs" target="_blank" rel="noopener">${t('Guide')}</a></span></div>`}`)}
+  </div>`;
   const soundStatus = `${settings.voice && !voice.none() ? (settings.eachDart ? t('Sound on, each dart') : t('Sound on')) : t('Sound off')} · ${hints ? t('checkout hints on') : t('checkout hints off')}`;
   // [id, its name, its name on a tab, how it is set (the list says), the section]: in the list's groups
   const groups = [
