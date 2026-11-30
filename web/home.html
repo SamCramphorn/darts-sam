@@ -8,6 +8,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon.png">
 <script src="theme.js"></script>  <!-- the saved look, and a head start on its lettering -->
+<link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/source-sans-3-200-900.woff2">  <!-- the body lettering, asked for at once: it is narrower than a stand-in face, and the page would jump when it arrived -->
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="themes.css">
 <title>Darts S.A.M · free darts autoscorer with webcams</title>
@@ -27,15 +28,15 @@
   <main>
   <div class="intro">
     <div>
-      <h1>Every dart, scored by itself.</h1>
+      <h1>A free darts autoscorer using ordinary webcams</h1>
       <p class="lead">Point two or three ordinary webcams at the board and Darts S.A.M sees where each dart lands.
         No cameras? Tap the board or type your score on any phone, tablet or laptop.</p>
-      <div class="acts" id="signin"><a href="play" class="btn primary">Open the app</a><a href="autoscoring.html">How camera scoring works</a></div>
-      <p class="muted small">Free to use, no adverts, open source under AGPL-3.0. <a href="privacy.html">What is stored about you</a>.</p>
+      <div class="acts" id="signin"><a href="play" class="btn primary">Open the app</a><a href="download.html">Download for webcam scoring</a></div>
+      <p class="muted small">Free, no adverts, open source. Open the app and sign in with Google, Apple or an email code to play in your browser. <a href="privacy.html">What is stored about you</a>.</p>
     </div>
     <figure class="shot">
-      <img src="shots/game.webp" alt="A game of 501 in Darts S.A.M: the scores beside the board" width="1800" height="1125">
-      <figcaption><b>Chalk &amp; Oche.</b> Each dart marked on the board with visit totals and checkout hints. Tap any picture to enlarge.</figcaption>
+      <img src="shots/game.webp" alt="A game of 501 in Darts S.A.M, Chalk &amp; Oche theme: the scores beside the board" width="1800" height="1125">
+      <figcaption><b>Chalk &amp; Oche.</b> A leg of 501 with each dart marked on the board and checkout hints. Tap any picture to enlarge.</figcaption>
     </figure>
   </div>
 
@@ -44,33 +45,36 @@
   <section id="ways">
     <h2>Two ways to play</h2>
     <table class="ways">
-      <thead><tr><th></th><th>With webcams</th><th>Without cameras</th></tr></thead>
+      <thead><tr><th></th><th scope="col">With webcams</th><th scope="col">Without cameras</th></tr></thead>
       <tbody>
-        <tr><th>What you need</th><td>2 or 3 USB webcams plugged into a Mac, Windows or Linux PC by the board</td><td>Any phone, tablet, laptop or browser</td></tr>
-        <tr><th>How you score</th><td>Darts are detected automatically and called out as they land</td><td>Tap the board where the dart landed, type scores on the keypad, or speak them</td></tr>
-        <tr><th>Cost</th><td>Free, including all 16 games and stats</td><td>Free, including all 16 games and stats</td></tr>
-        <tr><th>Screens</th><td>Show the scoreboard on any phone, tablet or TV signed in with the same account</td><td>Everything stays synced across your devices</td></tr>
+        <tr><th scope="row">What you need</th><td data-who="With webcams">2 or 3 USB webcams plugged into a Mac, Windows or Linux PC by the board</td><td data-who="Without cameras">Any phone, tablet, laptop or browser</td></tr>
+        <tr><th scope="row">How you score</th><td data-who="With webcams">Darts are detected automatically and called out as they land</td><td data-who="Without cameras">Tap the board where the dart landed, type scores on the keypad, or speak them</td></tr>
+        <tr><th scope="row">Screens</th><td data-who="With webcams">Show the scoreboard on any phone, tablet or TV signed in with the same account</td><td data-who="Without cameras">Everything stays synced across your devices</td></tr>
       </tbody>
     </table>
-    <p><a href="download.html">Download the webcam app</a> or read <a href="howto.html">how to get started</a>.</p>
+    <figure class="shot">
+      <img src="shots/cameras.webp" alt="Two webcams' pictures of a dartboard from either side, each with the wires it found drawn in green" width="1600" height="468" loading="lazy">
+      <figcaption>Two webcams, one each side of the board, with the wires each one found drawn in green.</figcaption>
+    </figure>
+    <h3>Setting up the cameras</h3>
+    <ol>
+      <li>Open <b>Cameras</b> with two or three webcams plugged in.</li>
+      <li>Take the darts out of the board.</li>
+      <li>Press <b>Find the board</b> for each camera.</li>
+      <li>Tap anywhere in the <b>20</b> so Darts S.A.M fits every wire.</li>
+    </ol>
+    <p><a href="autoscoring.html">How autoscoring works</a>.</p>
   </section>
 
   <section id="looks">
-    <h2>Made to read from the oche</h2>
-    <p>Five board looks switch the whole app, plus full-screen Stage and TV views for a monitor or wall screen.</p>
-    <div class="wthemes" role="group" aria-label="Preview theme">
-      <button type="button" class="on" data-set-theme="chalk">Chalk &amp; Oche</button>
-      <button type="button" data-set-theme="arcade">Oche Arcade</button>
-      <button type="button" data-set-theme="modern">Modern Sport</button>
-      <button type="button" data-set-theme="tourney">Tournament</button>
-      <button type="button" data-set-theme="sheet">Scoresheet</button>
-    </div>
+    <h2>Five themes and a TV view</h2>
+    <p>Five themes restyle the whole app, alongside a full-screen TV view for a monitor or wall screen.</p>
     <div class="site-gallery">
-      <figure class="shot"><img src="shots/tv.webp" alt="TV scoreboard view for a wall monitor" width="1800" height="1125" loading="lazy"><figcaption><b>TV view.</b> Big leg and visit numbers sized for a screen across the room.</figcaption></figure>
-      <figure class="shot"><img src="shots/stage.webp" alt="Stage scoreboard layout" width="1800" height="1125" loading="lazy"><figcaption><b>Stage view.</b> Tournament strip with dart slots, averages and finish prompts.</figcaption></figure>
+      <figure class="shot"><img src="shots/tv.webp" alt="TV view in the Soft-tip Arcade theme, showing the board above the scoreboard strip" width="1800" height="1125" loading="lazy"><figcaption><b>Soft-tip Arcade · TV view.</b> Big leg and visit numbers sized for a screen across the room.</figcaption></figure>
+      <figure class="shot"><img src="shots/stage.webp" alt="501 on a finish in the Stage Night theme" width="1800" height="1125" loading="lazy"><figcaption><b>Stage Night.</b> High-contrast scores, dart slots and checkout prompts.</figcaption></figure>
       <div class="shot wide">
-        <figure class="shot"><img src="shots/stats.webp" alt="Player averages and match history chart" width="1800" height="1125" loading="lazy"><figcaption><b>Stats.</b> Three-dart averages, doubles percentage, checkouts and session trends.</figcaption></figure>
-        <figure class="shot"><img src="shots/game-phone.webp" alt="Darts S.A.M keypad and scoreboard on a phone" width="780" height="1560" loading="lazy"><figcaption><b>On a phone.</b> One-hand scoring keypad and full board view.</figcaption></figure>
+        <figure class="shot"><img src="shots/stats.webp" alt="Player averages by leg and by day, trebles and doubles, and where every dart landed in the League Scoresheet theme" width="1800" height="1125" loading="lazy"><figcaption><b>League Scoresheet · Stats.</b> Three-dart averages by leg and by day, trebles and doubles, and where every dart landed.</figcaption></figure>
+        <figure class="shot"><img src="shots/game-phone.webp" alt="Cricket on a phone in the Classic theme" width="780" height="1560" loading="lazy"><figcaption><b>Classic · on a phone.</b> A game of Cricket laid out for one-hand scoring.</figcaption></figure>
       </div>
     </div>
   </section>
@@ -80,37 +84,30 @@
     <div class="site-glist">
       <div>
         <h3>Matches</h3>
-        <p><a href="rules.html#x01">X01 (301 / 501 / 701)</a> · <a href="rules.html#cricket">Cricket</a> · <a href="rules.html#killer">Killer</a> · <a href="rules.html#gotcha">Gotcha</a></p>
+        <p>X01 (301 / 501 / 701) · Cricket · Killer · Gotcha</p>
       </div>
       <div>
         <h3>Practice &amp; training</h3>
-        <p><a href="rules.html#clock">Around the Clock</a> · <a href="rules.html#bobs27">Bob's 27</a> · <a href="rules.html#c121">121 Checkout</a> · <a href="rules.html#shanghai">Shanghai</a> · <a href="rules.html#bermuda">Bermuda</a> · <a href="rules.html#rcheckout">Random Checkout</a> · <a href="rules.html#segment">Segment Training</a> · <a href="rules.html#d99">99 Darts</a> · <a href="rules.html#bullseye">Bullseye</a> · <a href="rules.html#countup">Count Up</a> · <a href="rules.html#random">Random Targets</a> · <a href="rules.html#free">Free Mode</a></p>
+        <p>Around the Clock · Bob's 27 · 121 Checkout · Shanghai · Bermuda · Random Checkout · Segment Training · 99 Darts · Bullseye · Count Up · Random Targets · Free Mode</p>
       </div>
     </div>
     <p><a href="rules.html">Rules for all sixteen games</a> · Includes a dartbot opponent, Career ladder and local knockouts.</p>
   </section>
 
   <section id="maker">
-    <h2>Built by one player</h2>
-    <p>I built Darts S.A.M in the UK to score games on my own board with spare webcams instead of paying a monthly subscription. The code is open source under AGPL-3.0: see <a href="compare.html">how it compares with Autodarts and DartCounter</a> or <a href="https://github.com/SonicSamShop/darts-sam" target="_blank" rel="noopener">open the repository on GitHub</a>.</p>
-    <p>Ready to throw? <a href="play">Sign in to play</a>.</p>
+    <h2>Who made it</h2>
+    <p>Built by Sam Cramphorn, a 40 average home casual darts player who is sick of paying for subscriptions!</p>
+    <p>The code is open source under AGPL-3.0, and <a href="https://github.com/SonicSamShop/darts-sam" target="_blank" rel="noopener">the repository is on GitHub</a>. See <a href="compare.html">how it compares with Autodarts and DartCounter</a>.</p>
   </section>
   </main>
   <footer class="site-foot">
     <p>Darts S.A.M is free software under the <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">AGPL-3.0</a>.
       Copyright © 2026 Sam Cramphorn. <a href="https://github.com/SonicSamShop/darts-sam" target="_blank" rel="noopener">The source code is on GitHub</a>.</p>
-    <p><a href="howto.html">How to</a> · <a href="faq.html">FAQ</a> · <a href="rules.html">How to play</a> · <a href="autoscoring.html">How autoscoring works</a> · <a href="obs.html">OBS overlay</a> · <a href="compare.html">Compared with Autodarts and DartCounter</a> · <a href="download.html">Download</a> · <a href="releases.html">What's new</a> · <a href="opensource.html">Open source</a> · <a href="privacy.html">What is stored about you</a></p>
+    <p><a href="faq.html">FAQ</a> · <a href="rules.html">Rules</a> · <a href="autoscoring.html">How autoscoring works</a> · <a href="obs.html">OBS overlay</a> · <a href="releases.html">What's new</a> · <a href="opensource.html">Open source</a> · <a href="privacy.html">What is stored about you</a></p>
   </footer>
 </div></div>
 <script src="site-toc.js"></script>
 <script>
-document.querySelectorAll('[data-set-theme]').forEach(btn => {
-  btn.addEventListener('click', () => {
-    document.documentElement.className = 't-' + btn.dataset.setTheme;
-    document.querySelectorAll('[data-set-theme]').forEach(b => b.classList.toggle('on', b === btn));
-  });
-});
-
 fetch('api/tally').then(r => r.ok ? r.json() : null).then(t => {
   const el = document.getElementById('tally');
   if (!el || !t?.darts) return;

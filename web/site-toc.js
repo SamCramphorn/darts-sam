@@ -13,68 +13,14 @@
   const main = site?.querySelector('main');
   if (!site || !main) return;
 
-  // 1. Mobile nav drawer + sub menus for "How to" and "Download"
-  const SUBMENUS = {
-    'howto.html': [['howto.html', 'Guides'], ['rules.html', 'Rules'], ['faq.html', 'FAQ']],
-    'download.html': [['download.html', 'Download'], ['releases.html', "What's new"], ['opensource.html', 'Open source']],
-  };
-  const pageName = location.pathname.split('/').pop() || 'home.html';
-  const navCaret = '<svg class="nav-caret" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-
+  // 1. Mobile nav drawer (.nav-toggle + .site-nav)
   const navBtn = document.querySelector('.nav-toggle');
   const navEl = document.querySelector('.site-nav');
-  if (navEl) {
-    for (const a of [...navEl.children]) {
-      const items = SUBMENUS[a.getAttribute('href')];
-      if (!items) continue;
-      const curGroup = a.hasAttribute('aria-current') || items.some(([h]) => h === pageName);
-      const wrap = document.createElement('div');
-      wrap.className = 'nav-group';
-      const label = a.textContent.trim();
-      const href = a.getAttribute('href');
-      wrap.innerHTML = `<div class="nav-row"><a href="${href}" class="nav-parent"${curGroup ? ' aria-current="true"' : ''}>${label}</a>`
-        + `<button type="button" class="nav-expand" aria-expanded="false" aria-label="${label} menu">${navCaret}</button></div>`
-        + `<div class="nav-sub">${items.map(([h, l]) => `<a href="${h}"${h === pageName ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</div>`;
-      a.replaceWith(wrap);
-    }
-
-    const closeGroups = except => {
-      navEl.querySelectorAll('.nav-group.open').forEach(g => {
-        if (g === except) return;
-        g.classList.remove('open');
-        g.querySelector('.nav-expand')?.setAttribute('aria-expanded', 'false');
-      });
-    };
-
-    navEl.addEventListener('click', e => {
-      const trig = e.target.closest('.nav-expand');
-      if (!trig) return;
-      const g = trig.closest('.nav-group');
-      const next = !g.classList.contains('open');
-      if (window.innerWidth > 760) closeGroups(g);
-      g.classList.toggle('open', next);
-      trig.setAttribute('aria-expanded', String(next));
-    });
-
-    document.addEventListener('click', e => {
-      if (!e.target.closest('.site-nav, .nav-toggle')) closeGroups();
-    });
-    document.addEventListener('keydown', e => {
-      if (e.key === 'Escape') closeGroups();
-    });
-  }
   if (navBtn && navEl) {
     navBtn.addEventListener('click', () => {
       const open = navEl.classList.toggle('open');
       navBtn.setAttribute('aria-expanded', String(open));
       navBtn.textContent = open ? 'Close' : 'Menu';
-      if (open && window.innerWidth <= 760) {
-        navEl.querySelectorAll('.nav-group').forEach(g => {
-          const isCur = !!g.querySelector('.nav-parent[aria-current]');
-          g.classList.toggle('open', isCur);
-          g.querySelector('.nav-expand')?.setAttribute('aria-expanded', String(isCur));
-        });
-      }
     });
   }
 

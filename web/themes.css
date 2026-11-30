@@ -13,11 +13,12 @@
 @font-face { font-family: 'Playpen Sans'; font-weight: 100 800; font-display: swap; src: url(fonts/playpen-sans-100-800.woff2) format('woff2'); }
 @font-face { font-family: 'Rokkitt'; font-weight: 500 800; font-display: swap; src: url(fonts/rokkitt-500-800.woff2) format('woff2'); }
 @font-face { font-family: 'Russo One'; font-weight: 400; font-display: swap; src: url(fonts/russo-one-400.woff2) format('woff2'); }
+@font-face { font-family: 'Source Sans 3'; font-weight: 200 900; font-display: swap; src: url(fonts/source-sans-3-200-900.woff2) format('woff2'); }
 @font-face { font-family: 'Special Elite'; font-weight: 400; font-display: swap; src: url(fonts/special-elite-400.woff2) format('woff2'); }
 @font-face { font-family: 'VT323'; font-weight: 400; font-display: swap; src: url(fonts/vt323-400.woff2) format('woff2'); }
 /* Each lettering has a second file, with the letters of the rest of Europe's Latin (ł, š, ğ...) that its
    first does without. A browser fetches it only when a page has one of those letters to show: a player's
-   name, as a rule. Playpen Sans and Rokkitt are each one file with a whole run of weights in it. */
+   name, as a rule. Playpen Sans, Rokkitt and Source Sans 3 are each one file with a whole run of weights in it. */
 @font-face { font-family: 'Anton'; font-weight: 400; font-display: swap; src: url(fonts/anton-400-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 @font-face { font-family: 'Barlow Condensed'; font-weight: 600; font-display: swap; src: url(fonts/barlow-condensed-600-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 @font-face { font-family: 'Barlow Condensed'; font-weight: 700; font-display: swap; src: url(fonts/barlow-condensed-700-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
@@ -25,6 +26,7 @@
 @font-face { font-family: 'Playpen Sans'; font-weight: 100 800; font-display: swap; src: url(fonts/playpen-sans-100-800-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 @font-face { font-family: 'Rokkitt'; font-weight: 500 800; font-display: swap; src: url(fonts/rokkitt-500-800-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 @font-face { font-family: 'Russo One'; font-weight: 400; font-display: swap; src: url(fonts/russo-one-400-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Source Sans 3'; font-weight: 200 900; font-display: swap; src: url(fonts/source-sans-3-200-900-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 @font-face { font-family: 'Special Elite'; font-weight: 400; font-display: swap; src: url(fonts/special-elite-400-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 @font-face { font-family: 'VT323'; font-weight: 400; font-display: swap; src: url(fonts/vt323-400-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 
@@ -440,6 +442,7 @@
 .t-classic [aria-checked=true] > .switch { background: var(--go); }
 .t-classic [aria-checked=true] > .switch::after { background: #fff; }
 .t-classic .signin button.mail { background: var(--go); border-color: var(--go); color: #fff; }
+.t-classic .top .soundbtn.on { color: var(--on-accent); }
 
 /* ================= the site's pages, in each theme ================= */
 /* What style.css's .site needs changing for a theme. #app, as there: to outrank the headings. */
@@ -447,12 +450,11 @@
 .t-chalk body:has(.site) { padding: 16px; }
 .t-chalk .site {
   max-width: 1180px; margin: 0 auto; min-height: calc(100vh - 32px);
-  --site-body: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --muted: #b6b8ac; --line: rgba(239, 234, 219, .18);
-  font-family: var(--site-body); font-size: 17px; line-height: 1.6;
+  font-size: 17px; line-height: 1.6;
   box-shadow: 0 24px 60px rgba(0, 0, 0, .55), inset 0 0 0 2px rgba(0, 0, 0, .32);
 }
-.t-chalk .site :is(p, li, dd, td, th, figcaption, .site-nav, .site-foot, .site-chip, .site-step, .site-toc, .site-eyebrow, .site-btn, .btn) {
+.t-chalk .site :is(p, li, dd, td, th, figcaption, .small, .muted, .jump, .site-nav, .site-foot, .site-chip, .site-step, .site-toc, .site-eyebrow, .site-btn, .btn) {
   font-family: var(--site-body);
 }
 .t-chalk #app .site h1 { font-size: clamp(32px, 4.1vw, 48px); font-weight: 800; }
@@ -486,8 +488,9 @@
 /* Stage Night: the headings in the big lettering, which has one weight */
 .t-stage #app .site :is(h1, h2), .t-stage .wordmark { font-weight: 400; }
 .t-stage .wordmark { font-size: 30px; }
-/* Soft-tip Arcade: reading matter in a plain face (as the theme's paragraphs are), headings on the displays' lettering */
-.t-arcade .site { font-family: system-ui, sans-serif; }
+/* Soft-tip Arcade: reading matter in the site body face, headings on the displays' lettering */
+.t-arcade .site { font-family: var(--site-body); }
+.t-arcade .site :is(p, li, dd, td, figcaption, .small, .muted, .jump, .site-foot, .site-toc) { font-family: var(--site-body); }
 .t-arcade #app .site h1 {
   background: none; border: 0; border-radius: 0; padding: 0; font-weight: 400; font-size: clamp(42px, 5.6vw, 66px); line-height: .92;
   color: var(--gold); text-shadow: 0 0 12px rgba(255, 178, 26, .6);
@@ -501,9 +504,9 @@
   align-self: flex-start; font: 400 20px/1.2 'Bungee', var(--font); letter-spacing: .02em; color: #f6c61a;
   background: #d8261f; border: 3px solid #f6c61a; border-radius: 10px; padding: 2px 12px;
 }
-/* League Scoresheet: typed, with the headings and what is picked out in the printed face */
-.t-sheet .site { padding-top: 30px; font-family: var(--type); }
-.t-sheet .site :is(p, li, dd, td, figcaption) { font-size: 16px; }
+/* League Scoresheet: body in the site body face, headings and what is picked out in the printed face */
+.t-sheet .site { padding-top: 30px; font-family: var(--site-body); }
+.t-sheet .site :is(p, li, dd, td, figcaption, .small, .muted, .jump, .site-foot, .site-toc) { font-family: var(--site-body); font-size: 16px; }
 .t-sheet .site .lead { font-size: 18px; }
 .t-sheet #app .site :is(h1, h2, h3), .t-sheet .wordmark { font-weight: 800; }
 .t-sheet #app .site h3, .t-sheet .site :is(b, dt, th, .site-nav) { font-family: var(--font); }
