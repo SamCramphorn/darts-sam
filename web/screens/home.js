@@ -40,11 +40,15 @@ export const careerEnabled = () => CAREER_ON_MENU
 export const menu = {
   step: undefined,
   stepMoved: false,  // a step has just been opened: bring it into view
+  tab: null,  // 'matches' | 'practice' | 'modes' (null -> follows selected game's kind)
+  detailsOpen: false,  // whether secondary player/match details (warm-up darts, dart sets) are expanded
   optHelp: null,  // the option whose "?" is open: its line saying what the chosen setting means shows under it
   rulesOpen: false,  // How to play (see loadRules)
   rules: null,  // rules: {gameId: section html} once read, {} if it couldn't be
   rulesMoved: false,  // they have just been opened, or have just arrived: bring them into view
 };
+
+const PRACTICE_FAVS = new Set(['clock', 'bobs27', 'c121']);
 
 // ---------- home ----------
 export function renderHome() {
@@ -75,6 +79,12 @@ export function renderHome() {
   const start = `${why ? `<p class="warn small startnote">${esc(why)}</p>` : ''}
     <button class="primary start" data-act="start" ${people && enough ? '' : 'disabled'}>Start ${game.name}</button>`;
   const scrolled = document.querySelector('.home-body')?.scrollTop ?? 0;  // a tap redraws the menu: stay where it was
+  const hasModesTab = TOURNAMENT_ON_MENU || players.length > 0 || careerEnabled();
+  const defaultTab = game.kind === 'match' ? 'matches' : 'practice';
+  if (!menu.tab || (menu.tab === 'modes' && !hasModesTab)) menu.tab = defaultTab;
+  const activeTab = menu.tab;
+  const modesTabLabel = TOURNAMENT_ON_MENU ? 'Tournament & Warm-up' : (careerEnabled() ? 'Modes' : 'Daily warm-up');
+
   const steps = [['game', 'Game', esc(game.name)]];
   if (game.options.length) steps.push(['options', 'Options', esc(optsBrief(game))]);
   steps.push(['players', 'Players', playersBrief(), averagesLine()]);
@@ -96,19 +106,40 @@ export function renderHome() {
     match ? `<button class="start resume" data-act="resume"><span class="resume-main"><span class="resume-top"><span class="resume-dot" aria-hidden="true"></span><b>Resume game in progress</b></span><small>${esc(resumeSummary(match))}</small></span><span class="resume-go" aria-hidden="true">›</span></button>` : '',
     cup ? `<button class="start" data-act="tournament">Back to the tournament: ${esc(cup.name)}${cupNext != null ? `, ${esc(slotTitle(cup, cupNext))}` : ''}</button>` : '',
   ].join('');
+  const gameCard = g => `<button class="game-card ${g.id === game.id ? 'on' : ''}" data-game="${g.id}">
+      <b>${g.name}</b><span>${g.blurb}</span></button>`;
+  const matchesBody = `<h3 class="group">Matches</h3>
+    <div class="games">${GAMES.filter(g => g.kind === 'match').map(gameCard).join('')}</div>`;
+  const trainingGames = GAMES.filter(g => g.kind === 'training');
+  const favGames = trainingGames.filter(g => PRACTICE_FAVS.has(g.id));
+  const otherGames = trainingGames.filter(g => !PRACTICE_FAVS.has(g.id));
+  const practiceBody = `<h3 class="group">Favourites</h3>
+    <div class="games">${favGames.map(gameCard).join('')}</div>
+    <h3 class="group">All drills</h3>
+    <div class="games">${otherGames.map(gameCard).join('')}</div>`;
+  const pickBody = activeTab === 'modes'
+    ? `<div class="modes-panel">
+        <h3 class="group">Structured modes</h3>
+        <div class="modes-list">${tourLine()}${warmupHtml()}${careerLine()}</div>
+      </div>`
+    : step('game', `${activeTab === 'matches' ? matchesBody : practiceBody}
+        <p class="blurb muted small">${game.blurb}</p>
+        ${howToPlay(game)}`);
+  const hasDetails = settings.warmupDarts || setup.players.some(id => setsOf(id).length > 1);
   $app.innerHTML = `<div class="page">
     ${pageHead('home')}
-    <div class="home-body">
-    <div class="pick ${menu.rulesOpen ? 'rules-on' : ''}">
+    <div class="home-body ${activeTab === 'modes' ? 'modes-active' : ''}">
     ${going ? `<div class="inprogress-bar"><h2>In progress</h2><div class="inprogress">${going}</div></div>` : ''}
-    ${step('game', `${[['match', 'Matches'], ['training', 'Training']].map(([kind, title]) => `<h3 class="group">${title}</h3>${kind === 'match' ? (careerEnabled() ? `<div class="group-links">${careerLine('link')}${tourLine('link')}</div>` : tourLine('link')) : warmupLine()}
-    <div class="games">${GAMES.filter(g => g.kind === kind).map(g => `<button class="game-card ${g.id === game.id ? 'on' : ''}" data-game="${g.id}">
-      <b>${g.name}</b><span>${g.blurb}</span></button>`).join('')}</div>`).join('')}
-    <p class="blurb muted small">${game.blurb}</p>
-    ${howToPlay(game)}`)}
-    
+    ${quickStartsHtml()}
+    <div class="home-tabs" role="tablist" aria-label="Play modes">
+      <button role="tab" aria-selected="${activeTab === 'matches'}" class="${activeTab === 'matches' ? 'on' : ''}" data-hometab="matches">Matches</button>
+      <button role="tab" aria-selected="${activeTab === 'practice'}" class="${activeTab === 'practice' ? 'on' : ''}" data-hometab="practice">Practice</button>
+      ${hasModesTab ? `<button role="tab" aria-selected="${activeTab === 'modes'}" class="${activeTab === 'modes' ? 'on' : ''}" data-hometab="modes">${modesTabLabel}</button>` : ''}
     </div>
-    <div class="setup">
+    <div class="pick ${menu.rulesOpen ? 'rules-on' : ''}">
+      ${pickBody}
+    </div>
+    ${activeTab !== 'modes' ? `<div class="setup">
     ${game.options.length ? step('options', `${game.options.map(o => `<div class="opt"><span>${o.help ? optLabelHelp(o) : o.label}</span>${o.choices ? `<div class="choices">${o.choices.map(([v, l]) =>
       `<button class="${setup.opts[o.key] === v ? 'on' : ''}" data-opt="${o.key}" data-val="${esc(JSON.stringify(v))}"${
         o.help ? ` title="${esc(o.help(v, { ...setup.opts, [o.key]: v }))}"` : ''}>${l}</button>`).join('')}</div>`
@@ -118,23 +149,24 @@ export function renderHome() {
       const n = seats().indexOf(p.id);
       return `<button class="chip ${n >= 0 ? 'on' : ''}" data-pick="${p.id}">${n >= 0 ? `<i>${n + 1}</i>` : ''}${esc(p.name)}</button>`;
     }).join('')}${game.bot ? botChip() : ''}${roster.adding ? '' : '<button class="chip ghost" data-act="newplayer">+ New</button>'}</div>
-    <p class="muted small">Tap who is playing, in throwing order. With two or more, Start asks who throws first: closest to the bull, or random.</p>
-    <label class="tick warmup-opt"><input type="checkbox" data-warmup-toggle ${settings.warmupDarts ? 'checked' : ''}> Throw 9 warm-up darts before the match</label>
+    <p class="muted small">Tap who is playing, in throwing order. With two or more, Start asks who throws first.</p>
     ${averagesLine() ? `<p class="muted small averages">${averagesLine()}</p>` : ''}
-    ${botRow()}${dartsRows()}`
+    ${botRow()}
+    <button class="details-toggle" data-act="homedetails" aria-expanded="${menu.detailsOpen || hasDetails && menu.detailsOpen}">
+      ${menu.detailsOpen ? '▾' : '▸'} Warm-up darts &amp; dart sets
+    </button>
+    ${menu.detailsOpen ? `<div class="details-panel">
+      <label class="tick warmup-opt"><input type="checkbox" data-warmup-toggle ${settings.warmupDarts ? 'checked' : ''}> Throw 9 warm-up darts before the match</label>
+      ${dartsRows()}
+    </div>` : ''}`
       : '<p class="muted">Add a player to get started.</p>'}
     ${roster.adding || !players.length ? newPlayerRow() : ''}`)}
     ${howToPlay(game, 'how-phone')}
-    ${tourLine('tour-phone')}
-    ${careerLine('tour-phone')}
-    ${warmupHtml()}
-    ${quickStartsHtml()}
     <span class="spacer"></span>
     ${start}
+    </div>` : ''}
     </div>
-    <p class="totals" id="totals"></p>
-    </div>
-    <div class="startbar">${start}</div>
+    ${activeTab !== 'modes' ? `<div class="startbar">${start}</div>` : ''}
     ${pageFoot('home')}
   </div>`;
   document.querySelector('.home-body').scrollTop = scrolled;
@@ -216,23 +248,17 @@ function quickStartsHtml() {
     const who = r.players.map(id => id === BOT ? `Bot ${r.bot ?? 5}` : nameOf(id)).join(', ');
     return { title, who };
   };
-  return `<div class="quickstarts"><h3>Quick start</h3><div class="qlist">${list.map((r, i) => {
+  return `<div class="quickstarts"><span class="qs-label">Quick start</span><div class="qlist">${list.map((r, i) => {
     const { title, who } = describe(r);
-    return `<button class="qcard" data-quickstart="${i}"><b>${esc(title)}</b><span>${esc(who)}</span></button>`;
+    return `<button class="qpill" data-quickstart="${i}"><b>${esc(title)}</b> <span>${esc(who)}</span></button>`;
   }).join('')}</div></div>`;
-}
-function warmupLine() {
-  if (!players.length) return '';
-  const { days, doneToday } = practiceStreak(store);
-  const tag = days ? `${days}-day streak${doneToday ? ' ✓' : ''}` : 'Clock → Bob\'s 27 → 121';
-  return `<button class="tourline link" data-act="warmup"><b>Daily warm-up</b> <span>${tag}</span></button>`;
 }
 function warmupHtml() {
   if (!players.length) return '';
   const { days, doneToday } = practiceStreak(store);
   const badge = days ? `${days}-day streak${doneToday ? ' ✓' : ''}` : 'Start your streak';
   const chain = WARMUP_STEPS.map(s => s.short).join(' → ');
-  return `<button class="warmup warmup-phone" data-act="warmup">
+  return `<button class="warmup" data-act="warmup">
     <span><b>Daily warm-up</b><small>${chain}</small></span>
     <span class="streak ${days ? 'lit' : ''}">${badge}</span>
   </button>`;

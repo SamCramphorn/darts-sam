@@ -240,19 +240,28 @@ select.plain { min-height: 48px; padding: 10px 36px 10px 14px; }  /* no label in
   .page .srow.cur { box-shadow: inset 0 0 0 2px var(--accent); }
 }
 
-/* home: pick the game on the left, set it up on the right, the totals in the corner under the games */
+/* home: quick start & mode tabs across the top, pick on the left, setup on the right */
 .home-body {
-  flex: 1; min-height: 0; display: grid; gap: 0 28px;
-  /* the totals row: never less than its line, or it lies over the end of a menu taller than the screen */
-  grid-template: "pick setup" auto "totals setup" minmax(auto, 1fr) / minmax(0, 1fr) minmax(0, 1fr);
+  flex: 1; min-height: 0; display: grid; gap: 10px 28px;
+  grid-template:
+    "inprogress inprogress" auto
+    "quickstarts quickstarts" auto
+    "tabs tabs" auto
+    "pick setup" minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr);
 }
+.home-body.modes-active {
+  grid-template:
+    "inprogress" auto
+    "quickstarts" auto
+    "tabs" auto
+    "pick" minmax(0, 1fr) / minmax(0, 1fr);
+}
+.inprogress-bar { grid-area: inprogress; }
 .pick { grid-area: pick; }
 .setup { grid-area: setup; display: flex; flex-direction: column; }
 .setup p { margin: 8px 0; }
 .setup .spacer { min-height: 14px; }
-/* the app's totals, kept as quiet as a version number */
-.totals { grid-area: totals; align-self: end; margin: 0; padding-top: 10px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; opacity: .8; }
-/* the Play screen's two groups of games */
+/* the Play screen's groups of games */
 .page .group { margin: 14px 0 6px; font: 600 14px/1.4 var(--font); color: var(--muted); }  /* .page: outranks the themes' headings */
 .page .group:first-child { margin-top: 0; }
 .games { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
@@ -266,41 +275,39 @@ select.plain { min-height: 48px; padding: 10px 36px 10px 14px; }  /* no label in
 .game-card span { color: var(--muted); font-size: 14px; }
 .game-card.on b { color: var(--accent); }
 .blurb { margin: 10px 0 0; }
-/* home: Tournament (it is not one of the games), and the ways back to what is going. A line (.tourline: also a
-   past tournament's, on its own screen) is its name, and what there is to say of it after. */
+/* home: Quick start pills & Mode tabs */
+.quickstarts { grid-area: quickstarts; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+.qs-label { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.qlist { display: flex; flex-wrap: wrap; gap: 6px; }
+.qpill {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 999px;
+  padding: 6px 13px; min-height: 36px; font-size: 14px;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.qpill span { color: var(--muted); font-size: 13px; }
+.home-tabs {
+  grid-area: tabs; display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 6px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--round); padding: 4px;
+}
+.home-tabs button {
+  background: transparent; border: 1px solid transparent; color: var(--muted);
+  min-height: 40px; padding: 6px 12px; font-size: 15px; font-weight: 600;
+}
+.home-tabs button.on { background: var(--panel2); border-color: var(--line); color: var(--accent); }
+/* home: Tournament, Daily warm-up & Career in the Modes tab, plus past tournaments on their own screen */
 .tourline { width: 100%; margin-top: 10px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; text-align: left; padding: 10px 14px; }
 .tourline span { color: var(--muted); font-size: 14px; }
-.tour-phone { display: none; }  /* a phone's menu has it under its steps instead (as How to play) */
-.quickstarts { display: none; margin-top: 14px; }
-.page .quickstarts h3 { margin: 0 0 8px; font: 600 14px/1.3 var(--font); color: var(--muted); }
-.qlist { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
-.qcard { text-align: left; padding: 10px 12px; min-height: 54px; }
-.qcard b { display: block; font-size: 16px; line-height: 1.2; }
-.qcard span { display: block; font-size: 13px; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-/* On a computer the menu is laid out to fit one screen, and a line of its own for Tournament would make all of it
-   smaller (fit, in app.js). So it is written at the end of the "Matches" line, in the room beside that heading:
-   after the heading, set to the right and pulled up by the heading's own line (14px/1.4, .page .group) and the 6px
-   under it, it takes no room of its own, and the games under it are where they were. It is kept to that one line:
-   where what it is cannot be said in the room there is, only its name is written (the rest wraps under, out of sight). */
-.page .pick .tourline {
-  float: right; width: auto; max-width: calc(100% - 7em); height: 1.4em; margin: calc(-1.4em - 6px) 0 5px; overflow: hidden;
-  justify-content: flex-end; gap: 20px 8px; font: 600 14px/1.4 var(--font); text-decoration: none; white-space: nowrap;
+.modes-panel { max-width: 640px; }
+.modes-list { display: grid; gap: 10px; }
+.modes-list .tourline { margin-top: 0; padding: 14px 16px; }
+.details-toggle {
+  background: none; border: none; padding: 6px 0; min-height: 36px;
+  color: var(--muted); font-size: 14px; text-align: left;
 }
-.page .pick .group-links {
-  float: right; display: flex; align-items: baseline; gap: 16px;
-  height: 1.4em; margin: calc(-1.4em - 6px) 0 5px;
-}
-.page .pick .group-links .tourline {
-  float: none; width: auto; max-width: none; height: auto; margin: 0; padding: 0; overflow: visible;
-}
-.page .pick .group-links .tourline span { display: none; }
-.pick .tourline b { font-weight: inherit; text-decoration: underline; text-underline-offset: 3px; }
-.pick .tourline span { font-weight: 400; text-transform: none; letter-spacing: 0; }
-/* (a finger's room) */
-@media (pointer: coarse) {
-  .page .pick .tourline { height: calc(1.4em + 20px); padding: 10px 0; margin: calc(-1.4em - 16px) 0 -5px; }
-  .page .pick .group-links { height: calc(1.4em + 20px); padding: 10px 0; margin: calc(-1.4em - 16px) 0 -5px; }
-  .page .pick .group-links .tourline { height: auto; padding: 0; margin: 0; }
+.details-toggle:hover { color: var(--text); }
+.details-panel {
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--round);
+  padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; margin-top: 4px;
 }
 /* Career Mode */
 .career-wrap { overflow-y: auto; padding-bottom: 18px; }
@@ -579,10 +586,10 @@ button.resume {
 .h2h-meta b { color: var(--text); }
 /* Daily warm-up card on Play screen + routine badge + desktop shortcut hint */
 .warmup {
-  width: 100%; margin-top: 12px; padding: 10px 14px;
+  width: 100%; margin-top: 12px; padding: 14px 16px;
   display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left;
 }
-.warmup-phone { display: none; }
+.modes-list .warmup { margin-top: 0; }
 .warmup b { display: block; font-size: 16px; line-height: 1.2; }
 .warmup small { display: block; font-size: 13px; color: var(--muted); margin-top: 2px; }
 .warmup .streak {
@@ -684,7 +691,9 @@ svg.heat .b-num { fill: #d9dce3; }
 .heatkey i { width: min(220px, 40%); height: 10px; border-radius: 5px; border: 1px solid var(--line);
   background: linear-gradient(90deg, rgb(0 0 4), rgb(87 16 110), rgb(188 55 84), rgb(249 142 9), rgb(252 255 164)); }
 @media (orientation: portrait), (max-width: 800px) {
-  .home-body { grid-template: "pick" auto "setup" auto "totals" minmax(auto, 1fr) / minmax(0, 1fr); }
+  .home-body, .home-body.modes-active {
+    grid-template: "inprogress" auto "quickstarts" auto "tabs" auto "pick" auto "setup" auto / minmax(0, 1fr);
+  }
 }
 /* phones: tighter spacing */
 @media (max-width: 600px), (max-height: 600px) {
@@ -720,10 +729,6 @@ svg.heat .b-num { fill: #d9dce3; }
   .step.open .step-body { display: block; }
   .page .step-body > h2, .pick .blurb, .pick .how { display: none; }  /* .page: outranks the themes' headings */
   .how-phone { display: block; margin: 6px 0 0; scroll-margin-top: 6px; }
-  .pick .tourline, .pick .group-links { display: none; }
-  .tourline.tour-phone { display: flex; }
-  .warmup-phone { display: flex; }
-  .quickstarts { display: block; }
   .how-phone button.link { padding: 12px 0; }
   .how-phone .how-head { align-items: center; }
   .pick .games { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; gap: 8px; }
