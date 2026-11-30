@@ -5,6 +5,7 @@
 import { label, rng, value } from '../board.js';
 import { checkout } from './x01.js';
 import { fullViewShot, tvCameraFor } from '../tv-camera.js';
+import { t } from '../i18n.js';
 
 const esc = t => String(t).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 
@@ -57,12 +58,12 @@ export default {
   blurb: 'A list of random finishes, the same for everyone. Check each one out on a double within the darts allowed, then on to the next. Most checkouts wins.',
   seeded: true,
   options: [
-    { key: 'range', label: 'Scores', choices: Object.keys(RANGES).map(r => [r, SPAN(r)]), default: 'low', brief: v => `Scores ${SPAN(v)}`,
-      help: v => `Every finish is a score from ${RANGES[v][0]} to ${RANGES[v][1]} that three darts can check out.` },
-    { key: 'darts', label: 'Darts per finish', choices: [[3, '3'], [6, '6'], [9, '9']], default: 6, brief: v => `${v} darts`,
-      help: v => v === 3 ? 'One visit of three darts at each finish.' : `Up to ${v} darts at each finish, which is ${v / 3} visits.` },
-    { key: 'count', label: 'Finishes', choices: [[10, '10'], [20, '20']], default: 10, brief: v => `${v} finishes`,
-      help: v => `${v} finishes each, the same list for everyone.` },
+    { key: 'range', label: 'Scores', choices: Object.keys(RANGES).map(r => [r, SPAN(r)]), default: 'low', brief: v => t('Scores {span}', { span: SPAN(v) }),
+      help: v => t('Every finish is a score from {lo} to {hi} that three darts can check out.', { lo: RANGES[v][0], hi: RANGES[v][1] }) },
+    { key: 'darts', label: 'Darts per finish', choices: [[3, '3'], [6, '6'], [9, '9']], default: 6, brief: v => t('{n} darts', { n: v }),
+      help: v => v === 3 ? t('One visit of three darts at each finish.') : t('Up to {n} darts at each finish, which is {visits} visits.', { n: v, visits: v / 3 }) },
+    { key: 'count', label: 'Finishes', choices: [[10, '10'], [20, '20']], default: 10, brief: v => t('{n} finishes', { n: v }),
+      help: v => t('{n} finishes each, the same list for everyone.', { n: v }) },
   ],
 
   init(n, opts) {
@@ -117,7 +118,7 @@ export default {
 
   summary(s, i) {
     const done = s.winner == null && this.out(s, i);
-    return { big: done ? s.made[i] : s.left[i], small: `${s.made[i]} of ${s.tried[i]} out`, out: done };
+    return { big: done ? s.made[i] : s.left[i], small: t('{made} of {tried} out', { made: s.made[i], tried: s.tried[i] }), out: done };
   },
 
   panel(s) {
@@ -130,7 +131,7 @@ export default {
     const cols = s.players.map((_, i) => col(i));
     const head = s.players.length > 1
       ? `<tr><th></th>${s.players.map((p, i) => `<th class="${i === s.current && s.winner == null ? 'cur' : ''}">${esc(p)}</th>`).join('')}</tr>` : '';
-    return `<table class="cricket">${head}${['Finish', 'Darts used', 'Checked out', 'Darts per checkout'].map((k, r) =>
+    return `<table class="cricket">${head}${[t('Finish'), t('Darts used'), t('Checked out'), t('Darts per checkout')].map((k, r) =>
       `<tr><td>${k}</td>${cols.map(c => `<td>${c[r]}</td>`).join('')}</tr>`).join('')}</table>`;
   },
 
@@ -140,9 +141,10 @@ export default {
   // Shown and spoken when the last target is done, instead of "X wins".
   result(s) {
     const w = s.winner ?? 0;
-    const line = `Checked out ${s.made[w]} of ${s.tried[w]}` + (s.made[w] ? ` in ${s.dartsMade[w]} darts` : '');
+    const base = t('Checked out {made} of {tried}', { made: s.made[w], tried: s.tried[w] });
+    const line = base + (s.made[w] ? t(' in {n} darts', { n: s.dartsMade[w] }) : '');
     if (s.players.length < 2) return line;
-    return s.made[w] ? `${s.players[w]} wins. ${line}` : 'Nobody checked out';
+    return s.made[w] ? `${t('{name} wins.', { name: s.players[w] })} ${line}` : t('Nobody checked out');
   },
 
   hint(s, { checkouts = true } = {}) {
@@ -150,10 +152,10 @@ export default {
     const p = s.current, last = s.last[p];
     // Until the first dart at a new target, say how the last one went.
     const fresh = last && s.used[p] === 0 && (s.turnOver || !s.turn.length);
-    const news = fresh ? (last.ok ? `Checked out ${last.target} in ${last.darts}` : `Missed ${last.target}`) + `, now ${s.target[p]}` : '';
+    const news = fresh ? (last.ok ? t('Checked out {target} in {darts}', { target: last.target, darts: last.darts }) : t('Missed {target}', { target: last.target })) + t(', now {target}', { target: s.target[p] }) : '';
     if (s.turnOver || !checkouts) return news;
     const route = checkout(s.left[p], Math.min(3 - s.turn.length, s.opts.darts - s.used[p]), true);
-    return [news, route ? 'Checkout: ' + route.map(label).join('  ') : ''].filter(Boolean).join(' · ');
+    return [news, route ? t('Checkout: {route}', { route: route.map(label).join('  ') }) : ''].filter(Boolean).join(' · ');
   },
 
   tvCamera(s) {

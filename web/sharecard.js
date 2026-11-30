@@ -9,6 +9,7 @@
 import { compute, gameById } from './engine.js';
 import { matchSheet } from './sync.js';
 import { matchSummary } from './stats.js';
+import { localeFor, t } from './i18n.js';
 
 function cssVar(name, fallback) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
@@ -49,7 +50,7 @@ export async function shareMatchCard(match) {
   ctx.font = '700 30px system-ui, -apple-system, sans-serif';
   ctx.fillText('Darts S.A.M', 56, 78);
 
-  const sub = `${game.name}${match.gameId === 'x01' ? ` ${match.opts?.start ?? 501}` : ''} · ${new Date().toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}`;
+  const sub = `${t(game.name)}${match.gameId === 'x01' ? ` ${match.opts?.start ?? 501}` : ''} · ${new Date().toLocaleDateString(localeFor(), { day: 'numeric', month: 'short', year: 'numeric' })}`;
   ctx.fillStyle = muted;
   ctx.font = '500 22px system-ui, -apple-system, sans-serif';
   ctx.textAlign = 'right';
@@ -57,7 +58,7 @@ export async function shareMatchCard(match) {
   ctx.textAlign = 'left';
 
   // Winner / result headline
-  const headline = game.result?.(s) ?? (s.winner != null ? `${s.players[s.winner]} wins!` : game.name);
+  const headline = game.result?.(s) ?? (s.winner != null ? t('{name} wins!', { name: s.players[s.winner] }) : t(game.name));
   ctx.fillStyle = gold;
   ctx.font = '800 54px system-ui, -apple-system, sans-serif';
   ctx.fillText(headline, 56, 154, W - 112);
@@ -105,7 +106,7 @@ export async function shareMatchCard(match) {
     }
     ctx.fillStyle = muted;
     ctx.font = '500 23px system-ui, -apple-system, sans-serif';
-    ctx.fillText(r.label, 84, ry);
+    ctx.fillText(t(r.label), 84, ry);
 
     ctx.textAlign = 'right';
     players.forEach((_, i) => {
@@ -119,7 +120,7 @@ export async function shareMatchCard(match) {
   // Footer
   ctx.fillStyle = muted;
   ctx.font = '500 20px system-ui, -apple-system, sans-serif';
-  ctx.fillText('Scored free with Darts S.A.M', 56, H - 36);
+  ctx.fillText(t('Scored free with Darts S.A.M'), 56, H - 36);
   ctx.fillStyle = accent;
   ctx.textAlign = 'right';
   ctx.fillText('dartssam.co.uk', W - 56, H - 36);

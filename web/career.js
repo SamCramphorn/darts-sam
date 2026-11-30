@@ -7,6 +7,7 @@
 // rankings, and a trophy cabinet. Pure functions: zero DOM, easy to test.
 
 import { botLevel, levelFor } from './bot.js';
+import { t } from './i18n.js';
 
 export const TIERS = [
   {
@@ -160,7 +161,7 @@ function makeCup(tier, random = Math.random) {
 
 export function cupRoundName(cup, r) {
   const left = cup.rounds - 1 - r;
-  return ['Final', 'Semi-final', 'Quarter-final'][left] ?? `Round ${r + 1}`;
+  return [t('Final'), t('Semi-final'), t('Quarter-final')][left] ?? t('Round {n}', { n: r + 1 });
 }
 
 function nextSlotIndex(cup, idx) {
@@ -239,7 +240,7 @@ export function nextCareerMatch(career) {
     const pro = proById(career.fixtures[idx].proId);
     return {
       kind: 'league',
-      label: `${tier.name} · Match ${idx + 1} of ${career.fixtures.length}`,
+      label: t('{tier} · Match {a} of {b}', { tier: t(tier.name), a: idx + 1, b: career.fixtures.length }),
       pro,
       opts: { ...tier.matchOpts },
       fixtureIdx: idx,
@@ -253,7 +254,7 @@ export function nextCareerMatch(career) {
     const isFinal = slot.round === career.cup.rounds - 1;
     return {
       kind: 'cup',
-      label: `${career.cup.name} · ${cupRoundName(career.cup, slot.round)}`,
+      label: `${t(career.cup.name)} · ${cupRoundName(career.cup, slot.round)}`,
       pro,
       opts: { ...(isFinal ? tier.finalOpts : tier.matchOpts) },
       slotIdx: idx,

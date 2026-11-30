@@ -21,6 +21,10 @@
   try { theme = JSON.parse(localStorage.getItem('settings')).theme || theme; } catch { /* nothing saved: the usual look */ }
   if (!FONTS[theme]) theme = 'chalk';
   document.documentElement.className = 't-' + theme;
+  try {
+    const saved = JSON.parse(localStorage.getItem('settings') || '{}').lang || localStorage.getItem('lang');
+    if (['en', 'de', 'it', 'nl', 'ja'].includes(saved)) document.documentElement.lang = saved;
+  } catch { /* ignore */ }
   for (const name of FONTS[theme]) {
     document.head.append(Object.assign(document.createElement('link'),
       { rel: 'preload', as: 'font', type: 'font/woff2', crossOrigin: 'anonymous', href: `fonts/${name}.woff2` }));

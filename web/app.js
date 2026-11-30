@@ -11,6 +11,7 @@ import { createAccount } from './account.js';
 import { createTracker } from './track.js';
 import { createVoice } from './voice.js';
 import { createSpeech } from './speech.js';
+import { getLang, initLang, localeFor, setLang, speechLangFor, t, tp } from './i18n.js';
 import { createSfx } from './sfx.js';
 import { shareMatchCard } from './sharecard.js';
 import { WARMUP_STEPS } from './routine.js';
@@ -129,6 +130,7 @@ export let setup = store.get('setup', { gameId: 'x01', players: [], opts: {} });
 // Sound starts off; once on, the visit's total is called, and each dart only if asked for.
 export let settings = store.get('settings', { voice: false });
 delete settings.board;  // (the one board there was, before boards had a list of their own: the server has made it the first)
+initLang(settings.lang);
 export let totals = store.get('totals', null);  // {darts, reports}: everything on the server, as it last said
 export const setTotals = v => { totals = v; };  // for screens/home.js
 export let screen = match ? 'game' : 'home';
@@ -263,14 +265,27 @@ const REGIONS = [
   'TZ', 'UA', 'UG', 'UM', 'US', 'UY', 'UZ', 'VA', 'VC', 'VE', 'VG', 'VI', 'VN', 'VU', 'WF', 'WS', 'YE', 'YT', 'ZA',
   'ZM', 'ZW', 'XK'
 ];
-const regionName = (() => {
-  try { const names = new Intl.DisplayNames(['en'], { type: 'region' }); return c => names.of(c) ?? c; } catch { return c => c; }
-})();
 const flagEmoji = c => String.fromCodePoint(...[...c].map(ch => 0x1F1E6 + ch.charCodeAt(0) - 65));
-export const COUNTRIES = [
-  ['GB-ENG', '🏴󠁧󠁢󠁥󠁮󠁧󠁿', 'England'], ['GB-SCT', '🏴󠁧󠁢󠁳󠁣󠁴󠁿', 'Scotland'], ['GB-WLS', '🏴󠁧󠁢󠁷󠁬󠁳󠁿', 'Wales'], ['GB-NIR', '🇬🇧', 'Northern Ireland'],
-  ...REGIONS.map(c => [c, flagEmoji(c), regionName(c)]),
-].sort((a, b) => a[2].localeCompare(b[2], 'en'));
+const UK_HOME = [['GB-ENG', '🏴󠁧󠁢󠁥󠁮󠁧󠁿', 'England'], ['GB-SCT', '🏴󠁧󠁢󠁳󠁣󠁴󠁿', 'Scotland'], ['GB-WLS', '🏴󠁧󠁢󠁷󠁬󠁳󠁿', 'Wales'], ['GB-NIR', '🇬🇧', 'Northern Ireland']];
+const countryCache = new Map();
+export function countriesFor(lang = getLang()) {
+  if (countryCache.has(lang)) return countryCache.get(lang);
+  const loc = localeFor(lang);
+  let regionName;
+  try {
+    const names = new Intl.DisplayNames([loc], { type: 'region' });
+    regionName = c => names.of(c) ?? c;
+  } catch {
+    regionName = c => c;
+  }
+  const list = [
+    ...UK_HOME.map(([c, f, name]) => [c, f, t(name)]),
+    ...REGIONS.map(c => [c, flagEmoji(c), regionName(c)]),
+  ].sort((a, b) => a[2].localeCompare(b[2], loc));
+  countryCache.set(lang, list);
+  return list;
+}
+export const COUNTRIES = countriesFor('en');
 export const flagCode = id => (id != null && settings.flags?.[id]) || '';
 export const flagOf = id => COUNTRIES.find(([c]) => c === flagCode(id))?.[1] ?? '';
 export const flagHtml = id => { const f = flagOf(id); return f ? `<span class="flag" aria-hidden="true">${f}</span>` : ''; };
@@ -304,6 +319,9 @@ function synced({ remapped, pulled, sent, tournaments }) {
   setup = store.get('setup', setup);
   settings = store.get('settings', settings);
   delete settings.board;
+  initLang(settings.lang);
+  voice?.setLang?.(getLang());
+  speech?.setLang?.(speechLangFor(getLang()));
   match = store.get('match', null);
   for (const [old, id] of remapped) {
     if (statsView.player === old) statsView.player = id;
@@ -439,20 +457,20 @@ export function refreshStatus() {
   document.querySelectorAll('.conn').forEach(n => {
     const cams = connected && cameraCount > 0, auto = cams || phone.scoring(), owed = data.waiting();
     const active = auto && autoScoreOn(), paused = auto && !autoScoreOn();
-    const full = (camScreen.startCal === 'busy' ? 'Finding the board again…'
-      : paused ? `Auto-scoring paused · ${cams ? `${cameraCount} cam${cameraCount > 1 ? 's' : ''}` : 'Phone camera'}`
-      : cams ? `Auto-scoring · ${cameraCount} cam${cameraCount > 1 ? 's' : ''}`
+    const full = (camScreen.startCal === 'busy' ? t('Finding the board again…')
+      : paused ? t('Auto-scoring paused · {source}', { source: cams ? tp(cameraCount, '{n} cam', '{n} cams') : t('Phone camera') })
+      : cams ? t('Auto-scoring · {source}', { source: tp(cameraCount, '{n} cam', '{n} cams') })
       : phone.on() ? phone.statusText()
-      : !connected ? 'Offline · manual scoring'
-      : account.hosted ? (helperLinked ? 'Cameras linked · not calibrated' : 'Signed in · scoring by hand')
-      : 'No camera lined up · scoring by hand')
-      + (!owed ? '' : connected ? ' · syncing' : ` · ${owed} to sync`)
-      + (unsaved.size ? ' · this device\'s storage is full' : '');
+      : !connected ? t('Offline · manual scoring')
+      : account.hosted ? (helperLinked ? t('Cameras linked · not calibrated') : t('Signed in · scoring by hand'))
+      : t('No camera lined up · scoring by hand'))
+      + (!owed ? '' : connected ? t(' · syncing') : t(' · {n} to sync', { n: owed }))
+      + (unsaved.size ? t(" · this device's storage is full") : '');
     // The game's top bar is short of room: it gets fewer words (the full ones are the tooltip).
     const brief = n.classList.contains('brief') && !auto;
     n.title = full;
     if (n.tagName === 'BUTTON') n.setAttribute('aria-pressed', String(active));
-    n.innerHTML = `<span class="dot ${active ? 'ok' : paused ? 'warn' : ''}"></span>${brief ? (phone.on() ? 'Phone cam' : !connected ? 'Offline' : 'Manual') : paused ? 'Paused' : full}`;
+    n.innerHTML = `<span class="dot ${active ? 'ok' : paused ? 'warn' : ''}"></span>${brief ? (phone.on() ? t('Phone cam') : !connected ? t('Offline') : t('Manual')) : paused ? t('Paused') : full}`;
   });
   fit();  // the new wording can wrap onto another line
 }
@@ -672,8 +690,39 @@ const PLACES = [  // [where, its name, its name where room is short, its picture
   ['cameras', 'Cameras', 'Cameras', icon('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>')],
   ['settings', 'Settings', 'Settings', icon('<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>')],
 ];
+export function applyLang(nextId, { persist = true, render = true } = {}) {
+  const next = setLang(nextId);
+  voice?.setLang?.(next);
+  speech?.setLang?.(speechLangFor(next));
+  // Clear a chosen voice if it doesn't speak the newly selected language so the
+  // ranker automatically picks the best voice for that language.
+  const chosenName = store.get('voiceName', '');
+  if (chosenName) {
+    const v = voice?.list?.().find(x => x.name === chosenName);
+    if (v && !v.lang.toLowerCase().startsWith(next)) {
+      store.set('voiceName', '');
+      voice?.choose?.('');
+    }
+  }
+  if (persist && settings.lang !== next) {
+    settings.lang = next;
+    saveSettings();
+  }
+  if (!render) return;
+  if (screen === 'settings') return renderSettings();
+  if (screen === 'welcome') return renderWelcome();
+  if (screen === 'landing') return renderLanding();
+  if (screen === 'home') return renderHome();
+  if (screen === 'players') return renderPlayers();
+  if (screen === 'cameras') return renderCameras();
+  if (screen === 'game') return renderGame();
+  if (screen === 'tournament') return renderTournament();
+  if (screen === 'career') return renderCareer();
+  if (screen === 'overlay') return renderOverlay();
+}
+
 const nav = (on, where) => `<nav class="nav ${where}" aria-label="Darts S.A.M">${PLACES.map(([id, name, short, pic]) =>
-  `<button class="${id === on ? 'on' : ''}" data-nav="${id}"${id === on ? ' aria-current="page"' : ''}>${pic}<span class="long">${name}</span><span class="short">${short}</span></button>`).join('')}</nav>`;
+  `<button class="${id === on ? 'on' : ''}" data-nav="${id}"${id === on ? ' aria-current="page"' : ''}>${pic}<span class="long">${t(name)}</span><span class="short">${t(short)}</span></button>`).join('')}</nav>`;
 // The top and the bottom of a screen: `on` is the place it belongs to.
 export const pageHead = on => `<div class="row head"><h1>Darts S.A.M</h1><span class="spacer"></span><span class="conn muted"></span>${nav(on, 'top')}</div>`;
 export const pageFoot = on => nav(on, 'foot');
@@ -774,6 +823,7 @@ $app.addEventListener('click', e => {
   if (d.key) return padKey(d.key);
   if (d.quick !== undefined) return padQuick(+d.quick);
   if (d.fin) return padCommit(numPad.ask.total, +d.fin);
+  if (d.lang) { applyLang(d.lang); say(t('One hundred and eighty')); return mark(); }
   if (d.theme) { settings.theme = d.theme; saveSettings(); applyTheme(); renderSettings(); return mark(); }
   if (d.wtheme) { settings.theme = d.wtheme; saveSettings(); applyTheme(); return renderWelcome(); }
   if (d.sfx) {
@@ -800,7 +850,7 @@ $app.addEventListener('click', e => {
   if (d.voice) {
     settings.voice = d.voice === 'on';
     saveSettings();
-    say('One hundred and eighty');  // so the voice can be heard, and checked, from here
+    say(t('One hundred and eighty'));  // so the voice can be heard, and checked, from here
     return renderSettings();
   }
   if (d.tvpip) {
@@ -811,7 +861,7 @@ $app.addEventListener('click', e => {
   if (d.eachdart) {
     settings.eachDart = d.eachdart === 'on';
     saveSettings();
-    say(settings.eachDart ? 'Treble 20. Treble 20. Treble 20. One hundred and eighty' : 'One hundred and eighty');
+    say(settings.eachDart ? t('Treble 20. Treble 20. Treble 20. One hundred and eighty') : t('One hundred and eighty'));
     return renderSettings();
   }
   if (d.camctrlReset !== undefined) return resetCameraControls(+d.camctrlReset);
@@ -922,9 +972,9 @@ $app.addEventListener('click', e => {
       return renderGame();
     case 'copy-overlay': {
       const url = `${location.origin}${location.pathname}#/overlay`, btn = e.target.closest('[data-act]');
-      const said = text => { btn.textContent = text; setTimeout(() => { if (btn.isConnected) btn.textContent = 'Copy URL'; }, 2000); };
-      if (!navigator.clipboard?.writeText) return said('Could not copy');
-      return navigator.clipboard.writeText(url).then(() => said('Copied'), () => said('Could not copy'));
+      const said = text => { btn.textContent = text; setTimeout(() => { if (btn.isConnected) btn.textContent = t('Copy URL'); }, 2000); };
+      if (!navigator.clipboard?.writeText) return said(t('Could not copy'));
+      return navigator.clipboard.writeText(url).then(() => said(t('Copied')), () => said(t('Could not copy')));
     }
     case 'cam-quick':
       if ((connected && cameraCount > 0) || phone.scoring()) {
@@ -1005,10 +1055,14 @@ $app.addEventListener('change', e => {
     }
     return;
   }
+  if (e.target.dataset?.chooseLang !== undefined) {
+    applyLang(e.target.value, { persist: screen !== 'landing' });
+    return;
+  }
   if (e.target.dataset?.voicename !== undefined) {
     store.set('voiceName', e.target.value);
     voice.choose(e.target.value);
-    say('One hundred and eighty');  // so it can be heard
+    say(t('One hundred and eighty'));  // so it can be heard
     return;
   }
   if (e.target.dataset?.visithold !== undefined) {

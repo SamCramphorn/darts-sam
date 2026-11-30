@@ -11,6 +11,7 @@
 // offer it there.
 
 import { $app, THEMES, account, call, esc, screen, setScreen, store } from '../app.js';
+import { t } from '../i18n.js';
 
 const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('dartssam-live') : null;
 channel?.unref?.();  // Node's BroadcastChannel keeps test processes open otherwise
@@ -90,7 +91,7 @@ export function drawOverlay() {
   const cls = `obs-stage ${overlayOpts.pos}${overlayOpts.compact ? ' compact' : ''}`;
   if (!s?.active) {
     $app.innerHTML = overlayOpts.idle
-      ? `<div class="${cls}"><div class="obs-wait"><span class="dot"></span>Darts S.A.M · Waiting for match…</div></div>`
+      ? `<div class="${cls}"><div class="obs-wait"><span class="dot"></span>${t('Darts S.A.M · Waiting for match…')}</div></div>`
       : `<div class="${cls}"></div>`;
     return;
   }
@@ -107,7 +108,7 @@ export function drawOverlay() {
     const win = s.winner === i;
     const flag = p.flag ? `<span class="flag" aria-hidden="true">${esc(p.flag)}</span>` : '';
     const legs = p.legs != null ? `<span class="obs-legs">${p.sets != null ? `${p.sets}·` : ''}${p.legs}</span>` : '';
-    const meta = [p.avg ? `${p.avg} avg` : '', p.small ?? ''].filter(Boolean).join(' · ');
+    const meta = [p.avg ? t('{avg} avg', { avg: p.avg }) : '', p.small ?? ''].filter(Boolean).join(' · ');
     return `<div class="obs-player ${win ? 'win' : cur ? 'cur' : ''}">
       <span class="obs-turn" aria-hidden="true">${cur ? '▸' : ''}</span>
       <span class="obs-name">${flag}<b>${esc(p.name)}</b>${meta && !overlayOpts.compact ? `<small>${esc(meta)}</small>` : ''}</span>
@@ -119,7 +120,7 @@ export function drawOverlay() {
     : s.flash ? `<span class="obs-pill ${s.flash.bust ? 'bust' : ''}">${esc(s.flash.text)}</span>`
     : s.checkout ? `<span class="obs-pill co">${esc(s.checkout)}</span>` : '';
   $app.innerHTML = `<div class="${cls}">
-    <div class="obs-card" role="region" aria-label="Live scoreboard">
+    <div class="obs-card" role="region" aria-label="${esc(t('Live scoreboard'))}">
       <div class="obs-head">
         <span class="obs-title">${esc(s.title || s.game || 'Darts S.A.M')}</span>
         ${pill}

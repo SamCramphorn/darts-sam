@@ -28,7 +28,7 @@ globalThis.document = {
 const loader = `
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-const REAL = new Set(['../engine.js', '../tv-camera.js', '../voice.js', '../speech.js', '../sync.js', '../bot.js', '../banter.js', '../routine.js']);
+const REAL = new Set(['../engine.js', '../tv-camera.js', '../voice.js', '../speech.js', '../sync.js', '../bot.js', '../banter.js', '../routine.js', '../i18n.js']);
 export async function resolve(spec, ctx, next) {
   const parent = ctx.parentURL ?? '';
   if (/\\/web\\/screens\\/game\\.js$/.test(parent) && !REAL.has(spec)) {
@@ -52,7 +52,7 @@ export async function load(url, ctx, next) {
     const realBoard = new URL('../board.js', u.searchParams.get('from')).href;
     return {
       format: 'module',
-      source: 'export { label, spoken, value } from ' + JSON.stringify(realBoard) + '; export const buildBoard = () => ({ showDarts() {}, showTarget() {}, viewBox: () => [0, 0, 100, 100] });',
+      source: 'export { dartLabel, label, spoken, value } from ' + JSON.stringify(realBoard) + '; export const buildBoard = () => ({ showDarts() {}, showTarget() {}, viewBox: () => [0, 0, 100, 100] });',
       shortCircuit: true,
     };
   }

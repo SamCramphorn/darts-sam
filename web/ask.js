@@ -8,6 +8,7 @@
 // and are never asked about.
 
 import { label, spoken } from './board.js';
+import { t } from './i18n.js';
 
 export const ASK_BELOW = 0.8;   // the likeliest bed under this: ask
 const OFFER_FROM = 0.05;        // beds less likely than this aren't offered
@@ -25,7 +26,10 @@ export function choices(ev) {
 export const best = ev => (ev?.type === 'dart' && ev.odds?.length ? { ...ev, seg: ev.odds[0].seg, mult: ev.odds[0].mult } : ev);
 
 // "Treble 20 or 20?", for the caller.
-export const question = ev => `${choices(ev).slice(0, 2).map(c => spoken(c)).join(' or ')}?`;
+export function question(ev) {
+  const [a, b] = choices(ev).slice(0, 2).map(c => spoken(c));
+  return b != null ? t('{a} or {b}?', { a, b }) : `${a ?? ''}?`;
+}
 
 // What the camera says, in order. While a question is open, everything after
 // it waits, so the game's darts stay in the order they were thrown.

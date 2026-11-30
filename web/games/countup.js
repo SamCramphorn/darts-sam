@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { value } from '../board.js';
+import { t } from '../i18n.js';
 
 function finish(s) {
   const best = Math.max(...s.total);
@@ -15,8 +16,8 @@ export default {
   name: 'Count Up',
   blurb: 'Highest total after a set number of rounds. Good solo practice.',
   options: [
-    { key: 'rounds', label: 'Rounds', choices: [[5, '5'], [8, '8'], [10, '10']], default: 8, brief: v => `${v} rounds`,
-      help: v => `${v} visits each, which is ${v * 3} darts. The highest total wins.` },
+    { key: 'rounds', label: 'Rounds', choices: [[5, '5'], [8, '8'], [10, '10']], default: 8, brief: v => t('{n} rounds', { n: v }),
+      help: v => t('{n} visits each, which is {darts} darts. The highest total wins.', { n: v, darts: v * 3 }) },
   ],
 
   init(n) { return { total: Array(n).fill(0) }; },
@@ -35,6 +36,6 @@ export default {
   },
 
   summary(s, i) {
-    return { big: s.total[i], small: `round ${Math.min(s.round, s.opts.rounds)}/${s.opts.rounds}` };
+    return { big: s.total[i], small: t('round {r}/{n}', { r: Math.min(s.round, s.opts.rounds), n: s.opts.rounds }) };
   },
 };

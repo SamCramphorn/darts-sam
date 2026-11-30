@@ -16,6 +16,7 @@ import {
   $app, Machine, account, boards, connected, dartsName, data, esc, grams, loadStats, mark, nameOf, pageFoot, pageHead, machine,
   players, refreshStatus, screen, setScreen, setsOf, settings, setup, shelf, statsPath, store
 } from '../app.js';
+import { getLang, localeFor, t, tp } from '../i18n.js';
 
 // How the stats board shows where darts landed: each dart as a dot, a heat map, or both.
 const HEAT_MODES = [['dots', 'Darts'], ['both', 'Both'], ['heat', 'Heat map']];
@@ -120,7 +121,7 @@ export const opens = to => to ? ` data-drill="${esc(JSON.stringify(to))}"` : '';
 const tile = (label, value, to) =>
   `<div class="tile ${to ? 'tap' : ''}"${opens(to)}><b>${value ?? '–'}</b><span>${label}</span></div>`;
 const gameTiles = (id, d, to) => (GAME_TILES[id] ?? []).map(([name, key, unit = '']) =>
-  tile(name, d[key] == null ? null : d[key] + unit, to)).join('');
+  tile(t(name), d[key] == null ? null : d[key] + unit, to)).join('');
 // The X01 tiles: all of them under their headings, or just the ones named.
 const X01_HEADLINES = ['average', 'first9', 'checkout', 'bestCheckout', 't180', 't140', 'won', 'bestLeg'];
 const TREND_SCALES = [['legs', 'Legs'], ['days', 'Days'], ['weeks', 'Weeks'], ['months', 'Months'], ['years', 'Years']];
@@ -144,31 +145,32 @@ function x01ChartsHtml(x) {
     const refY = py(trend.overall).toFixed(1);
     const sign = trend.delta >= 0.05 ? '+' : '';
     const dCls = trend.delta >= 0.5 ? 'up' : trend.delta <= -0.5 ? 'down' : '';
-    const scope = trend.by === 'legs' ? `last ${ptsList.length} legs`
-      : ptsList.length === 1 ? ptsList[0].label : `last ${ptsList.length} ${trend.by}`;
+    const scope = trend.by === 'legs' ? t('last {n} legs', { n: ptsList.length })
+      : ptsList.length === 1 ? ptsList[0].label : t(`last {n} ${trend.by}`, { n: ptsList.length });
     trendCard = `<div class="chart-card">
-      <div class="chart-head"><span>3-dart average · ${scope}</span>
+      <div class="chart-head"><span>${t('3-dart average · {scope}', { scope })}</span>
         <b class="chart-delta ${dCls}">${ptsList.length >= 2 ? `${sign}${trend.delta.toFixed(1)}` : '–'}</b></div>
-      <div class="trend-scales" role="group" aria-label="3-dart average grouping">${TREND_SCALES.map(([id, name]) =>
-        `<button type="button" class="${trend.by === id ? 'on' : ''}" data-trend="${id}">${name}</button>`).join('')}</div>
+      <div class="trend-scales" role="group" aria-label="${esc(t('3-dart average grouping'))}">${TREND_SCALES.map(([id, name]) =>
+        `<button type="button" class="${trend.by === id ? 'on' : ''}" data-trend="${id}">${t(name)}</button>`).join('')}</div>
       <div class="trend-wrap">
-        <svg class="trend-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="3-dart average trend">
+        <svg class="trend-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(t('3-dart average trend'))}">
           <line class="trend-ref" x1="${padX}" y1="${refY}" x2="${W - padX}" y2="${refY}"/>
           <line class="trend-guide" y1="${padY}" y2="${H - padY}" style="display:none"/>
           ${pts.length >= 2 ? `<polygon class="trend-area" points="${area}"/><polyline class="trend-line" points="${line}"/>` : ''}
           ${pts.map(([cx, cy, p]) => {
-            const meta = trend.by === 'legs' ? `${p.darts} darts` : `${p.count} ${p.count === 1 ? 'leg' : 'legs'}, ${p.darts} darts`;
+            const meta = trend.by === 'legs' ? t('{n} darts', { n: p.darts }) : `${tp(p.count, '{n} leg', '{n} legs')}, ${t('{n} darts', { n: p.darts })}`;
             return `<circle class="trend-dot ${p.won ? 'won' : ''}" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="3.2" data-tip="${esc(p.title)}" data-label="${esc(p.label)}" data-val="${p.avg.toFixed(1)}" data-meta="${esc(meta)}"><title>${esc(p.title)}</title></circle>`;
           }).join('')}
         </svg>
         <div class="chart-tip" hidden></div>
       </div>
       ${trend.by !== 'legs' && ptsList.length >= 2 ? `<div class="trend-range"><span>${esc(ptsList[0].label)}</span><span>${esc(ptsList.at(-1).label)}</span></div>` : ''}
-      <div class="chart-foot"><span>Low ${trend.min.toFixed(1)}</span><span>Avg ${trend.overall.toFixed(1)}</span><span>High ${trend.max.toFixed(1)}</span></div>
+      <div class="chart-foot"><span>${t('Low {v}', { v: trend.min.toFixed(1) })}</span><span>${t('Avg {v}', { v: trend.overall.toFixed(1) })}</span><span>${t('High {v}', { v: trend.max.toFixed(1) })}</span></div>
     </div>`;
   }
+  const visitCount = x.visits.filter(v => !v.bust).length;
   const barsCard = brackets.length ? `<div class="chart-card">
-    <div class="chart-head"><span>Visit scoring breakdown</span><span class="muted small">${x.visits.filter(v => !v.bust).length} visits</span></div>
+    <div class="chart-head"><span>${t('Visit scoring breakdown')}</span><span class="muted small">${tp(visitCount, '{n} visit', '{n} visits')}</span></div>
     <div class="bars">${brackets.map(b => {
       const to = b.key && b.count ? { v: 'tile', key: b.key } : null;
       return `<div class="barrow ${to ? 'tap' : ''}"${opens(to)}>
@@ -193,50 +195,51 @@ function dayChart(x) {
   if (hi === lo) hi = lo + 10;
   const px = i => L + i * (W - L - R) / (days.length - 1), py = v => T + (hi - v) * (H - T - B) / (hi - lo);
   const line = days.map((d, i) => `${px(i).toFixed(1)},${py(d.avg).toFixed(1)}`).join(' ');
-  const short = day => new Date(day + 'T12:00:00').toLocaleDateString([], { day: 'numeric', month: 'short' });
+  const loc = localeFor();
+  const short = day => new Date(day + 'T12:00:00').toLocaleDateString(loc, { day: 'numeric', month: 'short' });
   return `<div class="chart-card">
-    <div class="chart-head"><span>3-dart average · by day</span><span class="muted small">${days.length} days</span></div>
+    <div class="chart-head"><span>${t('3-dart average · by day')}</span><span class="muted small">${t('{n} days', { n: days.length })}</span></div>
     <div class="trend-wrap">
-      <svg class="trend-svg daytrend" viewBox="0 0 ${W} ${H}" role="img" aria-label="Three-dart average by day, from ${days[0].avg.toFixed(1)} to ${days.at(-1).avg.toFixed(1)}">
+      <svg class="trend-svg daytrend" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(t('Three-dart average by day, from {a} to {b}', { a: days[0].avg.toFixed(1), b: days.at(-1).avg.toFixed(1) }))}">
         ${[lo, hi].map(v => `<text x="${L - 4}" y="${py(v) + 3}" text-anchor="end">${v}</text>`).join('')}
         <line class="trend-ref" x1="${L}" y1="${py(all).toFixed(1)}" x2="${W - R}" y2="${py(all).toFixed(1)}"/>
         <line class="trend-guide" y1="${T}" y2="${H - B}" style="display:none"/>
         <polyline class="trend-line" points="${line}"/>
         ${days.map((d, i) => {
           const lbl = short(d.day);
-          const tip = `${lbl}: ${d.avg.toFixed(1)} (${d.darts} darts)`;
-          return `<circle class="trend-dot" cx="${px(i).toFixed(1)}" cy="${py(d.avg).toFixed(1)}" r="3.2" data-tip="${esc(tip)}" data-label="${esc(lbl)}" data-val="${d.avg.toFixed(1)}" data-meta="${d.darts} darts"><title>${esc(tip)}</title></circle>`;
+          const tip = `${lbl}: ${d.avg.toFixed(1)} (${t('{n} darts', { n: d.darts })})`;
+          return `<circle class="trend-dot" cx="${px(i).toFixed(1)}" cy="${py(d.avg).toFixed(1)}" r="3.2" data-tip="${esc(tip)}" data-label="${esc(lbl)}" data-val="${d.avg.toFixed(1)}" data-meta="${esc(t('{n} darts', { n: d.darts }))}"><title>${esc(tip)}</title></circle>`;
         }).join('')}
       </svg>
       <div class="chart-tip" hidden></div>
     </div>
-    <div class="chart-foot"><span>${short(days[0].day)}</span><span>Avg ${all.toFixed(1)}</span><span>${short(days.at(-1).day)}</span></div>
+    <div class="chart-foot"><span>${short(days[0].day)}</span><span>${t('Avg {v}', { v: all.toFixed(1) })}</span><span>${short(days.at(-1).day)}</span></div>
   </div>`;
 }
 
 function h2hHtml(matches) {
   const rows = headToHead(matches);
   if (!rows.length) return '';
-  return `<h2>Head-to-head</h2><div class="h2h">${rows.slice(0, 6).map(r => {
-    const avg = r.myAvg != null ? `<span>Avg <b>${r.myAvg.toFixed(1)}</b> vs ${r.oppAvg != null ? r.oppAvg.toFixed(1) : '–'}</span>` : '';
-    const co = r.bestCheckout ? `<span>Best out <b>${r.bestCheckout}</b></span>` : '';
+  return `<h2>${t('Head-to-head')}</h2><div class="h2h">${rows.slice(0, 6).map(r => {
+    const avg = r.myAvg != null ? `<span>${t('Avg {a} vs {b}', { a: `<b>${r.myAvg.toFixed(1)}</b>`, b: r.oppAvg != null ? r.oppAvg.toFixed(1) : '–' })}</span>` : '';
+    const co = r.bestCheckout ? `<span>${t('Best out {v}', { v: `<b>${r.bestCheckout}</b>` })}</span>` : '';
     return `<div class="h2h-row">
-      <div class="h2h-top"><b>vs ${esc(r.opponent)}</b><span class="h2h-rec"><b class="w">${r.won}</b>–<b class="l">${r.lost}</b></span></div>
+      <div class="h2h-top"><b>${t('vs {name}', { name: esc(r.opponent) })}</b><span class="h2h-rec"><b class="w">${r.won}</b>–<b class="l">${r.lost}</b></span></div>
       <div class="h2h-bar"><i style="width:${r.winPct.toFixed(1)}%"></i></div>
-      <div class="h2h-meta"><span>${r.played} ${r.played === 1 ? 'match' : 'matches'} · ${r.winPct.toFixed(0)}% won</span>${avg}${co}</div>
+      <div class="h2h-meta"><span>${tp(r.played, '{n} match', '{n} matches')} · ${t('{pct}% won', { pct: r.winPct.toFixed(0) })}</span>${avg}${co}</div>
     </div>`;
   }).join('')}</div>`;
 }
 
 function x01Tiles(s, only) {
-  const draw = t => {
-    const rows = t.rows(s);
-    const note = t.note?.(s).trim();  // "(20 of 41 darts)": kept in one piece, so a narrow line breaks before it
-    return tile(t.label + (note ? ` <span class="nb">${note}</span>` : ''), t.value ? t.value(s, rows) : rows.length,
-      rows.length ? { v: 'tile', key: t.key, ...t.sort } : null);
+  const draw = tileDef => {
+    const rows = tileDef.rows(s);
+    const note = tileDef.note?.(s).trim();  // "(20 of 41 darts)": kept in one piece, so a narrow line breaks before it
+    return tile(t(tileDef.label) + (note ? ` <span class="nb">${note}</span>` : ''), tileDef.value ? tileDef.value(s, rows) : rows.length,
+      rows.length ? { v: 'tile', key: tileDef.key, ...tileDef.sort } : null);
   };
   if (only) return only.map(key => draw(x01Tile(key))).join('');
-  return X01_TILES.map(g => `<h2>X01 ${g.group}</h2><div class="tiles">${g.tiles.map(draw).join('')}</div>`).join('');
+  return X01_TILES.map(g => `<h2>${t('X01 ' + g.group)}</h2><div class="tiles">${g.tiles.map(draw).join('')}</div>`).join('');
 }
 
 // ---------- opening up the stats ----------
@@ -262,15 +265,15 @@ export function deep(st) {
 // When something happened: "19 Nov 26, 00:44". Where there is no room for it on one line (a list on a
 // phone) it breaks after the day, never in the middle of it.
 const when = ts => {
-  const d = new Date(ts), nb = t => `<span class="nb">${t}</span>`;
-  return `${nb(d.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }))}, ${
-    nb(d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}`;
+  const d = new Date(ts), nb = x => `<span class="nb">${x}</span>`, loc = localeFor();
+  return `${nb(d.toLocaleDateString(loc, { day: 'numeric', month: 'short', year: 'numeric' }))}, ${
+    nb(d.toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' }))}`;
 };
 const num = n => n == null ? '–' : n.toFixed(1);
-const dartsText = v => v.darts ? v.darts.map(label).join(' ') : '<span class="muted">typed</span>';
+const dartsText = v => v.darts ? v.darts.map(d => d.mult ? label(d) : t('Miss')).join(' ') : `<span class="muted">${t('typed')}</span>`;
 const others = m => m.players.filter((_, i) => i !== m.me).map(esc).join(', ');
-const against = m => m.players.length > 1 ? `v ${others(m)}` : 'solo';
-const scoredText = (v, n) => v.bust ? '<span class="warn">Bust</span>' : `<b>${n}</b>`;
+const against = m => m.players.length > 1 ? `v ${others(m)}` : t('solo');
+const scoredText = (v, n) => v.bust ? `<span class="warn">${t('Bust')}</span>` : `<b>${n}</b>`;
 const toMatch = v => ({ v: 'match', id: v.m.id, at: v.i });
 const myDarts = m => visitsOf(m).reduce((n, v) => n + (v.p === m.me ? v.n : 0), 0);
 // What each kind of list shows: [column, heading, cell, value to sort by (if it can be), class].
@@ -285,9 +288,9 @@ const LISTS = {
   ] },
   legs: { open: l => ({ v: 'match', id: l.m.id, leg: l.n }), cols: [
     ['when', 'When', l => when(l.when), l => l.when],
-    ['game', 'Game', l => `${l.start} ${l.dbl ? 'double' : 'straight'} out${l.of > 1 ? ` · leg ${l.n} of ${l.of}` : ''}`, null, 'wide'],
-    ['vs', 'Against', l => l.solo ? 'Solo' : others(l.m)],
-    ['result', 'Result', l => !l.finished ? '<span class="muted">Not finished</span>' : l.won ? '<b>Won</b>' : 'Lost'],
+    ['game', 'Game', l => `${l.start} ${t(l.dbl ? 'double' : 'straight')} out${l.of > 1 ? ` · ${t('leg {n} of {of}', { n: l.n, of: l.of })}` : ''}`, null, 'wide'],
+    ['vs', 'Against', l => l.solo ? t('Solo') : others(l.m)],
+    ['result', 'Result', l => !l.finished ? `<span class="muted">${t('Not finished')}</span>` : l.won ? `<b>${t('Won')}</b>` : t('Lost')],
     ['darts', 'Darts', l => l.darts, l => l.darts],
     ['avg', 'Average', l => num(l.avg), l => l.avg ?? -1],
     ['first9', 'First 9', l => num(l.first9), l => l.first9 ?? -1, 'wide'],
@@ -300,7 +303,7 @@ const LISTS = {
     ['rate', 'Rate', d => pct(d.hit, d.darts), d => d.hit / d.darts],
   ] },
   numbers: { sort: 'n', open: r => ({ v: 'number', seg: r.seg }), cols: [
-    ['seg', 'Number', r => r.seg === 25 ? 'Bull and 25' : r.seg || 'Miss', r => r.seg],
+    ['seg', 'Number', r => r.seg === 25 ? t('Bull and 25') : r.seg || t('Miss'), r => r.seg],
     ['s', 'Singles', r => r.seg ? r.by[1] : '–', r => r.by[1]],
     ['d', 'Doubles', r => r.seg ? r.by[2] : '–', r => r.by[2]],
     ['t', 'Trebles', r => r.seg && r.seg !== 25 ? r.by[3] : '–', r => r.by[3]],
@@ -311,7 +314,7 @@ const LISTS = {
     ['when', 'When', v => when(v.ts), v => v.ts],
     ['darts', 'Darts', dartsText],
     ['total', 'Scored', v => scoredText(v, v.total), v => v.total],
-    ['game', 'Game', v => `${esc(v.m.name)} ${against(v.m)}`],
+    ['game', 'Game', v => `${esc(t(v.m.name))} ${against(v.m)}`],
   ] },
   matches: { open: m => ({ v: 'match', id: m.id }), cols: [
     ['when', 'When', m => when(m.finished ?? m.started), m => m.finished ?? m.started],
@@ -330,36 +333,36 @@ function listHtml(kind, rows, top) {
   rows = [...rows].sort(order(sort));  // lines that tie stay newest (or biggest) first
   if (by !== sort || !desc) rows.sort((a, b) => order(by)(a, b) * (desc ? 1 : -1));
   return `<table class="plain"><thead><tr>${cols.map(([id, name, , sorts, cls = '']) =>
-    `<th class="${cls} ${id === by ? 'sorted' : ''}"${sorts ? ` data-sort="${id}"` : ''}>${name}${id === by ? (desc ? ' ↓' : ' ↑') : ''}</th>`).join('')}</tr></thead>
+    `<th class="${cls} ${id === by ? 'sorted' : ''}"${sorts ? ` data-sort="${id}"` : ''}>${t(name)}${id === by ? (desc ? ' ↓' : ' ↑') : ''}</th>`).join('')}</tr></thead>
     ${rows.slice(0, MOST).map(r => `<tr${opens(open(r))}>${cols.map(([, , cell, , cls = '']) =>
       `<td class="${cls}">${cell(r)}</td>`).join('')}</tr>`).join('')}</table>
-    ${rows.length > MOST ? `<p class="muted small">The first ${MOST} of ${rows.length} are shown.</p>` : ''}`;
+    ${rows.length > MOST ? `<p class="muted small">${t('The first {most} of {total} are shown.', { most: MOST, total: rows.length })}</p>` : ''}`;
 }
 // One game, visit by visit: a line per round, everyone side by side. An X01
 // match is shown leg by leg, with what each visit left. top: its level of
 // `drill`, which may name a visit (at) or a leg to point out.
 function matchHtml(m, top) {
   const legs = m.game === 'x01' ? x01Legs(m) : null, game = gameById(m.game), wide = legs ? 2 : 1;
-  const facts = [when(m.started), ...(legs ? [`${m.opts.out === 'straight' ? 'straight' : 'double'} out`] : []),
-    m.winner == null ? 'not finished' : m.players.length > 1 ? `${esc(m.players[m.winner])} won` : 'finished',
+  const facts = [when(m.started), ...(legs ? [t(m.opts.out === 'straight' ? 'straight out' : 'double out')] : []),
+    m.winner == null ? t('not finished') : m.players.length > 1 ? t('{name} won', { name: esc(m.players[m.winner]) }) : t('finished'),
     ...(m.duration != null ? [clock(m.duration)] : []),
-    ...(boards.length > 1 && boards.some(b => b.id === m.board) ? [`on ${esc(boardName(boards.find(b => b.id === m.board), boards))}`] : [])];
+    ...(boards.length > 1 && boards.some(b => b.id === m.board) ? [t('on {board}', { board: esc(boardName(boards.find(b => b.id === m.board), boards)) })] : [])];
   const cell = v => {
     if (!v) return `<td colspan="${wide}"></td>`;
     const cls = v.i === top.at ? 'at' : '';
     if (legs) return `<td class="${cls}">${scoredText(v, v.score)} <span class="muted small">${dartsText(v)}</span></td>
       <td class="${cls} ${v.checkout ? 'out' : ''}">${v.after}</td>`;
-    const total = game?.showTotal === false ? '' : ` <span class="muted small">${v.bust ? 'bust' : `= ${v.total}`}</span>`;
-    return `<td class="${cls}">${v.darts ? dartsText(v) + total : `<b>${v.total}</b> <span class="muted small">typed</span>`}</td>`;
+    const total = game?.showTotal === false ? '' : ` <span class="muted small">${v.bust ? t('bust') : `= ${v.total}`}</span>`;
+    return `<td class="${cls}">${v.darts ? dartsText(v) + total : `<b>${v.total}</b> <span class="muted small">${t('typed')}</span>`}</td>`;
   };
   const rounds = visits => [...new Set(visits.map(v => v.round))].map((round, n) =>
     `<tr><td class="muted">${n + 1}</td>${m.players.map((_, p) => cell(visits.find(v => v.round === round && v.p === p))).join('')}</tr>`).join('');
   return `<p class="muted facts">${facts.join(' · ')}</p>
     ${summaryHtml(m)}
-    <table class="plain sheet"><thead><tr><th>Round</th>${m.players.map(p => `<th colspan="${wide}">${esc(p)}</th>`).join('')}</tr></thead>
+    <table class="plain sheet"><thead><tr><th>${t('Round')}</th>${m.players.map(p => `<th colspan="${wide}">${esc(p)}</th>`).join('')}</tr></thead>
     ${!legs ? rounds(visitsOf(m)) : legs.map(l => `${legs.length > 1 ? `<tr class="legrow"><td colspan="${1 + 2 * m.players.length}" class="${
-      l.n === top.leg && top.at == null ? 'at' : ''}">Leg ${l.n} · ${l.winner == null ? 'not finished'
-      : `${esc(m.players[l.winner])} in ${l.sides[l.winner].darts} darts`}</td></tr>` : ''}${rounds(l.visits)}`).join('')}</table>`;
+      l.n === top.leg && top.at == null ? 'at' : ''}">${t('Leg {n}', { n: l.n })} · ${l.winner == null ? t('not finished')
+      : t('{name} in {darts} darts', { name: esc(m.players[l.winner]), darts: l.sides[l.winner].darts })}</td></tr>` : ''}${rounds(l.visits)}`).join('')}</table>`;
 }
 // The match player by player (matchSummary in stats.js): a column each, the best
 // figure on a line in bold, and for X01 a line per leg with each player's average.
@@ -369,35 +372,36 @@ export function summaryHtml(m) {
   const head = first => `<thead><tr><th>${first}</th>${m.players.map(p => `<th class="num">${many ? esc(p) : ''}</th>`).join('')}</tr></thead>`;
   const sets = (m.opts?.sets ?? 1) > 1;
   return `<table class="plain summary">${head('')}
-    ${rows.map(r => `<tr><td>${r.label}</td>${r.cells.map((c, p) => `<td class="num">${p === r.best ? `<b>${c}</b>` : c}</td>`).join('')}</tr>`).join('')}</table>
-    ${legs?.length > 1 ? `<h3 class="sumhead">Average by leg</h3><table class="plain summary">${head('Leg')}
-    ${legs.map(l => `<tr><td>${sets ? `Set ${l.set}, leg ${l.n}` : l.n}${l.winner == null ? ' <span class="muted small">not finished</span>' : ''}</td>${l.cells.map((c, p) =>
-      `<td class="num">${c.avg == null ? '–' : p === l.winner ? `<b>${c.avg}</b>` : c.avg} <span class="muted small">${c.darts} darts${
-        p === l.winner && many ? ', won' : ''}</span></td>`).join('')}</tr>`).join('')}</table>` : ''}`;
+    ${rows.map(r => `<tr><td>${t(r.label)}</td>${r.cells.map((c, p) => `<td class="num">${p === r.best ? `<b>${c}</b>` : c}</td>`).join('')}</tr>`).join('')}</table>
+    ${legs?.length > 1 ? `<h3 class="sumhead">${t('Average by leg')}</h3><table class="plain summary">${head(t('Leg'))}
+    ${legs.map(l => `<tr><td>${sets ? t('Set {set}, leg {leg}', { set: l.set, leg: l.n }) : l.n}${l.winner == null ? ` <span class="muted small">${t('not finished')}</span>` : ''}</td>${l.cells.map((c, p) =>
+      `<td class="num">${c.avg == null ? '–' : p === l.winner ? `<b>${c.avg}</b>` : c.avg} <span class="muted small">${t('{n} darts', { n: c.darts })}${
+        p === l.winner && many ? t(', won') : ''}</span></td>`).join('')}</tr>`).join('')}</table>` : ''}`;
 }
 // One level of `drill` as {title, html()}, or null if the stats no longer have it.
 function drillView(st, top) {
   const d = deep(st), list = (title, kind, rows) => ({ title, html: () => listHtml(kind, rows, top) });
   const some = (title, kind, rows) => rows.length ? list(`${title} (${rows.length})`, kind, rows) : null;
   if (top.v === 'tile') {
-    const t = x01Tile(top.key);
-    if (!t || !d.x01) return null;
-    const rows = t.rows(d.x01);
-    return rows.length ? list(`X01 ${t.label.toLowerCase()} ${t.kind === 'doubles' ? 'by double' : `(${rows.length} ${
-      rows.length === 1 ? t.kind.slice(0, -1) : t.kind})`}`, t.kind, rows) : null;
+    const tileDef = x01Tile(top.key);
+    if (!tileDef || !d.x01) return null;
+    const rows = tileDef.rows(d.x01);
+    const kindWord = tileDef.kind === 'doubles' ? t('by double') : `(${rows.length} ${t(rows.length === 1 ? tileDef.kind.slice(0, -1) : tileDef.kind)})`;
+    const lbl = getLang() === 'en' ? tileDef.label.toLowerCase() : t(tileDef.label);
+    return rows.length ? list(`X01 ${lbl} ${kindWord}`, tileDef.kind, rows) : null;
   }
-  if (top.v === 'double') return d.x01 && some(`Visits with a dart at ${label({ seg: top.aim, mult: 2 })}`, 'visits',
+  if (top.v === 'double') return d.x01 && some(t('Visits with a dart at {double}', { double: label({ seg: top.aim, mult: 2 }) }), 'visits',
     d.x01.visits.filter(v => v.atDouble.some(a => a.aim === top.aim)));
-  if (top.v === 'numbers') return d.mine.some(v => v.darts) ? list('Darts by number', 'numbers', dartTable(d.mine)) : null;
-  if (top.v === 'number') return some(top.seg === 25 ? 'Visits with a bull or 25' : top.seg ? `Visits with a ${top.seg}` : 'Visits with a miss',
+  if (top.v === 'numbers') return d.mine.some(v => v.darts) ? list(t('Darts by number'), 'numbers', dartTable(d.mine)) : null;
+  if (top.v === 'number') return some(top.seg === 25 ? t('Visits with a bull or 25') : top.seg ? t('Visits with a {seg}', { seg: top.seg }) : t('Visits with a miss'),
     'throws', visitsWith(d.mine, top.seg));
-  if (top.v === 'matches') return some(`${esc(top.name)} games`, 'matches', d.matches.filter(m => m.name === top.name && m.winner != null));
+  if (top.v === 'matches') return some(t('{name} games', { name: esc(t(top.name)) }), 'matches', d.matches.filter(m => m.name === top.name && m.winner != null));
   if (top.v === 'achievement') return achievementView(top.id, d);
   const m = top.v === 'match' && d.matches.find(m => m.id === top.id);
   return m ? { title: matchTitle(m), html: () => matchHtml(m, top) } : null;
 }
 
-const matchTitle = m => `${esc(m.name)}${m.game === 'x01' ? ` ${m.opts.start ?? 501}` : ''}`;
+const matchTitle = m => `${esc(t(m.name))}${m.game === 'x01' ? ` ${m.opts.start ?? 501}` : ''}`;
 function drawDrill(st, old) {
   let views;
   // Whatever can no longer be found (the stats changed underneath) is left behind.
@@ -406,10 +410,10 @@ function drawDrill(st, old) {
   const game = statsView.game && gameById(statsView.game);
   $app.innerHTML = `<div class="page">
     ${pageHead('players')}
-    <div class="row under"><button class="ghost" data-act="up">‹ Back</button><h1 class="sub">${views.at(-1).title}</h1></div>
-    <p class="muted small crumbs">${[esc(nameOf(statsView.player)), game ? game.name : 'All games',
+    <div class="row under"><button class="ghost" data-act="up">${t('‹ Back')}</button><h1 class="sub">${views.at(-1).title}</h1></div>
+    <p class="muted small crumbs">${[esc(nameOf(statsView.player)), game ? t(game.name) : t('All games'),
       ...(statsView.darts ? [esc(dartsName(statsView.darts))] : []), ...(statsView.board ? [esc(boardName(boards.find(b => b.id === statsView.board), boards))] : []), ...views.slice(0, -1).map(v => v.title)].join(' › ')}
-      ${['match', 'achievement'].includes(statsView.drill.at(-1).v) ? '' : ' · tap a line for more, a heading to sort'}</p>
+      ${['match', 'achievement'].includes(statsView.drill.at(-1).v) ? '' : t(' · tap a line for more, a heading to sort')}</p>
     ${old}<div class="fill drill">${views.at(-1).html()}</div>
     ${pageFoot('players')}
   </div>`;
@@ -423,41 +427,45 @@ export function drawPlayers() {
   const game = statsView.game && gameById(statsView.game);  // the one game this page is about, if any
   if (statsView.player == null) return drawNoPlayers();
   const tab = statsView.tab;
-  const wait = statsFailed ? `<p class="muted">No stats saved on this device${statsView.player < 0 ? ' for this player' : ''} yet.
-      Stats are worked out on ${machine()} and kept here once it has been reached.</p>`
-    : !st ? '<p class="muted">Loading…</p>' : '';
-  const none = wait || (st.darts || st.detail || x ? '' : `<p class="muted">No throws recorded yet${game ? ` in ${game.name}` : ''}.</p>`);
+  const loc = localeFor();
+  const wait = statsFailed ? `<p class="muted">${t('No stats saved on this device{player} yet. Stats are worked out on {machine} and kept here once it has been reached.', {
+    player: statsView.player < 0 ? t(' for this player') : '', machine: machine(),
+  })}</p>`
+    : !st ? `<p class="muted">${t('Loading…')}</p>` : '';
+  const none = wait || (st.darts || st.detail || x ? '' : `<p class="muted">${game ? t('No throws recorded yet in {game}.', { game: t(game.name) }) : t('No throws recorded yet.')}</p>`);
   const message = tab === 'games' || tab === 'achievements' ? wait : none;
   const owed = data.waitingGames();
-  const old = st?.saved ? `<p class="muted small stale">${Machine()} can't be reached: these are the stats
-    from ${new Date(st.saved).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}${
-    owed ? `, without the ${owed === 1 ? 'game' : `${owed} games`} waiting to sync` : ''}.</p>` : '';
+  const old = st?.saved ? `<p class="muted small stale">${t("{Machine} can't be reached: these are the stats from {date}{owed}.", {
+    Machine: Machine(),
+    date: new Date(st.saved).toLocaleString(loc, { dateStyle: 'medium', timeStyle: 'short' }),
+    owed: owed ? t(', without the {n} waiting to sync', { n: tp(owed, 'game', '{n} games') }) : '',
+  })}</p>` : '';
   // Where a tile leads: the darts tiles to the numbers hit, a game's own tiles to its games.
   const numbers = st?.darts && deep(st).mine.some(v => v.darts) ? { v: 'numbers' } : null;
   const gamesOf = name => deep(st).matches.some(m => m.name === name && m.winner != null) ? { v: 'matches', name } : null;
   const panes = () => `<div class="p-stats">
     ${game?.id === 'x01' ? (x ? `${x01ChartsHtml(x)}${x01Tiles(x)}` : '')
-      : game && st.detail ? `<h2>${game.name} averages</h2><div class="tiles">${gameTiles(game.id, st.detail, gamesOf(game.name))}</div>` : ''}
-    <h2>${game ? `${game.name} darts` : 'All games'}${st.since ? ` · since ${new Date(st.since).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}</h2>
-    <div class="tiles">${tile('Darts thrown', st.darts, numbers)}${tile('Time played', st.played_ms ? timeSpent(st.played_ms) : null)}${tile('Trebles', pct(st.trebles, st.darts), numbers)}
-      ${tile('Doubles', pct(st.doubles, st.darts), numbers)}${tile('Bulls and 25s', st.bulls, numbers)}${tile('Misses', pct(st.misses, st.darts), numbers)}
-      ${tile('Most hit', st.segments.slice(0, 3).map(g => g.seg === 25 ? 'Bull' : g.seg).join(', ') || null, numbers)}</div>
+      : game && st.detail ? `<h2>${t('{game} averages', { game: t(game.name) })}</h2><div class="tiles">${gameTiles(game.id, st.detail, gamesOf(game.name))}</div>` : ''}
+    <h2>${game ? t('{game} darts', { game: t(game.name) }) : t('All games')}${st.since ? ` · ${t('since {date}', { date: new Date(st.since).toLocaleDateString(loc, { day: 'numeric', month: 'short', year: 'numeric' }) })}` : ''}</h2>
+    <div class="tiles">${tile(t('Darts thrown'), st.darts, numbers)}${tile(t('Time played'), st.played_ms ? timeSpent(st.played_ms) : null)}${tile(t('Trebles'), pct(st.trebles, st.darts), numbers)}
+      ${tile(t('Doubles'), pct(st.doubles, st.darts), numbers)}${tile(t('Bulls and 25s'), st.bulls, numbers)}${tile(t('Misses'), pct(st.misses, st.darts), numbers)}
+      ${tile(t('Most hit'), st.segments.slice(0, 3).map(g => g.seg === 25 ? t('Bull') : g.seg).join(', ') || null, numbers)}</div>
     ${x && !game ? `<h2>X01</h2>${x01ChartsHtml(x)}<div class="tiles">${x01Tiles(x, X01_HEADLINES)}</div>` : ''}
     ${h2hHtml(deep(st).matches)}</div>
-    <div class="p-games">${st.games.length ? `<div class="row games-head"><h2>Finished games</h2>${deep(st).matches.length ? '<button class="ghost export-csv" data-act="export-csv" title="Download filtered visit history as CSV">Export CSV</button>' : ''}</div>
-    <table class="plain"><tr><th>Game</th><th>Played</th><th>Won (2+ players)</th><th>Average time</th><th>Quickest</th><th class="wide">Total time</th></tr>${st.games.map(g =>
-      `<tr${opens(gamesOf(g.game))}><td>${esc(g.game)}</td><td>${g.played}</td><td>${g.won}</td>
+    <div class="p-games">${st.games.length ? `<div class="row games-head"><h2>${t('Finished games')}</h2>${deep(st).matches.length ? `<button class="ghost export-csv" data-act="export-csv" title="${esc(t('Download filtered visit history as CSV'))}">${t('Export CSV')}</button>` : ''}</div>
+    <table class="plain"><tr><th>${t('Game')}</th><th>${t('Played')}</th><th>${t('Won (2+ players)')}</th><th>${t('Average time')}</th><th>${t('Quickest')}</th><th class="wide">${t('Total time')}</th></tr>${st.games.map(g =>
+      `<tr${opens(gamesOf(g.game))}><td>${esc(t(g.game))}</td><td>${g.played}</td><td>${g.won}</td>
        <td>${g.avg_ms != null ? clock(g.avg_ms) : '–'}</td><td>${g.best_ms != null ? clock(g.best_ms) : '–'}</td>
        <td class="wide">${g.total_ms ? timeSpent(g.total_ms) : '–'}</td></tr>`).join('')}</table>`
-      : '<p class="muted">No finished games yet.</p>'}${gearHtml(st, game)}${boardsHtml(st, game, !!gearHtml(st, game))}</div>
-    <div class="p-board">${st.recent.length ? `<h2>Heat map · ${game ? `${game.name}, ` : ''}${
-      st.recent.length === 1 ? '1 dart' : `${st.recent.length < 5000 ? '' : 'last '}${st.recent.length} darts`}</h2>
+      : `<p class="muted">${t('No finished games yet.')}</p>`}${gearHtml(st, game)}${boardsHtml(st, game, !!gearHtml(st, game))}</div>
+    <div class="p-board">${st.recent.length ? `<h2>${t('Heat map')} · ${game ? `${t(game.name)}, ` : ''}${
+      st.recent.length === 1 ? t('1 dart') : st.recent.length < 5000 ? t('{n} darts', { n: st.recent.length }) : t('last {n} darts', { n: st.recent.length })}</h2>
     <div class="row heatmode">${HEAT_MODES.map(([id, name]) =>
-      `<button class="${heatMode() === id ? 'on' : ''}" data-heatmode="${id}">${name}</button>`).join('')}</div>
+      `<button class="${heatMode() === id ? 'on' : ''}" data-heatmode="${id}">${t(name)}</button>`).join('')}</div>
     <div class="statboard"><svg id="statboard"></svg></div>
-    ${heatMode() === 'dots' ? '<div class="heatkey"><span>Each dot is one dart</span></div>'
-      : '<div class="heatkey"><span>Fewer darts</span><i></i><span>More</span></div>'}`
-      : `<p class="muted">No dart positions recorded yet${game ? ` in ${game.name}` : ''}.</p>`}</div>
+    ${heatMode() === 'dots' ? `<div class="heatkey"><span>${t('Each dot is one dart')}</span></div>`
+      : `<div class="heatkey"><span>${t('Fewer darts')}</span><i></i><span>${t('More')}</span></div>`}`
+      : `<p class="muted">${game ? t('No dart positions recorded yet in {game}.', { game: t(game.name) }) : t('No dart positions recorded yet.')}</p>`}</div>
     ${tab === 'achievements' ? achievementsPane(game) : ''}`;
   const lit = id => id === tab || (id === 'stats' && tab === 'board' && BIG.matches);
   if (statsFailed) statsView.drill = [];
@@ -465,18 +473,18 @@ export function drawPlayers() {
   $app.innerHTML = `<div class="page">
     ${pageHead('players')}
     <div class="picks">
-      <label class="pick"><span>Player</span><select data-choose="player">${players.map(p =>
+      <label class="pick"><span>${t('Player')}</span><select data-choose="player">${players.map(p =>
         `<option value="${p.id}" ${p.id === statsView.player ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
-      <label class="pick"><span>Game</span><select data-choose="game">${[{ id: '', name: 'All games' }, ...GAMES].map(g =>
-        `<option value="${g.id}" ${g.id === (statsView.game ?? '') ? 'selected' : ''}>${g.name}</option>`).join('')}</select></label>
-      ${setsOf(statsView.player, true).length ? `<label class="pick"><span>Darts</span><select data-choose="darts">${[{ id: '', name: 'All darts' },
+      <label class="pick"><span>${t('Game')}</span><select data-choose="game">${[{ id: '', name: t('All games') }, ...GAMES].map(g =>
+        `<option value="${g.id}" ${g.id === (statsView.game ?? '') ? 'selected' : ''}>${t(g.name)}</option>`).join('')}</select></label>
+      ${setsOf(statsView.player, true).length ? `<label class="pick"><span>${t('Darts')}</span><select data-choose="darts">${[{ id: '', name: t('All darts') },
         ...setsOf(statsView.player, true)].map(d => `<option value="${esc(d.id)}" ${d.id === (statsView.darts ?? '') ? 'selected' : ''}>${
-        esc(d.name)}${d.retired ? ' (put away)' : ''}</option>`).join('')}</select></label>` : ''}
-      ${boards.length > 1 ? `<label class="pick"><span>Board</span><select data-choose="board">${[['', 'All boards'],
+        esc(d.name)}${d.retired ? ` ${t('(put away)')}` : ''}</option>`).join('')}</select></label>` : ''}
+      ${boards.length > 1 ? `<label class="pick"><span>${t('Board')}</span><select data-choose="board">${[['', t('All boards')],
         ...boards.map(b => [b.id, boardName(b, boards)])].map(([id, name]) => `<option value="${esc(id)}" ${id === (statsView.board ?? '') ? 'selected' : ''}>${
         esc(name)}</option>`).join('')}</select></label>` : ''}</div>
     <div class="row tabs">${STAT_TABS.map(([id, name]) =>
-      `<button class="${lit(id) ? 'on' : ''}" data-tab="${id}">${name}</button>`).join('')}</div>
+      `<button class="${lit(id) ? 'on' : ''}" data-tab="${id}">${t(name)}</button>`).join('')}</div>
     ${old}<div class="fill panes tab-${tab}">${message || panes()}</div>
     ${pageFoot('players')}
   </div>`;
@@ -568,7 +576,7 @@ async function loadAlso(path) {
   also.set(path, st);
   if (screen === 'players') drawPlayers();
 }
-const day = ts => ts ? new Date(ts).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) : '–';
+const day = ts => ts ? new Date(ts).toLocaleDateString(localeFor(), { day: 'numeric', month: 'short', year: 'numeric' }) : '–';
 // A table of things side by side (sets of darts, or boards): how much each was used, and how the
 // player throws with each. A figure waits until there are ENOUGH darts behind it, and nothing says
 // which is best: a small gap can be a good or bad week. A line can be tapped to see its stats alone.
@@ -589,36 +597,37 @@ function sideTable({ title, head, rows, side, group, at, attr, what, game, brief
     if (!cmp) return side === undefined ? '<span class="muted">…</span>' : '–';
     const c = cmp.get(r.id ?? null);
     if (!c?.[from]) return '–';
-    return c[key] == null ? '<span class="muted small" title="Not enough darts yet">not yet</span>' : write(c[key]);
+    return c[key] == null ? `<span class="muted small" title="${esc(t('Not enough darts yet'))}">${t('not yet')}</span>` : write(c[key]);
   };
   // How far each is from the figures it can't show yet.
-  const more = { average: n => `${n} more X01 darts for its average`, checkout: n => `${n} more darts at a double for its checkout rate`,
-    trebles: n => `${n} more darts for its trebles` };
+  const more = { average: n => t('{n} more X01 darts for its average', { n }), checkout: n => t('{n} more darts at a double for its checkout rate', { n }),
+    trebles: n => t('{n} more darts for its trebles', { n }) };
   const short = !cmp ? [] : rows.filter(r => r.id && r.short !== false).map(r => {
     const c = cmp.get(r.id);
     const parts = figs.filter(([, key, from]) => c?.[from] && c[key] == null).map(([, key]) => more[key](c.need[key]));
     return parts.length ? `${r.plain}: ${parts.join(', ')}.` : '';
   }).filter(Boolean);
-  return `<h2>${title}${game ? ` · ${game.name}` : ''}</h2>
-    <table class="plain"><tr><th>${head}</th><th>Darts thrown</th><th>Games</th>${figs.map(([h]) => `<th>${h}</th>`).join('')}<th class="wide">Won (2+ players)</th>
-      <th class="wide">First used</th><th class="wide">Last used</th></tr>${rows.map(r =>
-      `<tr${r.id ? ` ${attr}="${esc(r.id)}"` : ''} class="${r.id && r.id === at ? 'at' : ''}"><td>${r.label}</td><td>${r.darts.toLocaleString()}</td><td>${r.games}</td>${figs.map(f => `<td>${cell(r, f)}</td>`).join('')}
+  const loc = localeFor();
+  return `<h2>${title}${game ? ` · ${t(game.name)}` : ''}</h2>
+    <table class="plain"><tr><th>${head}</th><th>${t('Darts thrown')}</th><th>${t('Games')}</th>${figs.map(([h]) => `<th>${t(h)}</th>`).join('')}<th class="wide">${t('Won (2+ players)')}</th>
+      <th class="wide">${t('First used')}</th><th class="wide">${t('Last used')}</th></tr>${rows.map(r =>
+      `<tr${r.id ? ` ${attr}="${esc(r.id)}"` : ''} class="${r.id && r.id === at ? 'at' : ''}"><td>${r.label}</td><td>${r.darts.toLocaleString(loc)}</td><td>${r.games}</td>${figs.map(f => `<td>${cell(r, f)}</td>`).join('')}
        <td class="wide">${r.won}</td><td class="wide">${day(r.first)}</td><td class="wide">${day(r.last)}</td></tr>`).join('')}</table>
     ${short.length ? `<p class="muted small">${short.join(' ')}</p>` : ''}
-    ${brief ? `<p class="muted small">"Not yet" as for the darts above. Tap a ${what} to see its stats on their own.</p>` : `<p class="muted small">Every dart counts towards the darts thrown, typed scores too. A figure shows (in place of "not yet") once a ${what} has enough darts
-      behind it (${ENOUGH.average} for the average, ${ENOUGH.checkout} at a double for checkouts). Form changes from week to week,
-      so a small gap between two ${what}s may be nothing. Tap a ${what} to see its stats on their own.</p>`}`;
+    ${brief ? `<p class="muted small">${what === 'board' ? t('"Not yet" as for the darts above. Tap a board to see its stats on their own.') : t('"Not yet" as for the darts above. Tap a set to see its stats on their own.')}</p>` : `<p class="muted small">${what === 'board'
+      ? t('Every dart counts towards the darts thrown, typed scores too. A figure shows (in place of "not yet") once a board has enough darts behind it ({avg} for the average, {co} at a double for checkouts). Form changes from week to week, so a small gap between two boards may be nothing. Tap a board to see its stats on their own.', { avg: ENOUGH.average, co: ENOUGH.checkout })
+      : t('Every dart counts towards the darts thrown, typed scores too. A figure shows (in place of "not yet") once a set has enough darts behind it ({avg} for the average, {co} at a double for checkouts). Form changes from week to week, so a small gap between two sets may be nothing. Tap a set to see its stats on their own.', { avg: ENOUGH.average, co: ENOUGH.checkout })}</p>`}`;
 }
 // How much each set of darts has been thrown, like the miles on a runner's shoes (on the board picked).
 function gearHtml(st, game) {
   const gear = (st.gear ?? []).filter(g => g.games || g.id);
   if (!gear.some(g => g.id)) return '';
   return sideTable({
-    title: `Darts${statsView.board ? ` on ${esc(boardName(boards.find(b => b.id === statsView.board), boards))}` : ''}`, head: 'Darts', what: 'set', game,
+    title: statsView.board ? t('Darts on {board}', { board: esc(boardName(boards.find(b => b.id === statsView.board), boards)) }) : t('Darts'), head: t('Darts'), what: 'set', game,
     side: alsoStats(st, null, statsView.board), group: setsSideBySide, at: statsView.darts, attr: 'data-gear',
     rows: gear.map(g => ({ ...g, plain: esc(g.name ?? ''), short: !g.retired, label: g.id ? `<b>${esc(g.name)}</b>${
-      g.grams != null ? ` <span class="muted small">${grams(g.grams)}</span>` : ''}${g.retired ? ' <span class="muted small">put away</span>' : ''}`
-      : '<span class="muted">Not named</span>' })),
+      g.grams != null ? ` <span class="muted small">${grams(g.grams)}</span>` : ''}${g.retired ? ` <span class="muted small">${t('put away')}</span>` : ''}`
+      : `<span class="muted">${t('Not named')}</span>` })),
   });
 }
 // How the player throws on each board (with the darts picked): shown once there are two boards.
@@ -626,10 +635,10 @@ function boardsHtml(st, game, brief) {
   const list = st.boards ?? [];
   if (list.length < 2) return '';
   return sideTable({
-    title: `Boards${statsView.darts ? ` with ${esc(dartsName(statsView.darts))}` : ''}`, head: 'Board', what: 'board', game,
+    title: statsView.darts ? t('Boards with {darts}', { darts: esc(dartsName(statsView.darts)) }) : t('Boards'), head: t('Board'), what: 'board', game,
     brief, side: alsoStats(st, statsView.darts, null), group: boardsSideBySide, at: statsView.board, attr: 'data-onboard',
     rows: list.map(b => ({ ...b, plain: esc(boardName(b, list)), short: b.games > 0, label: `<b>${esc(boardName(b, list))}</b>${
-      b.down == null ? ' <span class="muted small">on the wall</span>' : ''}` })),
+      b.down == null ? ` <span class="muted small">${t('on the wall')}</span>` : ''}` })),
   });
 }
 // Nobody to show stats for yet: say where players are made.
@@ -637,8 +646,8 @@ function drawNoPlayers() {
   statsView.drill = [];
   $app.innerHTML = `<div class="page">
     ${pageHead('players')}
-    <div class="fill noplayers"><p class="muted">No players yet. Add one and their stats will show here.</p>
-      <button data-act="manageplayers">Add a player</button></div>
+    <div class="fill noplayers"><p class="muted">${t('No players yet. Add one and their stats will show here.')}</p>
+      <button data-act="manageplayers">${t('Add a player')}</button></div>
     ${pageFoot('players')}
   </div>`;
   refreshStatus();
@@ -661,8 +670,8 @@ export async function renderSheet(id, name = 'game') {
     want.m = await loadStats(`/matches/${encodeURIComponent(id)}`, connected ? 10000 : 2500);
   } catch (e) {
     want.m = e.status ? null : await shelved(id).catch(() => null);
-    want.gone = e.status ? 'This game is no longer saved.'
-      : `${Machine()} can't be reached, and this game isn't among the stats kept on this device.`;
+    want.gone = e.status ? t('This game is no longer saved.')
+      : t("{Machine} can't be reached, and this game isn't among the stats kept on this device.", { Machine: Machine() });
   }
   if (screen !== 'sheet' || sheet !== want) return;
   drawSheet();
@@ -683,10 +692,12 @@ function drawSheet() {
   const m = sheet.m;
   $app.innerHTML = `<div class="page">
     ${pageHead('players')}
-    <div class="row under"><button class="ghost" data-act="up">‹ Back</button><h1 class="sub">${m ? matchTitle(m) : 'Game'}</h1></div>
-    ${m?.saved ? `<p class="muted small stale">${Machine()} can't be reached: this is the copy
-      from ${new Date(m.saved).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.</p>` : ''}
-    <div class="fill drill">${m ? matchHtml(m, {}) : `<p class="muted">${sheet.gone ?? 'Loading…'}</p>`}</div>
+    <div class="row under"><button class="ghost" data-act="up">${t('‹ Back')}</button><h1 class="sub">${m ? matchTitle(m) : t('Game')}</h1></div>
+    ${m?.saved ? `<p class="muted small stale">${t("{Machine} can't be reached: this is the copy from {date}.", {
+      Machine: Machine(),
+      date: new Date(m.saved).toLocaleString(localeFor(), { dateStyle: 'medium', timeStyle: 'short' }),
+    })}</p>` : ''}
+    <div class="fill drill">${m ? matchHtml(m, {}) : `<p class="muted">${sheet.gone ?? t('Loading…')}</p>`}</div>
     ${pageFoot('players')}
   </div>`;
   refreshStatus();

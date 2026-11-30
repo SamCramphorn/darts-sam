@@ -9,6 +9,7 @@ import { GAMES } from '../games/index.js';
 import { camScreen, pairing } from './cameras.js';
 import { $app, SOURCE, THEMES, account, data, esc, liveLine, screen, setScreen, store, tracker } from '../app.js';
 import { renderWelcome } from './welcome.js';
+import { LANGUAGES, getLang, localeFor, t, tp } from '../i18n.js';
 
 // ---------- the welcome page ----------
 // The hosted version with nobody signed in (account.locked): what the app is,
@@ -31,22 +32,32 @@ const SITE_PLACES = [['./', 'Home'], ['download.html', 'Download'], ['howto.html
 const FOOT_PLACES = [['faq.html', 'FAQ'], ['rules.html', 'Rules'], ['autoscoring.html', 'How autoscoring works'],
   ['obs.html', 'OBS overlay'], ['releases.html', "What's new"], ['opensource.html', 'Open source']];
 const BRAND = '<b class="wordmark">Darts S.A.M</b><span class="strap"><b>S</b>coring <b>A</b>ssisted <b>M</b>arker</span>';
+const langSelect = () => `<select class="plain" data-choose-lang aria-label="${esc(t('Language'))}">${
+  LANGUAGES.map(l => `<option value="${l.id}" ${l.id === getLang() ? 'selected' : ''}>${esc(l.native)}</option>`).join('')
+}</select>`;
 const siteHead = () => `<header class="site-head"><a class="brand" href="./" data-act="land-home">${BRAND}</a>
-      <div class="site-head-actions"><a href="./" class="go" data-act="land-top">Sign in</a>
-        <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button></div>
-      <nav class="site-nav" id="site-nav" aria-label="Darts S.A.M">${SITE_PLACES.map(([href, name], i) => `<a href="${href}"${i === 0 ? ' aria-current="page"' : ''}>${name}</a>`).join('')}</nav></header>`;
+      <div class="site-head-actions">${langSelect()}<a href="./" class="go" data-act="land-top">${t('Sign in')}</a>
+        <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">${t('Menu')}</button></div>
+      <nav class="site-nav" id="site-nav" aria-label="Darts S.A.M">${SITE_PLACES.map(([href, name], i) => `<a href="${href}"${i === 0 ? ' aria-current="page"' : ''}>${t(name)}</a>`).join('')}</nav></header>`;
 const siteFoot = () => `<footer class="site-foot">
-      <p>Darts S.A.M is free software under the <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">AGPL-3.0</a>.
-        Copyright © 2026 Sam Cramphorn. <a href="${SOURCE}" target="_blank" rel="noopener">The source code is on GitHub</a>.</p>
-      <p>${FOOT_PLACES.map(([href, name]) => `<a href="${href}">${name}</a>`).join(' · ')} · <a href="privacy.html">What is stored about you</a></p>
+      <p>${t('Darts S.A.M is free software under the {license}. Copyright © 2026 Sam Cramphorn. {source}.', {
+        license: '<a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">AGPL-3.0</a>',
+        source: `<a href="${SOURCE}" target="_blank" rel="noopener">${t('The source code is on GitHub')}</a>`,
+      })}</p>
+      <p>${FOOT_PLACES.map(([href, name]) => `<a href="${href}">${t(name)}</a>`).join(' · ')} · <a href="privacy.html">${t('What is stored about you')}</a></p>
     </footer>`;
 
 let tally = null;
 function showTally() {
   const el = document.getElementById('tally');
   if (!el || !tally?.darts) return;
-  const n = v => v.toLocaleString();
-  el.innerHTML = `<b>${n(tally.darts)} darts</b> thrown across ${n(tally.games)} ${tally.games === 1 ? 'game' : 'games'}${tally.users ? ` by ${n(tally.users)} players` : ''} so far. See how it works.`;
+  const loc = localeFor(), n = v => v.toLocaleString(loc);
+  const by = tally.users ? ' ' + t('by {players} players', { players: n(tally.users) }) : '';
+  el.innerHTML = t('<b>{darts} darts</b> thrown across {games}{by} so far. See how it works.', {
+    darts: n(tally.darts),
+    games: `${n(tally.games)} ${tally.games === 1 ? t('game') : t('games')}`,
+    by,
+  });
   el.hidden = false;
 }
 const askTally = () => tally ? showTally() : fetch('api/tally').then(r => r.ok ? r.json() : null)
@@ -66,7 +77,7 @@ function wireLandingExtras() {
   navBtn?.addEventListener('click', () => {
     const open = navEl.classList.toggle('open');
     navBtn.setAttribute('aria-expanded', String(open));
-    navBtn.textContent = open ? 'Close' : 'Menu';
+    navBtn.textContent = open ? t('Close') : t('Menu');
   });
 
   document.querySelector('.site')?.addEventListener('click', e => {
@@ -77,7 +88,7 @@ function wireLandingExtras() {
       zoomBox.className = 'shot-zoom';
       zoomBox.setAttribute('role', 'dialog');
       zoomBox.setAttribute('aria-modal', 'true');
-      zoomBox.innerHTML = '<button type="button" class="btn">Close</button><img alt=""><p></p>';
+      zoomBox.innerHTML = `<button type="button" class="btn">${t('Close')}</button><img alt=""><p></p>`;
       zoomBox.addEventListener('click', ev => { if (ev.target === zoomBox || ev.target.closest('button')) zoomBox.hidden = true; });
     }
     const zImg = zoomBox.querySelector('img');
@@ -96,118 +107,124 @@ export function renderLanding() {
   document.documentElement.toggleAttribute('data-front', account.front);  // no "Install" bar there either (style.css)
   if (account.front && location.hash === '#signin') return location.replace(account.app + '/#signin');
   const card = account.front ? `<div class="acts" id="signin">
-        <button class="primary" data-act="land-top">Open the app</button>
-        <a href="autoscoring.html">How autoscoring works</a>
+        <button class="primary" data-act="land-top">${t('Open the app')}</button>
+        <a href="autoscoring.html">${t('How autoscoring works')}</a>
       </div>
-      <p class="muted small">Free to use, no adverts, open source under AGPL-3.0.
-        <a href="privacy.html" target="_blank" rel="noopener">What is stored about you</a>.</p>`
+      <p class="muted small">${t('Free to use, no adverts, open source under AGPL-3.0.')}
+        <a href="privacy.html" target="_blank" rel="noopener">${t('What is stored about you')}</a>.</p>`
     : `<div class="signin-box" id="signin">
-      <h2>Sign in to play. It's free.</h2>
+      <h2>${t('Sign in to play. It\'s free.')}</h2>
       <div class="signin">
         <div id="gbtn"></div>
-        ${account.appleId ? `<button class="apple" data-act="apple">${APPLE_LOGO}<span>Continue with Apple</span></button>` : ''}
+        ${account.appleId ? `<button class="apple" data-act="apple">${APPLE_LOGO}<span>${t('Continue with Apple')}</span></button>` : ''}
         ${!account.email ? '' : landing.mailStep === 'ask' ? `<div class="mailbox">
-            <input type="email" id="mail-addr" placeholder="Your email address" autocomplete="email" maxlength="254" value="${esc(mailTo)}">
-            <button class="primary" data-act="mail-send">Email me a code</button></div>`
+            <input type="email" id="mail-addr" placeholder="${esc(t('Your email address'))}" autocomplete="email" maxlength="254" value="${esc(mailTo)}">
+            <button class="primary" data-act="mail-send">${t('Email me a code')}</button></div>`
           : landing.mailStep === 'sent' ? `<div class="mailbox">
-            <p>We've emailed a code to <b>${esc(mailTo)}</b>. Type it here, or open the link in the email.</p>
-            <input type="text" id="mail-code" placeholder="6-digit code" inputmode="numeric" autocomplete="one-time-code" maxlength="7">
-            <button class="primary" data-act="mail-code">Sign in</button>
-            <button class="ghost" data-act="mail-back">Use a different address</button></div>`
-          : `<button class="mail" data-act="mail">${MAIL_LOGO}<span>Continue with email</span></button>`}
+            <p>${t('We\'ve emailed a code to {addr}. Type it here, or open the link in the email.', { addr: `<b>${esc(mailTo)}</b>` })}</p>
+            <input type="text" id="mail-code" placeholder="${esc(t('6-digit code'))}" inputmode="numeric" autocomplete="one-time-code" maxlength="7">
+            <button class="primary" data-act="mail-code">${t('Sign in')}</button>
+            <button class="ghost" data-act="mail-back">${t('Use a different address')}</button></div>`
+          : `<button class="mail" data-act="mail">${MAIL_LOGO}<span>${t('Continue with email')}</span></button>`}
       </div>
       ${landing.note ? `<p class="warn">${esc(landing.note)}</p>` : ''}
-      <p class="muted small">No forms to fill in. Your games and stats, and any problem reports you choose to send,
-        are stored for this trial. <a href="privacy.html" target="_blank" rel="noopener">What is stored about you</a></p>
+      <p class="muted small">${t('No forms to fill in. Your games and stats, and any problem reports you choose to send, are stored for this trial.')} <a href="privacy.html" target="_blank" rel="noopener">${t('What is stored about you')}</a></p>
     </div>`;
   // The app's own address, when the home page is elsewhere: signing in and nothing else.
   if (account.home && !account.front) {
     $app.innerHTML = `<div class="site door">
       <header class="site-head"><span class="brand">${BRAND}</span>
-        <nav class="site-nav"><a href="${esc(account.home)}/">About Darts S.A.M</a></nav></header>
-      <main><h1>Game on</h1>${card}</main>
+        <div class="site-head-actions">${langSelect()}</div>
+        <nav class="site-nav"><a href="${esc(account.home)}/">${t('About Darts S.A.M')}</a></nav></header>
+      <main><h1>${t('Game on')}</h1>${card}</main>
     </div>`;
     googleButton();
     appleReady();
     return;
   }
-  const gamesTitle = capsWords(GAMES.length);
+  const matchesList = GAMES.filter(g => g.kind === 'match').map(g => g.id === 'x01' ? 'X01 (301 / 501 / 701)' : t(g.name)).join(' · ');
+  const practiceList = GAMES.filter(g => g.kind !== 'match').map(g => t(g.name)).join(' · ');
+  const themesNum = getLang() === 'en' ? capsWords(THEMES.length) : THEMES.length;
+  const gamesNumCap = getLang() === 'en' ? capsWords(GAMES.length) : GAMES.length;
+  const gamesNumLow = getLang() === 'en' ? inWords(GAMES.length) : GAMES.length;
   $app.innerHTML = `<div class="site">
     ${siteHead()}
     <main>
     <div class="intro">
       <div>
-        <h1>A free darts autoscorer using ordinary webcams</h1>
-        <p class="lead">Point two or three ordinary webcams at the board and Darts S.A.M sees where each dart lands.
-          No cameras? Tap the board or type your score on any phone, tablet or laptop.</p>
+        <h1>${t('A free darts autoscorer using ordinary webcams')}</h1>
+        <p class="lead">${t('Point two or three ordinary webcams at the board and Darts S.A.M sees where each dart lands. No cameras? Tap the board or type your score on any phone, tablet or laptop.')}</p>
         ${card}
       </div>
       <figure class="shot">
-        ${pic('game.webp', 'A game of 501 in Darts S.A.M, Chalk &amp; Oche theme: the scores beside the board', 1800, 1125, false, 'hero-shot')}
-        <figcaption><b>Chalk &amp; Oche.</b> A leg of 501 with each dart marked on the board and checkout hints. Tap any picture to enlarge.</figcaption>
+        ${pic('game.webp', esc(t('A game of 501 in Darts S.A.M, Chalk & Oche theme: the scores beside the board')), 1800, 1125, false, 'hero-shot')}
+        <figcaption>${t('<b>Chalk &amp; Oche.</b> A leg of 501 with each dart marked on the board and checkout hints. Tap any picture to enlarge.')}</figcaption>
       </figure>
     </div>
 
     <a class="tally" id="tally" href="faq.html#numbers" hidden></a>
 
     <section id="ways">
-      <h2>Two ways to play</h2>
+      <h2>${t('Two ways to play')}</h2>
       <table class="ways">
-        <thead><tr><th></th><th scope="col">With webcams</th><th scope="col">Without cameras</th></tr></thead>
+        <thead><tr><th></th><th scope="col">${t('With webcams')}</th><th scope="col">${t('Without cameras')}</th></tr></thead>
         <tbody>
-          <tr><th scope="row">What you need</th><td data-who="With webcams">2 or 3 USB webcams plugged into a Mac, Windows or Linux PC by the board</td><td data-who="Without cameras">Any phone, tablet, laptop or browser</td></tr>
-          <tr><th scope="row">How you score</th><td data-who="With webcams">Darts are detected automatically and called out as they land</td><td data-who="Without cameras">Tap the board where the dart landed, type scores on the keypad, or speak them</td></tr>
-          <tr><th scope="row">Screens</th><td data-who="With webcams">Show the scoreboard on any phone, tablet or TV signed in with the same account</td><td data-who="Without cameras">Everything stays synced across your devices</td></tr>
+          <tr><th scope="row">${t('What you need')}</th><td data-who="${esc(t('With webcams'))}">${t('2 or 3 USB webcams plugged into a Mac, Windows or Linux PC by the board')}</td><td data-who="${esc(t('Without cameras'))}">${t('Any phone, tablet, laptop or browser')}</td></tr>
+          <tr><th scope="row">${t('How you score')}</th><td data-who="${esc(t('With webcams'))}">${t('Darts are detected automatically and called out as they land')}</td><td data-who="${esc(t('Without cameras'))}">${t('Tap the board where the dart landed, type scores on the keypad, or speak them')}</td></tr>
+          <tr><th scope="row">${t('Screens')}</th><td data-who="${esc(t('With webcams'))}">${t('Show the scoreboard on any phone, tablet or TV signed in with the same account')}</td><td data-who="${esc(t('Without cameras'))}">${t('Everything stays synced across your devices')}</td></tr>
         </tbody>
       </table>
-      <p><button class="primary" data-act="download">Download for Mac, Windows and Linux</button></p>
-      <figure class="shot">${pic('cameras.webp', "Two webcams' pictures of a dartboard from either side, each with the wires it found drawn in green", 1600, 468)}
-        <figcaption>Two webcams, one each side of the board, with the wires each one found drawn in green.</figcaption></figure>
-      <h3>Setting up the cameras</h3>
+      <p><button class="primary" data-act="download">${t('Download for Mac, Windows and Linux')}</button></p>
+      <figure class="shot">${pic('cameras.webp', esc(t("Two webcams' pictures of a dartboard from either side, each with the wires it found drawn in green")), 1600, 468)}
+        <figcaption>${t('Two webcams, one each side of the board, with the wires each one found drawn in green.')}</figcaption></figure>
+      <h3>${t('Setting up the cameras')}</h3>
       <ol>
-        <li>Open <b>Cameras</b> with two or three webcams plugged in.</li>
-        <li>Take the darts out of the board.</li>
-        <li>Press <b>Find the board</b> for each camera.</li>
-        <li>Tap anywhere in the <b>20</b> so Darts S.A.M fits every wire.</li>
+        <li>${t('Open <b>Cameras</b> with two or three webcams plugged in.')}</li>
+        <li>${t('Take the darts out of the board.')}</li>
+        <li>${t('Press <b>Find the board</b> for each camera.')}</li>
+        <li>${t('Tap anywhere in the <b>20</b> so Darts S.A.M fits every wire.')}</li>
       </ol>
     </section>
 
     <section id="looks">
-      <h2>${capsWords(THEMES.length)} themes and a TV view</h2>
-      <p>${capsWords(THEMES.length)} themes restyle the whole app, alongside a full-screen TV view for a monitor or wall screen.</p>
+      <h2>${t('{n} themes and a TV view', { n: themesNum })}</h2>
+      <p>${t('{n} themes restyle the whole app, alongside a full-screen TV view for a monitor or wall screen.', { n: themesNum })}</p>
       <div class="site-gallery">
-        <figure class="shot">${pic('tv.webp', 'TV view in the Soft-tip Arcade theme, showing the board above the scoreboard strip', 1800, 1125)}
-          <figcaption><b>Soft-tip Arcade · TV view.</b> Big leg and visit numbers sized for a screen across the room.</figcaption></figure>
-        <figure class="shot">${pic('stage.webp', '501 on a finish in the Stage Night theme', 1800, 1125)}
-          <figcaption><b>Stage Night.</b> High-contrast scores, dart slots and checkout prompts.</figcaption></figure>
+        <figure class="shot">${pic('tv.webp', esc(t('TV view in the Soft-tip Arcade theme, showing the board above the scoreboard strip')), 1800, 1125)}
+          <figcaption>${t('<b>Soft-tip Arcade · TV view.</b> Big leg and visit numbers sized for a screen across the room.')}</figcaption></figure>
+        <figure class="shot">${pic('stage.webp', esc(t('501 on a finish in the Stage Night theme')), 1800, 1125)}
+          <figcaption>${t('<b>Stage Night.</b> High-contrast scores, dart slots and checkout prompts.')}</figcaption></figure>
         <div class="shot wide">
-          <figure class="shot">${pic('stats.webp', 'Player averages by leg and by day, trebles and doubles, and where every dart landed in the League Scoresheet theme', 1800, 1125)}
-            <figcaption><b>League Scoresheet · Stats.</b> Three-dart averages by leg and by day, trebles and doubles, and where every dart landed.</figcaption></figure>
-          <figure class="shot">${pic('game-phone.webp', 'Cricket on a phone in the Classic theme', 780, 1560)}
-            <figcaption><b>Classic · on a phone.</b> A game of Cricket laid out for one-hand scoring.</figcaption></figure>
+          <figure class="shot">${pic('stats.webp', esc(t('Player averages by leg and by day, trebles and doubles, and where every dart landed in the League Scoresheet theme')), 1800, 1125)}
+            <figcaption>${t('<b>League Scoresheet · Stats.</b> Three-dart averages by leg and by day, trebles and doubles, and where every dart landed.')}</figcaption></figure>
+          <figure class="shot">${pic('game-phone.webp', esc(t('Cricket on a phone in the Classic theme')), 780, 1560)}
+            <figcaption>${t('<b>Classic · on a phone.</b> A game of Cricket laid out for one-hand scoring.')}</figcaption></figure>
         </div>
       </div>
     </section>
 
     <section id="games">
-      <h2>${gamesTitle} games ready to play</h2>
+      <h2>${t('{n} games ready to play', { n: gamesNumCap })}</h2>
       <div class="site-glist">
         <div>
-          <h3>Matches</h3>
-          <p>X01 (301 / 501 / 701) · Cricket · Killer · Gotcha</p>
+          <h3>${t('Matches')}</h3>
+          <p>${matchesList}</p>
         </div>
         <div>
-          <h3>Practice &amp; training</h3>
-          <p>Around the Clock · Bob's 27 · 121 Checkout · Shanghai · Bermuda · Random Checkout · Segment Training · 99 Darts · Bullseye · Count Up · Random Targets · Free Mode</p>
+          <h3>${t('Practice &amp; training')}</h3>
+          <p>${practiceList}</p>
         </div>
       </div>
-      <p><a href="rules.html">Rules for all ${inWords(GAMES.length)} games</a> · Includes a dartbot opponent, Career ladder and local knockouts.</p>
+      <p><a href="rules.html">${t('Rules for all {n} games', { n: gamesNumLow })}</a> · ${t('Includes a dartbot opponent, Career ladder and local knockouts.')}</p>
     </section>
 
     <section id="maker">
-      <h2>Who made it</h2>
-      <p>Built by Sam Cramphorn, a 40 average home casual darts player who is sick of paying for subscriptions!</p>
-      <p>The code is open source under AGPL-3.0, and <a href="${SOURCE}" target="_blank" rel="noopener">the repository is on GitHub</a>. See <a href="compare.html">how it compares with Autodarts and DartCounter</a>.</p>
+      <h2>${t('Who made it')}</h2>
+      <p>${t('Built by Sam Cramphorn, a 40 average home casual darts player who is sick of paying for subscriptions!')}</p>
+      <p>${t('The code is open source under AGPL-3.0, and {repo}. See {compare}.', {
+        repo: `<a href="${SOURCE}" target="_blank" rel="noopener">${t('the repository is on GitHub')}</a>`,
+        compare: `<a href="compare.html">${t('how it compares with Autodarts and DartCounter')}</a>`,
+      })}</p>
     </section>
     </main>
     ${siteFoot()}
@@ -230,7 +247,7 @@ const script = src => scripts[src] ??= new Promise((done, fail) => {
 // Google draws its own button.
 function googleButton() {
   const box = document.getElementById('gbtn');
-  const offline = () => { if (box.isConnected) box.innerHTML = '<p class="muted">Signing in needs the internet.</p>'; };
+  const offline = () => { if (box.isConnected) box.innerHTML = `<p class="muted">${t('Signing in needs the internet.')}</p>`; };
   if (!account.clientId) return navigator.onLine ? null : offline();  // the server has not said yet: drawn again when it has
   script('https://accounts.google.com/gsi/client').then(() => {
     if (!box.isConnected) return;
@@ -250,7 +267,7 @@ export async function appleSignIn() {
     r = await window.AppleID.auth.signIn();
   } catch (e) {
     if (e?.error === 'popup_closed_by_user') return;  // they changed their mind
-    landing.note = window.AppleID ? 'Apple sign-in did not finish. Try again.' : 'Signing in needs the internet.';
+    landing.note = window.AppleID ? t('Apple sign-in did not finish. Try again.') : t('Signing in needs the internet.');
     return renderLanding();
   }
   // Apple says the person's name only the first time they sign in to a site, and only to the page.
@@ -267,7 +284,7 @@ export async function sendCode() {
     await account.sendCode(mailTo);
     landing.mailStep = 'sent';
   } catch (e) {
-    landing.note = e.status ? e.message : 'Could not reach the site. Try again.';
+    landing.note = e.status ? e.message : t('Could not reach the site. Try again.');
   }
   if (screen !== 'landing') return;
   renderLanding();
@@ -293,7 +310,7 @@ export async function signIn(provider, details) {
     data.sync(true);
     tracker.flush();
   } catch (e) {
-    landing.note = e.status || e.signedOut ? e.message : 'Could not reach the site. Try again.';  // refused, or not reached
+    landing.note = e.status || e.signedOut ? e.message : t('Could not reach the site. Try again.');  // refused, or not reached
     if (screen === 'landing') renderLanding();
   }
 }

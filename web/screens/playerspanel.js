@@ -6,13 +6,14 @@
 // of darts, removing them), and the box for a new player, which the menu has too.
 
 import {
-  COUNTRIES, MAX_PLAYERS, cleanSetup, data, esc, flagCode, flagHtml, grams, loadPlayers, nameOf, players, saveSetup, screen, setDarts,
+  MAX_PLAYERS, cleanSetup, countriesFor, data, esc, flagCode, flagHtml, grams, loadPlayers, nameOf, players, saveSetup, screen, setDarts,
   setPlayerFlag, setsOf, setup, store
 } from '../app.js';
 import { DARTS_DETAILS } from '../sync.js';
 import { stillIn } from '../tournament.js';
 import { renderHome } from './home.js';
 import { renderSettings } from './settings.js';
+import { t } from '../i18n.js';
 
 export const roster = {
   formError: '',  // shown under the "new player" box
@@ -37,18 +38,21 @@ const CHOICES = {
     ['Small flight', 'small'], ['Other flight', 'other']],
 };
 const PICKED = ['tungsten', 'shape', 'grip', 'shaft', 'flight'];
-const choiceText = (key, v) => CHOICES[key].find(([, value]) => value === v)?.[0] ?? '';
+const choiceText = (key, v) => {
+  const found = CHOICES[key].find(([, value]) => value === v)?.[0] ?? '';
+  return found ? (key === 'tungsten' ? found : t(found)) : '';
+};
 // What a set's details say, in one short line: "Target · 95% · Straight · Medium grip".
 export const detailsLine = d => d?.details
   ? [d.details.brand, ...PICKED.map(k => d.details[k] != null && choiceText(k, d.details[k]))].filter(Boolean).join(' · ') : '';
 
 export function newPlayerRow() {
-  return `<div class="player-row newplayer-row"><input type="text" id="newplayer" placeholder="New player name" maxlength="16" value="${esc(roster.draftName)}">
-    <select class="plain" id="newplayer-flag" aria-label="Country">
-      <option value="">Country…</option>
-      ${COUNTRIES.map(([code, flag, name]) => `<option value="${code}" ${code === roster.draftFlag ? 'selected' : ''}>${flag} ${name}</option>`).join('')}
+  return `<div class="player-row newplayer-row"><input type="text" id="newplayer" placeholder="${esc(t('New player name'))}" maxlength="16" value="${esc(roster.draftName)}">
+    <select class="plain" id="newplayer-flag" aria-label="${esc(t('Country'))}">
+      <option value="">${t('Country…')}</option>
+      ${countriesFor().map(([code, flag, name]) => `<option value="${code}" ${code === roster.draftFlag ? 'selected' : ''}>${flag} ${name}</option>`).join('')}
     </select>
-    <button data-act="addplayer">Add</button></div>
+    <button data-act="addplayer">${t('Add')}</button></div>
     ${roster.formError && roster.renameFailed == null && roster.refused == null ? `<p class="warn">${esc(roster.formError)}</p>` : ''}`;
 }
 export function addPlayer() {
@@ -61,7 +65,7 @@ export function addPlayer() {
   roster.draftFlag = flag;
   if (!name) return input.focus();
   if (!flag) {
-    roster.formError = 'Pick a country.';
+    roster.formError = t('Pick a country.');
     if (screen === 'settings') renderSettings(); else renderHome();
     document.getElementById('newplayer-flag')?.focus();
     return;
@@ -95,40 +99,41 @@ export function playersPanel() {
   const said = d => `${esc(d.name)}${d.grams != null ? ` ${grams(d.grams)}` : ''}`;
   // A set's name and weight, to fill in: a new set (d not given) or one being changed. The rest
   // of what can be said about it is folded away under "More details", open if any is given.
-  const pick = (key, det) => `<label class="pick"><select class="plain" id="d${key}" aria-label="${CHOICES[key][0][0]}">${CHOICES[key].map(([text, v]) =>
-    `<option value="${v}" ${v === (det[key] ?? '') ? 'selected' : ''}>${text}</option>`).join('')}</select></label>`;
+  const countries = countriesFor();
+  const pick = (key, det) => `<label class="pick"><select class="plain" id="d${key}" aria-label="${esc(t(CHOICES[key][0][0]))}">${CHOICES[key].map(([text, v]) =>
+    `<option value="${v}" ${v === (det[key] ?? '') ? 'selected' : ''}>${key === 'tungsten' && v !== '' ? text : t(text)}</option>`).join('')}</select></label>`;
   const form = (p, d, det = d?.details ?? {}) => `<div class="pform">
-      <div class="player-row"><input type="text" id="dname" value="${esc(d?.name ?? '')}" placeholder="Name, e.g. Red tungsten" maxlength="24" aria-label="Name of the darts">
-        <input type="number" inputmode="decimal" id="dgrams" value="${d?.grams ?? ''}" min="1" max="100" step="0.5" placeholder="Grams" aria-label="Weight in grams"></div>
-      <details class="dmore" ${d?.details ? 'open' : ''}><summary>More details</summary>
-        <input type="text" id="dbrand" value="${esc(det.brand ?? '')}" placeholder="Brand" maxlength="${DARTS_DETAILS.brand}" aria-label="Brand">
+      <div class="player-row"><input type="text" id="dname" value="${esc(d?.name ?? '')}" placeholder="${esc(t('Name, e.g. Red tungsten'))}" maxlength="24" aria-label="${esc(t('Name of the darts'))}">
+        <input type="number" inputmode="decimal" id="dgrams" value="${d?.grams ?? ''}" min="1" max="100" step="0.5" placeholder="${esc(t('Grams'))}" aria-label="${esc(t('Weight in grams'))}"></div>
+      <details class="dmore" ${d?.details ? 'open' : ''}><summary>${t('More details')}</summary>
+        <input type="text" id="dbrand" value="${esc(det.brand ?? '')}" placeholder="${esc(t('Brand'))}" maxlength="${DARTS_DETAILS.brand}" aria-label="${esc(t('Brand'))}">
         <div class="picks">${PICKED.map(k => pick(k, det)).join('')}</div>
-        <input type="text" id="dnotes" value="${esc(det.notes ?? '')}" placeholder="Notes, e.g. new points in March" maxlength="${DARTS_DETAILS.notes}" aria-label="Notes">
+        <input type="text" id="dnotes" value="${esc(det.notes ?? '')}" placeholder="${esc(t('Notes, e.g. new points in March'))}" maxlength="${DARTS_DETAILS.notes}" aria-label="${esc(t('Notes'))}">
       </details>
       ${roster.dartsError?.at === (d?.id ?? p.id) ? `<p class="warn">${esc(roster.dartsError.text)}</p>` : ''}
-      <div class="row"><button class="primary" data-act="${d ? 'savedarts' : 'adddarts'}" data-id="${d ? esc(d.id) : p.id}">${d ? 'Save' : 'Add'}</button>
-        ${d ? `<button data-act="retiredarts" data-id="${esc(d.id)}" data-retired="${d.retired ? 'no' : 'yes'}">${d.retired ? 'Bring back' : 'Put away'}</button>` : ''}
-        <button class="ghost" data-act="closedarts">Cancel</button></div>
-      ${d && !d.retired ? '<p class="muted small">Put away darts you no longer throw: they leave the Play screen, and their stats are kept.</p>' : ''}</div>`;
+      <div class="row"><button class="primary" data-act="${d ? 'savedarts' : 'adddarts'}" data-id="${d ? esc(d.id) : p.id}">${d ? t('Save') : t('Add')}</button>
+        ${d ? `<button data-act="retiredarts" data-id="${esc(d.id)}" data-retired="${d.retired ? 'no' : 'yes'}">${d.retired ? t('Bring back') : t('Put away')}</button>` : ''}
+        <button class="ghost" data-act="closedarts">${t('Cancel')}</button></div>
+      ${d && !d.retired ? `<p class="muted small">${t('Put away darts you no longer throw: they leave the Play screen, and their stats are kept.')}</p>` : ''}</div>`;
   const body = p => {
     const sets = setsOf(p.id, true).sort((a, b) => a.retired - b.retired);
     return `<div class="who-body">
-      <h3>Name</h3>
-      <div class="player-row"><input type="text" id="pname" data-rename="${p.id}" value="${esc(p.name)}" maxlength="16" aria-label="Name of ${esc(p.name)}">
-        <button data-act="rename" data-id="${p.id}">Save</button></div>
+      <h3>${t('Name')}</h3>
+      <div class="player-row"><input type="text" id="pname" data-rename="${p.id}" value="${esc(p.name)}" maxlength="16" aria-label="${esc(t('Name of {name}', { name: p.name }))}">
+        <button data-act="rename" data-id="${p.id}">${t('Save')}</button></div>
       ${roster.formError && roster.renameFailed === p.id ? `<p class="warn">${esc(roster.formError)}</p>` : ''}
-      <h3>Country flag</h3>
-      <select class="plain" data-flag="${p.id}" aria-label="Country flag for ${esc(p.name)}">
-        <option value="">None</option>
-        ${COUNTRIES.map(([code, flag, name]) => `<option value="${code}" ${code === flagCode(p.id) ? 'selected' : ''}>${flag} ${name}</option>`).join('')}
+      <h3>${t('Country flag')}</h3>
+      <select class="plain" data-flag="${p.id}" aria-label="${esc(t('Country flag for {name}', { name: p.name }))}">
+        <option value="">${t('None')}</option>
+        ${countries.map(([code, flag, name]) => `<option value="${code}" ${code === flagCode(p.id) ? 'selected' : ''}>${flag} ${name}</option>`).join('')}
       </select>
-      <h3>Darts</h3>
-      ${sets.length || roster.dartsForm === 'new' ? '' : '<p class="muted small">Add the darts they throw to see stats for each set.</p>'}
+      <h3>${t('Darts')}</h3>
+      ${sets.length || roster.dartsForm === 'new' ? '' : `<p class="muted small">${t('Add the darts they throw to see stats for each set.')}</p>`}
       ${sets.map(d => roster.dartsForm === d.id ? form(p, d) : `<button class="pline ${d.retired ? 'away' : ''}" data-act="editdarts" data-id="${esc(d.id)}">
-        <span>${said(d)}${d.retired ? ' <small>· put away</small>' : ''}${detailsLine(d) ? `<small class="dline">${esc(detailsLine(d))}</small>` : ''}</span><u>Change</u></button>`).join('')}
-      ${roster.dartsForm === 'new' ? form(p) : '<button class="chip ghost" data-act="newdarts">+ Add darts</button>'}
-      <div class="who-end"><button class="ghost danger" data-act="remove" data-id="${p.id}">${roster.removeArmed === p.id ? 'Tap again to remove' : `Remove ${esc(p.name)}`}</button>
-        ${roster.removeArmed === p.id ? '<p class="muted small">They leave the lists. Their throws are kept, and adding the same name again brings them back.</p>' : ''}
+        <span>${said(d)}${d.retired ? ` <small>· ${t('put away')}</small>` : ''}${detailsLine(d) ? `<small class="dline">${esc(detailsLine(d))}</small>` : ''}</span><u>${t('Change')}</u></button>`).join('')}
+      ${roster.dartsForm === 'new' ? form(p) : `<button class="chip ghost" data-act="newdarts">${t('+ Add darts')}</button>`}
+      <div class="who-end"><button class="ghost danger" data-act="remove" data-id="${p.id}">${roster.removeArmed === p.id ? t('Tap again to remove') : t('Remove {name}', { name: esc(p.name) })}</button>
+        ${roster.removeArmed === p.id ? `<p class="muted small">${t('They leave the lists. Their throws are kept, and adding the same name again brings them back.')}</p>` : ''}
         ${roster.formError && roster.refused === p.id ? `<p class="warn">${esc(roster.formError)}</p>` : ''}</div>
     </div>`;
   };
@@ -137,10 +142,10 @@ export function playersPanel() {
         const open = p.id === roster.open;
         return `<section class="who ${open ? 'open' : ''}">
           <button class="who-head" data-act="openplayer" data-id="${p.id}" aria-expanded="${open}"><span><b>${flagHtml(p.id)}${esc(p.name)}</b>
-            <small>${setsOf(p.id).map(said).join(' · ') || 'No darts added'}</small></span><u>${open ? 'Done' : 'Edit'}</u></button>
+            <small>${setsOf(p.id).map(said).join(' · ') || t('No darts added')}</small></span><u>${open ? t('Done') : t('Edit')}</u></button>
           ${open ? body(p) : ''}</section>`;
       }).join('')}
-      ${roster.adding || !players.length ? newPlayerRow() : '<button class="chip ghost" data-act="newplayer">+ Add a player</button>'}
+      ${roster.adding || !players.length ? newPlayerRow() : `<button class="chip ghost" data-act="newplayer">${t('+ Add a player')}</button>`}
     </div>`;
 }
 export function renamePlayer(id) {
@@ -168,7 +173,7 @@ export function removePlayer(id) {
     roster.removeArmed = false;
     roster.renameFailed = null;
     roster.refused = id;
-    roster.formError = `${nameOf(id)} is still in ${cup.name}. Finish or abandon it first.`;
+    roster.formError = t('{player} is still in {tournament}. Finish or abandon it first.', { player: nameOf(id), tournament: cup.name });
     return renderSettings();
   }
   if (roster.refused != null) { roster.refused = null; roster.formError = ''; }  // (refused a moment ago, and over since)

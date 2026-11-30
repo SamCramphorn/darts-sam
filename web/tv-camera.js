@@ -9,6 +9,7 @@
 // - Bullseye: zooms in tightly on the bull.
 
 import { R, SEGMENTS } from './board.js';
+import { t } from './i18n.js';
 
 export const FULL_VIEW = [-226, -226, 452, 452];
 export const TOP_20_VIEW = [-127, -226, 254, 254];
@@ -43,7 +44,7 @@ export function cameraForBed(bed, { tightness = 'broadcast', finishing = false }
     return {
       viewBox: TOP_20_VIEW,
       mode: 'scoring',
-      camTag: 'Top 20s',
+      camTag: t('Top 20s'),
       subtitle: '12 · 5 · 20 · 1 · 18',
       target: { seg: 20, mult: 3 },
       neighbors: [12, 5, 20, 1, 18],
@@ -57,7 +58,7 @@ export function cameraForBed(bed, { tightness = 'broadcast', finishing = false }
     return {
       viewBox: squareBox(0, 0, w, false),
       mode: 'bull',
-      camTag: bed.mult === 2 ? 'Bullseye' : 'Outer Bull',
+      camTag: bed.mult === 2 ? t('Bullseye') : t('Outer Bull'),
       subtitle: '',
       target: bed,
       neighbors: [],
@@ -67,7 +68,7 @@ export function cameraForBed(bed, { tightness = 'broadcast', finishing = false }
 
   const idx = SEGMENTS.indexOf(bed.seg);
   if (idx < 0) {
-    return { viewBox: FULL_VIEW, mode: 'full', camTag: 'Full board', subtitle: '', target: null, neighbors: [], finishing: false };
+    return { viewBox: FULL_VIEW, mode: 'full', camTag: t('Full board'), subtitle: '', target: null, neighbors: [], finishing: false };
   }
 
   const deg = idx * 18;
@@ -80,7 +81,7 @@ export function cameraForBed(bed, { tightness = 'broadcast', finishing = false }
     return {
       viewBox: squareBox(cx, cy, w),
       mode: 'double',
-      camTag: `Double ${bed.seg}`,
+      camTag: t('Double {n}', { n: bed.seg }),
       subtitle: nbrs.join(' · '),
       target: bed,
       neighbors: nbrs,
@@ -93,7 +94,7 @@ export function cameraForBed(bed, { tightness = 'broadcast', finishing = false }
     return {
       viewBox: [-w / 2, -226, w, w],
       mode: 'scoring',
-      camTag: 'Top 20s',
+      camTag: t('Top 20s'),
       subtitle: '12 · 5 · 20 · 1 · 18',
       target: bed,
       neighbors: [12, 5, 20, 1, 18],
@@ -106,7 +107,7 @@ export function cameraForBed(bed, { tightness = 'broadcast', finishing = false }
   return {
     viewBox: squareBox(cx, cy, w),
     mode: bed.mult === 3 ? 'treble' : 'setup',
-    camTag: `${bed.mult === 3 ? 'Treble' : 'Single'} ${bed.seg}`,
+    camTag: t(bed.mult === 3 ? 'Treble {n}' : 'Single {n}', { n: bed.seg }),
     subtitle: nbrs.join(' · '),
     target: bed,
     neighbors: nbrs,
@@ -115,7 +116,7 @@ export function cameraForBed(bed, { tightness = 'broadcast', finishing = false }
 }
 
 export function fullViewShot() {
-  return { viewBox: FULL_VIEW, mode: 'full', camTag: 'Full board', subtitle: '', target: null, neighbors: [], finishing: false };
+  return { viewBox: FULL_VIEW, mode: 'full', camTag: t('Full board'), subtitle: '', target: null, neighbors: [], finishing: false };
 }
 
 // Whether a landed dart at (x, y, +y up) sits just below treble `seg` and blocks it.
@@ -187,7 +188,7 @@ export function cameraForDart(d, { tightness = 'broadcast' } = {}) {
   return {
     viewBox: squareBox(d.x ?? 0, -(d.y ?? 0), w),
     mode: 'dart',
-    camTag: 'Miss',
+    camTag: t('Miss'),
     subtitle: '',
     target: null,
     neighbors: [],

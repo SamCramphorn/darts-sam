@@ -93,3 +93,58 @@ test('createSpeech manages continuous listening and pauses while caller speaks',
   assert.equal(speech.active(), false);
   assert.equal(speech.listening(), false);
 });
+
+test('multilingual speech parsing supports German, Italian, Dutch, and Japanese', () => {
+  // German
+  assert.equal(parseNumber('einhundertachtzig'), 180);
+  assert.equal(parseNumber('sechsundzwanzig'), 26);
+  assert.deepEqual(parseSpeech('doppel sechzehn', { mode: 'board' }), { kind: 'darts', darts: [{ seg: 16, mult: 2 }] });
+  assert.deepEqual(parseSpeech('triple zwanzig', { mode: 'board' }), { kind: 'darts', darts: [{ seg: 20, mult: 3 }] });
+  assert.deepEqual(parseSpeech('zurück', { mode: 'pad' }), { kind: 'cmd', cmd: 'undo' });
+  assert.deepEqual(parseSpeech('überworfen', { mode: 'pad' }), { kind: 'cmd', cmd: 'bust' });
+
+  // Italian
+  assert.equal(parseNumber('centottanta'), 180);
+  assert.equal(parseNumber('ventisei'), 26);
+  assert.deepEqual(parseSpeech('doppio 16', { mode: 'board' }), { kind: 'darts', darts: [{ seg: 16, mult: 2 }] });
+  assert.deepEqual(parseSpeech('triplo venti', { mode: 'board' }), { kind: 'darts', darts: [{ seg: 20, mult: 3 }] });
+  assert.deepEqual(parseSpeech('annulla', { mode: 'pad' }), { kind: 'cmd', cmd: 'undo' });
+  assert.deepEqual(parseSpeech('sballato', { mode: 'pad' }), { kind: 'cmd', cmd: 'bust' });
+
+  // Dutch
+  assert.equal(parseNumber('honderdtachtig'), 180);
+  assert.equal(parseNumber('zesentwintig'), 26);
+  assert.deepEqual(parseSpeech('dubbel zestien', { mode: 'board' }), { kind: 'darts', darts: [{ seg: 16, mult: 2 }] });
+  assert.deepEqual(parseSpeech('tripel twintig', { mode: 'board' }), { kind: 'darts', darts: [{ seg: 20, mult: 3 }] });
+  assert.deepEqual(parseSpeech('ongedaan', { mode: 'pad' }), { kind: 'cmd', cmd: 'undo' });
+  assert.deepEqual(parseSpeech('dood', { mode: 'pad' }), { kind: 'cmd', cmd: 'bust' });
+
+  // Japanese
+  assert.equal(parseNumber('百八十'), 180);
+  assert.equal(parseNumber('二十六'), 26);
+  assert.deepEqual(parseSpeech('トリプル20', { mode: 'board' }), { kind: 'darts', darts: [{ seg: 20, mult: 3 }] });
+  assert.deepEqual(parseSpeech('ダブル16', { mode: 'board' }), { kind: 'darts', darts: [{ seg: 16, mult: 2 }] });
+  assert.deepEqual(parseSpeech('ブル', { mode: 'board' }), { kind: 'darts', darts: [{ seg: 25, mult: 2 }] });
+  assert.deepEqual(parseSpeech('もどる', { mode: 'pad' }), { kind: 'cmd', cmd: 'undo' });
+  assert.deepEqual(parseSpeech('バースト', { mode: 'pad' }), { kind: 'cmd', cmd: 'bust' });
+});
+
+test('createSpeech sets SpeechRecognition lang and switches with setLang', () => {
+  const instances = [];
+  class FakeRec {
+    constructor() { instances.push(this); }
+    start() { this.onstart?.(); }
+    abort() {}
+  }
+  const speech = createSpeech({ Recognition: FakeRec, lang: 'de', onResult() {} });
+  assert.equal(speech.lang(), 'de-DE');
+  speech.start();
+  assert.equal(instances[0].lang, 'de-DE');
+
+  speech.stop();
+  speech.setLang('ja');
+  assert.equal(speech.lang(), 'ja-JP');
+  speech.start();
+  assert.equal(instances[1].lang, 'ja-JP');
+  speech.stop();
+});

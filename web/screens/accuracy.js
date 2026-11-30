@@ -16,10 +16,11 @@
 import { label } from '../board.js';
 import { needsAsk } from '../ask.js';
 import { $app, account, api, cameraCount, connected, esc, pageFoot, pageHead, phone, setScreen, store } from '../app.js';
+import { t, tp } from '../i18n.js';
 
 // What is being tried: each dart is filed under the one picked when it went in.
 const TAGS = [['normal', 'Normal'], ['tight', 'Tight group'], ['wire', 'On a wire'], ['hidden', 'Hidden by a dart'], ['bull', 'Bull']];
-const tagName = id => TAGS.find(t => t[0] === id)?.[1] ?? id;
+const tagName = id => t(TAGS.find(x => x[0] === id)?.[1] ?? id);
 
 export const lab = {
   results: null,    // [{at, said, right, truth, tag, source, cameras, confidence, asked}], read when first needed
@@ -47,9 +48,9 @@ export function labEvent(ev) {
   } else if (ev.type === 'takeout') {
     lab.visit = [];
     lab.wrong = null;
-    lab.note = 'Darts out: the board is taken as empty.';
+    lab.note = t('Darts out: the board is taken as empty.');
   } else if (ev.type === 'removed') {
-    lab.note = 'One dart came out.';
+    lab.note = t('One dart came out.');
   } else return;
   renderAccuracy();
 }
@@ -59,62 +60,61 @@ function tally(rows) {
   const right = marked.filter(r => r.right).length;
   return { right, of: marked.length, pct: marked.length ? Math.round(100 * right / marked.length) : null };
 }
-const pctText = t => (t.of ? `${t.right} of ${t.of} · ${t.pct}%` : '–');
+const pctText = x => (x.of ? `${t('{right} of {of}', { right: x.right, of: x.of })} · ${x.pct}%` : '–');
 
 export function renderAccuracy() {
   setScreen('accuracy');
   load();
   if (!allowed()) {
-    $app.innerHTML = `<div class="page">${pageHead('')}<h2>Accuracy test</h2>
-      <p class="muted">Only an admin can open this.</p>${pageFoot('')}</div>`;
+    $app.innerHTML = `<div class="page">${pageHead('')}<h2>${t('Accuracy test')}</h2>
+      <p class="muted">${t('Only an admin can open this.')}</p>${pageFoot('')}</div>`;
     return;
   }
   const src = source();
   const all = tally(lab.results);
-  const byTag = TAGS.map(([id, name]) => [name, tally(lab.results.filter(r => r.tag === id))]).filter(([, t]) => t.of);
+  const byTag = TAGS.map(([id, name]) => [t(name), tally(lab.results.filter(r => r.tag === id))]).filter(([, x]) => x.of);
   const row = i => {
     const r = lab.results[i];
-    const verdict = r.right === true ? '<span>Right</span>'
-      : r.right === false ? `<span class="warn">Wrong: was ${esc(r.truth || '?')}</span>`
-      : `<button class="primary" data-lab="right" data-i="${i}">Right</button> <button data-lab="wrong" data-i="${i}">Wrong</button>`;
-    const how = [r.cameras ? `${r.cameras} camera${r.cameras === 1 ? '' : 's'}` : '',
-      r.confidence !== null ? `${Math.round(100 * r.confidence)}% sure` : '', r.asked ? 'a game would ask' : ''].filter(Boolean).join(' · ');
+    const verdict = r.right === true ? `<span>${t('Right')}</span>`
+      : r.right === false ? `<span class="warn">${t('Wrong: was {truth}', { truth: esc(r.truth || '?') })}</span>`
+      : `<button class="primary" data-lab="right" data-i="${i}">${t('Right')}</button> <button data-lab="wrong" data-i="${i}">${t('Wrong')}</button>`;
+    const how = [r.cameras ? tp(r.cameras, '{n} camera', '{n} cameras') : '',
+      r.confidence !== null ? t('{pct}% sure', { pct: Math.round(100 * r.confidence) }) : '', r.asked ? t('a game would ask') : ''].filter(Boolean).join(' · ');
     return `<tr><th scope="row">${esc(r.said)}</th><td class="muted small">${esc(how)}</td><td>${verdict}</td></tr>`;
   };
   $app.innerHTML = `<div class="page accuracy">
     ${pageHead('')}
-    <h2>Accuracy test</h2>
-    <p class="muted">Push a dart into the board by hand and let go: it is counted as in a game. Mark each one right or
-      wrong. Pull the darts out (or press Board is empty) before the next lot.</p>
-    <p>${src ? `Scoring with: <b>${src}</b>${src === 'Phone camera' ? ' <span class="beta">Beta</span>' : ''}`
-      : '<span class="warn">No cameras are scoring.</span>'}${!src && account.hosted && phone.offeredNow()
-      ? ' <button data-lab="phone">Use this phone\'s camera</button>' : ''}</p>
+    <h2>${t('Accuracy test')}</h2>
+    <p class="muted">${t('Push a dart into the board by hand and let go: it is counted as in a game. Mark each one right or wrong. Pull the darts out (or press Board is empty) before the next lot.')}</p>
+    <p>${src ? `${t('Scoring with:')} <b>${t(src)}</b>${src === 'Phone camera' ? ' <span class="beta">Beta</span>' : ''}`
+      : `<span class="warn">${t('No cameras are scoring.')}</span>`}${!src && account.hosted && phone.offeredNow()
+      ? ` <button data-lab="phone">${t("Use this phone's camera")}</button>` : ''}</p>
 
-    <p class="muted small">What you are trying:</p>
+    <p class="muted small">${t('What you are trying:')}</p>
     <div class="row">${TAGS.map(([id, name]) =>
-      `<button class="${lab.tag === id ? 'primary' : ''}" data-lab="tag" data-tag="${id}">${name}</button>`).join('')}</div>
+      `<button class="${lab.tag === id ? 'primary' : ''}" data-lab="tag" data-tag="${id}">${t(name)}</button>`).join('')}</div>
 
-    <h3>In the board now</h3>
+    <h3>${t('In the board now')}</h3>
     ${lab.visit.length ? `<table class="ways"><tbody>${lab.visit.map(row).join('')}</tbody></table>`
-      : '<p class="muted">Waiting for a dart…</p>'}
+      : `<p class="muted">${t('Waiting for a dart…')}</p>`}
     ${lab.wrong !== null ? `<div class="row">
-      <label>${lab.wrong === 'miss' ? 'A dart it didn\'t count: what was it?' : 'What was it really?'}
+      <label>${t(lab.wrong === 'miss' ? "A dart it didn't count: what was it?" : 'What was it really?')}
         <input type="text" id="lab-truth" placeholder="T20, D16, 5, Bull, 25…" autocomplete="off"></label>
-      <button class="primary" data-lab="truth">Save</button><button data-lab="cancel">Cancel</button></div>` : ''}
+      <button class="primary" data-lab="truth">${t('Save')}</button><button data-lab="cancel">${t('Cancel')}</button></div>` : ''}
     <div class="row">
-      <button data-lab="missed">It didn't count one</button>
-      ${src === 'USB cameras' ? '<button data-lab="empty">Board is empty</button>' : ''}
+      <button data-lab="missed">${t("It didn't count one")}</button>
+      ${src === 'USB cameras' ? `<button data-lab="empty">${t('Board is empty')}</button>` : ''}
     </div>
     ${lab.note ? `<p class="muted">${esc(lab.note)}</p>` : ''}
 
-    <h3>So far: ${pctText(all)}</h3>
-    ${byTag.length ? `<table class="ways"><tbody>${byTag.map(([name, t]) =>
-      `<tr><th scope="row">${esc(name)}</th><td>${pctText(t)}</td></tr>`).join('')}</tbody></table>` : ''}
-    ${lab.results.some(r => r.right === false) ? `<h3>Wrong ones</h3><table class="ways"><tbody>${lab.results
+    <h3>${t('So far: {text}', { text: pctText(all) })}</h3>
+    ${byTag.length ? `<table class="ways"><tbody>${byTag.map(([name, val]) =>
+      `<tr><th scope="row">${esc(name)}</th><td>${pctText(val)}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${lab.results.some(r => r.right === false) ? `<h3>${t('Wrong ones')}</h3><table class="ways"><tbody>${lab.results
       .filter(r => r.right === false).slice(-20).reverse().map(r =>
-        `<tr><th scope="row">${esc(r.said ?? 'Not counted')}</th><td>was ${esc(r.truth || '?')}</td>
-          <td class="muted small">${esc(tagName(r.tag))}${r.source ? ` · ${esc(r.source)}` : ''}</td></tr>`).join('')}</tbody></table>` : ''}
-    <div class="row"><button class="ghost danger" data-lab="clear">Clear the results</button></div>
+        `<tr><th scope="row">${esc(r.said ?? t('Not counted'))}</th><td>${t('was {truth}', { truth: esc(r.truth || '?') })}</td>
+          <td class="muted small">${esc(tagName(r.tag))}${r.source ? ` · ${esc(t(r.source))}` : ''}</td></tr>`).join('')}</tbody></table>` : ''}
+    <div class="row"><button class="ghost danger" data-lab="clear">${t('Clear the results')}</button></div>
     ${pageFoot('')}
   </div>`;
   document.getElementById('lab-truth')?.focus();
@@ -127,9 +127,9 @@ async function report(r) {
   try {
     const made = await api('/reports', 'POST', { app }, 30000);
     await api(`/reports/${made.id}`, 'PATCH', { expected: r.truth || '', note: `accuracy test: ${tagName(r.tag)}, scored ${r.said ?? 'nothing'}` });
-    lab.note = `Pictures saved: report ${made.id}.`;
+    lab.note = t('Pictures saved: report {id}.', { id: made.id });
   } catch (err) {
-    lab.note = `The pictures could not be saved${err.status ? `: ${String(err.message).replace(/\.$/, '')}` : ''}.`;
+    lab.note = t('The pictures could not be saved{err}.', { err: err.status ? `: ${String(err.message).replace(/\.$/, '')}` : '' });
   }
   renderAccuracy();
 }
@@ -152,18 +152,18 @@ function act(what, b) {
     }
     lab.wrong = null;
     keep();
-    lab.note = 'Saving the pictures…';
+    lab.note = t('Saving the pictures…');
     report(r);
   }
   if (what === 'empty') {
     lab.visit = []; lab.wrong = null;
-    lab.note = 'Telling the cameras the board is empty…';
-    api('/reset', 'POST', undefined, 5000).then(() => { lab.note = 'Done: the board is taken as empty.'; },
-      () => { lab.note = 'That didn\'t reach the cameras. Try again.'; }).then(renderAccuracy);
+    lab.note = t('Telling the cameras the board is empty…');
+    api('/reset', 'POST', undefined, 5000).then(() => { lab.note = t('Done: the board is taken as empty.'); },
+      () => { lab.note = t("That didn't reach the cameras. Try again."); }).then(renderAccuracy);
   }
   if (what === 'phone') return phone.open();
   if (what === 'clear') {
-    if (b.dataset.sure !== 'yes') { b.dataset.sure = 'yes'; b.textContent = 'Press again to clear them all'; return; }
+    if (b.dataset.sure !== 'yes') { b.dataset.sure = 'yes'; b.textContent = t('Press again to clear them all'); return; }
     lab.results = []; lab.visit = []; lab.wrong = null; lab.note = ''; keep();
   }
   renderAccuracy();

@@ -8,9 +8,10 @@
 // their own score, double and fate. The best score wins.
 
 import { tvCameraForTarget } from '../tv-camera.js';
+import { t } from '../i18n.js';
 
-const name = t => (t === 25 ? 'Bull' : `Double ${t}`);
-const short = t => (t === 25 ? 'Bull' : `D${t}`);
+const name = tgt => (tgt === 25 ? t('Bull') : t('Double {n}', { n: tgt }));
+const short = tgt => (tgt === 25 ? t('Bull') : `D${tgt}`);
 const last = s => (s.opts.bull === 'no' ? 20 : 25);
 
 export default {
@@ -20,12 +21,12 @@ export default {
   blurb: 'Start on 27 and work round the doubles, one visit each. Hit a double and its value is added; miss all three darts and it is taken away.',
   showTotal: false,  // the three-dart sum means nothing in this game
   options: [
-    { key: 'bull', label: 'Finish on the bull', choices: [['yes', 'Yes'], ['no', 'No, stop at D20']], default: 'yes', brief: v => v === 'no' ? 'Stop at D20' : 'Finish on the bull',
-      help: v => v === 'no' ? 'The game ends with the visit at double 20.'
-        : 'After double 20 there is one more visit, at the bull: 50 for each dart in it, and 50 off if all three miss.' },
-    { key: 'zero', label: 'At zero', choices: [['stop', 'Out of the game'], ['on', 'Play on']], default: 'stop', brief: v => v === 'on' ? 'Play on at zero' : 'Out at zero',
-      help: v => v === 'on' ? 'Your score can go below zero, and you carry on to the last double.'
-        : 'Fall to zero or below and you are out of the game.' },
+    { key: 'bull', label: 'Finish on the bull', choices: [['yes', 'Yes'], ['no', 'No, stop at D20']], default: 'yes', brief: v => v === 'no' ? t('Stop at D20') : t('Finish on the bull'),
+      help: v => v === 'no' ? t('The game ends with the visit at double 20.')
+        : t('After double 20 there is one more visit, at the bull: 50 for each dart in it, and 50 off if all three miss.') },
+    { key: 'zero', label: 'At zero', choices: [['stop', 'Out of the game'], ['on', 'Play on']], default: 'stop', brief: v => v === 'on' ? t('Play on at zero') : t('Out at zero'),
+      help: v => v === 'on' ? t('Your score can go below zero, and you carry on to the last double.')
+        : t('Fall to zero or below and you are out of the game.') },
   ],
 
   init(n) {
@@ -57,12 +58,12 @@ export default {
 
   summary(s, i) {
     const e = s.end[i];
-    return { big: s.score[i], small: e === 'out' ? `out at ${short(s.target[i])}` : e === 'done' ? 'done' : short(s.target[i]), out: e === 'out' };
+    return { big: s.score[i], small: e === 'out' ? t('out at {target}', { target: short(s.target[i]) }) : e === 'done' ? t('done') : short(s.target[i]), out: e === 'out' };
   },
 
   result(s) {
     const w = s.winner;
-    return s.players.length > 1 ? `${s.players[w]} wins with ${s.score[w]}.` : `You finished on ${s.score[w]}.`;
+    return s.players.length > 1 ? t('{name} wins with {score}.', { name: s.players[w], score: s.score[w] }) : t('You finished on {score}.', { score: s.score[w] });
   },
 
   target(s) {
@@ -71,7 +72,7 @@ export default {
 
   aim(s) { return s.winner == null && s.end[s.current] == null ? name(s.target[s.current]) : ''; },
 
-  hint(s) { return s.turnOver || s.winner != null ? '' : `Aim for ${name(s.target[s.current])}`; },
+  hint(s) { return s.turnOver || s.winner != null ? '' : t('Aim for {target}', { target: name(s.target[s.current]) }); },
 
   tvCamera(s) { return tvCameraForTarget(this.target(s)); },
 };

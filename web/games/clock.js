@@ -3,11 +3,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { tvCameraForTarget } from '../tv-camera.js';
+import { t, tp } from '../i18n.js';
 
-const name = t => (t === 25 ? 'Bull' : String(t));
+const name = tgt => (tgt === 25 ? t('Bull') : String(tgt));
 const RING = { double: 2, treble: 3 };
 // What to aim at: with Round the World the ring too ("Double 5"); the bull is the bull.
-const aimAt = (s, t) => (t === 25 || !RING[s.opts.hit] ? name(t) : `${s.opts.hit === 'double' ? 'Double' : 'Treble'} ${t}`);
+const aimAt = (s, tgt) => (tgt === 25 || !RING[s.opts.hit] ? name(tgt) : t(s.opts.hit === 'double' ? 'Double {n}' : 'Treble {n}', { n: tgt }));
 
 export default {
   id: 'clock',
@@ -16,13 +17,13 @@ export default {
   blurb: 'Hit 1 through 20 in order, then the bull. First to finish wins. Choose doubles only or trebles only for Round the World.',
   showTotal: false,  // the three-dart sum means nothing in this game
   options: [
-    { key: 'skip', label: 'Doubles & trebles', choices: [['no', 'Count as one'], ['yes', 'Jump ahead 2 / 3']], default: 'no', brief: (v, o) => o?.hit === 'double' || o?.hit === 'treble' ? '' : v === 'yes' ? 'Doubles & trebles jump ahead' : 'Doubles & trebles count as one',
-      help: (v, o) => o?.hit === 'double' || o?.hit === 'treble' ? `Makes no difference with ${o.hit}s only: every hit moves you on one number.`
-        : v === 'yes' ? 'A double moves you on two numbers and a treble three. Jump past 20 and you go straight to the bull.'
-        : 'A double or a treble moves you on one number, the same as a single.' },
-    { key: 'hit', label: 'What counts', choices: [['any', 'Any part'], ['double', 'Doubles only'], ['treble', 'Trebles only']], default: 'any', brief: v => v === 'double' ? 'Doubles only' : v === 'treble' ? 'Trebles only' : '',
-      help: v => v === 'any' ? 'Any part of the number counts: single, double or treble.'
-        : `Only the ${v} of each number counts, from 1 to 20. Any part of the bull finishes.` },
+    { key: 'skip', label: 'Doubles & trebles', choices: [['no', 'Count as one'], ['yes', 'Jump ahead 2 / 3']], default: 'no', brief: (v, o) => o?.hit === 'double' || o?.hit === 'treble' ? '' : v === 'yes' ? t('Doubles & trebles jump ahead') : t('Doubles & trebles count as one'),
+      help: (v, o) => o?.hit === 'double' || o?.hit === 'treble' ? t('Makes no difference with {ring}s only: every hit moves you on one number.', { ring: t(o.hit) })
+        : v === 'yes' ? t('A double moves you on two numbers and a treble three. Jump past 20 and you go straight to the bull.')
+        : t('A double or a treble moves you on one number, the same as a single.') },
+    { key: 'hit', label: 'What counts', choices: [['any', 'Any part'], ['double', 'Doubles only'], ['treble', 'Trebles only']], default: 'any', brief: v => v === 'double' ? t('Doubles only') : v === 'treble' ? t('Trebles only') : '',
+      help: v => v === 'any' ? t('Any part of the number counts: single, double or treble.')
+        : t('Only the {ring} of each number counts, from 1 to 20. Any part of the bull finishes.', { ring: t(v) }) },
   ],
 
   init(n) {
@@ -44,7 +45,7 @@ export default {
 
   summary(s, i) {
     const n = s.thrown[i];
-    const rate = n ? `${Math.round(s.hits[i] / n * 100)}% hit · ${n} dart${n === 1 ? '' : 's'}` : '';
+    const rate = n ? `${t('{pct}% hit', { pct: Math.round(s.hits[i] / n * 100) })} · ${tp(n, '{n} dart', '{n} darts')}` : '';
     return { big: s.winner === i ? '✓' : s.target[i] !== 25 && RING[s.opts.hit] ? `${s.opts.hit === 'double' ? 'D' : 'T'}${s.target[i]}` : name(s.target[i]), small: rate };
   },
 
@@ -52,7 +53,7 @@ export default {
   // after each hit.
   aim(s) { return s.winner == null ? aimAt(s, s.target[s.current]) : ''; },
 
-  hint(s) { return s.turnOver ? '' : `Aim for ${aimAt(s, s.target[s.current])}`; },
+  hint(s) { return s.turnOver ? '' : t('Aim for {target}', { target: aimAt(s, s.target[s.current]) }); },
 
   // Round the World lights the ring to hit; any part of the number lights nothing extra.
   target(s) {

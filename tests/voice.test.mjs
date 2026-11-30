@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createVoice, rank, starterCall } from '../web/voice.js';
+import { setLang } from '../web/i18n.js';
 
 // Stand-ins for the browser's speech.
 function fakes({ voices = [] } = {}) {
@@ -119,4 +120,50 @@ test('sayBanter speaks opponent back-chat aloud, strips stage directions, and qu
   assert.equal(f.spoken[1].text, 'Sorry mate, dry pint.');
   assert.equal(f.spoken[1].voice.name, 'Oliver');
   assert.ok(f.spoken[1].rate > 1.0);
+});
+
+test('rank prefers matching natural voices for de, it, nl, and ja over English', () => {
+  const voices = [
+    { name: 'Daniel', lang: 'en-GB' },
+    { name: 'Google Deutsch', lang: 'de-DE' },
+    { name: 'Microsoft Katja Online (Natural) - German (Germany)', lang: 'de-DE' },
+    { name: 'Google italiano', lang: 'it-IT' },
+    { name: 'Google Nederlands', lang: 'nl-NL' },
+    { name: 'Microsoft Nanami Online (Natural) - Japanese (Japan)', lang: 'ja-JP' },
+  ];
+  assert.equal(rank(voices, 'de')[0].name, 'Microsoft Katja Online (Natural) - German (Germany)');
+  assert.equal(rank(voices, 'it')[0].name, 'Google italiano');
+  assert.equal(rank(voices, 'nl')[0].name, 'Google Nederlands');
+  assert.equal(rank(voices, 'ja')[0].name, 'Microsoft Nanami Online (Natural) - Japanese (Japan)');
+});
+
+test('createVoice.setLang switches voice selection and starterCall translates', () => {
+  const voices = [
+    { name: 'Daniel', lang: 'en-GB' },
+    { name: 'Google Deutsch', lang: 'de-DE' },
+    { name: 'Microsoft Nanami Online (Natural) - Japanese (Japan)', lang: 'ja-JP' },
+  ];
+  const f = fakes({ voices });
+  const voice = createVoice({ ...f, lang: 'de' });
+  voice.say('180');
+  assert.equal(f.spoken[0].voice.name, 'Google Deutsch');
+  assert.equal(f.spoken[0].lang, 'de-DE');
+
+  voice.setLang('ja');
+  voice.say('180');
+  assert.equal(f.spoken[1].voice.name, 'Microsoft Nanami Online (Natural) - Japanese (Japan)');
+  assert.equal(f.spoken[1].lang, 'ja-JP');
+
+  try {
+    setLang('de', { persist: false });
+    assert.notEqual(starterCall(['Sam', 'Alex'], 0), 'Game on. Sam to throw first');
+    setLang('it', { persist: false });
+    assert.notEqual(starterCall(['Sam', 'Alex'], 0), 'Game on. Sam to throw first');
+    setLang('nl', { persist: false });
+    assert.notEqual(starterCall(['Sam', 'Alex'], 0), 'Game on. Sam to throw first');
+    setLang('ja', { persist: false });
+    assert.notEqual(starterCall(['Sam', 'Alex'], 0), 'Game on. Sam to throw first');
+  } finally {
+    setLang('en', { persist: false });
+  }
 });

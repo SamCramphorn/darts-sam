@@ -20,6 +20,7 @@ import {
   pageFoot, pageHead, players, refreshStatus, saveSettings, say, sayBanter, screen, setMatch, setScreen,
   settings, sfx, sfxOn, store
 } from '../app.js';
+import { t as tr, tp } from '../i18n.js';
 
 export const careerView = {
   player: null,
@@ -194,36 +195,36 @@ export function careerAct(act, d) {
 }
 
 function formatOpts(opts) {
-  if ((opts.sets ?? 1) > 1) return `${opts.start} · First to ${opts.sets} sets (${opts.legs} legs)`;
-  return `${opts.start} · Best of ${opts.legs * 2 - 1} legs`;
+  if ((opts.sets ?? 1) > 1) return `${opts.start} · ${tr('First to {n} sets ({legs} legs)', { n: opts.sets, legs: opts.legs })}`;
+  return `${opts.start} · ${tr('Best of {n} legs', { n: opts.legs * 2 - 1 })}`;
 }
 
 function setupHtml(pid) {
   const name = esc(nameOf(pid));
   const rec = recommendedTier(0);
   return `<div class="career-setup">
-    <h2>Start ${name}'s Pro Career</h2>
-    <p class="muted">Climb 5 tiers from the Pub League to the World Championship against 30 named AI pros. Earn Order of Merit points and trophies in league fixtures and knockout cups.</p>
-    <h3>Choose your starting tier</h3>
+    <h2>${tr("Start {name}'s Pro Career", { name })}</h2>
+    <p class="muted">${tr('Climb 5 tiers from the Pub League to the World Championship against 30 named AI pros. Earn Order of Merit points and trophies in league fixtures and knockout cups.')}</p>
+    <h3>${tr('Choose your starting tier')}</h3>
     <div class="tier-list">${TIERS.map(t => {
       const atm = tierAtmosphere(t.index);
       return `<button class="tier-card ${careerView.pickTier === t.index ? 'on' : ''}" data-act="career-picktier" data-tier="${t.index}">
-      <div class="tier-head"><span><b>${t.icon} ${esc(t.name)}</b>${t.index === rec ? ' <small class="badge">Suggested</small>' : ''}</span>
-        <span class="muted small">Levels ${t.levels[0]}–${t.levels[1]}</span></div>
-      <div class="muted small">${esc(t.blurb)}</div>
-      <div class="career-atm small"><span>${atm.heat} ${esc(atm.vibe)}</span> · <span class="muted">${esc(atm.venue)}</span></div>
+      <div class="tier-head"><span><b>${t.icon} ${esc(tr(t.name))}</b>${t.index === rec ? ` <small class="badge">${tr('Suggested')}</small>` : ''}</span>
+        <span class="muted small">${tr('Levels {lo}–{hi}', { lo: t.levels[0], hi: t.levels[1] })}</span></div>
+      <div class="muted small">${esc(tr(t.blurb))}</div>
+      <div class="career-atm small"><span>${atm.heat} ${esc(tr(atm.vibe))}</span> · <span class="muted">${esc(tr(atm.venue))}</span></div>
     </button>`;
     }).join('')}</div>
-    <div class="row"><button class="primary" data-act="career-start">Start Career</button></div>
+    <div class="row"><button class="primary" data-act="career-start">${tr('Start Career')}</button></div>
   </div>`;
 }
 
 function cupBracketHtml(cup, playerName, playerFlag) {
   const labelOf = id => {
-    if (!id) return '<span class="muted">TBD</span>';
+    if (!id) return `<span class="muted">${tr('TBD')}</span>`;
     if (id === 'YOU') return `<b>${playerFlag ? `<span class="flag">${playerFlag}</span>` : ''}${esc(playerName)}</b>`;
     const p = proById(id);
-    return `<span class="flag">${p.flag}</span>${esc(p.name)} <small class="muted">L${p.level}</small>`;
+    return `<span class="flag">${p.flag}</span>${esc(p.name)} <small class="muted">${tr('L{n}', { n: p.level })}</small>`;
   };
   const cols = [];
   for (let r = 0; r < cup.rounds; r++) {
@@ -257,40 +258,40 @@ function tourPane(career, playerName, playerFlag) {
     actionCard = `<div class="career-next">
       <div class="career-next-top">
         <span class="muted small">${esc(up.label)} · ${esc(formatOpts(up.opts))}</span>
-        <span class="career-atm small">${atm.heat} ${esc(atm.vibe)} · ${esc(atm.venue)}</span>
+        <span class="career-atm small">${atm.heat} ${esc(tr(atm.vibe))} · ${esc(tr(atm.venue))}</span>
       </div>
       <div class="career-vs">
         <span class="flag">${up.pro.flag}</span>
         <div><b>${esc(up.pro.name)} "${esc(up.pro.nick)}"</b>
-          <div class="muted small">Level ${up.pro.level} · ~${up.pro.average} avg</div></div>
+          <div class="muted small">${tr('Level {n}', { n: up.pro.level })} · ${tr('~{avg} avg', { avg: up.pro.average })}</div></div>
       </div>
       <div class="career-taunt">“${esc(taunt)}”</div>
-      <button class="primary start" data-act="career-play">Play match</button>
+      <button class="primary start" data-act="career-play">${tr('Play match')}</button>
     </div>`;
   } else if (done) {
     const wonCup = career.cup?.winner === 'YOU';
     const cupWinner = wonCup ? playerName : proById(career.cup.winner).name;
     actionCard = `<div class="career-next ${wonCup ? 'won' : ''}">
-      <div class="career-banner">${wonCup ? `${tier.icon} Champion! You won the ${esc(tier.cupName)}!` : `${esc(tier.cupName)} complete — won by ${esc(cupWinner)}`}</div>
-      <p class="muted small">${promote && nextTier ? `You have qualified for the ${esc(nextTier.name)}!` : 'Ready for the next season.'}</p>
+      <div class="career-banner">${wonCup ? `${tier.icon} ${tr('Champion! You won the {cup}!', { cup: esc(tr(tier.cupName)) })}` : tr('{cup} complete — won by {winner}', { cup: esc(tr(tier.cupName)), winner: esc(cupWinner) })}</div>
+      <p class="muted small">${promote && nextTier ? tr('You have qualified for the {tier}!', { tier: esc(tr(nextTier.name)) }) : tr('Ready for the next season.')}</p>
       <div class="row">
-        ${promote && nextTier ? `<button class="primary" data-act="career-promote" data-tier="${nextTier.index}">Promote to ${esc(nextTier.name)} ›</button>` : ''}
-        <button class="${promote && nextTier ? '' : 'primary'}" data-act="career-nextseason">Start Season ${career.season + 1} (${esc(tier.name)})</button>
+        ${promote && nextTier ? `<button class="primary" data-act="career-promote" data-tier="${nextTier.index}">${tr('Promote to {tier} ›', { tier: esc(tr(nextTier.name)) })}</button>` : ''}
+        <button class="${promote && nextTier ? '' : 'primary'}" data-act="career-nextseason">${tr('Start Season {season} ({tier})', { season: career.season + 1, tier: esc(tr(tier.name)) })}</button>
       </div>
     </div>`;
   }
 
   const schedule = career.stage === 'cup' && career.cup
-    ? `<h3>${tier.icon} ${esc(career.cup.name)}</h3>${cupBracketHtml(career.cup, playerName, playerFlag)}`
-    : `<h3>${esc(tier.name)} Fixtures</h3><div class="fixture-list">${career.fixtures.map((f, i) => {
+    ? `<h3>${tier.icon} ${esc(tr(career.cup.name))}</h3>${cupBracketHtml(career.cup, playerName, playerFlag)}`
+    : `<h3>${tr('{tier} Fixtures', { tier: esc(tr(tier.name)) })}</h3><div class="fixture-list">${career.fixtures.map((f, i) => {
       const p = proById(f.proId);
       const cls = f.played ? (f.won ? 'won' : 'lost') : (up?.fixtureIdx === i ? 'next' : '');
-      const status = f.played ? `<b>${f.won ? 'W' : 'L'} ${f.score[0]}–${f.score[1]}</b>` : (up?.fixtureIdx === i ? '<span class="muted">Up next</span>' : '<span class="muted">Pending</span>');
-      return `<div class="fixture ${cls}"><span><span class="flag">${p.flag}</span><b>${esc(p.name)}</b> <small class="muted">"${esc(p.nick)}" · L${p.level}</small></span><span>${status}</span></div>`;
+      const status = f.played ? `<b>${f.won ? tr('W') : tr('L')} ${f.score[0]}–${f.score[1]}</b>` : (up?.fixtureIdx === i ? `<span class="muted">${tr('Up next')}</span>` : `<span class="muted">${tr('Pending')}</span>`);
+      return `<div class="fixture ${cls}"><span><span class="flag">${p.flag}</span><b>${esc(p.name)}</b> <small class="muted">"${esc(p.nick)}" · ${tr('L{n}', { n: p.level })}</small></span><span>${status}</span></div>`;
     }).join('')}</div>`;
 
   return `${tier.promotePts ? `<div class="career-prog">
-      <div class="row"><span>Promotion to ${esc(nextTier.name)}</span><b>${career.points} / ${tier.promotePts} pts</b></div>
+      <div class="row"><span>${tr('Promotion to {tier}', { tier: esc(tr(nextTier.name)) })}</span><b>${tr('{have} / {need} pts', { have: career.points, need: tier.promotePts })}</b></div>
       <div class="h2h-bar"><i style="width:${pct}%"></i></div>
     </div>` : ''}
     ${actionCard}
@@ -299,12 +300,12 @@ function tourPane(career, playerName, playerFlag) {
 
 function rankingsPane(career, playerName, playerFlag) {
   const rows = orderOfMerit(career, playerName, playerFlag);
-  return `<h3>Order of Merit</h3>
-    <table class="plain career-rank"><tr><th>#</th><th>Player</th><th>Level</th><th class="num">Points</th></tr>
+  return `<h3>${tr('Order of Merit')}</h3>
+    <table class="plain career-rank"><tr><th>#</th><th>${tr('Player')}</th><th>${tr('Level')}</th><th class="num">${tr('Points')}</th></tr>
     ${rows.map(r => `<tr class="${r.isYou ? 'at' : ''}">
       <td><b>${r.rank}</b></td>
-      <td>${r.flag ? `<span class="flag">${r.flag}</span>` : ''}<b>${esc(r.name)}</b> <small class="muted">${r.isYou ? esc(r.nick) : `"${esc(r.nick)}"`}</small></td>
-      <td>${r.level ? `L${r.level}` : 'You'}</td>
+      <td>${r.flag ? `<span class="flag">${r.flag}</span>` : ''}<b>${esc(r.name)}</b> <small class="muted">${r.isYou ? esc(tr(r.nick)) : `"${esc(r.nick)}"`}</small></td>
+      <td>${r.level ? tr('L{n}', { n: r.level }) : tr('You')}</td>
       <td class="num"><b>${r.points}</b></td>
     </tr>`).join('')}</table>`;
 }
@@ -316,21 +317,21 @@ function trophiesPane(career) {
     const count = earnedByTier.get(t.index) ?? 0;
     return `<div class="trophy-card ${count ? 'won' : 'locked'}">
       <div class="trophy-icon">${t.icon}</div>
-      <b>${esc(t.cupName)}</b>
-      <small class="muted">${count ? `Won ×${count}` : 'Locked'}</small>
+      <b>${esc(tr(t.cupName))}</b>
+      <small class="muted">${count ? tr('Won ×{n}', { n: count }) : tr('Locked')}</small>
     </div>`;
   }).join('')}</div>`;
   const hist = career.history.length
-    ? `<h3>Recent career matches</h3><table class="plain"><tr><th>Event</th><th>Opponent</th><th>Score</th><th class="num">Avg</th><th class="num">Pts</th></tr>
+    ? `<h3>${tr('Recent career matches')}</h3><table class="plain"><tr><th>${tr('Event')}</th><th>${tr('Opponent')}</th><th>${tr('Score')}</th><th class="num">${tr('Avg')}</th><th class="num">${tr('Pts')}</th></tr>
       ${career.history.slice(0, 20).map(h => `<tr>
-        <td>${esc(h.event)}</td>
+        <td>${esc(tr(h.event))}</td>
         <td><span class="flag">${h.oppFlag}</span>${esc(h.opponent)}</td>
-        <td><b class="${h.won ? '' : 'warn'}">${h.won ? 'W' : 'L'} ${esc(h.score)}</b></td>
+        <td><b class="${h.won ? '' : 'warn'}">${h.won ? tr('W') : tr('L')} ${esc(h.score)}</b></td>
         <td class="num">${h.avg ? h.avg.toFixed(1) : '–'}</td>
         <td class="num">+${h.ptsEarned}</td>
       </tr>`).join('')}</table>`
-    : '<p class="muted">No career matches played yet.</p>';
-  return `<h3>Trophy Cabinet</h3>${cabinet}${hist}`;
+    : `<p class="muted">${tr('No career matches played yet.')}</p>`;
+  return `<h3>${tr('Trophy Cabinet')}</h3>${cabinet}${hist}`;
 }
 
 function settingsPane() {
@@ -339,26 +340,26 @@ function settingsPane() {
   const banter = careerOpt('banter');
   const banterVoice = careerOpt('banterVoice');
   const coughing = careerOpt('coughing');
-  return `<h3>Career Atmosphere &amp; Audio</h3>
+  return `<h3>${tr('Career Atmosphere & Audio')}</h3>
     <div class="settings"><div class="rows">
-      ${switchRow('Pub & crowd background noise', pubNoise, 'data-act="career-opt" data-key="pubNoise"', 'Background pub murmur, clinking pint glasses, and arena hum that builds with each tier.')}
-      ${switchRow('Crowd cheering & groans', crowdCheers, 'data-act="career-opt" data-key="crowdCheers"', 'Cheers on trebles, bulls, tons and checkouts; groans on busts and misses.')}
-      ${switchRow('Opponent back-chat', banter, 'data-act="career-opt" data-key="banter"', 'Fiercer darts slang and sledging as you climb from the Pub League to the World stage.')}
-      ${banter ? switchRow('Speak banter aloud', banterVoice, 'data-act="career-opt" data-key="banterVoice"', 'Opponents deliver their back-chat aloud in regional accents between score calls.') : ''}
-      ${switchRow('Mid-throw coughing', coughing, 'data-act="career-opt" data-key="coughing"', 'Opponents may cough during your visit to try to put you off, especially on a finish.')}
+      ${switchRow(tr('Pub & crowd background noise'), pubNoise, 'data-act="career-opt" data-key="pubNoise"', tr('Background pub murmur, clinking pint glasses, and arena hum that builds with each tier.'))}
+      ${switchRow(tr('Crowd cheering & groans'), crowdCheers, 'data-act="career-opt" data-key="crowdCheers"', tr('Cheers on trebles, bulls, tons and checkouts; groans on busts and misses.'))}
+      ${switchRow(tr('Opponent back-chat'), banter, 'data-act="career-opt" data-key="banter"', tr('Fiercer darts slang and sledging as you climb from the Pub League to the World stage.'))}
+      ${banter ? switchRow(tr('Speak banter aloud'), banterVoice, 'data-act="career-opt" data-key="banterVoice"', tr('Opponents deliver their back-chat aloud in regional accents between score calls.')) : ''}
+      ${switchRow(tr('Mid-throw coughing'), coughing, 'data-act="career-opt" data-key="coughing"', tr('Opponents may cough during your visit to try to put you off, especially on a finish.'))}
     </div></div>
     ${banter && banterVoice ? `<div class="row" style="flex-wrap:wrap;gap:6px">
-      <span class="muted small" style="width:100%">Preview accent voices:</span>
-      <button class="ghost" data-act="career-preview" data-accent="uk_north">🏴󠁧󠁢󠁥󠁮󠁧󠁿 Northern UK</button>
-      <button class="ghost" data-act="career-preview" data-accent="scot">🏴󠁧󠁢󠁳󠁣󠁴󠁿 Scottish</button>
-      <button class="ghost" data-act="career-preview" data-accent="uk_south">🇬🇧 British</button>
-      <button class="ghost" data-act="career-preview" data-accent="euro">🇪🇺 European</button>
-      <button class="ghost" data-act="career-preview" data-accent="es">🇪🇸 Spanish</button>
-      <button class="ghost" data-act="career-preview" data-accent="us">🇺🇸 American</button>
-      <button class="ghost" data-act="career-preview" data-accent="asia">🇯🇵 Asian</button>
+      <span class="muted small" style="width:100%">${tr('Preview accent voices:')}</span>
+      <button class="ghost" data-act="career-preview" data-accent="uk_north">🏴󠁧󠁢󠁥󠁮󠁧󠁿 ${tr('Northern UK')}</button>
+      <button class="ghost" data-act="career-preview" data-accent="scot">🏴󠁧󠁢󠁳󠁣󠁴󠁿 ${tr('Scottish')}</button>
+      <button class="ghost" data-act="career-preview" data-accent="uk_south">🇬🇧 ${tr('British')}</button>
+      <button class="ghost" data-act="career-preview" data-accent="euro">🇪🇺 ${tr('European')}</button>
+      <button class="ghost" data-act="career-preview" data-accent="es">🇪🇸 ${tr('Spanish')}</button>
+      <button class="ghost" data-act="career-preview" data-accent="us">🇺🇸 ${tr('American')}</button>
+      <button class="ghost" data-act="career-preview" data-accent="asia">🇯🇵 ${tr('Asian')}</button>
     </div>` : ''}
-    ${!sfxOn() ? '<p class="muted small">Sound effects are currently muted — unmute them in game or in Settings to hear career audio.</p>' : ''}
-    <div class="who-end"><button class="ghost danger" data-act="career-reset">${careerView.resetArmed ? 'Tap again to reset career' : 'Reset career'}</button></div>`;
+    ${!sfxOn() ? `<p class="muted small">${tr('Sound effects are currently muted — unmute them in game or in Settings to hear career audio.')}</p>` : ''}
+    <div class="who-end"><button class="ghost danger" data-act="career-reset">${careerView.resetArmed ? tr('Tap again to reset career') : tr('Reset career')}</button></div>`;
 }
 
 export function renderCareer() {
@@ -366,8 +367,8 @@ export function renderCareer() {
   setScreen('career');
   if (!players.length) {
     $app.innerHTML = `<div class="page">${pageHead('home')}
-      <div class="fill noplayers"><p class="muted">Add a player first to start a Career.</p>
-        <button data-act="manageplayers">Add a player</button></div>${pageFoot('home')}</div>`;
+      <div class="fill noplayers"><p class="muted">${tr('Add a player first to start a Career.')}</p>
+        <button data-act="manageplayers">${tr('Add a player')}</button></div>${pageFoot('home')}</div>`;
     return refreshStatus();
   }
   if (!players.some(p => p.id === careerView.player)) careerView.player = players[0].id;
@@ -376,7 +377,7 @@ export function renderCareer() {
   const pName = nameOf(pid), pFlag = flagOf(pid);
 
   const playerPick = players.length > 1
-    ? `<div class="picks"><label class="pick"><span>Player</span><select data-choose="career-player">${players.map(p =>
+    ? `<div class="picks"><label class="pick"><span>${tr('Player')}</span><select data-choose="career-player">${players.map(p =>
       `<option value="${p.id}" ${p.id === pid ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label></div>` : '';
 
   let body = '';
@@ -386,16 +387,16 @@ export function renderCareer() {
     const tier = tierByIndex(career.tier);
     const rank = orderOfMerit(career, pName, pFlag).find(r => r.isYou)?.rank ?? 31;
     const summary = `<div class="tiles career-tiles">
-      <div class="tile"><b>${tier.icon} ${esc(tier.name)}</b><span>Season ${career.season}</span></div>
-      <div class="tile"><b>#${rank}</b><span>Order of Merit</span></div>
-      <div class="tile"><b>${career.points}</b><span>Ranking points</span></div>
-      <div class="tile"><b>${career.stats.won}–${career.stats.lost}</b><span>Record (${career.trophies.length} 🏆)</span></div>
+      <div class="tile"><b>${tier.icon} ${esc(tr(tier.name))}</b><span>${tr('Season {season}', { season: career.season })}</span></div>
+      <div class="tile"><b>#${rank}</b><span>${tr('Order of Merit')}</span></div>
+      <div class="tile"><b>${career.points}</b><span>${tr('Ranking points')}</span></div>
+      <div class="tile"><b>${career.stats.won}–${career.stats.lost}</b><span>${tr('Record ({count} 🏆)', { count: career.trophies.length })}</span></div>
     </div>`;
     const tabs = `<div class="row tabs">
-      <button class="${careerView.tab === 'tour' ? 'on' : ''}" data-act="career-tab" data-ctab="tour">Tour</button>
-      <button class="${careerView.tab === 'rankings' ? 'on' : ''}" data-act="career-tab" data-ctab="rankings">Rankings</button>
-      <button class="${careerView.tab === 'trophies' ? 'on' : ''}" data-act="career-tab" data-ctab="trophies">Trophies</button>
-      <button class="${careerView.tab === 'settings' ? 'on' : ''}" data-act="career-tab" data-ctab="settings">Settings</button>
+      <button class="${careerView.tab === 'tour' ? 'on' : ''}" data-act="career-tab" data-ctab="tour">${tr('Tour')}</button>
+      <button class="${careerView.tab === 'rankings' ? 'on' : ''}" data-act="career-tab" data-ctab="rankings">${tr('Rankings')}</button>
+      <button class="${careerView.tab === 'trophies' ? 'on' : ''}" data-act="career-tab" data-ctab="trophies">${tr('Trophies')}</button>
+      <button class="${careerView.tab === 'settings' ? 'on' : ''}" data-act="career-tab" data-ctab="settings">${tr('Settings')}</button>
     </div>`;
     const pane = careerView.tab === 'rankings' ? rankingsPane(career, pName, pFlag)
       : careerView.tab === 'trophies' ? trophiesPane(career)
@@ -406,7 +407,7 @@ export function renderCareer() {
 
   $app.innerHTML = `<div class="page">
     ${pageHead('home')}
-    <div class="row under"><button class="ghost" data-act="home">‹ Menu</button><h1 class="sub">Career Mode</h1></div>
+    <div class="row under"><button class="ghost" data-act="home">${tr('‹ Menu')}</button><h1 class="sub">${tr('Career Mode')}</h1></div>
     ${playerPick}
     <div class="fill career-wrap">${body}</div>
     ${pageFoot('home')}

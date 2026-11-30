@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { fullViewShot, tvCameraForTarget } from '../tv-camera.js';
+import { t as tr } from '../i18n.js';
 
 const TARGETS = [20, 19, 18, 17, 16, 15, 25];
 // The marks as a chalker draws them: one stroke, a cross, then a ring round the cross to close the number.
@@ -40,7 +41,7 @@ export default {
 
   summary(s, i) {
     const closed = TARGETS.filter(t => s.marks[i][t] === 3).length;
-    return { big: s.points[i], small: `${closed}/7 closed` };
+    return { big: s.points[i], small: tr('{closed}/7 closed', { closed }) };
   },
 
   panel(s) {
@@ -48,8 +49,8 @@ export default {
       `<th class="${i === s.current ? 'cur' : ''}">${p.replace(/</g, '&lt;')}</th>`).join('');
     const rows = TARGETS.map(t => {
       const dead = s.marks.every(m => m[t] === 3);
-      return `<tr class="${dead ? 'dead' : ''}"><td>${t === 25 ? 'Bull' : t}</td>` +
-        s.marks.map(m => `<td class="mark"${m[t] ? ` aria-label="${SAID[m[t]]}"` : ''}>${MARK[m[t]]}</td>`).join('') + '</tr>';
+      return `<tr class="${dead ? 'dead' : ''}"><td>${t === 25 ? tr('Bull') : t}</td>` +
+        s.marks.map(m => `<td class="mark"${m[t] ? ` aria-label="${tr(SAID[m[t]])}"` : ''}>${MARK[m[t]]}</td>`).join('') + '</tr>';
     }).join('');
     return `<table class="cricket"><tr><th></th>${head}</tr>${rows}</table>`;
   },

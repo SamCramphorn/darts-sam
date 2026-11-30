@@ -7,7 +7,9 @@
 // by its place in the list ("Board 2") when neither was given. Two that read the same are
 // told apart by the year each was bought, then by number.
 
-const label = (b, all) => [b.brand, b.model].filter(Boolean).join(' ') || `Board ${all.findIndex(o => o.id === b.id) + 1}`;
+import { t } from './i18n.js';
+
+const label = (b, all) => [b.brand, b.model].filter(Boolean).join(' ') || t('Board {n}', { n: all.findIndex(o => o.id === b.id) + 1 });
 
 // all: every board, in the order they were added.
 export function boardName(b, all) {
@@ -23,10 +25,10 @@ export function boardName(b, all) {
 
 // What a board is doing, in a line: day(ts) writes a date.
 export function boardState(b, day) {
-  if (b.down == null) return b.up != null ? `On the wall · up since ${day(b.up)}` : 'On the wall';
-  if (b.up != null) return `Taken down · ${day(b.up)} to ${day(b.down)}`;
-  if (b.down) return `Played on until ${day(b.down)}`;
-  return 'Not put up yet';
+  if (b.down == null) return b.up != null ? t('On the wall · up since {date}', { date: day(b.up) }) : t('On the wall');
+  if (b.up != null) return t('Taken down · {from} to {to}', { from: day(b.up), to: day(b.down) });
+  if (b.down) return t('Played on until {date}', { date: day(b.down) });
+  return t('Not put up yet');
 }
 
 // The start of a day picked in a date box ("2026-03-03"), on this device's clock, in ms; null if none.

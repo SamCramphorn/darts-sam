@@ -24,6 +24,7 @@ import {
   $app, account, bots, botPlayer, data, esc, fit, mark, match, pageFoot, pageHead, players, redraw, refreshStatus,
   say, screen, setMatch, setScreen, store
 } from '../app.js';
+import { dateLocale, t as tr, tp } from '../i18n.js';
 
 // What the screen shows. id: the tournament on screen (null: the one going, or a new one to set up).
 // setup: the new tournament being set up, kept while the app is open:
@@ -44,7 +45,7 @@ export const currentTournament = () => data.tournaments().find(t => !t.finished 
 // A player of tournament t, by the name they go by now (or the one kept, for someone removed since).
 const entrant = (t, id) => t.data.entrants.find(e => e.id === id);
 export function tourName(t, id) {
-  if (id === 'bye') return 'bye';
+  if (id === 'bye') return tr('bye');
   const p = players.find(p => p.id === id) ?? bots.find(p => p.id === id);
   return p?.name ?? entrant(t, id)?.name ?? '?';
 }
@@ -82,11 +83,11 @@ export function playStands(play) {
 // its matches.
 export function tourTaps(t) {
   const taps = {}, playing = slotInPlay(t);
-  if (playing != null) taps[playing] = { label: `Back to ${slotTitle(t, playing)}`, act: 'resume' };
-  else for (const i of tourPlayable(t)) taps[i] = { label: `Play ${slotTitle(t, i)}`, act: 'tour-play', i };
+  if (playing != null) taps[playing] = { label: tr('Back to {match}', { match: slotTitle(t, playing) }), act: 'resume' };
+  else for (const i of tourPlayable(t)) taps[i] = { label: tr('Play {match}', { match: slotTitle(t, i) }), act: 'tour-play', i };
   t.data.slots.forEach((s, i) => {
     const id = playedMatch(t, i);
-    if (id != null) taps[i] = { label: `${tourName(t, s.a)} ${s.legs?.[0] ?? 0}, ${tourName(t, s.b)} ${s.legs?.[1] ?? 0}: see the scorecard`, sheet: id };
+    if (id != null) taps[i] = { label: tr('{a} {la}, {b} {lb}: see the scorecard', { a: tourName(t, s.a), la: s.legs?.[0] ?? 0, b: tourName(t, s.b), lb: s.legs?.[1] ?? 0 }), sheet: id };
   });
   return taps;
 }
@@ -109,7 +110,7 @@ function beingNumbered(id) {
 function waitNote() {
   const who = (tourView.wait ?? []).map(beingNumbered).filter(Boolean);
   if (!who.length) return '';
-  return `One moment: saving the new ${who.every(p => p.bot) ? 'bots' : 'players'}.`;
+  return tr(who.every(p => p.bot) ? 'One moment: saving the new bots.' : 'One moment: saving the new players.');
 }
 // A match of the bracket that start.js was asked for and would not start (the bracket has moved on, or its
 // players are being numbered): back to the bracket, which says so when it is the second.
@@ -212,9 +213,9 @@ const cleanTourName = name => String(name).trim().split(/\s+/).join(' ');
 const count = st => st.ids.length + st.bots.length;
 // Why Draw can't be pressed, or ''.
 function notReady(st) {
-  if (!cleanTourName(st.name)) return 'Give the tournament a name.';
-  if (count(st) < MIN) return `A tournament needs ${MIN} or more players.`;
-  if (count(st) > MAX) return `${MAX} players at most.`;
+  if (!cleanTourName(st.name)) return tr('Give the tournament a name.');
+  if (count(st) < MIN) return tr('A tournament needs {min} or more players.', { min: MIN });
+  if (count(st) > MAX) return tr('{max} players at most.', { max: MAX });
   return '';
 }
 // Round lengths start again when the number of players changes the number of rounds.
@@ -267,33 +268,33 @@ function setupHtml(st) {
   const n = count(st), why = notReady(st), byes = n >= MIN && n <= MAX ? sizeOf(n) - n : 0;
   const full = st.bots.length >= LEVELS.length || n >= MAX;
   const chips = players.map(p => `<button class="chip ${st.ids.includes(p.id) ? 'on' : ''}" data-act="tour-pick" data-id="${p.id}">${esc(p.name)}</button>`)
-    .concat(st.bots.map((level, k) => `<button class="chip on" data-act="tour-botdrop" data-i="${k}" title="Take this bot out">Bot ${level}</button>`))
-    .concat(`<button class="chip ghost" data-act="tour-bot" ${full ? 'disabled' : ''}>+ Bot</button>`).join('');
+    .concat(st.bots.map((level, k) => `<button class="chip on" data-act="tour-botdrop" data-i="${k}" title="${esc(tr('Take this bot out'))}">${tr('Bot {level}', { level })}</button>`))
+    .concat(`<button class="chip ghost" data-act="tour-bot" ${full ? 'disabled' : ''}>${tr('+ Bot')}</button>`).join('');
   const stepTo = (k, d) => levelStep(st.bots, k, d);
-  const botRows = st.bots.map((level, k) => `<div class="opt"><span>Bot level</span><div class="choices stepper">
-      <button data-act="tour-botlevel" data-i="${k}" data-by="-1" aria-label="Easier" ${stepTo(k, -1) == null ? 'disabled' : ''}>−</button>
-      <b>${level}</b><button data-act="tour-botlevel" data-i="${k}" data-by="1" aria-label="Harder" ${stepTo(k, 1) == null ? 'disabled' : ''}>+</button></div></div>`).join('');
+  const botRows = st.bots.map((level, k) => `<div class="opt"><span>${tr('Bot level')}</span><div class="choices stepper">
+      <button data-act="tour-botlevel" data-i="${k}" data-by="-1" aria-label="${esc(tr('Easier'))}" ${stepTo(k, -1) == null ? 'disabled' : ''}>−</button>
+      <b>${level}</b><button data-act="tour-botlevel" data-i="${k}" data-by="1" aria-label="${esc(tr('Harder'))}" ${stepTo(k, 1) == null ? 'disabled' : ''}>+</button></div></div>`).join('');
   const choices = (key, list) => `<div class="choices">${list.map(([v, label]) =>
     `<button class="${st[key] === v ? 'on' : ''}" data-act="tour-opt" data-field="${key}" data-val="${v}">${label}</button>`).join('')}</div>`;
   const lo = legsOpt();
   const rounds = st.rounds.map((r, k) => `<div class="opt"><span>${roundName(shape(st.rounds.length), k)}</span><div class="choices stepper">
-      <button data-act="tour-legs" data-i="${k}" data-by="-1" aria-label="Fewer" ${r.legs <= lo.min ? 'disabled' : ''}>−</button>
-      <b>${r.legs}</b><button data-act="tour-legs" data-i="${k}" data-by="1" aria-label="More" ${r.legs >= lo.max ? 'disabled' : ''}>+</button></div></div>`).join('');
-  return `<h1 class="sub">New tournament</h1>
-    <div class="opt"><span>Name</span><input type="text" id="tour-name" maxlength="40" value="${esc(st.name)}"></div>
-    <div class="opt"><span>Players</span><div class="row">${chips}</div></div>
+      <button data-act="tour-legs" data-i="${k}" data-by="-1" aria-label="${esc(tr('Fewer'))}" ${r.legs <= lo.min ? 'disabled' : ''}>−</button>
+      <b>${r.legs}</b><button data-act="tour-legs" data-i="${k}" data-by="1" aria-label="${esc(tr('More'))}" ${r.legs >= lo.max ? 'disabled' : ''}>+</button></div></div>`).join('');
+  return `<h1 class="sub">${tr('New tournament')}</h1>
+    <div class="opt"><span>${tr('Name')}</span><input type="text" id="tour-name" maxlength="40" value="${esc(st.name)}"></div>
+    <div class="opt"><span>${tr('Players')}</span><div class="row">${chips}</div></div>
     ${botRows}
-    <p class="muted small">${n} player${n === 1 ? '' : 's'}${byes ? `: ${byes} bye${byes === 1 ? '' : 's'} in the first round` : ''}.
-      Two bots drawn against each other play their match out by themselves. New players are added in Settings.</p>
-    <h3 class="group">Game</h3>
-    <div class="opt"><span>Start</span>${choices('start', x01().options.find(o => o.key === 'start').choices)}</div>
-    <div class="opt"><span>Out</span>${choices('out', [['double', 'Double out'], ['straight', 'Straight out']])}</div>
-    <h3 class="group">Matches: first to how many legs</h3>
+    <p class="muted small">${tp(n, '{n} player', '{n} players')}${byes ? `: ${tp(byes, '{n} bye in the first round', '{n} byes in the first round')}` : ''}.
+      ${tr('Two bots drawn against each other play their match out by themselves. New players are added in Settings.')}</p>
+    <h3 class="group">${tr('Game')}</h3>
+    <div class="opt"><span>${tr('Start')}</span>${choices('start', x01().options.find(o => o.key === 'start').choices)}</div>
+    <div class="opt"><span>${tr('Out')}</span>${choices('out', [['double', tr('Double out')], ['straight', tr('Straight out')]])}</div>
+    <h3 class="group">${tr('Matches: first to how many legs')}</h3>
     ${rounds}
     ${why ? `<p class="warn small">${esc(why)}</p>` : ''}
     ${st.draw && !why ? bracketHtml() : ''}
-    <div class="row tour-buttons"><button class="${st.draw ? '' : 'primary'}" data-act="tour-draw" ${why ? 'disabled' : ''}>${st.draw ? 'Redraw' : 'Draw'}</button>
-      ${st.draw && !why ? '<button class="primary" data-act="tour-start">Start</button>' : ''}${statusHtml()}</div>`;
+    <div class="row tour-buttons"><button class="${st.draw ? '' : 'primary'}" data-act="tour-draw" ${why ? 'disabled' : ''}>${tr(st.draw ? 'Redraw' : 'Draw')}</button>
+      ${st.draw && !why ? `<button class="primary" data-act="tour-start">${tr('Start')}</button>` : ''}${statusHtml()}</div>`;
 }
 
 // Anything changed after the draw makes it out of date.
@@ -340,7 +341,7 @@ function start() {
 
 // ---------- the bracket ----------
 // Drawn by bracket.js into this, once the screen is up (mountBracket).
-const bracketHtml = () => '<div class="bracket"><svg role="group" aria-label="The tournament draw"></svg></div>';
+const bracketHtml = () => `<div class="bracket"><svg role="group" aria-label="${esc(tr('The tournament draw'))}"></svg></div>`;
 // The screen's status line: what the bracket is doing by itself ("Simulating Bot 5 v Bot 9…", playOut), or
 // why a button did nothing just now (waitNote). Empty, it takes no room.
 const statusHtml = () => `<span class="tour-status" aria-live="polite">${esc(waitNote())}</span>`;
@@ -463,7 +464,7 @@ async function playOut(id, box, svg, live) {
     }
     const bb = tourBotSlots(t)[0];
     if (bb == null) break;
-    status.textContent = `Simulating ${slotTitle(t, bb)}…`;
+    status.textContent = tr('Simulating {match}…', { match: slotTitle(t, bb) });
     await wait(reduced ? 0 : 700, skip);
     t = now();
     if (!t) return;
@@ -472,7 +473,7 @@ async function playOut(id, box, svg, live) {
     if (tourBotSlots(t).includes(bb)) { simulateSlot(t, bb); simulated = true; }
   }
   if (run.skip) view.quiet = Date.now() + QUIET;
-  if (won && t.finished) say(`${tourName(t, t.winner)} wins ${t.name}`);
+  if (won && t.finished) say(tr('{name} wins {tournament}', { name: tourName(t, t.winner), tournament: t.name }));
   // what the bots decided can change the next match, and so the buttons; and the final,
   // now shown, brings up the winner's screen
   if (simulated || won) return renderTournament();
@@ -486,14 +487,14 @@ async function playOut(id, box, svg, live) {
   delete box.dataset.act;
   showSlot(box, svg, t, drawAtRest(svg, t));
 }
-const optsLine = t => `${t.data.opts.start} · ${t.data.opts.out === 'straight' ? 'straight' : 'double'} out`;
+const optsLine = t => `${t.data.opts.start} · ${tr(t.data.opts.out === 'straight' ? 'straight out' : 'double out')}`;
 
 // The winner's screen is the finished tournament's own, headed with who won it: their name,
 // "wins Christmas 2026", and the final's score (its two players in the bracket's order).
 function winnerHtml(t) {
   const s = t.data.slots[finalOf(t)], name = id => esc(tourName(t, id));
-  return `<h1 class="tour-champ">${name(t.winner)}</h1><p class="tour-wins">wins ${esc(t.name)}</p>
-    ${s.legs ? `<p class="muted tour-final">Final: ${name(s.a)} ${s.legs[0]} – ${s.legs[1]} ${name(s.b)}</p>` : ''}`;
+  return `<h1 class="tour-champ">${name(t.winner)}</h1><p class="tour-wins">${tr('wins {tournament}', { tournament: esc(t.name) })}</p>
+    ${s.legs ? `<p class="muted tour-final">${tr('Final: {a} {la} – {lb} {b}', { a: name(s.a), la: s.legs[0], lb: s.legs[1], b: name(s.b) })}</p>` : ''}`;
 }
 
 // listed: the list of past tournaments is under this one's screen.
@@ -503,45 +504,45 @@ function goingHtml(t, listed) {
   // Under one that is over, the way on. Opened from the list of past ones, that is Back. Otherwise
   // a new one (or, come back to through the history while another is going, that one).
   const going = currentTournament();
-  const away = `<div class="row tour-buttons">${tourView.past ? '<button class="primary" data-act="up">Back</button>'
-    : going ? `<button class="primary" data-act="tour-current">Back to ${esc(going.name)}</button>`
-    : '<button class="primary" data-act="tour-new">New tournament</button>'}<button data-act="home">Menu</button></div>`;
+  const away = `<div class="row tour-buttons">${tourView.past ? `<button class="primary" data-act="up">${tr('Back')}</button>`
+    : going ? `<button class="primary" data-act="tour-current">${tr('Back to {name}', { name: esc(going.name) })}</button>`
+    : `<button class="primary" data-act="tour-new">${tr('New tournament')}</button>`}<button data-act="home">${tr('Menu')}</button></div>`;
   // Its name and its game on one line; while there is something to say (statusHtml) that is said in the game's place.
   let head = `<h1 class="sub">${esc(t.name)}</h1><p class="tour-meta"><span class="muted tour-opts">${optsLine(t)}</span>${statusHtml()}</p>`;
   let buttons = '', won = false;
   // Won, but the final's result is still to be shown moving on: who won is not said before it has (playOut).
   if (t.finished && !finalSeen(t)) buttons = '';
   else if (t.finished) { head = `${winnerHtml(t)}${statusHtml()}`; buttons = away; won = true; }
-  else if (t.abandoned) buttons = `<p class="muted">Abandoned.</p>${away}`;
-  else if (tourView.abandoning) buttons = `<p>Abandon ${esc(t.name)}? The matches already played stay in the stats.</p>
-    <div class="row tour-buttons"><button class="danger" data-act="tour-abandon-yes">Abandon tournament</button>
-      <button class="primary" data-act="tour-abandon-no">Keep playing</button></div>`;
+  else if (t.abandoned) buttons = `<p class="muted">${tr('Abandoned.')}</p>${away}`;
+  else if (tourView.abandoning) buttons = `<p>${tr('Abandon {name}? The matches already played stay in the stats.', { name: esc(t.name) })}</p>
+    <div class="row tour-buttons"><button class="danger" data-act="tour-abandon-yes">${tr('Abandon tournament')}</button>
+      <button class="primary" data-act="tour-abandon-no">${tr('Keep playing')}</button></div>`;
   else buttons = `<div class="row tour-buttons">
-      ${next == null ? '' : playing ? `<button class="primary" data-act="resume">Back to ${esc(slotTitle(t, next))}</button>`
-        : `<button class="primary" data-act="tour-play" data-i="${next}">Play ${esc(slotTitle(t, next))}</button>`}
-      <span class="spacer"></span><button data-act="tour-abandon">Abandon tournament</button></div>`;
+      ${next == null ? '' : playing ? `<button class="primary" data-act="resume">${tr('Back to {match}', { match: esc(slotTitle(t, next)) })}</button>`
+        : `<button class="primary" data-act="tour-play" data-i="${next}">${tr('Play {match}', { match: esc(slotTitle(t, next)) })}</button>`}
+      <span class="spacer"></span><button data-act="tour-abandon">${tr('Abandon tournament')}</button></div>`;
   // The heading, then what can be pressed, then the bracket: on a wide screen the first two are one line over
   // the bracket, which has the rest of the screen; on a phone the buttons go under it (style.css, .tour-bar).
   // On that line too, where it is one, the way to the list of past ones: a phone shows the list's heading at
   // the foot of the screen instead, and a wide screen gives those lines to the bracket.
-  const toPast = listed ? '<button class="link tour-pastlink" data-act="tour-past">Past tournaments</button>' : '';
+  const toPast = listed ? `<button class="link tour-pastlink" data-act="tour-past">${tr('Past tournaments')}</button>` : '';
   return `<div class="tour-bar"><div class="tour-head ${won ? 'won' : ''}">${head}</div>${toPast}<div class="tour-foot">${buttons}</div></div>
     ${bracketHtml()}`;
 }
 
 // ---------- past tournaments ----------
 // The day one was played, as the stats write a day: "24 Dec 26".
-const dayOf = ts => new Date(ts).toLocaleDateString([], { day: 'numeric', month: 'short', year: '2-digit' });
+const dayOf = ts => new Date(ts).toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short', year: '2-digit' });
 // Under the screen, the tournaments that are over, newest first, a line each: its name, the
 // day, and who won it or "abandoned". A line opens that tournament's bracket. `on`: the one
 // on screen, which is not in its own list. Nothing at all when there are none.
 function pastHtml(on) {
   const past = data.tournaments().filter(t => (t.finished || t.abandoned) && t.id !== on?.id);
   if (!past.length) return '';
-  return `<h3 class="group tour-pasthead">Past tournaments</h3><div class="tour-past">${past.map(t => {
+  return `<h3 class="group tour-pasthead">${tr('Past tournaments')}</h3><div class="tour-past">${past.map(t => {
     const day = dayOf(t.finished || t.created), winner = t.finished ? tourName(t, t.winner) : null;
-    return `<button class="tourline" data-act="tour-open" data-id="${esc(t.id)}" aria-label="${esc(`${t.name}, ${day}, ${winner ? `won by ${winner}` : 'abandoned'}: see the bracket`)}">
-      <b>${esc(t.name)}</b><span class="nb">${day}</span><span>${winner ? esc(winner) : 'abandoned'}</span></button>`;
+    return `<button class="tourline" data-act="tour-open" data-id="${esc(t.id)}" aria-label="${esc(`${t.name}, ${day}, ${winner ? tr('won by {name}', { name: winner }) : tr('abandoned')}: ${tr('see the bracket')}`)}">
+      <b>${esc(t.name)}</b><span class="nb">${day}</span><span>${winner ? esc(winner) : tr('abandoned')}</span></button>`;
   }).join('')}</div>`;
 }
 

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { value } from '../board.js';
+import { t } from '../i18n.js';
 
 // Gotcha: everyone counts up from nothing towards the target. Land on exactly
 // the score someone else has and they are sent back to zero. Go past the
@@ -18,8 +19,8 @@ export default {
   minPlayers: 2,
   blurb: 'Count up from zero to exactly 301 or 501. Land on another player\'s score and they go back to zero. Go over and the visit is a bust.',
   options: [
-    { key: 'target', label: 'Target', choices: [[301, '301'], [501, '501']], default: 301, brief: v => `To ${v}`,
-      help: v => `The first to reach exactly ${v} wins. Go past it and the visit is a bust.` },
+    { key: 'target', label: 'Target', choices: [[301, '301'], [501, '501']], default: 301, brief: v => t('To {n}', { n: v }),
+      help: v => t('The first to reach exactly {n} wins. Go past it and the visit is a bust.', { n: v }) },
   ],
 
   init(n) { return { score: Array(n).fill(0), visitStart: 0, before: [], event: '' }; },
@@ -41,7 +42,7 @@ export default {
     if (!v) return;  // a miss matches nobody, even another player on nothing
     const sent = s.players.map((_, i) => i).filter(i => i !== p && s.score[i] === s.score[p]);
     for (const i of sent) s.score[i] = 0;
-    if (sent.length) s.event = `Gotcha! ${sent.map(i => s.players[i]).join(' and ')} back to zero`;
+    if (sent.length) s.event = t('Gotcha! {names} back to zero', { names: sent.map(i => s.players[i]).join(` ${t('and')} `) });
   },
 
   canBust(s) { return target(s) - s.score[s.current] < (3 - s.turn.length) * 60; },
@@ -54,7 +55,7 @@ export default {
   },
 
   summary(s, i) {
-    return { big: s.score[i], small: `${target(s) - s.score[i]} to go` };
+    return { big: s.score[i], small: t('{n} to go', { n: target(s) - s.score[i] }) };
   },
 
   call(s) { return s.event; },
@@ -63,7 +64,7 @@ export default {
     const left = target(s) - s.score[s.current];
     const hits = s.players.map((n, i) => i !== s.current && s.score[i] > s.score[s.current] ? [s.score[i] - s.score[s.current], n] : null)
       .filter(Boolean).filter(([need]) => need <= 60).sort((a, b) => a[0] - b[0]);
-    const tip = hits.length ? `${hits[0][0]} sends ${hits[0][1]} back to zero` : '';
-    return [`${left} to go`, tip].filter(Boolean).join(' · ');
+    const tip = hits.length ? t('{n} sends {name} back to zero', { n: hits[0][0], name: hits[0][1] }) : '';
+    return [t('{n} to go', { n: left }), tip].filter(Boolean).join(' · ');
   },
 };

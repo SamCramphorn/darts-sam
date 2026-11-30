@@ -16,6 +16,7 @@
 // slot (t.data.slots) of round r numbered k >> 1 within the round, on side k % 2.
 
 import { roundCount, roundName } from '../tournament.js';
+import { t as tr, tp } from '../i18n.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 // A box, the step between boxes in the first round, the gap between columns, and
@@ -96,7 +97,7 @@ export function drawBracket(svg, t, { hide = new Set(), next = null, playing = f
   for (let r = 0; r <= L.R; r++) {
     el('text', { x: L.x(r), y: 16, class: 'head' }, svg).textContent = roundName(t, r);
     const legs = t.data.rounds[r]?.legs;  // (clear of a "next" or "simulated" above the first box)
-    if (r < L.R) el('text', { x: L.x(r), y: 29, class: 'sub' }, svg).textContent = `first to ${legs} leg${legs === 1 ? '' : 's'}`;
+    if (r < L.R) el('text', { x: L.x(r), y: 29, class: 'sub' }, svg).textContent = tp(legs, 'first to {n} leg', 'first to {n} legs');
     if (r < L.R) L.ys[r].forEach((_, k) => {
       const b = boxAt(t, L, r, k);
       if (b.won && !hide.has(b.i)) lit.push([r, k]);
@@ -116,7 +117,7 @@ export function drawBracket(svg, t, { hide = new Set(), next = null, playing = f
     el('rect', { width: BW, height: BH, rx: 4 }, g);
     // (room is left for the legs even while they are hidden, for when they go up)
     const legs = r < L.R && b.s.legs && b.s.how !== 'bye' ? b.s.legs[k % 2] : null;
-    if (bye) name(g, 'bye', BW - 20).setAttribute('class', 'muted');
+    if (bye) name(g, tr('bye'), BW - 20).setAttribute('class', 'muted');
     else if (id != null) name(g, nameOf(id), BW - (legs == null ? 20 : 40));
     if (legs != null && !own) legsText(g, legs);
   };
@@ -133,8 +134,8 @@ export function drawBracket(svg, t, { hide = new Set(), next = null, playing = f
   // above a match: whether it was simulated, is being played, or is the next to play
   t.data.slots.forEach((s, i) => {
     const y = L.ys[s.round][2 * (i - first(L.N, s.round))];
-    if ((s.how === 'simulated' || s.how === 'forfeit') && !hide.has(i)) tag(svg, L.x(s.round), y, s.how);
-    if (i === next) tag(svg, L.x(s.round), y, playing ? 'playing' : 'next');
+    if ((s.how === 'simulated' || s.how === 'forfeit') && !hide.has(i)) tag(svg, L.x(s.round), y, tr(s.how));
+    if (i === next) tag(svg, L.x(s.round), y, tr(playing ? 'playing' : 'next'));
   });
 }
 
@@ -156,7 +157,7 @@ export function animate(svg, t, i, { nameOf, reduced, skip }) {
   wire.style.strokeDashoffset = len;
   // the score goes up first
   if (s.legs) [2 * j, 2 * j + 1].forEach((b, n) => legsText(svg.querySelector(`[data-box="${r}:${b}"]`), s.legs[n]));
-  if (s.how === 'simulated' || s.how === 'forfeit') tag(svg, x0, L.ys[r][2 * j], s.how);
+  if (s.how === 'simulated' || s.how === 'forfeit') tag(svg, x0, L.ys[r][2 * j], tr(s.how));
   const ghost = el('g', { class: 'ghost box', transform: `translate(${x0} ${y0})` }, svg);
   el('rect', { width: BW, height: BH, rx: 4 }, ghost);
   name(ghost, nameOf(s.winner), BW - 20);

@@ -11,6 +11,7 @@ import {
 } from '../app.js';
 import { switchRow } from './settings.js';
 import { renderLanding } from './landing.js';
+import { t, tp } from '../i18n.js';
 
 // ---------- cameras & calibration ----------
 // A screen of its own. First every camera side by side, each picture with its
@@ -59,11 +60,11 @@ export function drawCameras(status) {
   if (status) camStatus = status;
   $app.innerHTML = `<div class="page">
     ${pageHead('cameras')}
-    ${camSearch ? wait('Looking for cameras…')
-      : status === undefined ? wait(`Looking for ${account.hosted ? 'your cameras' : 'cameras'}…`)
+    ${camSearch ? wait(t('Looking for cameras…'))
+      : status === undefined ? wait(account.hosted ? t('Looking for your cameras…') : t('Looking for cameras…'))
       : account.hosted && !status ? hostedCameras()
-      : !status ? `${wait('The cameras aren\'t answering. You can still score by tapping the board.')}
-    <div class="row"><button data-act="pair-retry">Try again</button></div>`
+      : !status ? `${wait(t("The cameras aren't answering. You can still score by tapping the board."))}
+    <div class="row"><button data-act="pair-retry">${t('Try again')}</button></div>`
       : camScreen.adding || !cam ? camSetup(status, cam) : camScreen.one ? camPanel(status, cams, cam) : camGrid(status, cams)}
     ${pageFoot('cameras')}
   </div>`;
@@ -77,28 +78,28 @@ export function drawCameras(status) {
 function camGrid(status, cams) {
   const all = [...cams.map(c => ({ name: c.name, label: c.label })), ...(status.off ?? [])];
   const place = c => status.fixed ? `<b>${esc(c.label)}</b>`
-    : `<label class="pick"><select class="plain" data-place="${c.id}" aria-label="Camera in this place">
+    : `<label class="pick"><select class="plain" data-place="${c.id}" aria-label="${esc(t('Camera in this place'))}">
       ${all.map(o => `<option value="${esc(o.name)}" ${o.name === c.name ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}
-      <option value="">None (switch it off)</option></select></label>`;
+      <option value="">${t('None (switch it off)')}</option></select></label>`;
   const tile = c => {
     const busy = camScreen.finding === c.id;
-    const [look, text] = !c.ok ? ['bad', status.resting ? 'Resting. Waking up…' : 'No picture. Check it is plugged in.']
-      : busy ? ['', 'Looking for the board…']
-      : c.points ? ['ok', 'Ready to score'] : ['now', 'Not lined up yet: tap the picture'];
+    const [look, text] = !c.ok ? ['bad', status.resting ? t('Resting. Waking up…') : t('No picture. Check it is plugged in.')]
+      : busy ? ['', t('Looking for the board…')]
+      : c.points ? ['ok', t('Ready to score')] : ['now', t('Not lined up yet: tap the picture')];
     return `<div class="camtile ${look}">
-      <button class="camshot" data-showcam="${c.id}" title="Open this camera by itself">${c.ok
+      <button class="camshot" data-showcam="${c.id}" title="${esc(t('Open this camera by itself'))}">${c.ok
         ? `<img data-live="${c.id}" src="/api/cameras/${c.id}/snapshot.jpg?overlay=1&t=${Date.now()}" alt="${esc(c.label)}">`
-        : '<span class="dim">No picture</span>'}</button>
-      <div class="camtilebar">${place(c)}${c.ok && !calibBusy ? `<button data-autocal="${c.id}">Find the board</button>` : ''}</div>
+        : `<span class="dim">${t('No picture')}</span>`}</button>
+      <div class="camtilebar">${place(c)}${c.ok && !calibBusy ? `<button data-autocal="${c.id}">${t('Find the board')}</button>` : ''}</div>
       <p class="dim">${text}</p></div>`;
   };
   const set = status.settings, ch = status.choices;
   const pick = (label, key, options) => `<label class="pick"><span>${label}</span><select data-camset="${key}">${options}</select></label>`;
   const opt = (value, text, on) => `<option value="${value}" ${on ? 'selected' : ''}>${text}</option>`;
   const settingsRow = !set ? '' : `<div class="picks camset">
-      ${pick('Picture size', 'size', ch.sizes.map(([w, h]) => opt(`${w}x${h}`, `${w} × ${h}`, w === set.width && h === set.height)).join(''))}
-      ${pick('Frames a second', 'fps', ch.rates.map(r => opt(r, r, r === set.fps)).join(''))}
-      ${pick('Rest the cameras after', 'standby', ch.standby.map(m => opt(m, m ? `${m} minutes unused` : 'Never', m === set.standby)).join(''))}
+      ${pick(t('Picture size'), 'size', ch.sizes.map(([w, h]) => opt(`${w}x${h}`, `${w} × ${h}`, w === set.width && h === set.height)).join(''))}
+      ${pick(t('Frames a second'), 'fps', ch.rates.map(r => opt(r, r, r === set.fps)).join(''))}
+      ${pick(t('Rest the cameras after'), 'standby', ch.standby.map(m => opt(m, m ? t('{m} minutes unused', { m }) : t('Never'), m === set.standby)).join(''))}
     </div>`;
   const lined = cams.filter(c => c.ok && c.points).length;
   return `
@@ -107,12 +108,12 @@ function camGrid(status, cams) {
     ${camScreen.calibNote ? `<p class="${camScreen.calibFailed ? 'warn' : 'dim'} camgridnote">${esc(camScreen.calibNote)}</p>` : ''}
     ${settingsRow}
     <div class="row camgridacts">
-      ${lined > 1 ? `<button class="primary" data-act="findall" ${calibBusy ? 'disabled' : ''}>Find the board on all</button>` : ''}
-      ${cams.some(c => c.points) && cams.some(c => c.ok) ? '<button data-act="reset">Board is empty now</button>' : ''}
-      ${status.fixed ? '' : '<button class="ghost camnew" data-act="camadd">+ Add a camera</button>'}
+      ${lined > 1 ? `<button class="primary" data-act="findall" ${calibBusy ? 'disabled' : ''}>${t('Find the board on all')}</button>` : ''}
+      ${cams.some(c => c.points) && cams.some(c => c.ok) ? `<button data-act="reset">${t('Board is empty now')}</button>` : ''}
+      ${status.fixed ? '' : `<button class="ghost camnew" data-act="camadd">${t('+ Add a camera')}</button>`}
     </div>
-    ${cams.some(c => c.points) ? `<div class="camextra">${switchRow('Auto-calibrate on start', settings.autoCal !== false,
-      `data-autostart="${settings.autoCal !== false ? 'off' : 'on'}"`, 'Every camera finds the board again each time the app opens.')}</div>` : ''}
+    ${cams.some(c => c.points) ? `<div class="camextra">${switchRow(t('Auto-calibrate on start'), settings.autoCal !== false,
+      `data-autostart="${settings.autoCal !== false ? 'off' : 'on'}"`, t('Every camera finds the board again each time the app opens.'))}</div>` : ''}
     ${linkRow()}${account.hosted && account.helper ? `<div class="camextra">${unpairButton()}</div>` : ''}`;
 }
 // Each picture side by side is fetched again about once a second, the new one
@@ -152,8 +153,10 @@ export async function findAll() {
   calibBusy = false; camScreen.finding = null;
   const n = todo.length - missed.length;
   camScreen.calibFailed = missed.length > 0;
-  camScreen.calibNote = !missed.length ? `Board found on ${n === 2 ? 'both cameras' : `all ${n} cameras`}.`
-    : `Couldn't find the board on ${missed.join(', ')}, so ${missed.length > 1 ? 'they keep' : 'it keeps'} the line-up from before. Open it to try again or mark it by hand.`;
+  camScreen.calibNote = !missed.length ? t('Board found on {cams}.', { cams: n === 2 ? t('both cameras') : t('all {n} cameras', { n }) })
+    : t(missed.length > 1
+      ? "Couldn't find the board on {cams}, so they keep the line-up from before. Open it to try again or mark it by hand."
+      : "Couldn't find the board on {cams}, so it keeps the line-up from before. Open it to try again or mark it by hand.", { cams: missed.join(', ') });
   if (onCamerasTab()) renderCameras();
 }
 // A camera chosen for a place side by side, or the picture size, rate or standby changed.
@@ -174,41 +177,41 @@ const CONTROL_WORDS = {
 function camControlsPanel(status, cam) {
   const ctrl = status.controls?.[cam.name] ?? {};
   const [expMin, expMax, expStep] = status.choices?.exposure ?? [-13, -1, 1];  // counted differently on each system
-  const refused = (status.refused?.[cam.name] ?? []).map(k => CONTROL_WORDS[k] ?? k);
+  const refused = (status.refused?.[cam.name] ?? []).map(k => CONTROL_WORDS[k] ? t(CONTROL_WORDS[k]) : k);
   const modePick = (label, key, val) => {
     const cur = val === true ? 'auto' : val === false ? 'manual' : 'default';
     return `<label class="pick"><span>${label}</span><select data-camctrl="${cam.id}" data-key="${key}" data-kind="tri">
-      <option value="default" ${cur === 'default' ? 'selected' : ''}>Camera default</option>
-      <option value="auto" ${cur === 'auto' ? 'selected' : ''}>Auto</option>
-      <option value="manual" ${cur === 'manual' ? 'selected' : ''}>Manual</option>
+      <option value="default" ${cur === 'default' ? 'selected' : ''}>${t('Camera default')}</option>
+      <option value="auto" ${cur === 'auto' ? 'selected' : ''}>${t('Auto')}</option>
+      <option value="manual" ${cur === 'manual' ? 'selected' : ''}>${t('Manual')}</option>
     </select></label>`;
   };
   const rangeRow = (label, key, min, max, step, val, unit = '') => {
-    const shown = val == null ? 'Default' : `${val}${unit}`;
+    const shown = val == null ? t('Default') : `${val}${unit}`;
     return `<label class="camrange"><span>${label} <b class="muted">${shown}</b></span>
       <input type="range" min="${min}" max="${max}" step="${step}" value="${val ?? min}" data-camctrl="${cam.id}" data-key="${key}" data-kind="num"></label>`;
   };
   const usb = cam.kind === 'usb' ? `
-    ${modePick('Exposure', 'auto_exposure', ctrl.auto_exposure)}
-    ${ctrl.auto_exposure === false ? rangeRow('Exposure level', 'exposure', expMin, expMax, expStep, ctrl.exposure ?? Math.round((expMin + expMax) / 2)) : ''}
-    ${modePick('Focus', 'auto_focus', ctrl.auto_focus)}
-    ${ctrl.auto_focus === false ? rangeRow('Focus distance', 'focus', 0, 255, 5, ctrl.focus ?? 0) : ''}
-    ${modePick('White balance', 'auto_wb', ctrl.auto_wb)}
-    ${ctrl.auto_wb === false ? rangeRow('Colour temp', 'wb_temp', 2800, 6500, 100, ctrl.wb_temp ?? 4600, 'K') : ''}
-    ${rangeRow('Brightness', 'brightness', 0, 255, 5, ctrl.brightness)}
-    ${rangeRow('Contrast', 'contrast', 0, 255, 5, ctrl.contrast)}
-    ${rangeRow('Gain', 'gain', 0, 255, 5, ctrl.gain)}` : '';
+    ${modePick(t('Exposure'), 'auto_exposure', ctrl.auto_exposure)}
+    ${ctrl.auto_exposure === false ? rangeRow(t('Exposure level'), 'exposure', expMin, expMax, expStep, ctrl.exposure ?? Math.round((expMin + expMax) / 2)) : ''}
+    ${modePick(t('Focus'), 'auto_focus', ctrl.auto_focus)}
+    ${ctrl.auto_focus === false ? rangeRow(t('Focus distance'), 'focus', 0, 255, 5, ctrl.focus ?? 0) : ''}
+    ${modePick(t('White balance'), 'auto_wb', ctrl.auto_wb)}
+    ${ctrl.auto_wb === false ? rangeRow(t('Colour temp'), 'wb_temp', 2800, 6500, 100, ctrl.wb_temp ?? 4600, 'K') : ''}
+    ${rangeRow(t('Brightness'), 'brightness', 0, 255, 5, ctrl.brightness)}
+    ${rangeRow(t('Contrast'), 'contrast', 0, 255, 5, ctrl.contrast)}
+    ${rangeRow(t('Gain'), 'gain', 0, 255, 5, ctrl.gain)}` : '';
   return `<details class="camctrl" data-camctrl-box="${cam.id}" ${camScreen.controlsOpen ? 'open' : ''}>
-    <summary>Picture &amp; crop settings</summary>
+    <summary>${t('Picture & crop settings')}</summary>
     <div class="camctrl-body">
       ${usb}
-      ${refused.length ? `<p class="warn small">This camera did not take: ${esc(refused.join(', '))}. Not every camera can be set from here.</p>` : ''}
-      ${rangeRow('Digital zoom', 'zoom', 1, 3, 0.1, Number(ctrl.zoom ?? 1).toFixed(1), '×')}
+      ${refused.length ? `<p class="warn small">${t('This camera did not take: {list}. Not every camera can be set from here.', { list: esc(refused.join(', ')) })}</p>` : ''}
+      ${rangeRow(t('Digital zoom'), 'zoom', 1, 3, 0.1, Number(ctrl.zoom ?? 1).toFixed(1), '×')}
       ${Number(ctrl.zoom ?? 1) > 1.01 ? `
-        ${rangeRow('Crop horizontal', 'pan_x', 0, 1, 0.05, ctrl.pan_x ?? 0.5)}
-        ${rangeRow('Crop vertical', 'pan_y', 0, 1, 0.05, ctrl.pan_y ?? 0.5)}` : ''}
-      <p class="dim">Zoom and crop move the board in the picture, so the board is found again after each change.</p>
-      <div class="row"><button data-camctrl-reset="${cam.id}">Reset to defaults</button></div>
+        ${rangeRow(t('Crop horizontal'), 'pan_x', 0, 1, 0.05, ctrl.pan_x ?? 0.5)}
+        ${rangeRow(t('Crop vertical'), 'pan_y', 0, 1, 0.05, ctrl.pan_y ?? 0.5)}` : ''}
+      <p class="dim">${t('Zoom and crop move the board in the picture, so the board is found again after each change.')}</p>
+      <div class="row"><button data-camctrl-reset="${cam.id}">${t('Reset to defaults')}</button></div>
     </div>
   </details>`;
 }
@@ -248,51 +251,51 @@ function camPanel(status, cams, cam) {
   const lined = !!cam.points;
   const another = cams.find(c => c.id !== cam.id && c.ok && !c.points);  // one still to be lined up
   const auto = (label, cls = '') => `<button class="${cls}" data-autocal="${cam.id}">${label}</button>`;
-  const byHand = `<button data-calib="${cam.id}">Mark it by hand</button>`;
+  const byHand = `<button data-calib="${cam.id}">${t('Mark it by hand')}</button>`;
   // [how it looks, the headline, what to do, the buttons]: the first that applies
   const [look, head, text, acts] =
-    !cam.ok ? ['bad', 'No picture', cam.kind === 'added'
-        ? 'Can\'t reach this camera. Check the address and that the phone app is running.'
-        : 'Check the camera is plugged in, then look again.',
-      '<button class="primary" data-act="refreshcams">Look again</button>']
-    : calibBusy ? ['', 'Looking for the board…', 'This takes a few seconds.', '']
-    : wantTwenty ? ['now', `Tap the ${camScreen.number}`, `Tap anywhere inside the <b>${camScreen.number}</b> segment on the picture. That shows which way up the board is.
-        <label class="pick tapnumber"><span>Can't see the 20? Tap another number</span><select data-tapnumber>
+    !cam.ok ? ['bad', t('No picture'), cam.kind === 'added'
+        ? t("Can't reach this camera. Check the address and that the phone app is running.")
+        : t('Check the camera is plugged in, then look again.'),
+      `<button class="primary" data-act="refreshcams">${t('Look again')}</button>`]
+    : calibBusy ? ['', t('Looking for the board…'), t('This takes a few seconds.'), '']
+    : wantTwenty ? ['now', t('Tap the {n}', { n: camScreen.number }), `${t('Tap anywhere inside the <b>{n}</b> segment on the picture. That shows which way up the board is.', { n: camScreen.number })}
+        <label class="pick tapnumber"><span>${t("Can't see the 20? Tap another number")}</span><select data-tapnumber>
         ${[20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5].map(n =>
           `<option value="${n}" ${n === camScreen.number ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`,
-      `<button data-autocal="${cam.id}">Cancel</button>`]
-    : pts ? ['now', `Point ${pts.length + 1} of 4`,
-      `Tap the picture where the <b>outer double wire</b> meets the wire between <b>${esc(status.targets[pts.length])}</b>.`,
-      `<button data-calib="${cam.id}">Cancel</button>`]
-    : camScreen.calibFailed ? ['bad', 'Couldn\'t find the board', `${esc(camScreen.calibNote)} Check the whole board is in the picture and well lit, with no darts in it.`,
-      auto('Try again', 'primary') + byHand]
-    : !lined ? ['now', 'Line it up with the board', 'Point the camera so the whole board is in the picture. Take the darts out, then press <b>Find the board</b>.',
-      auto('Find the board', 'primary') + byHand]
-    : ['ok', 'Ready to score', 'The green lines should sit on the board\'s wires, with the green 20 in the 20. If they don\'t, find the board again.',
-      (another ? `<button class="primary" data-showcam="${another.id}">Next camera</button>` : '<button class="primary" data-act="home">Done</button>')
-        + auto('Find the board again') + byHand];
+      `<button data-autocal="${cam.id}">${t('Cancel')}</button>`]
+    : pts ? ['now', t('Point {n} of 4', { n: pts.length + 1 }),
+      t('Tap the picture where the <b>outer double wire</b> meets the wire between <b>{pair}</b>.', { pair: esc(status.targets[pts.length]) }),
+      `<button data-calib="${cam.id}">${t('Cancel')}</button>`]
+    : camScreen.calibFailed ? ['bad', t("Couldn't find the board"), `${esc(camScreen.calibNote)} ${t('Check the whole board is in the picture and well lit, with no darts in it.')}`,
+      auto(t('Try again'), 'primary') + byHand]
+    : !lined ? ['now', t('Line it up with the board'), t('Point the camera so the whole board is in the picture. Take the darts out, then press <b>Find the board</b>.'),
+      auto(t('Find the board'), 'primary') + byHand]
+    : ['ok', t('Ready to score'), t("The green lines should sit on the board's wires, with the green 20 in the 20. If they don't, find the board again."),
+      (another ? `<button class="primary" data-showcam="${another.id}">${t('Next camera')}</button>` : `<button class="primary" data-act="home">${t('Done')}</button>`)
+        + auto(t('Find the board again')) + byHand];
   const quiet = pts || wantTwenty || calibBusy;  // in the middle of lining up: nothing else to look at
-  const extra = (text, buttons) => `<div class="camextra"><span class="dim">${text}</span>${buttons}</div>`;
+  const extra = (txt, buttons) => `<div class="camextra"><span class="dim">${txt}</span>${buttons}</div>`;
   return `
-    <div class="row camtabs"><button class="ghost" data-act="camgrid">‹ All cameras</button>${cams.map(c => `<button class="${c.id === cam.id ? 'on' : ''}" data-showcam="${c.id}"
-        title="${!c.ok ? 'No picture' : c.points ? 'Ready to score' : 'Not lined up yet'}"><span class="dot ${c.ok && c.points ? 'ok' : ''}"></span>${esc(c.label)}</button>`).join('')}
-      ${status.fixed ? '' : '<button class="ghost camnew" data-act="camadd">+ Add a camera</button>'}</div>
+    <div class="row camtabs"><button class="ghost" data-act="camgrid">${t('‹ All cameras')}</button>${cams.map(c => `<button class="${c.id === cam.id ? 'on' : ''}" data-showcam="${c.id}"
+        title="${esc(t(!c.ok ? 'No picture' : c.points ? 'Ready to score' : 'Not lined up yet'))}"><span class="dot ${c.ok && c.points ? 'ok' : ''}"></span>${esc(c.label)}</button>`).join('')}
+      ${status.fixed ? '' : `<button class="ghost camnew" data-act="camadd">${t('+ Add a camera')}</button>`}</div>
     ${camScreen.note ? `<p class="warn">${esc(camScreen.note)}</p>` : ''}
     <div class="cambody fill">
       <div class="camstage">${cam.ok ? `<div class="camview ${pts || wantTwenty ? 'tapping' : ''}" data-cam="${cam.id}">
         <img ${!quiet && camScreen.controlsOpen && !pts && !wantTwenty ? `data-live="${cam.id}"` : ''} src="/api/cameras/${cam.id}/snapshot.jpg?overlay=${pts || wantTwenty ? 0 : 1}&t=${Date.now()}" alt="">
         ${(pts ?? []).map(p => `<i style="left:${p.fx * 100}%;top:${p.fy * 100}%"></i>`).join('')}
-      </div>` : '<span class="dim">No picture</span>'}</div>
+      </div>` : `<span class="dim">${t('No picture')}</span>`}</div>
       <div class="camside">
         <div class="camstate ${look}"><b>${head}</b><p>${text}</p>
           ${acts ? `<div class="row">${acts}</div>` : ''}
           ${camScreen.calibNote && !camScreen.calibFailed && look === 'ok' ? `<p class="dim">${esc(camScreen.calibNote)}</p>` : ''}</div>
-        ${quiet ? '' : `${lined && cam.ok ? extra('Scoring stuck, or darts missed? Take the darts out, then press:', '<button data-act="reset">Board is empty now</button>') : ''}
+        ${quiet ? '' : `${lined && cam.ok ? extra(t('Scoring stuck, or darts missed? Take the darts out, then press:'), `<button data-act="reset">${t('Board is empty now')}</button>`) : ''}
         ${cam.ok ? camControlsPanel(status, cam) : ''}
-        ${status.fixed ? '' : extra(cam.kind === 'added' ? 'Not using this camera any more?' : 'Not for the board (a laptop\'s own webcam, say)?',
-          `<button data-camoff="${esc(cam.name)}">Switch off</button>${cam.kind === 'added' ? `<button class="danger" data-camremove="${esc(cam.name)}">Remove</button>` : ''}`)}
-        ${cams.some(c => c.points) ? `<div class="camextra">${switchRow('Auto-calibrate on start', settings.autoCal !== false,
-          `data-autostart="${settings.autoCal !== false ? 'off' : 'on'}"`, 'Every camera finds the board again each time the app opens.')}</div>` : ''}
+        ${status.fixed ? '' : extra(t(cam.kind === 'added' ? 'Not using this camera any more?' : "Not for the board (a laptop's own webcam, say)?"),
+          `<button data-camoff="${esc(cam.name)}">${t('Switch off')}</button>${cam.kind === 'added' ? `<button class="danger" data-camremove="${esc(cam.name)}">${t('Remove')}</button>` : ''}`)}
+        ${cams.some(c => c.points) ? `<div class="camextra">${switchRow(t('Auto-calibrate on start'), settings.autoCal !== false,
+          `data-autostart="${settings.autoCal !== false ? 'off' : 'on'}"`, t('Every camera finds the board again each time the app opens.'))}</div>` : ''}
         ${linkRow()}${account.hosted && account.helper ? `<div class="camextra">${unpairButton()}</div>` : ''}`}
       </div>
     </div>`;
@@ -305,33 +308,32 @@ function camPanel(status, cams, cam) {
 function camSetup(status, cam) {
   if (camScreen.first) cam = null;
   const off = kind => (status.off ?? []).filter(o => (o.kind === 'added') === (kind === 'added'));
-  const offRows = kind => off(kind).map(o => `<div class="camoff"><span><b>${esc(o.label)}</b> is switched off</span>
-      <button class="primary" data-camon="${esc(o.name)}">Use this camera</button></div>`).join('');
-  const back = camScreen.step ? '<button class="ghost" data-act="cam-step">‹ Back</button>'
-    : cam ? '<button class="ghost" data-act="camadd-done">‹ Back to the cameras</button>' : '';
+  const offRows = kind => off(kind).map(o => `<div class="camoff"><span><b>${esc(o.label)}</b> ${t('is switched off')}</span>
+      <button class="primary" data-camon="${esc(o.name)}">${t('Use this camera')}</button></div>`).join('');
+  const back = camScreen.step ? `<button class="ghost" data-act="cam-step">${t('‹ Back')}</button>`
+    : cam ? `<button class="ghost" data-act="camadd-done">${t('‹ Back to the cameras')}</button>` : '';
   const note = camScreen.note ? `<p class="warn">${esc(camScreen.note)}</p>` : '';
-  const step = camScreen.step === 'usb' ? `<b class="camlead">Plug in your USB camera</b>
-      <p class="dim">Plug it into ${account.hosted ? 'the computer by your board' : 'this computer'} and point it at the board.
-        There is nothing to press: it shows up here by itself.</p>
+  const step = camScreen.step === 'usb' ? `<b class="camlead">${t('Plug in your USB camera')}</b>
+      <p class="dim">${t(account.hosted ? 'Plug it into the computer by your board and point it at the board. There is nothing to press: it shows up here by itself.' : 'Plug it into this computer and point it at the board. There is nothing to press: it shows up here by itself.')}</p>
       ${note}${offRows('usb')}
-      <p class="camseek dim"><span class="dot"></span>Looking for ${off('usb').length ? 'another camera' : 'a camera'}…</p>`
-    : camScreen.step === 'phone' ? `<b class="camlead">Use a phone or network camera</b>
-      <ol><li>On the phone, install an IP-webcam app and start it.</li>
-        <li>Stand the phone where it sees the whole board.</li>
-        <li>Type the address the app shows:</li></ol>
+      <p class="camseek dim"><span class="dot"></span>${t(off('usb').length ? 'Looking for another camera…' : 'Looking for a camera…')}</p>`
+    : camScreen.step === 'phone' ? `<b class="camlead">${t('Use a phone or network camera')}</b>
+      <ol><li>${t('On the phone, install an IP-webcam app and start it.')}</li>
+        <li>${t('Stand the phone where it sees the whole board.')}</li>
+        <li>${t('Type the address the app shows:')}</li></ol>
       <div class="row camadd"><input type="text" id="cam-address" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false"
-        placeholder="http://192.168.1.50:8080/video" aria-label="The camera's address" value="${esc(camAddress)}">
-        <button class="primary" data-act="addcam">Add camera</button></div>
+        placeholder="http://192.168.1.50:8080/video" aria-label="${esc(t("The camera's address"))}" value="${esc(camAddress)}">
+        <button class="primary" data-act="addcam">${t('Add camera')}</button></div>
       ${note}${offRows('added')}`
-    : `<b class="camlead">${cam ? 'Add a camera' : 'Which camera will you use?'}</b>
-      <p class="dim">${cam ? 'Which kind is it?' : 'Darts S.A.M scores by itself with a camera pointed at the board.'}</p>
+    : `<b class="camlead">${t(cam ? 'Add a camera' : 'Which camera will you use?')}</b>
+      <p class="dim">${t(cam ? 'Which kind is it?' : 'Darts S.A.M scores by itself with a camera pointed at the board.')}</p>
       ${note}
       <div class="camkinds">
-        <button class="game-card" data-act="cam-usb"><b>USB camera</b><span>A webcam plugged in by the board. What most people use.</span></button>
-        ${status.fixed ? '' : '<button class="game-card" data-act="cam-phone"><b>Phone or network camera</b><span>A phone running an IP-webcam app, on the same Wi-Fi.</span></button>'}
+        <button class="game-card" data-act="cam-usb"><b>${t('USB camera')}</b><span>${t('A webcam plugged in by the board. What most people use.')}</span></button>
+        ${status.fixed ? '' : `<button class="game-card" data-act="cam-phone"><b>${t('Phone or network camera')}</b><span>${t('A phone running an IP-webcam app, on the same Wi-Fi.')}</span></button>`}
       </div>
       ${cam ? `${offRows('usb')}${offRows('added')}` : ''}
-      ${cam ? '' : '<p class="camskip"><button class="ghost" data-act="home">No camera: score by tapping the board</button></p>'}
+      ${cam ? '' : `<p class="camskip"><button class="ghost" data-act="home">${t('No camera: score by tapping the board')}</button></p>`}
       ${!cam && account.hosted && account.helper ? `<div class="row camlink">${unpairButton()}</div>` : ''}`;
   return `<div class="camsetup fill">${back ? `<div class="row">${back}</div>` : ''}<div class="camwizard">${step}</div></div>`;
 }
@@ -363,8 +365,8 @@ export async function usbChosen() {
     // A camera that was switched off isn't new: stay on Add a camera, which lists them to switch back on.
     const off = (now.off ?? []).some(o => o.kind !== 'added');
     camScreen.adding = off;
-    camScreen.note = off ? 'No new camera found. Is it one you switched off? Press Use this camera to have it back.'
-      : 'No new camera found. Check it is plugged in, then try Add a camera again.';
+    camScreen.note = t(off ? 'No new camera found. Is it one you switched off? Press Use this camera to have it back.'
+      : 'No new camera found. Check it is plugged in, then try Add a camera again.');
     drawCameras(now);
   }
 }
@@ -384,37 +386,37 @@ let linkNote = '';
 // Hosted, and the cameras can't be asked anything: say why, and what to do.
 function hostedCameras() {
   const note = pairing.note ? `<p class="warn">${esc(pairing.note)}</p>` : '';
-  if (!account.account) return `<p class="dim">${pairing.code ? 'Sign in, then press Connect.' : 'Sign in to connect your cameras.'}</p>
-    <div class="row"><button data-stab="acct">Sign in</button></div>`;
-  if (pairWaiting) return '<p class="dim">Waiting for your cameras…</p>';
+  if (!account.account) return `<p class="dim">${t(pairing.code ? 'Sign in, then press Connect.' : 'Sign in to connect your cameras.')}</p>
+    <div class="row"><button data-stab="acct">${t('Sign in')}</button></div>`;
+  if (pairWaiting) return `<p class="dim">${t('Waiting for your cameras…')}</p>`;
   // one step of the cameras' wizard, as camSetup()'s are: once connected, that asks which kind of camera
   if (!account.helper) return `<div class="camsetup fill"><div class="camwizard pairing">
-    <b class="camlead">Connect your cameras</b>
-    <p class="dim">The cameras plug into a computer by your board. Darts S.A.M runs on it and sends each dart here.</p>
-    <ol><li>On that computer, start Darts S.A.M.
-        <a href="download.html" target="_blank" rel="noopener">Download it for Mac, Windows or Linux</a></li>
-      <li>In its window, open <b>Cameras</b> and press <b>Connect to your account</b>. It shows a 6-letter code.</li>
-      <li>Type the code here:</li></ol>
+    <b class="camlead">${t('Connect your cameras')}</b>
+    <p class="dim">${t('The cameras plug into a computer by your board. Darts S.A.M runs on it and sends each dart here.')}</p>
+    <ol><li>${t('On that computer, start Darts S.A.M.')}
+        <a href="download.html" target="_blank" rel="noopener">${t('Download it for Mac, Windows or Linux')}</a></li>
+      <li>${t('In its window, open <b>Cameras</b> and press <b>Connect to your account</b>. It shows a 6-letter code.')}</li>
+      <li>${t('Type the code here:')}</li></ol>
     <div class="row camadd"><input type="text" id="pair-code" maxlength="12" autocapitalize="characters" autocomplete="off"
-        spellcheck="false" placeholder="ABC234" aria-label="The code" value="${esc(pairing.code)}"><button class="primary" data-act="pair">Connect</button></div>
+        spellcheck="false" placeholder="ABC234" aria-label="${esc(t('The code'))}" value="${esc(pairing.code)}"><button class="primary" data-act="pair">${t('Connect')}</button></div>
     ${note}
-    <p class="camskip"><button class="ghost" data-act="home">No camera: score by tapping the board</button></p></div>${phoneOffer()}</div>`;
-  return `<p class="dim">${account.helper.connected ? 'Your cameras\' computer didn\'t answer.'
-      : 'Your cameras\' computer isn\'t connected. Check it is switched on and Darts S.A.M is running.'}</p>
-    ${note}<div class="row"><button data-act="pair-retry">Try again</button>${unpairButton()}</div>${phoneOffer()}`;
+    <p class="camskip"><button class="ghost" data-act="home">${t('No camera: score by tapping the board')}</button></p></div>${phoneOffer()}</div>`;
+  return `<p class="dim">${t(account.helper.connected ? "Your cameras' computer didn't answer."
+      : "Your cameras' computer isn't connected. Check it is switched on and Darts S.A.M is running.")}</p>
+    ${note}<div class="row"><button data-act="pair-retry">${t('Try again')}</button>${unpairButton()}</div>${phoneOffer()}`;
 }
 // This phone's own camera instead of a computer's (phoneui.js), where it can be used.
 function phoneOffer() {
   if (!phone.offeredNow()) return '';
-  return `<div class="camwizard phoneoffer"><b class="camlead">Or use this Device Camera <span class="beta">Beta</span></b>
+  return `<div class="camwizard phoneoffer"><b class="camlead">${t('Or use this Device Camera')} <span class="beta">Beta</span></b>
     <p class="dim">${phone.on() ? esc(phone.statusText())
-      : 'No computer needed: stand this device beside the board and it scores by itself. It is new, so it gets some darts wrong, and asks when it isn\'t sure.'}</p>
-    <div class="row"><button class="primary" data-act="phonecam">${phone.on() ? 'Open the Device Camera' : 'Use this Device Camera'}</button></div></div>`;
+      : t("No computer needed: stand this device beside the board and it scores by itself. It is new, so it gets some darts wrong, and asks when it isn't sure.")}</p>
+    <div class="row"><button class="primary" data-act="phonecam">${t(phone.on() ? 'Open the Device Camera' : 'Use this Device Camera')}</button></div></div>`;
 }
 function unpairButton() {
   if (!account.hosted || !account.helper) return '';
-  return pairing.unpairAsk ? '<span class="dim">Disconnect them from your account?</span><button class="danger" data-act="unpair-yes">Disconnect</button><button data-act="unpair-no">Keep</button>'
-    : '<button data-act="unpair" title="Stop using these cameras with your account">Disconnect cameras</button>';
+  return pairing.unpairAsk ? `<span class="dim">${t('Disconnect them from your account?')}</span><button class="danger" data-act="unpair-yes">${t('Disconnect')}</button><button data-act="unpair-no">${t('Keep')}</button>`
+    : `<button data-act="unpair" title="${esc(t('Stop using these cameras with your account'))}">${t('Disconnect cameras')}</button>`;
 }
 export async function pairCameras() {
   pairing.code = document.getElementById('pair-code').value;
@@ -422,7 +424,7 @@ export async function pairCameras() {
   try {
     await call('/api/pair/claim', 'POST', { code: pairing.code });
   } catch (e) {
-    pairing.note = e.signedOut ? 'You are no longer signed in.' : e.message;
+    pairing.note = e.signedOut ? t('You are no longer signed in.') : e.message;
     return renderCameras();
   }
   pairing.code = '';
@@ -449,13 +451,14 @@ function linkRow() {
   if (account.hosted || !l?.host) return '';
   const site = esc(l.host.replace(/^https?:\/\//, ''));
   const note = linkNote ? `<span class="warn">${esc(linkNote)}</span>` : '';
-  if (l.code) return `<div class="row camlink"><span>Code: <b class="paircode">${esc(l.code.slice(0, 3))} ${esc(l.code.slice(3))}</b></span>
-      <span class="dim">Type this code at <a href="${esc(l.url)}" target="_blank" rel="noopener">${site}</a> → Cameras.
-      It works for 10 minutes.</span></div>`;
-  if (!l.paired) return `<div class="row camlink"><span class="dim">Use these cameras at ${site}</span>
-      <button data-act="link-pair">Connect to your account</button>${note}</div>`;
-  return `<div class="row camlink"><span class="dim">${l.connected ? 'Connected to your online account' : 'Paired with your online account · not connected right now'}</span>
-      <button data-act="link-unpair">Disconnect</button>${note}</div>`;
+  if (l.code) return `<div class="row camlink"><span>${t('Code: {code}', { code: `<b class="paircode">${esc(l.code.slice(0, 3))} ${esc(l.code.slice(3))}</b>` })}</span>
+      <span class="dim">${t('Type this code at {link} → Cameras. It works for 10 minutes.', {
+        link: `<a href="${esc(l.url)}" target="_blank" rel="noopener">${site}</a>`,
+      })}</span></div>`;
+  if (!l.paired) return `<div class="row camlink"><span class="dim">${t('Use these cameras at {site}', { site })}</span>
+      <button data-act="link-pair">${t('Connect to your account')}</button>${note}</div>`;
+  return `<div class="row camlink"><span class="dim">${t(l.connected ? 'Connected to your online account' : 'Paired with your online account · not connected right now')}</span>
+      <button data-act="link-unpair">${t('Disconnect')}</button>${note}</div>`;
 }
 export async function linkDo(method, path) {
   linkNote = '';
@@ -515,7 +518,7 @@ export async function autoCalibrate(camId, twenty, number = camScreen.number) {
   drawCameras(await api('/status', 'GET', undefined, 4000).catch(() => null));
   try {
     const r = await api(`/cameras/${camId}/autocalibration`, 'POST', twenty ? { twenty, number } : {});
-    camScreen.calibNote = `Board found: ${r.joins} of 40 points, within ${r.rms_px} px.`;
+    camScreen.calibNote = t('Board found: {joins} of 40 points, within {rms} px.', { joins: r.joins, rms: r.rms_px });
     setCameraCount(Math.max(cameraCount, 1));
     tracker.track('calibrated', { ok: true, how: 'auto', joins: r.joins, rms_px: r.rms_px, tapped: !!twenty });
   } catch (err) {
@@ -566,8 +569,8 @@ export async function calibrateOnStart() {
   }
   calibBusy = false; camScreen.startCal = 'done';
   const n = todo.length - missed.length;
-  camScreen.calibNote = !missed.length ? `Board found again on ${n === 1 ? 'the camera' : n === 2 ? 'both cameras' : `all ${n} cameras`} when the app opened.`
-    : `Couldn't find the board again on ${missed.join(', ')} when the app opened, so ${missed.length > 1 ? 'they keep' : 'it keeps'} the line-up from before.`;
+  camScreen.calibNote = !missed.length ? t('Board found again on {cams} when the app opened.', { cams: n === 1 ? t('the camera') : n === 2 ? t('both cameras') : t('all {n} cameras', { n }) })
+    : t(missed.length > 1 ? "Couldn't find the board again on {cams} when the app opened, so they keep the line-up from before." : "Couldn't find the board again on {cams} when the app opened, so it keeps the line-up from before.", { cams: missed.join(', ') });
   refreshStatus();
   if (onCamerasTab()) renderCameras();
 }
@@ -596,6 +599,6 @@ export async function calibTap(camId, img, e) {
 export async function resetDetection() {
   camScreen.calibFailed = false;
   camScreen.calibNote = await fetch('/api/reset', { method: 'POST' }).then(r => r.ok, () => false)
-    ? 'Done: the board is taken as empty.' : 'That didn\'t reach the cameras. Try again.';
+    ? t('Done: the board is taken as empty.') : t("That didn't reach the cameras. Try again.");
   if (onCamerasTab()) renderCameras();
 }

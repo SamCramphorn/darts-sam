@@ -5,6 +5,7 @@
 import { value, label } from '../board.js';
 import { throwAt } from '../bot.js';
 import { tvCameraFor } from '../tv-camera.js';
+import { t as tr, tp } from '../i18n.js';
 
 // Every dart worth throwing, best setup darts first.
 const SETUP = [];
@@ -135,26 +136,32 @@ export default {
   blurb: 'Race from 501 (or 301 / 701) down to exactly zero. One leg, or first to a number of legs and sets.',
   options: [
     { key: 'start', label: 'Start', choices: [[301, '301'], [501, '501'], [701, '701']], default: 501, brief: v => `${v}`,
-      help: v => `Everyone starts on ${v} and brings it down to exactly zero. The last dart has to be a double or the bull.` },
+      help: v => tr('Everyone starts on {n} and brings it down to exactly zero. The last dart has to be a double or the bull.', { n: v }) },
     // First to this many legs wins the set; first to this many sets wins the match.
-    { key: 'legs', label: 'Legs to win', min: 1, max: 99, default: 1, brief: v => `${v} leg${v === 1 ? '' : 's'}`,
-      help: (v, o) => `The first to win ${v === 1 ? 'a leg' : `${v} legs`} wins the ${o?.sets > 1 ? 'set' : 'match'}.${v > 1 ? ' Throwing first takes turns from one leg to the next.' : ''}` },
-    { key: 'sets', label: 'Sets to win', min: 1, max: 99, default: 1, brief: v => v > 1 ? `${v} sets` : '',
-      help: (v, o) => v > 1 ? `The first to win ${v} sets wins the match. A set goes to the first to win ${o?.legs > 1 ? `${o.legs} legs` : 'a leg'}.`
-        : 'No sets: the match is decided on legs alone.' },
+    { key: 'legs', label: 'Legs to win', min: 1, max: 99, default: 1, brief: v => tp(v, '{n} leg', '{n} legs'),
+      help: (v, o) => {
+        const legsWord = v === 1 ? tr('a leg') : tr('{n} legs', { n: v });
+        const prize = tr(o?.sets > 1 ? 'set' : 'match');
+        return tr('The first to win {legs} wins the {prize}.', { legs: legsWord, prize })
+          + (v > 1 ? ' ' + tr('Throwing first takes turns from one leg to the next.') : '');
+      } },
+    { key: 'sets', label: 'Sets to win', min: 1, max: 99, default: 1, brief: v => v > 1 ? tp(v, '{n} set', '{n} sets') : '',
+      help: (v, o) => v > 1
+        ? tr('The first to win {n} sets wins the match. A set goes to the first to win {legs}.', { n: v, legs: o?.legs > 1 ? tr('{n} legs', { n: o.legs }) : tr('a leg') })
+        : tr('No sets: the match is decided on legs alone.') },
     { key: 'in', label: 'In', choices: [['straight', 'Straight'], ['double', 'Double']], default: 'straight',
-      brief: v => v === 'double' ? 'double in' : '',
-      help: v => v === 'double' ? 'You must hit a double (or bullseye) before your score starts counting down.'
-        : 'Any dart starts your score counting down.' },
+      brief: v => v === 'double' ? tr('double in') : '',
+      help: v => v === 'double' ? tr('You must hit a double (or bullseye) before your score starts counting down.')
+        : tr('Any dart starts your score counting down.') },
     { key: 'out', label: 'Out', choices: [['double', 'Double'], ['master', 'Master'], ['straight', 'Straight']], default: 'double',
-      brief: v => v === 'double' ? '' : `${v} out`,
-      help: v => v === 'master' ? 'Finish on any double, treble, or bullseye.'
-        : v === 'straight' ? 'Finish on any bed that brings your score to exactly zero.'
-        : 'The last dart must be a double or the bullseye.' },
+      brief: v => v === 'double' ? '' : tr('{mode} out', { mode: tr(v) }),
+      help: v => v === 'master' ? tr('Finish on any double, treble, or bullseye.')
+        : v === 'straight' ? tr('Finish on any bed that brings your score to exactly zero.')
+        : tr('The last dart must be a double or the bullseye.') },
     { key: 'maxDarts', label: 'Max darts per leg', min: 0, max: 300, step: 5, zero: 'Unlimited', default: 0,
-      brief: v => v ? `max ${v} darts` : '',
-      help: v => v ? `Each player gets up to ${v} darts per leg. If nobody checks out in time, the lowest score left wins the leg.`
-        : 'No dart limit: legs play until someone checks out on zero.' },
+      brief: v => v ? tr('max {n} darts', { n: v }) : '',
+      help: v => v ? tr('Each player gets up to {n} darts per leg. If nobody checks out in time, the lowest score left wins the leg.', { n: v })
+        : tr('No dart limit: legs play until someone checks out on zero.') },
   ],
 
   init(n, opts) {
@@ -245,10 +252,10 @@ export default {
     const avg = s.thrown[i] ? (s.points[i] / s.thrown[i] * 3).toFixed(1) : '–';
     // A bust counts as a full visit of three darts, the same as in the average.
     const n = s.thrown[i], cap = s.opts.maxDarts || 0;
-    const tally = [setsTo(s) > 1 ? `sets ${s.sets[i]}` : '', legsTo(s) > 1 || setsTo(s) > 1 ? `legs ${s.legs[i]}` : '']
-      .filter(Boolean).map(t => t + ' · ').join('');
-    const dartsText = cap ? `${s.legThrown[i]}/${cap} darts` : `${n} dart${n === 1 ? '' : 's'}`;
-    return { big: s.score[i], small: `${tally}${dartsText} · avg ${avg}` };
+    const tally = [setsTo(s) > 1 ? tr('sets {n}', { n: s.sets[i] }) : '', legsTo(s) > 1 || setsTo(s) > 1 ? tr('legs {n}', { n: s.legs[i] }) : '']
+      .filter(Boolean).map(x => x + ' · ').join('');
+    const dartsText = cap ? tr('{used}/{cap} darts', { used: s.legThrown[i], cap }) : tp(n, '{n} dart', '{n} darts');
+    return { big: s.score[i], small: `${tally}${dartsText} · ${tr('avg {avg}', { avg })}` };
   },
 
   // The TV scoreboard (one line per player along the bottom, as on a broadcast):
@@ -256,8 +263,8 @@ export default {
   // once, as in the stats: 100 to 139 is a 100+, 140 to 179 a 140+. Busts score
   // nothing, and the visit being thrown isn't counted until it is over.
   tvTitle(s) {
-    const solo = s.players.length === 1, of = n => solo ? `First to ${n}` : `Best of ${2 * n - 1}`;
-    const length = setsTo(s) > 1 ? `${of(setsTo(s))} sets` : legsTo(s) > 1 ? of(legsTo(s)) : 'One leg';
+    const solo = s.players.length === 1, of = n => solo ? tr('First to {n}', { n }) : tr('Best of {n}', { n: 2 * n - 1 });
+    const length = setsTo(s) > 1 ? tr('{title} sets', { title: of(setsTo(s)) }) : legsTo(s) > 1 ? of(legsTo(s)) : tr('One leg');
     return `${s.opts.start} · ${length}`;
   },
   tv(s, i) {
@@ -299,9 +306,9 @@ export default {
 
   hint(s, { checkouts = true } = {}) {
     if (s.turnOver || !checkouts) return '';
-    if (!s.opened[s.current]) return 'Double in: hit any double to start';
+    if (!s.opened[s.current]) return tr('Double in: hit any double to start');
     const route = checkout(s.score[s.current], 3 - s.turn.length, s.opts.out ?? 'double');
-    return route ? 'Checkout: ' + route.map(label).join('  ') : '';
+    return route ? tr('Checkout: {route}', { route: route.map(label).join('  ') }) : '';
   },
 
   // The first recommended bed of the current checkout route, to highlight subtly on the board.

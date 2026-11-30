@@ -8,6 +8,7 @@
 import { renderSettings } from './settings.js';
 import { SOURCE, api, appBuild, esc, idle, match, machine, saveSettings, screen, settings } from '../app.js';
 import { switchRow } from './settings.js';
+import { t } from '../i18n.js';
 
 // ---------- a newer desktop app (server/release.py) ----------
 // The desktop app asks the site once, when it starts, whether there is a newer
@@ -55,10 +56,10 @@ function showUpdated() {
   if (!before || before === v || !release.new?.length) return;
   releaseAsk ??= document.body.appendChild(Object.assign(document.createElement('div'), { className: 'report shareask releaseask' }));
   releaseAsk.innerHTML = `<div class="report-in">
-    <h1>Darts S.A.M is now version ${esc(v)}</h1>
-    <h3>What's new</h3>
+    <h1>${t('Darts S.A.M is now version {v}', { v: esc(v) })}</h1>
+    <h3>${t("What's new")}</h3>
     <ul>${release.new.map(c => `<li>${esc(c)}</li>`).join('')}</ul>
-    <div class="row"><button class="primary" data-release="later">OK</button></div></div>`;
+    <div class="row"><button class="primary" data-release="later">${t('OK')}</button></div></div>`;
 }
 
 // Settings → About: "Darts S.A.M version 1.2 (build 61, a140399)", and where the source is.
@@ -66,42 +67,46 @@ export const appRelease = () => appBuild?.release ?? release?.version ?? '';
 export function aboutPanel() {
   const v = appRelease();
   const installed = release?.download?.state === 'installed' && release.available;
-  const extra = [appBuild?.build != null && `build ${appBuild.build}`, appBuild?.commit].filter(Boolean).join(', ');
+  const extra = [appBuild?.build != null && t('build {n}', { n: appBuild.build }), appBuild?.commit].filter(Boolean).join(', ');
   return `<div class="settings">
-    ${v ? `<p>Darts S.A.M version ${esc(v)}${extra ? ` <span class="muted">(${esc(extra)})</span>` : ''}</p>` : ''}
-    ${installed ? `<p>Version ${esc(release.available.version)} is installed and starts the next time you open Darts S.A.M.</p>
-      <div class="row"><button class="primary" data-release="restart">Restart now</button></div>` : ''}
-    ${release?.checked ? switchRow('Restart for updates between games', settings.restartForUpdate !== false,
+    ${v ? `<p>${t('Darts S.A.M version {v}', { v: esc(v) })}${extra ? ` <span class="muted">(${esc(extra)})</span>` : ''}</p>` : ''}
+    ${installed ? `<p>${t('Version {v} is installed and starts the next time you open Darts S.A.M.', { v: esc(release.available.version) })}</p>
+      <div class="row"><button class="primary" data-release="restart">${t('Restart now')}</button></div>` : ''}
+    ${release?.checked ? switchRow(t('Restart for updates between games'), settings.restartForUpdate !== false,
       `data-release="${settings.restartForUpdate !== false ? 'restartoff' : 'restarton'}"`,
-      'New versions are always installed by themselves. On, Darts S.A.M also restarts onto one straight away, when no game is going; off, it waits until you next open it.') : ''}
-    <p class="muted small">Free software under the <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">AGPL-3.0</a>:
-      <a href="${SOURCE}" target="_blank" rel="noopener">source code</a>.</p>
-    <p class="muted small"><a href="privacy.html" target="_blank" rel="noopener">Privacy</a></p></div>`;
+      t('New versions are always installed by themselves. On, Darts S.A.M also restarts onto one straight away, when no game is going; off, it waits until you next open it.')) : ''}
+    <p class="muted small">${t('Free software under the {license}: {source}.', {
+      license: '<a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">AGPL-3.0</a>',
+      source: `<a href="${SOURCE}" target="_blank" rel="noopener">${t('source code')}</a>`,
+    })}</p>
+    <p class="muted small"><a href="privacy.html" target="_blank" rel="noopener">${t('Privacy')}</a></p></div>`;
 }
 const MB = n => `${Math.round(n / 1e6)} MB`;
 function releaseDone(d) {
   if (d.next === 'quit') return navigator.platform.startsWith('Mac')
-    ? 'Downloaded. It is opening now: drag Darts S.A.M into Applications (choose Replace), then open it again. This one closes by itself.'
-    : 'Downloaded. The new version is starting, and this one closes by itself.';
-  return `Downloaded to ${esc(d.path)}. Unpack it and run <b>install.sh</b> in it, as the first time, then start Darts S.A.M again.`;
+    ? t('Downloaded. It is opening now: drag Darts S.A.M into Applications (choose Replace), then open it again. This one closes by itself.')
+    : t('Downloaded. The new version is starting, and this one closes by itself.');
+  return t('Downloaded to {path}. Unpack it and run <b>install.sh</b> in it, as the first time, then start Darts S.A.M again.', { path: esc(d.path) });
 }
 function showRelease() {
   const a = release.available, d = release.download || {};
   releaseAsk ??= document.body.appendChild(Object.assign(document.createElement('div'), { className: 'report shareask releaseask' }));
   const busy = d.state === 'downloading' || d.state === 'ready' || d.state === 'installed';
   releaseAsk.innerHTML = `<div class="report-in">
-    <h1>Darts S.A.M ${esc(a.version)} is ready</h1>
-    <p class="muted">You have version ${esc(release.version)}.${a.size ? ` The download is ${MB(a.size)}.` : ''}</p>
-    ${a.changes.map(v => `<h3>What's new in ${esc(v.version)}</h3>
-      <ul>${v.changes.map(c => `<li>${esc(c)}</li>`).join('')}</ul>`).join('') || '<p>Fixes and improvements.</p>'}
-    ${d.state === 'downloading' ? `<p>Downloading… ${d.total ? `${Math.floor(100 * d.done / d.total)}%` : MB(d.done)}</p>` : ''}
+    <h1>${t('Darts S.A.M {v} is ready', { v: esc(a.version) })}</h1>
+    <p class="muted">${t('You have version {v}.', { v: esc(release.version) })}${a.size ? ' ' + t('The download is {size}.', { size: MB(a.size) }) : ''}</p>
+    ${a.changes.map(v => `<h3>${t("What's new in {v}", { v: esc(v.version) })}</h3>
+      <ul>${v.changes.map(c => `<li>${esc(c)}</li>`).join('')}</ul>`).join('') || `<p>${t('Fixes and improvements.')}</p>`}
+    ${d.state === 'downloading' ? `<p>${t('Downloading… {progress}', { progress: d.total ? `${Math.floor(100 * d.done / d.total)}%` : MB(d.done) })}</p>` : ''}
     ${d.state === 'ready' ? `<p>${releaseDone(d)}</p>` : ''}
-    ${d.state === 'installed' ? '<p>Installed. It starts the next time you open Darts S.A.M.</p>' : ''}
-    ${d.state === 'failed' ? `<p class="warn">The download didn't work (${esc(d.error || 'no answer')}).
-      You can get the new version from ${release.page ? `<a href="${esc(release.page)}" target="_blank" rel="noopener">${esc(release.page)}</a>` : 'the Darts S.A.M site'} instead.</p>` : ''}
-    <div class="row">${busy ? '' : `<button class="primary" data-release="update">${d.state === 'failed' ? 'Try again' : 'Update'}</button>`}
-      ${d.state === 'installed' ? '<button class="primary" data-release="restart">Restart now</button>' : ''}
-      ${d.state === 'ready' && d.next === 'quit' ? '' : `<button data-release="later">${d.state === 'ready' ? 'Close' : 'Not now'}</button>`}</div></div>`;
+    ${d.state === 'installed' ? `<p>${t('Installed. It starts the next time you open Darts S.A.M.')}</p>` : ''}
+    ${d.state === 'failed' ? `<p class="warn">${t("The download didn't work ({err}). You can get the new version from {link} instead.", {
+      err: esc(d.error || t('no answer')),
+      link: release.page ? `<a href="${esc(release.page)}" target="_blank" rel="noopener">${esc(release.page)}</a>` : t('the Darts S.A.M site'),
+    })}</p>` : ''}
+    <div class="row">${busy ? '' : `<button class="primary" data-release="update">${t(d.state === 'failed' ? 'Try again' : 'Update')}</button>`}
+      ${d.state === 'installed' ? `<button class="primary" data-release="restart">${t('Restart now')}</button>` : ''}
+      ${d.state === 'ready' && d.next === 'quit' ? '' : `<button data-release="later">${t(d.state === 'ready' ? 'Close' : 'Not now')}</button>`}</div></div>`;
 }
 async function followDownload() {
   try { release = await api('/update', 'GET', undefined, 4000); } catch { /* asked again below */ }
@@ -118,7 +123,7 @@ document.addEventListener('click', async e => {
   if (act === 'later') { releaseDismissed = true; releaseAsk?.remove(); releaseAsk = null; }
   if (act === 'update') {
     try { release = await api('/update', 'POST', undefined, 10000); } catch (err) {
-      release.download = { state: 'failed', error: err.status ? err.message : `${machine()} did not answer` };
+      release.download = { state: 'failed', error: err.status ? err.message : t('{machine} did not answer', { machine: machine() }) };
     }
     showRelease();
     followDownload();
