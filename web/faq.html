@@ -18,7 +18,7 @@
      the end are asked of the site (GET /api/tally, server/host.py). -->
 <div id="app"><div class="site">
   <header class="site-head"><a class="brand" href="./"><b class="wordmark">Darts S.A.M</b><span class="strap"><b>S</b>coring <b>A</b>ssisted <b>M</b>arker</span></a>
-    <nav class="site-nav" aria-label="Darts S.A.M"><a href="faq.html" aria-current="page">FAQ</a><a href="compare.html">Compare</a><a href="download.html">Download</a><a href="releases.html">What's new</a><a href="opensource.html">Open source</a>
+    <nav class="site-nav" aria-label="Darts S.A.M"><a href="home.html">Home</a><a href="howto.html">How to</a><a href="faq.html" aria-current="page">FAQ</a><a href="compare.html">Compare</a><a href="download.html">Download</a><a href="releases.html">What's new</a><a href="opensource.html">Open source</a>
       <a href="./#signin" class="go">Sign in</a></nav></header>
   <main>
   <h1>Questions and answers</h1>
@@ -52,6 +52,8 @@
     <p>On an iPhone or iPad, open the site in Safari, tap Share, then <b>Add to Home Screen</b>. On Android, open it in Chrome, tap the menu <b>⋮</b>, then <b>Add to Home screen</b>. It then opens full screen, like any other app.</p>
     <h3>How do I get it on the TV?</h3>
     <p>Open the site on the TV, or on a computer plugged into it, and sign in. In a game, press <b>TV view</b>: the board takes the screen and the scores run along the bottom.</p>
+    <h3>How do I add the scoreboard to OBS for streaming?</h3>
+    <p>Copy the overlay address from <b>Settings › In game</b> in the desktop app (<code>http://localhost:8000/#/overlay</code>) and add it in OBS Studio as a <b>Browser Source</b>. <a href="obs.html">Step-by-step OBS guide</a>.</p>
     <h3>The app will not open the first time.</h3>
     <p>Mac and Windows both ask before opening an app they have not seen before; on Linux you run install.sh once. The <a href="download.html">download page</a> says what to do on each.</p>
   </section>
@@ -126,7 +128,7 @@
   <footer class="site-foot">
     <p>Darts S.A.M is free software under the <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">AGPL-3.0</a>.
       Copyright © 2026 Sam Cramphorn. <a href="https://github.com/SonicSamShop/darts-sam" target="_blank" rel="noopener">The source code is on GitHub</a>.</p>
-    <p><a href="faq.html">FAQ</a> · <a href="rules.html">How to play</a> · <a href="autoscoring.html">How autoscoring works</a> · <a href="compare.html">Compared with Autodarts and DartCounter</a> · <a href="download.html">Download</a> · <a href="releases.html">What's new</a> · <a href="opensource.html">Open source</a> · <a href="privacy.html">What is stored about you</a></p>
+    <p><a href="howto.html">How to</a> · <a href="faq.html">FAQ</a> · <a href="rules.html">How to play</a> · <a href="autoscoring.html">How autoscoring works</a> · <a href="obs.html">OBS overlay</a> · <a href="compare.html">Compared with Autodarts and DartCounter</a> · <a href="download.html">Download</a> · <a href="releases.html">What's new</a> · <a href="opensource.html">Open source</a> · <a href="privacy.html">What is stored about you</a></p>
   </footer>
 </div></div>
 <script>
@@ -147,5 +149,6 @@ fetch('api/tally').then(r => r.ok ? r.json() : null).then(t => {
   if (location.hash === '#numbers') document.getElementById('numbers').scrollIntoView();
 }, () => {});
 </script>
+<script src="site-toc.js"></script>
 </body>
 </html>

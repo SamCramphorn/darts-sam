@@ -105,6 +105,7 @@ def main():
             "version": "1.1", "notes": notes, "file": "DartsSAM.exe", "size": 100, "url": "/downloads/DartsSAM.exe",
             "sha256": "ab" * 32, "signature": "c2ln"}  # its signature, passed on for the app to check (release.py)
         assert nobody.get("/api/release?app=mac-arm64").json() == {"version": None}
+        assert nobody.get("/api/downloads").json()["downloads"][0]["version"] == "1.1"
         assert nobody.get("/downloads/releases.json").status_code == 404
         assert "autoscore" in nobody.get("/download.html").text.lower()
         assert "how do i connect" in nobody.get("/faq.html").text.lower()  # the questions, for anyone to read

@@ -1038,7 +1038,8 @@ table.cricket tr.dead { opacity: .35; }
 .site :is(ul, ol) { padding-left: 1.3em; }
 .site li + li { margin-top: 6px; }
 .site main { padding-top: 36px; }
-.site section { margin-top: 56px; scroll-margin-top: 16px; }
+.site section { margin-top: 56px; }
+.site :is(section, h2) { scroll-margin-top: 16px; }
 /* #app: these outrank the themes' own headings, which are sized for the app's screens */
 #app .site h1 { font-family: var(--display); font-size: clamp(32px, 4.4vw, 50px); line-height: 1.1; font-weight: 700; letter-spacing: 0; margin: 0 0 16px; text-wrap: balance; }
 #app .site h2 { display: block; font-family: var(--display); font-size: clamp(24px, 3vw, 30px); line-height: 1.2; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--text); margin: 0 0 12px; padding: 0; border: 0; }
@@ -1125,6 +1126,24 @@ button.apple {
 .dl-row button { flex: none; min-width: 200px; }
 /* a list of things each with a line about it: the first time on each computer, where the code is */
 .site .jump a { white-space: nowrap; }  /* a name is not parted: "Random Checkout" goes to the next line whole */
+.site-toc { display: none; }
+@media (min-width: 1020px) {
+  .site.has-toc main { display: grid; grid-template-columns: minmax(0, 44em) 210px; gap: 0 40px; align-items: start; }
+  .site.has-toc main > :not(.site-toc) { grid-column: 1; min-width: 0; }
+  .site.has-toc .jump { display: none; }
+  .site-toc {
+    display: block; grid-column: 2; grid-row: 1 / span 60; position: sticky; top: 24px; align-self: start;
+    max-height: calc(100vh - 48px); overflow-y: auto; padding: 2px 0 2px 14px; border-left: 1px solid var(--line);
+  }
+  .site-toc-head { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 8px; }
+  .site-toc nav { display: flex; flex-direction: column; gap: 2px; }
+  .site-toc a {
+    display: block; padding: 4px 0 4px 10px; margin-left: -15px; border-left: 2px solid transparent;
+    font-size: 14px; line-height: 1.35; color: var(--muted); text-decoration: none;
+  }
+  .site-toc a:hover { color: var(--text); }
+  .site-toc a.on { color: var(--accent); border-left-color: var(--accent); font-weight: 600; }
+}
 .site dl.says dt { font-weight: 700; margin-top: 14px; }
 .site dl.says dd { margin: 0; }
 /* release notes (web/releases.html): which version is the newest */

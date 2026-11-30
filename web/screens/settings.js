@@ -116,7 +116,7 @@ export function renderSettings(jump) {
     ${switchRow('Show the bot\'s darts landing', settings.flight !== false, `data-flight="${settings.flight !== false ? 'off' : 'on'}"`, 'Against the computer, each of its darts flies in to where it lands on the board.')}
     ${botHoldPicker()}
     ${account.hosted ? '' : `<div class="srow obsrow"><span><b>OBS live scoreboard overlay</b><small>${esc((typeof location !== 'undefined' && location.origin ? location.origin + location.pathname : '') + '#/overlay')}: a transparent scoreboard for an OBS Browser Source (add ?pos=top, ?compact=1 or ?idle=1)</small></span>
-      <span class="row"><button data-act="copy-overlay">Copy URL</button><a class="btn ghost" href="#/overlay" target="_blank" rel="noopener">Open</a></span></div>`}
+      <span class="row"><button data-act="copy-overlay">Copy URL</button><a class="btn ghost" href="#/overlay" target="_blank" rel="noopener">Open</a><a class="btn ghost" href="howto.html#obs" target="_blank" rel="noopener">Guide</a></span></div>`}
     </div></div>`;
   // [id, its name, its name on a tab, how it is set (the list says), the section]: in the list's groups
   const groups = [

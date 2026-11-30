@@ -24,14 +24,14 @@ const MAIL_LOGO = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="
 
 // Getting about before signing in: the name leads back here, then the questions, how it compares, the downloads,
 // what is new and the source. The foot of the page has those and the rules of the games as well.
-// The same lines are written out at the top and bottom of web/faq.html, web/rules.html, web/download.html,
-// web/releases.html, web/opensource.html, web/privacy.html, web/autoscoring.html and web/compare.html: change one, change them all.
-const SITE_PLACES = [['faq.html', 'FAQ'], ['compare.html', 'Compare'], ['download.html', 'Download'], ['releases.html', "What's new"], ['opensource.html', 'Open source']];
-const FOOT_PLACES = [SITE_PLACES[0], ['rules.html', 'How to play'], ['autoscoring.html', 'How autoscoring works'],
-  ['compare.html', 'Compared with Autodarts and DartCounter'], ...SITE_PLACES.slice(2)];
+// The same lines are written out at the top and bottom of web/howto.html, web/faq.html, web/rules.html, web/download.html,
+// web/releases.html, web/opensource.html, web/privacy.html, web/autoscoring.html, web/obs.html and web/compare.html: change one, change them all.
+const SITE_PLACES = [['./', 'Home'], ['howto.html', 'How to'], ['faq.html', 'FAQ'], ['compare.html', 'Compare'], ['download.html', 'Download'], ['releases.html', "What's new"], ['opensource.html', 'Open source']];
+const FOOT_PLACES = [SITE_PLACES[1], SITE_PLACES[2], ['rules.html', 'How to play'], ['autoscoring.html', 'How autoscoring works'],
+  ['obs.html', 'OBS overlay'], ['compare.html', 'Compared with Autodarts and DartCounter'], ...SITE_PLACES.slice(4)];
 const BRAND = '<b class="wordmark">Darts S.A.M</b><span class="strap"><b>S</b>coring <b>A</b>ssisted <b>M</b>arker</span>';
 const siteHead = () => `<header class="site-head"><a class="brand" href="./" data-act="land-home">${BRAND}</a>
-      <nav class="site-nav" aria-label="Darts S.A.M">${SITE_PLACES.map(([href, name]) => `<a href="${href}">${name}</a>`).join('')}
+      <nav class="site-nav" aria-label="Darts S.A.M">${SITE_PLACES.map(([href, name], i) => `<a href="${href}"${i === 0 ? ' aria-current="page"' : ''}>${name}</a>`).join('')}
         <a href="./" class="go" data-act="land-top">Sign in</a></nav></header>`;
 const siteFoot = () => `<footer class="site-foot">
       <p>Darts S.A.M is free software under the <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">AGPL-3.0</a>.

@@ -31,7 +31,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 
 # The pages in the sitemap, the home page ("") first.
-PAGES = ["", "autoscoring.html", "compare.html", "faq.html", "rules.html",
+PAGES = ["", "howto.html", "autoscoring.html", "obs.html", "compare.html", "faq.html", "rules.html",
          "download.html", "releases.html", "opensource.html", "privacy.html"]
 FRONT = ("", "index.html", "home.html")  # the names the home page goes by
 PICTURE = "shots/share.jpg"
