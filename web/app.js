@@ -11,7 +11,7 @@ import { createAccount } from './account.js';
 import { createTracker } from './track.js';
 import { createVoice } from './voice.js';
 import { createSpeech } from './speech.js';
-import { getLang, initLang, localeFor, setLang, speechLangFor, t, tp } from './i18n.js';
+import { getLang, initLang, langPickerHtml, localeFor, setLang, speechLangFor, t, tp } from './i18n.js';
 import { createSfx } from './sfx.js';
 import { shareMatchCard } from './sharecard.js';
 import { WARMUP_STEPS } from './routine.js';
@@ -724,7 +724,7 @@ export function applyLang(nextId, { persist = true, render = true } = {}) {
 const nav = (on, where) => `<nav class="nav ${where}" aria-label="Darts S.A.M">${PLACES.map(([id, name, short, pic]) =>
   `<button class="${id === on ? 'on' : ''}" data-nav="${id}"${id === on ? ' aria-current="page"' : ''}>${pic}<span class="long">${t(name)}</span><span class="short">${t(short)}</span></button>`).join('')}</nav>`;
 // The top and the bottom of a screen: `on` is the place it belongs to.
-export const pageHead = on => `<div class="row head"><h1>Darts S.A.M</h1><span class="spacer"></span><span class="conn muted"></span>${nav(on, 'top')}</div>`;
+export const pageHead = on => `<div class="row head"><h1>Darts S.A.M</h1><span class="spacer"></span><span class="conn muted"></span>${langPickerHtml()}${nav(on, 'top')}</div>`;
 export const pageFoot = on => nav(on, 'foot');
 // One place to another. Only the first step away from the menu, or from deep
 // in the stats, is a new step for Back: between the places themselves each

@@ -8,7 +8,7 @@
 import { shareAsk } from './sharing.js';
 import { camScreen } from './cameras.js';
 import { $app, THEMES, account, applyTheme, begin, countriesFor, data, esc, fit, loadPlayers, open, saveSetup, setPlayerFlag, setScreen, setup, store } from '../app.js';
-import { LANGUAGES, getLang, t } from '../i18n.js';
+import { langPickerHtml, t } from '../i18n.js';
 
 // Visual swatch colours for the live theme picker on the welcome screen.
 const SWATCH = {
@@ -31,9 +31,6 @@ function themePickerHtml() {
       </button>`;
     }).join('')}</div></div>`;
 }
-const langSelectHtml = () => `<select class="plain" data-choose-lang aria-label="${esc(t('Language'))}">${
-  LANGUAGES.map(l => `<option value="${l.id}" ${l.id === getLang() ? 'selected' : ''}>${esc(l.native)}</option>`).join('')
-}</select>`;
 
 // ---------- the first time the desktop app is opened ----------
 // After the question about sharing (askShare(), which lies over this until it
@@ -77,7 +74,7 @@ export function renderWelcome() {
       <button class="primary" data-act="welcome-name">${t('Continue')}</button></div>
     ${welcomeForm.note ? `<p class="warn">${esc(welcomeForm.note)}</p>` : ''}`;
   $app.innerHTML = `<div class="page"><div class="camsetup fill">
-    <div class="row">${welcomeForm.step && !hosted ? `<button class="ghost" data-act="welcome-back">${t('‹ Back')}</button>` : ''}<span class="spacer"></span>${langSelectHtml()}</div>
+    <div class="row">${welcomeForm.step && !hosted ? `<button class="ghost" data-act="welcome-back">${t('‹ Back')}</button>` : ''}<span class="spacer"></span>${langPickerHtml()}</div>
     <div class="camwizard">${step}${themePickerHtml()}</div></div></div>`;
   fit();
   if (!shareAsk) document.getElementById('welcome-name')?.focus();

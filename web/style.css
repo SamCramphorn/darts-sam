@@ -193,6 +193,21 @@ select {
 }
 select option { background: var(--bg); color: var(--text); }
 select.plain { min-height: 48px; padding: 10px 36px 10px 14px; }  /* no label inside it */
+.lang-pick {
+  position: relative; display: inline-flex; align-items: center; flex: none;
+  color: var(--muted); border: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+  border-radius: var(--round); transition: color .15s ease, border-color .15s ease;
+}
+.lang-pick:hover, .lang-pick:focus-within { color: var(--text); border-color: var(--line); }
+.lang-pick .lang-ico, .lang-pick .lang-chev { position: absolute; pointer-events: none; opacity: .75; }
+.lang-pick .lang-ico { left: 8px; }
+.lang-pick .lang-chev { right: 7px; }
+.lang-pick select, #app .site .lang-pick select, #app .page .lang-pick select {
+  width: auto; min-width: 0; min-height: 30px; height: 30px; padding: 0 20px 0 25px;
+  background: transparent; border: 0; border-radius: 0; box-shadow: none;
+  font-size: 13px; font-weight: 500; line-height: 1; color: inherit;
+  text-transform: none; letter-spacing: normal; cursor: pointer;
+}
 /* The settings (renderSettings in screens/settings.js draws all of it; what shows is decided here).
    A computer: tabs, one section at a time. A phone: a list of the sections, each line saying how it is
    set, and a tap opens that section by itself with the way back above it. A tablet on its side: the
@@ -1152,6 +1167,11 @@ html:has(.site) { overflow-x: clip; }
 }
 .site-head-actions a.go:hover { filter: brightness(1.06); }
 .nav-toggle { display: none; min-height: 38px; padding: 6px 12px; font-size: 14px; font-weight: 600; }
+.nav-toggle svg { display: block; flex: none; }
+.nav-toggle .nav-ico-close { display: none; }
+.nav-toggle[aria-expanded="true"] .nav-ico-menu { display: none; }
+.nav-toggle[aria-expanded="true"] .nav-ico-close { display: block; }
+.site-nav-sub, .site-nav-foot { display: none; }
 .site-foot { margin-top: 64px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 15px; }
 .site-foot p { margin: 0 0 6px; }
 /* buttons and links inside .site */
@@ -1303,16 +1323,59 @@ button.apple {
 }
 @media (max-width: 760px) {
   .site { padding: 14px 16px 56px; font-size: 16px; }
+  .site:not(.has-toc) :is(section, h2) { scroll-margin-top: 64px; }
   .site-head { position: relative; gap: 8px 10px; }
   .site-head-actions { order: 2; margin-left: auto; }
-  .nav-toggle { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 5px 10px; font-size: 13px; }
-  .site-head-actions a.go { min-height: 36px; padding: 5px 11px; font-size: 13px; }
+  .nav-toggle, #app .site .nav-toggle { display: none; }
+  #app .site .nav-toggle:active { transform: none; }
+  .site-head-actions a.go { min-height: 34px; padding: 5px 11px; font-size: 13px; }
   .site-nav {
-    order: 3; margin-left: 0; display: none; width: 100%; flex-direction: column; align-items: stretch;
-    gap: 2px; padding-top: 8px; border-top: 1px solid var(--line);
+    order: 3; margin-left: 0; display: flex; width: 100%; flex-wrap: wrap; align-items: center;
+    gap: 2px 18px; padding-top: 4px; border-top: 1px solid var(--line);
   }
-  .site-nav.open { display: flex; }
-  .site-nav a { padding: 10px 4px; min-height: 44px; display: flex; align-items: center; }
+  .site-nav a { padding: 8px 0; min-height: 40px; display: inline-flex; align-items: center; }
+  .site-nav a[aria-current] { box-shadow: inset 0 -2px var(--accent); color: var(--text); }
+  .site.nav-pinned .nav-toggle, #app .site.nav-pinned .nav-toggle {
+    display: inline-flex; align-items: center; justify-content: center;
+    position: fixed; top: calc(env(safe-area-inset-top, 0px) + 6px);
+    right: max(16px, calc(env(safe-area-inset-right, 0px) + 16px)); z-index: 25;
+    width: 44px; height: 44px; min-height: 44px; padding: 0;
+    border: 1px solid var(--line); border-radius: var(--round);
+    background: color-mix(in srgb, var(--text) 9%, var(--board, var(--bg))); color: var(--text);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, .38); text-transform: none; letter-spacing: normal;
+  }
+  .site.nav-pinned.has-toc .site-toc { padding-right: 54px; }
+  .site.nav-pinned .site-nav { display: none; }
+  .site.nav-pinned .site-nav.open {
+    display: flex; flex-direction: column; align-items: stretch; gap: 2px;
+    position: fixed; top: calc(env(safe-area-inset-top, 0px) + 56px);
+    right: max(16px, calc(env(safe-area-inset-right, 0px) + 16px)); left: auto; z-index: 25;
+    width: min(248px, calc(100vw - 32px)); max-height: calc(100vh - 76px); overflow-y: auto;
+    margin: 0; padding: 6px; border: 1px solid var(--line); border-radius: var(--round);
+    background: color-mix(in srgb, var(--text) 9%, var(--board, var(--bg)));
+    box-shadow: 0 12px 28px rgba(0, 0, 0, .45);
+  }
+  .site.nav-pinned .site-nav a {
+    display: flex; padding: 8px 10px; min-height: 42px; border-radius: calc(var(--round) / 2); box-shadow: none;
+  }
+  .site.nav-pinned .site-nav a[aria-current] {
+    background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font-weight: 600;
+  }
+  .site.nav-pinned .site-nav:has(.site-nav-sub) > a[aria-current] {
+    background: none; color: var(--text);
+  }
+  .site.nav-pinned .site-nav-sub {
+    display: flex; flex-direction: column; margin: 2px 0 4px 10px; padding-left: 8px;
+    border-left: 2px solid var(--line);
+  }
+  .site.nav-pinned .site-nav-sub a { min-height: 38px; padding: 6px 8px; font-size: 14px; }
+  .site.nav-pinned .site-nav-foot {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    margin-top: 6px; padding: 8px 6px 2px; border-top: 1px solid var(--line);
+  }
+  .site.nav-pinned .site-nav-go {
+    display: inline-flex; min-height: 34px; padding: 4px 8px; color: var(--accent); font-weight: 700;
+  }
   .site main { padding-top: 22px; }
   .site section { margin-top: 40px; }
   .site .lead { font-size: 17px; }
