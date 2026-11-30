@@ -678,9 +678,19 @@ $app.addEventListener('click', e => {
   if (d.act !== 'addplayer' && d.act !== 'rename' && d.act !== 'remove') roster.formError = '';
   if (!/darts$/.test(d.act ?? '')) roster.dartsError = null;
   if (d.act !== 'addplayer') roster.adding = d.act === 'newplayer';
+  if (d.hometab) {
+    menu.tab = d.hometab;
+    menu.rulesOpen = false;
+    return renderHome();
+  }
+  if (d.act === 'homedetails') {
+    menu.detailsOpen = !menu.detailsOpen;
+    return renderHome();
+  }
   if (d.game) {
     // chosen: on to the next step, or to the players when nobody is down to play
     setup.gameId = d.game;
+    menu.tab = gameById(d.game).kind === 'match' ? 'matches' : 'practice';
     menu.optHelp = null;  // the "?" that was open belonged to the last game's options
     menu.step = gameById(d.game).options.length ? 'options' : setup.players.length ? null : 'players';
     menu.stepMoved = true;

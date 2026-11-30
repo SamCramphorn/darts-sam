@@ -107,20 +107,21 @@ test('menu: "Menu" on a won match whose result the bracket never heard of puts t
   assert.equal(data.tournament('T1').seq, seq);
 });
 
-test('menu: with TOURNAMENT_ON_MENU on, Tournament has its line, one for a computer and one for a phone', () => {
+test('menu: with TOURNAMENT_ON_MENU on, Tournament is in the Modes tab, shared by computer and phone', () => {
   fresh();
   On.renderHome();
-  assert.deepEqual(lines().map(([cls]) => cls.split(/\s+/).includes('tour-phone')), [false, true], 'the computer\'s among the games, the phone\'s under the steps');
+  assert.match(app.$app.innerHTML, /data-hometab="modes"[^>]*>Tournament & Warm-up</);
+  On.menu.tab = 'modes';
+  On.renderHome();
+  assert.equal(lines().length, 1, 'one Tournament line shared across desktop and phone');
   assert.ok(lines().every(([, tag]) => tag === 'button'));
   assert.match(text(), /Tournament A knockout for 3 to 16 players, people and bots/);
-  const html = app.$app.innerHTML;
-  assert.ok(html.indexOf('tourline') < html.indexOf('class="setup"'), 'the computer\'s is in the games\' column');
-  assert.ok(html.lastIndexOf('tourline') > html.indexOf('class="setup"'), 'the phone\'s in the other, which is under it there');
-  // and "Back to the tournament" is as it is with it off
+  // and "Back to the tournament" is still in the In progress bar
   going();
   On.renderHome();
-  assert.equal(lines().length, 2);
+  assert.equal(lines().length, 1);
   assert.deepEqual(ways().filter(([cls]) => cls === 'start'), [['start', 'button']]);
+  On.menu.tab = null;
 });
 
 test('menu: a game in progress shows a distinct Resume button with game and players', () => {
