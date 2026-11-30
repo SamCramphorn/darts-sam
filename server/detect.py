@@ -169,11 +169,18 @@ def _axis(pts: np.ndarray) -> tuple[np.ndarray, np.ndarray, float]:
     return o_new, d_new, quality
 
 
-def find_dart(mask: np.ndarray, H, strength: np.ndarray | None = None) -> DartLine | None:
+def find_dart(mask: np.ndarray, H, strength: np.ndarray | None = None,
+              after: np.ndarray | None = None) -> DartLine | None:
     """Locate the dart blob in a diff mask. H is the camera's calibration: a
     calib.View, or a bare image px -> board mm homography. With `strength`
     (diff_strength of the same two pictures), the thin point is followed
-    past the end of the blob."""
+    past the end of the blob. When `after` is given and an ONNX pose model
+    is installed, `detect_nn.find_dart` runs first with classical fallback."""
+    if after is not None:
+        from . import detect_nn
+        nn = detect_nn.find_dart(after, mask, H)
+        if nn is not None:
+            return nn
     view = calib.view(H)
     H = view.H
     n, labels, stats, cents = cv2.connectedComponentsWithStats(mask, connectivity=8)

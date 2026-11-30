@@ -245,7 +245,8 @@ class Tracker:
             return []
 
         # A phone has one camera, so the tip is all it has: follow the thin point.
-        sightings = {c: detect.find_dart(m, self.H[c], detect.diff_strength(self.ref[c], frames[c]) if self.steady else None)
+        sightings = {c: detect.find_dart(m, self.H[c], detect.diff_strength(self.ref[c], frames[c]) if self.steady else None,
+                                         after=frames[c])
                      for c, m in masks.items() if c in self.H}
         lines = [s for s in sightings.values() if s is not None]
         if not lines:
