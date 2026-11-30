@@ -229,3 +229,33 @@ test('app: toggling flashHold setting updates settings.flashHold and redraws set
   assert.equal(app.settings.flashHold, true);
   assert.deepEqual(drawn(), ['renderSettings']);
 });
+
+test('app: fit() on the desktop home grid zooms only overflowing columns, leaving .page unscaled', () => {
+  const mk = (clientHeight, scrollHeight) => ({
+    style: {}, clientWidth: 500, scrollWidth: 500, clientHeight,
+    get scrollHeight() { return Math.round(scrollHeight * (parseFloat(this.style.zoom) || 1)); },
+  });
+  const page = mk(700, 760);
+  const pick = mk(560, 520);
+  const setup = mk(560, 650);
+  const home = { querySelectorAll: () => [pick, setup] };
+  let overflowY = 'visible';
+  const prevQsa = $app.querySelectorAll, prevQs = $app.querySelector, prevGcs = globalThis.getComputedStyle;
+  $app.querySelectorAll = sel => (sel.includes('.page') && sel.includes('.setup') ? [page, pick, setup] : [page]);
+  $app.querySelector = sel => (sel === '.home-body' ? home : null);
+  globalThis.getComputedStyle = el => ({ overflowY: el === home ? overflowY : 'visible' });
+  try {
+    app.fit();
+    assert.equal(page.style.zoom, '');
+    assert.equal(pick.style.zoom, '');
+    assert.equal(setup.style.zoom, '0.85');
+
+    overflowY = 'auto';
+    app.fit();
+    assert.equal(setup.style.zoom, '');
+  } finally {
+    $app.querySelectorAll = prevQsa;
+    $app.querySelector = prevQs;
+    globalThis.getComputedStyle = prevGcs;
+  }
+});
