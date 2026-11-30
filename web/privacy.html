@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#2b1b11">
 <meta name="description" content="What Darts S.A.M stores about you, why, for how long, and how to delete it.">
 <link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon.png">
 <script src="theme.js"></script>  <!-- the saved look, and a head start on its lettering -->
 <link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/source-sans-3-200-900.woff2">  <!-- the body lettering, asked for at once: it is narrower than a stand-in face, and the page would jump when it arrived -->
 <link rel="stylesheet" href="style.css">
@@ -22,190 +23,212 @@
     <nav class="site-nav" id="site-nav" aria-label="Darts S.A.M"><a href="./">Home</a><a href="download.html">Download</a><a href="howto.html">How to</a><a href="compare.html">Compare</a></nav></header>
   <main>
   <h1>What is stored about you</h1>
-  <p>
+  <p class="lead">
     Darts S.A.M is made and run by one person, Sam Cramphorn, in the United
     Kingdom. This page says what it keeps about you, why, and how to remove
     it. It covers the website (app.dartssam.co.uk), the Android app from
     Google Play, which is the same site in its own window, and the desktop
     app you download to score with cameras.
   </p>
-  <p class="dim">Last changed 23 November 2026.</p>
+  <p class="muted small">Last changed 23 November 2026.</p>
 
-  <h2>What is stored</h2>
-  <ul>
-    <li>
-      <b>Google's or Apple's number for your account.</b> When you sign in
-      with Google or Apple, they tell this site a number that stands for
-      your account, so the site knows it is you next time. Your email
-      address and picture are not stored.
-    </li>
-    <li>
-      <b>If you sign in by email, a fingerprint of your address.</b> Your
-      address is used to send you the sign-in code and is then not kept.
-      The site keeps a scrambled form of it, which it cannot read back, so
-      it knows it is you next time. The company that delivers the email
-      (Resend) handles your address to deliver it.
-    </li>
-    <li>
-      <b>Your first name,</b> as Google or Apple gives it. It becomes your
-      account's name and your first player. You can rename the player in
-      the app. (By
-      email there is no name: you start as "Player".)
-    </li>
-    <li>
-      <b>Your players, games and stats:</b> every game you save and each
-      dart in it.
-    </li>
-    <li>
-      <b>Problem reports, only when you press Report:</b> what the cameras
-      saw for the last few darts, including the cameras' pictures, and
-      anything you type about what went wrong.
-    </li>
-    <li>
-      <b>A picture of the board with an achievement, only if you say yes:</b>
-      when a camera scores a dart that earns an achievement, the app can keep
-      that one picture of the board. It asks first, and you can switch it off
-      again under Settings → In a game. A picture is kept with the game it
-      was taken in and deleted with it, is never shared, and is in no
-      problem report.
-    </li>
-    <li><b>When you joined, each time you signed in, and when you last used the site.</b></li>
-  </ul>
-  <p>
-    A cookie keeps you signed in on this device for up to 90 days. There are
-    no advertising cookies.
-  </p>
-  <p>
-    To count visits, the pages use Cloudflare Web Analytics. It sets no
-    cookies and does not follow you between sites. It records the page you
-    opened, the site you came from, and your browser, device type and
-    country, and these are only ever seen added up.
-  </p>
-  <p>
-    The site also asks whether it may use Google Analytics, to see which
-    pages and which of the app's screens are used most. Only if you say yes
-    does your browser fetch Google's script, which sets cookies (named
-    <code>_ga</code>) so a return visit is counted as the same visitor.
-    It records the pages and the kind of screen you open (the menu, the
-    stats, a game of 501), never the names, scores or anything else you
-    type, along with your browser, device type, rough location and the
-    site you came from. Google keeps the detail for two months, and after
-    that only totals; it is only ever seen added up. A cookie named <code>dartssam_analytics</code> keeps
-    your answer for six months. If you say no, nothing is sent to Google.
-  </p>
-  <p hidden data-analytics><button type="button" data-analytics-ask>Change your answer about Google Analytics</button></p>
+  <section>
+    <h2>What is stored</h2>
+    <ul>
+      <li>
+        <b>Google's or Apple's number for your account.</b> When you sign in
+        with Google or Apple, they tell this site a number that stands for
+        your account, so the site knows it is you next time. Your email
+        address and picture are not stored.
+      </li>
+      <li>
+        <b>If you sign in by email, a fingerprint of your address.</b> Your
+        address is used to send you the sign-in code and is then not kept.
+        The site keeps a scrambled form of it, which it cannot read back, so
+        it knows it is you next time. The company that delivers the email
+        (Resend) handles your address to deliver it.
+      </li>
+      <li>
+        <b>Your first name,</b> as Google or Apple gives it. It becomes your
+        account's name and your first player. You can rename the player in
+        the app. (By email there is no name: you start as "Player".)
+      </li>
+      <li>
+        <b>Your players, games and stats:</b> every game you save and each
+        dart in it.
+      </li>
+      <li>
+        <b>Problem reports, only when you press Report:</b> what the cameras
+        saw for the last few darts, including the cameras' pictures, and
+        anything you type about what went wrong.
+      </li>
+      <li>
+        <b>A picture of the board with an achievement, only if you say yes:</b>
+        when a camera scores a dart that earns an achievement, the app can keep
+        that one picture of the board. It asks first, and you can switch it off
+        again under Settings → In game. A picture is kept with the game it
+        was taken in and deleted with it, is never shared, and is in no
+        problem report.
+      </li>
+      <li><b>When you joined, each time you signed in, and when you last used the site.</b></li>
+    </ul>
+    <p>
+      A cookie keeps you signed in on this device for up to 90 days. There are
+      no advertising cookies.
+    </p>
+    <p>
+      To count visits, the pages use Cloudflare Web Analytics. It sets no
+      cookies and does not follow you between sites. It records the page you
+      opened, the site you came from, and your browser, device type and
+      country, and these are only ever seen added up.
+    </p>
+    <p>
+      The site also asks whether it may use Google Analytics, to see which
+      pages and which of the app's screens are used most. Only if you say yes
+      does your browser fetch Google's script, which sets cookies (named
+      <code>_ga</code>) so a return visit is counted as the same visitor.
+      It records the pages and the kind of screen you open (the menu, the
+      stats, a game of 501), never the names, scores or anything else you
+      type, along with your browser, device type, rough location and the
+      site you came from. Google keeps the detail for two months, and after
+      that only totals; it is only ever seen added up. A cookie named <code>dartssam_analytics</code> keeps
+      your answer for six months. If you say no, nothing is sent to Google.
+    </p>
+    <p hidden data-analytics><button type="button" class="btn" data-analytics-ask>Change your answer about Google Analytics</button></p>
+  </section>
 
-  <h2>The phone or tablet camera</h2>
-  <p>
-    If you choose to score with your phone's or tablet's camera (Beta), your
-    browser, or Android, asks first whether the app may use the camera. The
-    video is worked on by the app on the phone itself: it is not sent
-    anywhere, and only each dart's score and where it landed are saved with
-    your game. A picture leaves the phone in only two cases: when you press
-    <b>Report</b>, the camera's last few pictures of the board are sent with
-    your report (deleted after 60 days), and, if you said yes to it, the one
-    picture of the board kept with an achievement (above).
-  </p>
-  <p>The app does not use the microphone. The caller's voice is made by your own device.</p>
+  <section>
+    <h2>The phone or tablet camera</h2>
+    <p>
+      If you choose to score with your phone's or tablet's camera (Beta), your
+      browser, or Android, asks first whether the app may use the camera. The
+      video is worked on by the app on the phone itself: it is not sent
+      anywhere, and only each dart's score and where it landed are saved with
+      your game. A picture leaves the phone in only two cases: when you press
+      <b>Report</b>, the camera's last few pictures of the board are sent with
+      your report (deleted after 60 days), and, if you said yes to it, the one
+      picture of the board kept with an achievement (above).
+    </p>
+    <p>The app does not use the microphone. The caller's voice is made by your own device.</p>
+  </section>
 
-  <h2>Why</h2>
-  <p>
-    To save your games and show your stats on any device you sign in on, and
-    to find out how well the automatic scoring works and where it goes
-    wrong, so it can be improved.
-  </p>
+  <section>
+    <h2>Why</h2>
+    <p>
+      To save your games and show your stats on any device you sign in on, and
+      to find out how well the automatic scoring works and where it goes
+      wrong, so it can be improved.
+    </p>
+  </section>
 
-  <h2>For how long</h2>
-  <p>
-    Problem reports are deleted after 60 days. Everything else is kept until
-    you delete your account. If Darts S.A.M ever closes, everything it keeps is
-    deleted.
-  </p>
+  <section>
+    <h2>For how long</h2>
+    <p>
+      Problem reports are deleted after 60 days. Everything else is kept until
+      you delete your account. If Darts S.A.M ever closes, everything it keeps is
+      deleted.
+    </p>
+  </section>
 
-  <h2>Where it is kept, and how</h2>
-  <p>
-    On a server rented from Google Cloud, in the United States. Everything
-    between your device and the site is sent encrypted (https). Google Cloud
-    keeps it for Darts S.A.M and does not use it for anything else.
-  </p>
+  <section>
+    <h2>Where it is kept, and how</h2>
+    <p>
+      On a server rented from Google Cloud, in the United States. Everything
+      between your device and the site is sent encrypted (https). Google Cloud
+      keeps it for Darts S.A.M and does not use it for anything else.
+    </p>
+  </section>
 
-  <h2>Who sees it</h2>
-  <p>
-    Only Sam Cramphorn, who runs Darts S.A.M. Nothing is sold or passed to anyone
-    else, apart from your address going to the email delivery company when
-    you ask for a sign-in code, and the visit counts above going to Google
-    if you allowed it.
-  </p>
+  <section>
+    <h2>Who sees it</h2>
+    <p>
+      Only Sam Cramphorn, who runs Darts S.A.M. Nothing is sold or passed to anyone
+      else, apart from your address going to the email delivery company when
+      you ask for a sign-in code, and the visit counts above going to Google
+      if you allowed it.
+    </p>
+    <p>
+      The site shows two totals to everyone: how many darts all its players
+      have thrown between them, and in how many games. Nothing in them says
+      who threw what.
+    </p>
+  </section>
 
-  <p>
-    The site shows two totals to everyone: how many darts all its players
-    have thrown between them, and in how many games. Nothing in them says
-    who threw what.
-  </p>
+  <section id="delete">
+    <h2>Deleting it</h2>
+    <p>
+      In the app: <b>Settings → Account → Delete my account</b>. That removes
+      your account, your games and stats, and your reports, straight away and
+      for good.
+    </p>
+    <p>
+      If you can't get into the app, email the address under Contact below, from
+      the address you sign in with if you sign in by email, or saying how you
+      sign in otherwise, and your account and everything kept with it will be
+      deleted within 30 days. Removing the Android app from your phone does not
+      delete your account: your games stay there for when you sign in again.
+    </p>
+  </section>
 
-  <h2 id="delete">Deleting it</h2>
-  <p>
-    In the app: <b>Settings → Account → Delete my account</b>. That removes
-    your account, your games and stats, and your reports, straight away and
-    for good.
-  </p>
-  <p>
-    If you can't get into the app, email the address under Contact below, from
-    the address you sign in with if you sign in by email, or saying how you
-    sign in otherwise, and your account and everything kept with it will be
-    deleted within 30 days. Removing the Android app from your phone does not
-    delete your account: your games stay there for when you sign in again.
-  </p>
+  <section>
+    <h2>Children</h2>
+    <p>Darts S.A.M is not meant for children under 13, and does not knowingly keep anything about them.</p>
+  </section>
 
-  <h2>Children</h2>
-  <p>Darts S.A.M is not meant for children under 13, and does not knowingly keep anything about them.</p>
+  <section>
+    <h2>The desktop app, used without an account</h2>
+    <p>
+      The app you download to score with your cameras works by itself, with
+      no account. The first time it is opened it asks whether it may send what
+      it records to Darts S.A.M. If you say no, nothing it records leaves your
+      computer. (Each time it starts, it asks app.dartssam.co.uk whether there
+      is a newer version of the app. That question says only which kind of
+      computer it is: Mac, Windows or Linux.) If you say yes, it sends:
+    </p>
+    <ul>
+      <li>
+        <b>Your games and scores:</b> every game and each dart in it. Players
+        are sent as "Player 1", "Player 2": their names are not sent.
+      </li>
+      <li>
+        <b>How the cameras did:</b> how many cameras there are, whether
+        calibrating them worked, when a dart they scored was put right by
+        hand, which kind of computer it is and the app's version.
+      </li>
+      <li>
+        <b>Problem reports, only when you press Report:</b> what the cameras
+        saw for the last few darts, including the cameras' pictures, and
+        anything you type about what went wrong.
+      </li>
+      <li><b>Feedback</b> you choose to write in Settings → Sharing.</li>
+    </ul>
+    <p>
+      Pictures of the board kept with achievements (Settings → In game) stay
+      on your own computer with your games, and are on unless you switch them
+      off. They are never among what is shared.
+    </p>
+    <p>
+      No account, name or email address is asked for or sent. What is sent is
+      kept under a random number made for your copy of the app, for the same
+      reason and as long as above (problem reports for 60 days), and is seen
+      only by Sam Cramphorn. To stop, switch it off in
+      <b>Settings → Sharing</b> in the app. <b>Delete what has been sent</b>,
+      on the same page, removes all of it from Darts S.A.M straight away and
+      for good; your games on your own computer are not touched.
+    </p>
+  </section>
 
-  <h2>The desktop app, used without an account</h2>
-  <p>
-    The app you download to score with your cameras works by itself, with
-    no account. The first time it is opened it asks whether it may send what
-    it records to Darts S.A.M. If you say no, nothing it records leaves your
-    computer. (Each time it starts, it asks app.dartssam.co.uk whether there
-    is a newer version of the app. That question says only which kind of
-    computer it is: Mac, Windows or Linux.) If you say yes, it sends:
-  </p>
-  <ul>
-    <li>
-      <b>Your games and scores:</b> every game and each dart in it. Players
-      are sent as "Player 1", "Player 2": their names are not sent.
-    </li>
-    <li>
-      <b>How the cameras did:</b> how many cameras there are, whether
-      calibrating them worked, when a dart they scored was put right by
-      hand, which kind of computer it is and the app's version.
-    </li>
-    <li>
-      <b>Problem reports, only when you press Report:</b> what the cameras
-      saw for the last few darts, including the cameras' pictures, and
-      anything you type about what went wrong.
-    </li>
-    <li><b>Feedback</b> you choose to write in Settings → Sharing.</li>
-  </ul>
-  <p>
-    Pictures of the board kept with achievements (Settings → In a game) stay
-    on your own computer with your games, and are on unless you switch them
-    off. They are never among what is shared.
-  </p>
-  <p>
-    No account, name or email address is asked for or sent. What is sent is
-    kept under a random number made for your copy of the app, for the same
-    reason and as long as above (problem reports for 60 days), and is seen
-    only by Sam Cramphorn. To stop, switch it off in
-    <b>Settings → Sharing</b> in the app. <b>Delete what has been sent</b>,
-    on the same page, removes all of it from Darts S.A.M straight away and
-    for good; your games on your own computer are not touched.
-  </p>
+  <section>
+    <h2>Changes to this page</h2>
+    <p>If what is kept changes, this page changes first, and the date at the top with it.</p>
+  </section>
 
-  <h2>Changes to this page</h2>
-  <p>If what is kept changes, this page changes first, and the date at the top with it.</p>
+  <section>
+    <h2>Contact</h2>
+    <p>Questions, or a request to see or delete what is kept about you: <a href="mailto:sonicsamshop@gmail.com">sonicsamshop@gmail.com</a></p>
+  </section>
 
-  <h2>Contact</h2>
-  <p>Questions, or a request to see or delete what is kept about you: sonicsamshop@gmail.com</p>
+  <p class="acts"><a href="./#signin" class="btn primary go">Sign in to play</a> <a href="faq.html">Questions and answers</a></p>
   </main>
   <footer class="site-foot">
     <p>Darts S.A.M is free software under the <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">AGPL-3.0</a>.
@@ -216,8 +239,8 @@
 <script>
 // Someone signed in on this device (app.js keeps who under 'owner') is offered the app, not the sign-in.
 try {
-  if (JSON.parse(localStorage.getItem('owner'))) for (const a of document.querySelectorAll('.site-head a.go')) {
-    a.href = './'; a.textContent = 'Play';
+  if (JSON.parse(localStorage.getItem('owner'))) for (const a of document.querySelectorAll('a.go')) {
+    a.href = './'; a.textContent = a.closest('.site-head') ? 'Play' : 'Back to the game';
   }
 } catch (e) { /* nothing kept: the page is right as it stands */ }
 </script>

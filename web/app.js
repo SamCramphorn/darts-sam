@@ -34,7 +34,7 @@ import { deep, drawPlayers, exportStatsCsv, renderPlayers, renderSheet, sheet, s
 import { avgAsked, careerEnabled, followSuggestion, loadAverages, loadRules, loadTotals, menu, renderHome, switchHomeTab, tabOfGame } from './screens/home.js';
 import { slipTapped } from './screens/earned.js';
 import {
-  askQuit, botThrow, botTimer, botUp, bustVisit, closeQuit, confirmNewGame, endHold, finishWarmup, handleVoice, micState, noScore, numPad, padCommit, padKey, padQuick, push, renderGame, toggleMatchStats, undo
+  askQuit, botThrow, botTimer, botUp, bustVisit, closeQuit, confirmNewGame, endHold, finishWarmup, handleVoice, micState, noScore, numPad, onTakeout, padCommit, padKey, padQuick, push, renderGame, toggleMatchStats, undo
 } from './screens/game.js';
 import {
   askFirst, bull, bullDart, bullRandom, bullStart, closeBull, closeFirst, dropBull, homePlay, playRemapped, renderBull, startMatch
@@ -428,7 +428,14 @@ function connect() {
   const ws = liveLine = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
   let ping;
   ws.onopen = () => { connected = true; ping = setInterval(() => ws.send('ping'), 20000); refreshStatus(); data.sync(true); };
-  ws.onclose = () => { connected = false; clearInterval(ping); refreshStatus(); setTimeout(connect, 3000); };
+  ws.onclose = () => {
+    const was = connected;
+    connected = false;
+    clearInterval(ping);
+    refreshStatus();
+    if (was && screen === 'game' && match) onTakeout();
+    setTimeout(connect, 3000);
+  };
   ws.onmessage = e => {
     const ev = JSON.parse(e.data);
     if (ev.type === 'hello') { cameraCount = ev.cameras; helperLinked = !!ev.helper; refreshStatus(); calibrateOnStart(); return updater.seen(ev.version); }
@@ -447,11 +454,18 @@ function onBoardEvent(ev) {
   if (screen === 'bull' && bull) { if (ev.type === 'dart') bullDart({ seg: ev.seg, mult: ev.mult, x: ev.x, y: ev.y }); return; }
   if (screen !== 'game' || !match) return;
   if (!autoScoreOn()) return;  // auto-scoring paused by the player
-  if (botUp()) return;  // the computer is throwing: nothing at the board is part of the game
+  if (botUp()) {
+    // Pulling darts out after a human visit still clears the visit's score during the bot's wait.
+    if (ev.type === 'takeout') onTakeout();
+    return;  // the computer is throwing: nothing at the board is part of the game
+  }
   if (ev.type === 'dart') push({ t: 'dart', seg: ev.seg, mult: ev.mult, x: ev.x, y: ev.y, src: 'cam' });
   // A takeout with no darts thrown is just someone touching the board.
   const s = compute(match);
-  if (ev.type === 'takeout' && (s.turn.length || s.turnOver)) push({ t: 'next' });
+  if (ev.type === 'takeout') {
+    if (s.turn.length || s.turnOver) { onTakeout({ render: false }); push({ t: 'next' }); }
+    else onTakeout();
+  }
 }
 export function refreshStatus() {
   document.querySelectorAll('.conn').forEach(n => {
@@ -843,6 +857,7 @@ $app.addEventListener('click', e => {
   if (d.achievements) { settings.achievements = d.achievements === 'on'; saveSettings(); return renderSettings(); }
   if (d.photos) { settings.photos = d.photos === 'on'; saveSettings(); return renderSettings(); }
   if (d.visitflash) { settings.visitFlash = d.visitflash === 'on'; saveSettings(); return renderSettings(); }
+  if (d.flashhold) { settings.flashHold = d.flashhold === 'on'; saveSettings(); return renderSettings(); }
   if (d.flight) { settings.flight = d.flight === 'on'; saveSettings(); return renderSettings(); }
   if (d.autostart) { settings.autoCal = d.autostart === 'on'; saveSettings(); return drawCameras(camStatus); }
   if (d.botlevel) { setup.bot = botLevel(botAt().level + +d.botlevel).level; setup.botAuto = false; saveSetup(); return renderHome(); }

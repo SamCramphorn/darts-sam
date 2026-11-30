@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#2b1b11">
 <meta name="description" content="How to play every game in Darts S.A.M: X01, Cricket, Killer, Gotcha and the training games, with what each option changes.">
 <link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon.png">
 <script src="theme.js"></script>  <!-- the saved look, and a head start on its lettering -->
 <link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/source-sans-3-200-900.woff2">  <!-- the body lettering, asked for at once: it is narrower than a stand-in face, and the page would jump when it arrived -->
 <link rel="stylesheet" href="style.css">
@@ -30,7 +31,7 @@
     <a href="faq.html">FAQ</a>
   </nav>
   <h1>How to play</h1>
-  <p class="lead">The rules of each game as Darts S.A.M keeps score, and what each option changes. The app does all the adding up, so you only need to know what to aim at.</p>
+  <p class="lead">How each game is scored in Darts S.A.M, and what the options do. The app handles the maths, so you just need to know what to throw at.</p>
   <p class="jump">Matches: <a href="#x01">X01</a> · <a href="#cricket">Cricket</a> · <a href="#killer">Killer</a> · <a href="#gotcha">Gotcha</a><br>
     Training: <a href="#clock">Around the Clock</a> · <a href="#bobs27">Bob's 27</a> · <a href="#shanghai">Shanghai</a> · <a href="#bermuda">Bermuda</a> ·
     <a href="#segment">Segment Training</a> · <a href="#d99">99 Darts</a> · <a href="#bullseye">Bullseye</a> · <a href="#rcheckout">Random Checkout</a> · <a href="#c121">121 Checkout</a> · <a href="#countup">Count Up</a> ·
@@ -39,30 +40,30 @@
   <section id="words">
     <h2>A few words first</h2>
     <dl class="says">
-      <dt>Visit</dt><dd>Your three darts. Players take it in turns to throw a visit.</dd>
+      <dt>Visit</dt><dd>Your three darts. Players take turns throwing a visit.</dd>
       <dt>Double and treble</dt><dd>The thin outer ring scores double the number; the thin inner ring scores treble.</dd>
-      <dt>Bull and outer bull</dt><dd>The bull (the bullseye) scores 50 and counts as a double. The green ring round it, the outer bull, scores 25.</dd>
-      <dt>Bust</dt><dd>A visit that goes past what you needed. Your score goes back to where it was at the start of the visit, and the visit is over.</dd>
-      <dt>Who throws first</dt><dd>With two or more playing, Start asks how to decide: a dart each at the bull, closest first, or at random.</dd>
+      <dt>Bull and outer bull</dt><dd>The middle (the bull) is 50 and counts as a double. The green ring round it, the outer bull, is 25.</dd>
+      <dt>Bust</dt><dd>Going past what you needed. Your score goes back to where it was before the visit, and your turn ends.</dd>
+      <dt>Who throws first</dt><dd>With two or more playing, Start asks how to pick: throw one dart each at the bull, closest first, or pick at random.</dd>
     </dl>
   </section>
 
   <section id="x01">
     <h2>X01</h2>
-    <p>Everyone starts on 501 (or 301, or 701). Each visit's score is taken off yours, and the first to bring theirs down to exactly zero wins the leg.</p>
+    <p>Everyone starts on 501 (or 301, or 701). Each visit comes off your score, and first to get down to zero wins the leg.</p>
     <ul>
-      <li>You must finish on a double, or on the bull. The dart that takes you to zero has to be that double.</li>
-      <li>Go below zero, leave yourself on 1, or reach zero without a double, and it is a bust.</li>
-      <li>While you are on a finish, the app shows a way to check it out.</li>
+      <li>You have to finish on a double or the bull. The dart that takes you to zero must be that double.</li>
+      <li>Go below zero, leave yourself on 1, or hit zero without a double, and it's a bust.</li>
+      <li>Once you're on a finish, the app shows a route out.</li>
     </ul>
     <h3>Options</h3>
     <ul>
       <li><b>Start:</b> 301, 501 or 701.</li>
-      <li><b>Legs to win:</b> first to this many legs wins the set. Throwing first takes turns from one leg to the next.</li>
-      <li><b>Sets to win:</b> first to this many sets wins the match. Leave it at 1 for a game of legs only.</li>
-      <li><b>In:</b> Straight starts counting down on any dart; Double means you must hit a double or bullseye first to open your score.</li>
-      <li><b>Out:</b> Double finishes on a double or bullseye, Master finishes on any double, treble or bullseye, and Straight finishes on any bed.</li>
-      <li><b>Max darts per leg:</b> optional cap (30, 45 or 60 darts per player) to keep legs moving. If nobody checks out in time, the lowest score left wins the leg.</li>
+      <li><b>Legs to win:</b> first to this many legs wins the set. Who throws first swaps each leg.</li>
+      <li><b>Sets to win:</b> first to this many sets wins the match. Leave it at 1 if you just want legs.</li>
+      <li><b>In:</b> Straight counts down from your first dart; Double means your score won't start dropping until you hit a double or the bull.</li>
+      <li><b>Out:</b> Double finishes on a double or bull, Master finishes on any double, treble or bull, and Straight finishes on anything.</li>
+      <li><b>Max darts per leg:</b> put a dart limit on each leg (in steps of 5, or leave it Unlimited). If nobody checks out in time, whoever has the lowest score left wins the leg.</li>
     </ul>
   </section>
 
@@ -70,38 +71,38 @@
     <h2>Cricket</h2>
     <p>Only 15, 16, 17, 18, 19, 20 and the bull count. Hit each of them three times to close it.</p>
     <ul>
-      <li>A single is one mark, a double two and a treble three. The outer bull is one mark and the bull two.</li>
-      <li>Three marks close a number. Hits on a number you have closed score its value (25 a mark on the bull), but only while someone else still has it open.</li>
-      <li>Once everyone has closed a number it is dead and nobody scores on it.</li>
-      <li>The first to close all seven while level with or ahead on points wins. Behind on points, keep scoring on what the others have left open.</li>
+      <li>A single is one mark, a double is two, a treble is three. The outer bull is one mark and the bull is two.</li>
+      <li>Three marks close a number. Once you've closed a number, any more hits on it score its points (25 a mark on the bull), as long as someone else still has it open.</li>
+      <li>Once everyone has closed a number it's dead and nobody can score on it.</li>
+      <li>First to close all seven while level or ahead on points wins. If you're behind on points, keep scoring on whatever the others haven't closed yet.</li>
     </ul>
     <p>Cricket has no options.</p>
   </section>
 
   <section id="killer">
     <h2>Killer</h2>
-    <p>For two or more. Each player gets a number of their own, becomes a killer, and then takes lives off everyone else. The last player with a life left wins.</p>
+    <p>For two or more players. Everyone gets a number of their own, becomes a killer, and knocks lives off everyone else. Last one with a life left wins.</p>
     <ol>
-      <li><b>Get a number.</b> Everyone throws one dart with their weaker hand. The number it lands in is theirs. Miss the board, hit the bull or land on a number someone already has, and throw again.</li>
+      <li><b>Get a number.</b> Throw one dart each with your weak hand: whatever number it hits is yours. Miss the board, hit the bull, or hit a number already taken and throw again.</li>
       <li><b>Become a killer.</b> Hit the double of your own number.</li>
-      <li><b>Take lives.</b> As a killer, every time you hit another player's double they lose a life. Hit your own double and you lose one. Lose them all and you are out.</li>
+      <li><b>Take lives.</b> Once you're a killer, hitting someone else's double takes one of their lives. Hit your own double and you lose one. Lose all your lives and you're out.</li>
     </ol>
     <h3>Options</h3>
     <ul>
       <li><b>Lives:</b> 5, or 3 for a quicker game.</li>
-      <li><b>Become a killer:</b> with your double, or with your treble (harder, so the game lasts longer).</li>
-      <li><b>Take lives with:</b> doubles only, or any part of a number. With any part, every single, double or treble of a player's number takes a life, and hitting any part of your own costs you one.</li>
-      <li><b>Rules:</b> House rules add two things. Hit someone else's double (or treble) before you are a killer and they become one. And a Shanghai on your own number, a single, double and treble of it in one visit in any order, wins the game outright. Classic leaves both out.</li>
+      <li><b>Become a killer:</b> hit your double, or your treble (harder, so the game lasts longer).</li>
+      <li><b>Take lives with:</b> doubles only, or any part of a number. With any part, every single, double or treble on another player's number takes a life, and hitting any part of your own costs you one.</li>
+      <li><b>Rules:</b> House rules add two things. Hit someone else's double (or treble) before you're a killer and they become one instead. And hitting a Shanghai on your own number (single, double and treble in one visit, any order) wins the game on the spot. Classic leaves both out.</li>
     </ul>
   </section>
 
   <section id="gotcha">
     <h2>Gotcha</h2>
-    <p>For two or more. Everyone starts on zero and counts up to exactly 301 (or 501). Every dart adds its score to yours.</p>
+    <p>For two or more players. Everyone starts on zero and races up to exactly 301 or 501.</p>
     <ul>
-      <li>Land on exactly the score another player has and they go back to zero. Gotcha.</li>
-      <li>Go past the target and it is a bust. The whole visit is undone, along with anyone it sent back to zero.</li>
-      <li>The first to reach the target exactly wins. You don't need a double to finish.</li>
+      <li>Land on the exact score another player is on and they go back to zero.</li>
+      <li>Go over the target and it's a bust. The whole visit is wiped, and anyone you sent back to zero gets their score back too.</li>
+      <li>First to hit the target on the nose wins. No double needed.</li>
     </ul>
     <h3>Options</h3>
     <ul><li><b>Target:</b> 301 or 501.</li></ul>
@@ -109,37 +110,37 @@
 
   <section id="clock">
     <h2>Around the Clock</h2>
-    <p>Hit 1, then 2, then 3 and so on up to 20, then the bull. Any part of a number counts. The first to hit the bull wins.</p>
+    <p>Hit 1, then 2, then 3 and so on up to 20, then the bull. Any part of a number counts, and first to hit the bull wins.</p>
     <h3>Options</h3>
     <ul>
-      <li><b>What counts:</b> any part of the number, or doubles only, or trebles only. Doubles only and trebles only are often called Round the World. Any part of the bull finishes, whichever you choose.</li>
-      <li><b>Doubles &amp; trebles:</b> with any part counting, a double or treble either moves you on one number like a single, or jumps you on two or three. Jump past 20 and you go straight to the bull.</li>
+      <li><b>What counts:</b> any part of the number, doubles only, or trebles only. Doubles or trebles only is often called Round the World. Any part of the bull finishes, whichever you choose.</li>
+      <li><b>Doubles &amp; trebles:</b> when any part counts, a double or treble either moves you on one number like a single, or jumps you ahead two or three. Jump past 20 and you go straight to the bull.</li>
     </ul>
   </section>
 
   <section id="bobs27">
     <h2>Bob's 27</h2>
-    <p>Practice for the doubles. You start on 27 and take one visit at each double in turn: double 1, double 2 and so on up to double 20, then the bull.</p>
+    <p>Doubles practice. You start on 27 and get one visit at each double in order: double 1, double 2 and so on up to double 20, then the bull.</p>
     <ul>
-      <li>Every dart that hits the double adds its value. Two darts in double 5 add 20.</li>
-      <li>Miss with all three darts and the double's value is taken off instead.</li>
-      <li>The highest score at the end wins.</li>
+      <li>Every dart that hits the double adds its value. Two darts in double 5 adds 20.</li>
+      <li>Miss with all three darts and the double's value comes off your score.</li>
+      <li>Highest score at the end wins.</li>
     </ul>
     <h3>Options</h3>
     <ul>
-      <li><b>Finish on the bull:</b> end on the bull after double 20, or stop at double 20.</li>
-      <li><b>At zero:</b> fall to zero or below and you are out of the game, or play on and see how low it goes.</li>
+      <li><b>Finish on the bull:</b> include the bull after double 20, or stop at double 20.</li>
+      <li><b>At zero:</b> drop to zero or below and you're out, or play on and see how far into the minus you go.</li>
     </ul>
   </section>
 
   <section id="shanghai">
     <h2>Shanghai</h2>
-    <p>One number a round: 1 in the first round, 2 in the second, and so on. Only that number scores, single, double or treble. The highest total after the last round wins.</p>
-    <p>A single, a double and a treble of the round's number in one visit is a Shanghai, and wins the game on the spot.</p>
+    <p>One number a round: 1 in the first round, 2 in the second, and so on. Only that round's number scores (single, double or treble). Highest total at the end wins.</p>
+    <p>Single, double and treble of the round's number in one visit is a Shanghai, and wins straight away.</p>
     <h3>Options</h3>
     <ul>
       <li><b>Rounds:</b> 7, 10 or 20.</li>
-      <li><b>A Shanghai wins:</b> yes, or no and it is just points.</li>
+      <li><b>A Shanghai wins:</b> yes, or no if you just want to play for points.</li>
     </ul>
   </section>
 
@@ -148,51 +149,51 @@
     <p>Thirteen rounds, each with its own target:</p>
     <p>12 · 13 · 14 · any double · 15 · 16 · 17 · any treble · 18 · 19 · 20 · outer bull · bull</p>
     <ul>
-      <li>Every dart that hits the target scores what it is worth. Treble 20 in the 20s round is 60; double 16 in the any-double round is 32. In the outer bull round the bull counts too.</li>
-      <li>A visit that misses the target with all three darts halves your total, rounded down.</li>
-      <li>The highest total after the thirteenth round wins.</li>
+      <li>Every dart on target adds what it's worth. Treble 20 in the 20s round is 60; double 16 in the any-double round is 32. In the outer bull round the bull counts too.</li>
+      <li>Miss the target with all three darts and your total is halved, rounded down.</li>
+      <li>Highest total after the thirteenth round wins.</li>
     </ul>
     <p>Bermuda has no options.</p>
   </section>
 
   <section id="segment">
     <h2>Segment Training</h2>
-    <p>Pick one number, or the bull, and throw every dart at it. A single scores 1, a double 2 and a treble 3. On the bull, the outer bull scores 1 and the bull 2. Everyone throws the same number of darts and the most points wins. It shows how often you hit, too.</p>
+    <p>Pick one number, or the bull, and throw every dart at it. Singles score 1, doubles 2, trebles 3 (on the bull, outer bull is 1 and inner bull is 2). Everyone throws the same number of darts and most points wins, with your hit rate shown too.</p>
     <h3>Options</h3>
     <ul>
       <li><b>Bed:</b> 1 to 20, or the bull.</li>
-      <li><b>Counts:</b> any ring, or only singles, only doubles or only trebles. The bull has no treble, so trebles on the bull means the bull itself.</li>
+      <li><b>Counts:</b> any ring, or singles only, doubles only, or trebles only. The bull has no treble, so trebles on the bull means the inner bull.</li>
       <li><b>Darts each:</b> 30, 60 or 99.</li>
     </ul>
   </section>
 
   <section id="d99">
     <h2>99 Darts</h2>
-    <p>Pick one number, or the bull, and how many darts to throw at it. Every dart anywhere in that number is a hit, and the singles, doubles and trebles are counted apart, so you see how often you find each ring. Everyone throws the same number of darts and the most hits wins; with the same number of hits, more trebles and then more doubles decide it.</p>
+    <p>Pick a number, or the bull, and throw 33, 66 or 99 darts at it. Every dart in that number counts as a hit, with singles, doubles and trebles counted separately so you can see how often you find each ring. Everyone throws the same number of darts and most hits wins; if tied, more trebles then more doubles decides it.</p>
     <h3>Options</h3>
     <ul>
-      <li><b>Number:</b> 1 to 20, or the bull (the outer bull counts as the single, the bull as the double).</li>
+      <li><b>Number:</b> 1 to 20, or the bull (outer bull counts as single, inner bull as double).</li>
       <li><b>Darts each:</b> 33, 66 or 99.</li>
     </ul>
   </section>
 
   <section id="bullseye">
     <h2>Bullseye</h2>
-    <p>Throw at the bullseye: the inner bull scores 2 points, the outer bull scores 1, and anything else scores nothing. Play either for a fixed number of darts or as a race to a target score.</p>
+    <p>Throw at the bullseye: inner bull is 2 points, outer bull is 1, anything else scores nothing. Play for a set number of darts or race to a target score.</p>
     <h3>Options</h3>
     <ul>
-      <li><b>Goal:</b> Darts limit (highest score after everyone throws the same number of darts; inner bulls break ties) or Target score (first to reach the score wins).</li>
-      <li><b>Darts each:</b> 30, 60 or 99 (Darts limit mode).</li>
-      <li><b>Target score:</b> 15, 25, 50 or 100 (Target score mode).</li>
+      <li><b>Goal:</b> Darts limit (most points after everyone throws the same number of darts; inner bulls break ties) or Target score (first to reach the score wins).</li>
+      <li><b>Darts each:</b> 30, 60 or 99 (when playing a darts limit).</li>
+      <li><b>Target score:</b> 15, 25, 50 or 100 (when racing to a target score).</li>
     </ul>
   </section>
 
   <section id="rcheckout">
     <h2>Random Checkout</h2>
-    <p>The app picks a list of finishes, the same list for everyone. Check each one out within the darts allowed, then go on to the next, whether you made it or not.</p>
+    <p>The app gives everyone the same list of finishes. Try to check each one out within the darts allowed, then move on to the next whether you hit it or not.</p>
     <ul>
-      <li>Finish on a double or the bull, as in X01. A bust puts the score back to where the visit started and uses the visit up.</li>
-      <li>The most checkouts wins. Level on those, whoever used fewer darts on them wins.</li>
+      <li>Finish on a double or the bull, same as X01. A bust puts your score back to where the visit started and uses the visit up.</li>
+      <li>Most checkouts wins. Level on those, whoever used fewer darts wins.</li>
     </ul>
     <h3>Options</h3>
     <ul>
@@ -204,46 +205,46 @@
 
   <section id="c121">
     <h2>121 Checkout</h2>
-    <p>Check out 121 within nine darts, finishing on a double or the bull. Make it and the next target is 122. Miss and it drops back to 120, but never below where you started.</p>
+    <p>Check out 121 in nine darts, finishing on a double or the bull. Hit it and the next target goes up to 122. Miss and it drops to 120, never below where you started.</p>
     <ul>
-      <li>A bust puts the score back to where the visit started and uses the visit up.</li>
-      <li>If the darts you have left can't finish what is left, the attempt ends there.</li>
-      <li>After the last round the highest checkout wins. Alone, level on that, the most checkouts wins. With two or more players it is head to head on the same target: first to the double wins the leg (1–0, 2–0, …) and the most legs wins.</li>
+      <li>A bust puts your score back to the start of the visit and uses the visit up.</li>
+      <li>If the darts you have left can't finish what's left, the attempt ends there.</li>
+      <li>Solo, the highest checkout after the last round wins (most checkouts breaks a tie). With two or more players you play head to head on the same target: first to hit the double takes the leg (1–0, 2–0, …) and most legs wins.</li>
     </ul>
     <h3>Options</h3>
     <ul>
       <li><b>Start:</b> 81, 101 or 121.</li>
       <li><b>Darts per target:</b> 3, 6, 9, 12 or 15.</li>
-      <li><b>Increase on success:</b> the target goes up by 1, 2 or 5.</li>
-      <li><b>Decrease on failure:</b> the target comes down by 1, 2, 5 or 10, or goes straight back to the start.</li>
+      <li><b>Increase on success:</b> target goes up by 1, 2 or 5.</li>
+      <li><b>Decrease on failure:</b> target drops by 1, 2, 5 or 10, or goes straight back to the start.</li>
       <li><b>Rounds:</b> 10, 20 or 30 targets each.</li>
     </ul>
   </section>
 
   <section id="countup">
     <h2>Count Up</h2>
-    <p>Score as much as you can. Every dart adds its score to your total, and the highest total after the last round wins. Good practice on your own for heavy scoring.</p>
+    <p>Score as much as you can. Every dart adds to your total, and the highest score after the last round wins.</p>
     <h3>Options</h3>
     <ul><li><b>Rounds:</b> 5, 8 or 10.</li></ul>
   </section>
 
   <section id="random">
     <h2>Random Targets</h2>
-    <p>The board lights up a target, and the caller says it. Hit it for a point and your next dart is at a new one, so a good visit hits three different targets. Miss and the target stays. Each visit starts on a new one. The most points after the last go wins.</p>
+    <p>The board lights up a target and the caller calls it out. Hit it for a point and your next dart is at a new target, so a good visit hits three different beds. Miss and the target stays. Each turn starts on a new one, and most points after the last go wins.</p>
     <h3>Options</h3>
     <ul>
-      <li><b>Doubles</b> and <b>Trebles:</b> include them among the targets, or leave them out. Singles and the outer bull always come up.</li>
-      <li><b>Hard mode:</b> each single is split in two. The inner single is the part between the bull and the treble ring, the outer single the part between the treble and double rings, and only the half called counts.</li>
+      <li><b>Doubles</b> and <b>Trebles:</b> include them in the targets or leave them out. Singles and the outer bull are always in.</li>
+      <li><b>Hard mode:</b> splits every single in two. The inner single is between the bull and the treble ring, the outer single is between the treble and double rings, and only the half called counts.</li>
       <li><b>Goes:</b> how many visits each, from 5 to 50.</li>
     </ul>
   </section>
 
   <section id="free">
     <h2>Free Mode</h2>
-    <p>Just throw. Each dart is called out, then the total of the visit. Nothing is added up from one visit to the next, so there is no score to reach and no winner. It goes on until you end it.</p>
+    <p>Just throw. Each dart and visit total is called out, nothing adds up from one visit to the next, and there's no target or winner. Play until you end it.</p>
   </section>
 
-  <p class="acts"><a href="./#signin" class="go">Sign in to play</a> <a href="faq.html">Questions and answers</a></p>
+  <p class="acts"><a href="./#signin" class="btn primary go">Sign in to play</a> <a href="faq.html">Questions and answers</a></p>
   </main>
   <footer class="site-foot">
     <p>Darts S.A.M is free software under the <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">AGPL-3.0</a>.

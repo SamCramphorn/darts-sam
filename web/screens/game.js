@@ -93,11 +93,22 @@ export function botThrow() {
 // heard (a noisy pub). The player cards give way to one panel saying who threw and what it
 // scored; in the TV view, the thrower's score on the scoreboard shows it instead. Games with no
 // total (Cricket, Killer and the like) and the end of a game, which has its banner, don't.
-// A setting (Settings > In a game), on unless switched off.
+// When using a camera, it can stay up until the person pulls their darts out (not for bots).
+// Both are settings (Settings > In a game), on unless switched off.
 export const FLASH_MS = 2200;
-let flash = null;  // {player, text, bust, until} while it is showing
+let flash = null;  // {id, player, text, bust, until, onPull} while it is showing
 let flashTimer = 0;
 export const flashOn = () => settings.visitFlash !== false;
+export const flashHoldOn = () => settings.flashHold !== false;
+const usingCamera = () => autoScoreOn() && ((connected && cameraCount > 0) || phone.scoring());
+export function onTakeout({ render = true } = {}) {
+  if (!flash?.onPull) return false;
+  flash = null;
+  clearTimeout(flashTimer);
+  flashTimer = 0;
+  if (render && screen === 'game' && match) renderGame();
+  return true;
+}
 function visitFlash(game, before, after) {
   if (!flashOn() || game.showTotal === false || after.winner != null) return null;
   if (after.bust != null) return { player: after.bust, text: t('Bust'), bust: true };
@@ -136,7 +147,7 @@ let held = null;  // {at: match.log.length, player, darts, total, bust, until} w
 let heldTick = 0;
 const holding = () => !!held && held.at === match?.log.length && Date.now() < held.until;
 const heldLeft = () => Math.max(1, Math.ceil((held.until - Date.now()) / 1000));
-export function endHold() { held = null; if (flash) flash.until = Math.min(flash.until, Date.now()); renderGame(); }
+export function endHold() { held = null; flash = null; clearTimeout(flashTimer); flashTimer = 0; renderGame(); }
 function holdVisit(before, after, ev) {
   held = null;
   const secs = visitHoldSecs();
@@ -420,8 +431,13 @@ export function push(ev) {
   if (after.winner != null) clearTurnWait();
   else if (match.players.length >= 2 && began && !botUp(after)) startTurnWait();
   const f = visitFlash(game, before, after);
-  if (f) flash = { ...f, until: Date.now() + Math.max(FLASH_MS, held ? held.until - Date.now() : 0) };
-  else if (ev.t === 'dart' || ev.t === 'visit') flash = null;  // the next visit has begun
+  if (f) {
+    const camDarts = ev.t === 'dart' && ev.src !== 'bot' && [...before.turn, ev].some(d => d.src === 'cam');
+    const onPull = camDarts && flashHoldOn() && usingCamera();
+    flash = { ...f, id: match.id, onPull, until: onPull ? null : Date.now() + Math.max(FLASH_MS, held ? held.until - Date.now() : 0) };
+  } else if (ev.t === 'dart' || ev.t === 'visit' || ev.t === 'next' || ev.t === 'bust') {
+    flash = null;  // the next visit has begun
+  }
   renderGame();
 }
 export function undo() {
@@ -515,6 +531,13 @@ function quitGame(save, loser = null, onDone = null) {
   setMatch(null);
   store.set('match', null);
   publishLive({ active: false });
+  flash = null;
+  clearTimeout(flashTimer);
+  flashTimer = 0;
+  held = null;
+  clearInterval(heldTick);
+  heldTick = 0;
+  clearTurnWait();
   clearCough();
   clearTimeout(banterSpeakTimer);
   coughKey = '';
@@ -822,9 +845,12 @@ export function renderGame() {
   if (careerActive(match) && banter?.matchId !== match.id) setBanter('intro', careerLvl(match), match);
   loadBases();  // (once a game: what everyone held before it)
   if (s.winner != null && photoAsk && photosOn() === null) askPhotos();
-  if (flash && Date.now() >= flash.until) flash = null;
+  if (flash && flash.onPull && (!usingCamera() || !flashHoldOn())) {
+    flash = { ...flash, onPull: false, until: Date.now() + FLASH_MS };
+  }
+  if (flash && (flash.id !== match.id || (flash.until != null && Date.now() >= flash.until))) flash = null;
   clearTimeout(flashTimer);
-  if (flash) flashTimer = setTimeout(() => { if (screen === 'game' && match) renderGame(); }, flash.until - Date.now());
+  if (flash && flash.until != null) flashTimer = setTimeout(() => { if (screen === 'game' && match) renderGame(); }, flash.until - Date.now());
   if (held && !holding()) held = null;
   clearInterval(heldTick);
   if (held) heldTick = setInterval(() => {

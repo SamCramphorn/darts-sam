@@ -393,6 +393,8 @@ export default {
   "Missing a voice? Natural-sounding ones can be added in your device's speech settings.": 'Mis je een stem? Natuurlijk klinkende stemmen kun je toevoegen in je apparaatinstellingen.',
   "Show each visit's score large": 'Beurtscore groot tonen',
   "For a couple of seconds after a visit, what it scored takes over the scores, for when the voice can't be heard.": 'Toont na een beurt even groot wat er gegooid is, handig als de omroeper niet te horen is.',
+  'Keep score up until darts are pulled': 'Score tonen tot pijlen uit het bord zijn',
+  "When using a camera, keep the visit's score on screen until you pull your darts out (not for bots).": 'Bij gebruik van een camera blijft de beurtscore op het scherm staan totdat je je pijlen uit het bord haalt (niet voor bots).',
   'Keep my darts up after a visit': 'Mijn pijlen laten staan na een beurt',
   'No, move on at once': 'Nee, direct door',
   '{n} second': '{n} seconde',

@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#2b1b11">
 <meta name="description" content="How to use Darts S.A.M: playing, all 16 games, camera setup, voice scoring, tournaments, stats and adding the live scoreboard overlay to OBS.">
 <link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon.png">
 <script src="theme.js"></script>  <!-- the saved look, and a head start on its lettering -->
 <link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/source-sans-3-200-900.woff2">  <!-- the body lettering, asked for at once: it is narrower than a stand-in face, and the page would jump when it arrived -->
 <link rel="stylesheet" href="style.css">
@@ -25,124 +26,122 @@
     <a href="faq.html">FAQ</a>
   </nav>
   <h1>How to use Darts S.A.M</h1>
-  <p class="lead">Everything you need to start playing, understand all sixteen games, set up cameras and voice scoring, and put the live scoreboard into OBS.</p>
-  <p class="jump">On this page: <a href="#play">Playing &amp; scoring</a> · <a href="#games">The 16 games</a> · <a href="#modes">Warm-up, tournaments &amp; bots</a> · <a href="#cameras">Cameras &amp; calibration</a> · <a href="#voice">Voice scoring</a> · <a href="#obs">OBS &amp; streaming</a> · <a href="#stats">Stats, darts &amp; boards</a></p>
+  <p class="lead">Getting started, scoring a dart, setting up cameras and voice, and putting the scoreboard into OBS.</p>
+  <p class="jump">On this page: <a href="#play">Playing &amp; scoring</a> · <a href="#games">The 16 games</a> · <a href="#modes">Warm-up, knockouts &amp; the bot</a> · <a href="#cameras">Cameras</a> · <a href="#voice">Voice</a> · <a href="#obs">OBS overlay</a> · <a href="#stats">Stats, darts &amp; boards</a></p>
 
   <section id="play">
     <h2>Playing and scoring</h2>
-    <p>Open Darts S.A.M in any browser at <a href="./">app.dartssam.co.uk</a>, or <a href="download.html">download the desktop app</a> for the Mac, Windows or Linux computer by your board. Every phone, tablet or TV signed into the same account stays in step.</p>
-    <h3>Four ways to score a dart</h3>
+    <p>Open Darts S.A.M in your browser at <a href="./">app.dartssam.co.uk</a>, or <a href="download.html">download the desktop app</a> for the Mac, Windows or Linux PC by your board. Any phone, tablet or TV signed into the same account shows the same game.</p>
+    <h3>Four ways to score</h3>
     <ul>
-      <li><b>USB cameras:</b> Plug two or three webcams into the desktop computer by your board. Each dart is scored as it lands, and the next player comes up when you pull the darts out.</li>
-      <li><b>Phone camera (Beta):</b> On the site, open <b>Cameras</b> and choose <b>Use this Device Camera</b> to score with your phone's own camera. When it isn't sure of a bed, it asks you.</li>
-      <li><b>Tap the board:</b> Tap where each dart landed. Press and hold to zoom in on a wire when a dart is close.</li>
-      <li><b>Type scores or speak:</b> Switch to <b>Type scores</b> (or press <code>P</code>) to type three-dart totals on a keypad, or tap the <b>Voice</b> button (<code>V</code>) to call darts aloud from the oche.</li>
+      <li><b>USB webcams:</b> Plug two or three webcams into the PC by your board. Each dart scores itself as it lands, and the turn moves on when you pull your darts out.</li>
+      <li><b>Phone camera (Beta):</b> Open <b>Cameras</b> on your phone and tap <b>Use this Device Camera</b> to score with the phone's own camera. If it isn't sure which bed a dart hit, it asks you.</li>
+      <li><b>Tap the board:</b> Tap where each dart landed. Press and hold to zoom in if a dart is tight on a wire.</li>
+      <li><b>Keypad or voice:</b> Switch to <b>Type scores</b> (<code>P</code>) to key in three-dart totals, or tap <b>Voice</b> (<code>V</code>) to call your darts from the oche.</li>
     </ul>
-    <h3>TV view &amp; keyboard shortcuts</h3>
+    <h3>TV view and shortcuts</h3>
     <ul>
-      <li><b>TV view (<code>T</code>):</b> Available in any 1- or 2-player game. Puts the board full screen with the scoreboard along the bottom, and automatically zooms the board toward your target or checkout double (plus a live camera close-up in the corner on checkouts and 180s).</li>
-      <li><b>Match shortcuts:</b> <code>M</code> Miss · <code>N</code> No score · <code>B</code> Bust · <code>Space</code> End turn · <code>Z</code> Undo · <code>T</code> TV view · <code>P</code> Keypad · <code>S</code> Sound · <code>V</code> Voice scoring.</li>
-      <li><b>Themes:</b> Switch between <b>Chalk &amp; Oche</b>, <b>Stage Night</b>, <b>Soft-tip Arcade</b>, <b>League Scoresheet</b> and <b>Classic</b> under <b>Settings › Theme</b>.</li>
+      <li><b>TV view (<code>T</code>):</b> Works in 1- and 2-player games. Fills the screen with the board and puts the scores along the bottom, zooming toward your target or checkout double (with a camera close-up in the corner on 180s and finishes).</li>
+      <li><b>Keyboard shortcuts:</b> <code>M</code> Miss · <code>N</code> No score · <code>B</code> Bust · <code>Space</code> End turn · <code>Z</code> Undo · <code>T</code> TV view · <code>P</code> Type scores · <code>S</code> Sound · <code>V</code> Voice.</li>
+      <li><b>Themes:</b> Pick between <b>Chalk &amp; Oche</b>, <b>Stage Night</b>, <b>Soft-tip Arcade</b>, <b>League Scoresheet</b> and <b>Classic</b> under <b>Settings › Theme</b>.</li>
     </ul>
   </section>
 
   <section id="games">
     <h2>The sixteen games</h2>
-    <p>The Play screen splits games into <b>Matches</b> and <b>Training</b>. Tap <b>How to play</b> under any game on the menu, or read the full options on <a href="rules.html">Rules</a>.</p>
+    <p>The Play screen splits them into <b>Matches</b> and <b>Practice</b>. Tap <b>How to play</b> under any game on the menu, or read the full <a href="rules.html">Rules</a>.</p>
 
     <h3>Matches</h3>
     <ul>
-      <li><b><a href="rules.html#x01">X01</a>:</b> Count down from 301, 501, 701 (or any starting score) with legs and sets, Straight or Double in, Double/Master/Straight out, optional max darts per leg and checkout hints.</li>
-      <li><b><a href="rules.html#cricket">Cricket</a>:</b> Close 15–20 and the bull with three marks each, and score points on numbers your opponents have not closed yet.</li>
-      <li><b><a href="rules.html#killer">Killer</a>:</b> Two or more players each get a random number, build three lives, become a killer on their double (or treble), and take other players' lives until one stands.</li>
-      <li><b><a href="rules.html#gotcha">Gotcha</a>:</b> Race up from zero to exactly 301 or 501. Landing on another player's exact score sends them back to zero; going over is a bust.</li>
+      <li><b><a href="rules.html#x01">X01</a>:</b> 301, 501 or 701, with legs and sets, Straight or Double in, Double, Master or Straight out, optional dart limit per leg, and checkout hints.</li>
+      <li><b><a href="rules.html#cricket">Cricket</a>:</b> Close 15 to 20 and the bull with three marks each, and score on numbers the others haven't closed yet.</li>
+      <li><b><a href="rules.html#killer">Killer</a>:</b> Two or more players throw with their weak hand for a number, hit their double (or treble) to become a killer, then knock lives off the others until one is left.</li>
+      <li><b><a href="rules.html#gotcha">Gotcha</a>:</b> Race up from zero to exactly 301 or 501. Land on someone else's exact score and they go back to zero; go over and you bust.</li>
     </ul>
 
-    <h3>Training</h3>
+    <h3>Practice</h3>
     <ul>
-      <li><b><a href="rules.html#clock">Around the Clock</a>:</b> Hit 1 through 20 in order, then the bull. Includes <b>Round the World</b> (doubles only or trebles only) and an option for doubles/trebles to jump ahead.</li>
-      <li><b><a href="rules.html#bobs27">Bob's 27</a>:</b> Start on 27 and throw one visit at each double from D1 to D20 (and optionally the bull). Hits add the double's value; a blank visit subtracts it.</li>
-      <li><b><a href="rules.html#shanghai">Shanghai</a>:</b> One number per round from 1 upwards (7, 10 or 20 rounds). Single, double and treble of the round's number in one visit wins on the spot.</li>
-      <li><b><a href="rules.html#bermuda">Bermuda</a>:</b> Thirteen fixed rounds (12, 13, 14, any double, 15, 16, 17, any treble, 18, 19, 20, outer bull, bull). A blank visit halves your total.</li>
-      <li><b><a href="rules.html#segment">Segment Training</a>:</b> Pick one number (or the bull), choose which rings count (any, singles, doubles or trebles), and throw 30, 60 or 99 darts for points (1/2/3 per ring).</li>
-      <li><b><a href="rules.html#d99">99 Darts</a>:</b> Pick a number (or the bull) and throw 33, 66 or 99 darts at it. Every dart in the number counts as a hit, with singles, doubles and trebles tracked separately.</li>
-      <li><b><a href="rules.html#bullseye">Bullseye</a>:</b> Throw at the bull for 2 points (inner bull) and 1 point (outer bull). Play either for a fixed number of darts (30, 60 or 99) or race to a target score (15, 25, 50 or 100).</li>
-      <li><b><a href="rules.html#rcheckout">Random Checkout</a>:</b> Work through a seeded list of 10 or 20 finishes (2–40, 41–100, 101–170 or all) within 3, 6 or 9 darts per finish.</li>
-      <li><b><a href="rules.html#c121">121 Checkout</a>:</b> Check out 121 (or 81 / 101) within your dart limit; succeed and the target climbs, miss and it drops. Solo plays for highest checkout; 2+ players play head-to-head legs.</li>
-      <li><b><a href="rules.html#countup">Count Up</a>:</b> Heavy-scoring practice over 5, 8 or 10 rounds; highest total wins.</li>
-      <li><b><a href="rules.html#random">Random Targets</a>:</b> The board lights up a new target bed after each hit so one visit can take three targets. Includes a hard mode splitting inner and outer singles.</li>
-      <li><b><a href="rules.html#free">Free Mode</a>:</b> Open throwing with no target or winner. Every dart and visit total is called aloud.</li>
+      <li><b><a href="rules.html#clock">Around the Clock</a>:</b> 1 through 20 in order, then the bull. Includes doubles-only or trebles-only (Round the World), or letting doubles and trebles jump ahead.</li>
+      <li><b><a href="rules.html#bobs27">Bob's 27</a>:</b> Start on 27 and take one visit at every double from D1 to D20 (and the bull if you like). Hits add the double; three misses take it away.</li>
+      <li><b><a href="rules.html#shanghai">Shanghai</a>:</b> One number a round from 1 upwards (7, 10 or 20 rounds). Single, double and treble of that number in one visit wins on the spot.</li>
+      <li><b><a href="rules.html#bermuda">Bermuda</a>:</b> Thirteen set rounds (12, 13, 14, any double, 15, 16, 17, any treble, 18, 19, 20, outer bull, bull). Miss with all three darts and your score is halved.</li>
+      <li><b><a href="rules.html#segment">Segment Training</a>:</b> Pick one number (or the bull), choose which rings count, and throw 30, 60 or 99 darts at it for points.</li>
+      <li><b><a href="rules.html#d99">99 Darts</a>:</b> Pick a number (or the bull) and throw 33, 66 or 99 darts. Every dart in the number counts, with singles, doubles and trebles tracked separately.</li>
+      <li><b><a href="rules.html#bullseye">Bullseye</a>:</b> Inner bull scores 2, outer bull scores 1. Throw a set number of darts (30, 60 or 99) or race to 15, 25, 50 or 100 points.</li>
+      <li><b><a href="rules.html#rcheckout">Random Checkout</a>:</b> Work through 10 or 20 finishes (everyone gets the same list) with 3, 6 or 9 darts for each.</li>
+      <li><b><a href="rules.html#c121">121 Checkout</a>:</b> Finish 121 (or 81 or 101) within your darts. Hit it and the target goes up; miss and it drops. Solo plays for highest checkout; 2+ players play head-to-head legs.</li>
+      <li><b><a href="rules.html#countup">Count Up</a>:</b> Throw 5, 8 or 10 rounds and add everything up. Highest score wins.</li>
+      <li><b><a href="rules.html#random">Random Targets</a>:</b> A new target lights up after each hit, so one visit can take three different beds. Has a hard mode that splits inner and outer singles.</li>
+      <li><b><a href="rules.html#free">Free Mode</a>:</b> Just throw, with no target and no winner. Each dart and visit total is called out.</li>
     </ul>
   </section>
 
   <section id="modes">
-    <h2>Daily warm-up, tournaments and bots</h2>
+    <h2>Warm-up, knockouts and the bot</h2>
     <ul>
-      <li><b>Daily warm-up:</b> On the Play screen, open the warm-up tab to chain <b>Bob's 27 → 121 Checkout → Count Up</b> and build a daily practice streak.</li>
-      <li><b>Pre-match warm-up darts:</b> Tick <b>Throw 9 warm-up darts before the match</b> under match details to throw 9 practice darts before Leg 1 without affecting match stats.</li>
-      <li><b>Knockout tournaments:</b> Run a 3-to-16 player X01 knockout bracket with any mix of people and bots. Byes are spread automatically, winners animate forward, and bot-vs-bot matches play out on screen.</li>
-      <li><b>Bots (levels 1–15):</b> Add the Bot on the Play screen. Darts S.A.M suggests a level matching your own X01 average and waits 8 seconds after your visit (configurable under <b>Settings › In game</b>) so you can undo any misread dart before it throws.</li>
+      <li><b>Daily warm-up:</b> Under the <b>Modes</b> tab on the Play screen, run through Bob's 27, 121 Checkout and Count Up in one go and keep a daily streak.</li>
+      <li><b>9 warm-up darts:</b> Open <b>Warm-up darts &amp; dart sets</b> under <b>Players</b> and tick <b>Throw 9 warm-up darts before the match</b> to throw 9 practice darts before Leg 1 without touching your stats.</li>
+      <li><b>Knockout tournaments:</b> Run a 3-to-16 player X01 knockout under <b>Modes › Tournament</b> with any mix of people and bots. Byes are sorted out for you, and bot-vs-bot matches play themselves on screen.</li>
+      <li><b>The bot (levels 1–15):</b> Add the Bot under <b>Players</b>. Darts S.A.M suggests a level close to your X01 average and waits 8 seconds after your visit (change it under <b>Settings › In game</b>) so you can undo a misread dart before it throws.</li>
     </ul>
   </section>
 
   <section id="cameras">
-    <h2>Cameras and calibration</h2>
+    <h2>Cameras</h2>
     <ol>
-      <li><b>Mount 2 or 3 webcams</b> evenly around the board so every camera sees the whole double ring.</li>
-      <li><b>Find the board:</b> Open <b>Cameras</b>, remove all darts, click a camera and press <b>Find the board</b>, then tap anywhere in the <b>20</b> (or pick another visible number if the 20 is blocked). Darts S.A.M fits every wire and measures lens distortion automatically.</li>
-      <li><b>Auto-calibrate on start:</b> Enabled by default so slightly nudged cameras realign themselves when the app opens.</li>
-      <li><b>Picture &amp; crop settings:</b> Open a camera and expand <b>Picture &amp; crop settings</b> to save exposure, focus, white balance, brightness, contrast, gain and digital zoom/pan permanently in <code>config.json</code>.</li>
-      <li><b>Pausing or fixing a dart in-game:</b> Tap the camera status pill in the top bar (or <b>Pause cameras</b>) to switch temporarily to tapping/voice without disconnecting, press <b>Board is empty now</b> if detection gets stuck, or press <b>Report a dart</b> when a dart is misread.</li>
+      <li><b>Mount 2 or 3 webcams</b> spaced round the board so every camera can see the whole double ring.</li>
+      <li><b>Find the board:</b> Open <b>Cameras</b> with no darts in the board, pick a camera and press <b>Find the board</b>, then tap anywhere in the <b>20</b> (or choose another number if the 20 is out of view). It finds every wire and sorts out lens bend by itself.</li>
+      <li><b>Auto-calibrate on start:</b> Left on by default so if a camera gets slightly nudged between sessions it lines itself back up when the app opens.</li>
+      <li><b>Picture and crop:</b> Open a camera and expand <b>Picture &amp; crop settings</b> to save exposure, focus, white balance, brightness, contrast, gain and digital zoom/pan.</li>
+      <li><b>Mid-game controls:</b> Tap <b>Pause camera scoring</b> to switch to tapping or voice for a bit without disconnecting, <b>Board is empty now</b> if detection gets stuck, or <b>Report a dart</b> if a dart is misread.</li>
     </ol>
-    <p><a href="autoscoring.html">How autoscoring works</a> · <a href="faq.html#connect">Full camera &amp; account connection steps</a>.</p>
+    <p><a href="autoscoring.html">How autoscoring works</a> · <a href="faq.html#connect">Full camera and account setup</a>.</p>
   </section>
 
   <section id="voice">
     <h2>Voice scoring and the caller</h2>
     <ul>
-      <li><b>Spoken caller:</b> Switch on <b>Sound effects</b> and <b>Voice caller</b> under <b>Settings › In game</b>. The caller announces whose turn it is, who starts each leg, visit totals, checkout requirements and game shots (plus <b>Call each dart</b> if enabled).</li>
-      <li><b>Voice input (<code>V</code>):</b> Tap the <b>Voice</b> button in any game to score hands-free from the oche. Say beds like <code>"treble 20"</code>, <code>"double 16"</code>, <code>"tops"</code>, <code>"bull"</code>, <code>"outer bull"</code>, <code>"miss"</code>, <code>"no score"</code>, <code>"bust"</code> or <code>"undo"</code>, or total scores when in keypad mode.</li>
+      <li><b>Caller:</b> Turn on <b>Sound effects</b> and <b>Voice caller</b> under <b>Settings › In game</b>. The caller announces whose throw it is, visit totals, finishes and game shots (plus <b>Call each dart</b> if you want every dart read out).</li>
+      <li><b>Voice input (<code>V</code>):</b> Tap <b>Voice</b> in any game to score from the oche without touching the screen. Say beds like <code>"treble 20"</code>, <code>"double 16"</code>, <code>"tops"</code>, <code>"bull"</code>, <code>"outer bull"</code>, <code>"miss"</code>, <code>"no score"</code>, <code>"bust"</code> or <code>"undo"</code>, or call out visit totals when in keypad mode.</li>
     </ul>
   </section>
 
   <section id="obs">
-    <h2>OBS Studio live scoreboard overlay</h2>
-    <p>Add a transparent, real-time scoreboard directly over your camera scene in OBS Studio, with no window cropping or chroma-keying required.</p>
+    <h2>OBS live scoreboard overlay</h2>
+    <p>Put a transparent scoreboard straight over your webcam feed in OBS Studio, without cropping a window or chroma-keying.</p>
     <h3>What you need</h3>
     <ul>
       <li>Darts S.A.M running on your computer (<a href="download.html">desktop app</a> or <code>python -m server.app</code>).</li>
-      <li>OBS Studio on the same computer, or on another PC on the same home network.</li>
+      <li>OBS Studio on the same computer, or another PC on your home network.</li>
     </ul>
-    <h3>Step 1: Copy the overlay URL</h3>
-    <p>In Darts S.A.M open <b>Settings › In game</b>, scroll to <b>OBS live scoreboard overlay</b> and press <b>Copy URL</b>. On the same computer it is normally <code>http://localhost:8000/#/overlay</code>. From another PC on your home network, replace <code>localhost</code> with the board computer's address (such as <code>http://192.168.1.50:8000/#/overlay</code>).</p>
-    <h3>Step 2: Add a Browser Source in OBS</h3>
+    <h3>Copy the URL and add it to OBS</h3>
     <ol>
-      <li>Under <b>Sources</b> in OBS Studio, click <b>+</b> → <b>Browser</b> and name it (e.g. <code>Darts S.A.M scoreboard</code>).</li>
-      <li>Paste your overlay URL into <b>URL</b>.</li>
-      <li>Set <b>Width</b> to <code>800</code> and <b>Height</b> to <code>240</code> (or <code>360</code>–<code>460</code> for 3–6 players).</li>
-      <li>Leave <b>Custom CSS</b> empty: the background is already transparent.</li>
-      <li>Click <b>OK</b>, then place and resize it above your webcam source.</li>
+      <li>Open <b>Settings › In game</b>, scroll to <b>OBS live scoreboard overlay</b> and click <b>Copy URL</b>. On the same PC it is usually <code>http://localhost:8000/#/overlay</code> (on another PC on your Wi-Fi, swap <code>localhost</code> for the board PC's address, like <code>http://192.168.1.50:8000/#/overlay</code>).</li>
+      <li>In OBS Studio, click <b>+</b> under <b>Sources</b> → <b>Browser</b>, and give it a name.</li>
+      <li>Paste the URL into <b>URL</b>.</li>
+      <li>Set <b>Width</b> to <code>800</code> and <b>Height</b> to <code>240</code> (or <code>360</code>–<code>460</code> for 3 to 6 players).</li>
+      <li>Leave <b>Custom CSS</b> blank (the background is already transparent) and click <b>OK</b>.</li>
     </ol>
-    <h3>Step 3: URL options</h3>
+    <h3>URL options</h3>
     <ul>
       <li><code>?pos=top</code>: pin the scoreboard to the top instead of the bottom.</li>
-      <li><code>?compact=1</code>: smaller rows without averages or progress sub-lines.</li>
-      <li><code>?idle=1</code>: show a <i>Waiting for match…</i> pill between matches (otherwise hidden when idle).</li>
-      <li><code>?theme=stage</code>: override the overlay theme (<code>chalk</code>, <code>stage</code>, <code>arcade</code>, <code>sheet</code> or <code>classic</code>).</li>
+      <li><code>?compact=1</code>: smaller rows without averages or sub-lines.</li>
+      <li><code>?idle=1</code>: show a <i>Waiting for match…</i> pill between games (hidden otherwise).</li>
+      <li><code>?theme=stage</code>: pick a theme for the overlay (<code>chalk</code>, <code>stage</code>, <code>arcade</code>, <code>sheet</code> or <code>classic</code>).</li>
     </ul>
-    <p>Example: <code>http://localhost:8000/#/overlay?pos=top&amp;theme=stage</code> · <a href="obs.html">Standalone OBS reference &amp; troubleshooting</a>.</p>
+    <p>Example: <code>http://localhost:8000/#/overlay?pos=top&amp;theme=stage</code> · <a href="obs.html">Full OBS guide &amp; troubleshooting</a>.</p>
   </section>
 
   <section id="stats">
     <h2>Stats, darts, boards and achievements</h2>
     <ul>
-      <li><b>Players, darts and boards:</b> Manage players, multiple sets of darts (brand, tungsten %, barrel shape, grip, shaft, flight) and multiple dartboards under <b>Settings › Players, darts and boards</b>.</li>
-      <li><b>Side-by-side comparisons:</b> On <b>Stats</b>, filter by game, dart set or board, compare your sets and boards side by side, inspect the day-by-day 3-dart average trend chart, toggle board dots vs heat map, or export matches to CSV.</li>
-      <li><b>Achievements:</b> Over 60 milestones (180s, Big Fish 170, Madhouse D1, leg darters, game-specific feats) are announced as you throw them, and when cameras score the dart, a photo of the board can be kept with the achievement.</li>
+      <li><b>Players, darts and boards:</b> Add players, your sets of darts (brand, tungsten %, barrel shape, grip, shaft, flight) and your dartboards under <b>Settings › Players, darts and boards</b>.</li>
+      <li><b>Stats:</b> Filter by game, dart set or board, compare sets and boards side by side, check your 3-dart average trend chart, switch between dart dots and heat map on the board, or export matches to CSV.</li>
+      <li><b>Achievements:</b> Over 60 achievements (first 180, 170 Big Fish, Madhouse D1, quick legs and game milestones) pop up as you hit them, and when cameras score the dart you can keep a photo of the board with it.</li>
     </ul>
   </section>
 
-  <p class="acts"><a href="./#signin" class="go">Sign in to play</a> <a href="rules.html">Rules for all sixteen games</a></p>
+  <p class="acts"><a href="./#signin" class="btn primary go">Sign in to play</a> <a href="rules.html">Rules for all sixteen games</a></p>
   </main>
   <footer class="site-foot">
     <p>Darts S.A.M is free software under the <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">AGPL-3.0</a>.
