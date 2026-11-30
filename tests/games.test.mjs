@@ -10,6 +10,7 @@ import { checkout } from '../web/games/x01.js';
 import { scoreAt, value, label, spoken, half, heatGrid, bullUp } from '../web/board.js';
 import { GAMES } from '../web/games/index.js';
 import { targets as rcTargets } from '../web/games/rcheckout.js';
+import { WARMUP_STEPS } from '../web/routine.js';
 
 const D = (seg, mult = 1) => ({ t: 'dart', seg, mult });
 const NEXT = { t: 'next' };
@@ -1126,4 +1127,20 @@ test('x01: maxDarts per leg awards the leg to the lowest remaining score', () =>
   assert.equal(sm.current, 1);  // B starts leg 2
   assert.deepEqual(sm.score, [501, 501]);
   assert.deepEqual(sm.legThrown, [0, 0]);
+});
+
+test('daily warm-up steps initialize with valid options (121 is 10 goes, 12 darts)', () => {
+  const c121Step = WARMUP_STEPS.find(s => s.gameId === 'c121');
+  assert.ok(c121Step);
+  assert.deepEqual(c121Step.opts, { start: 121, darts: 12, inc: 1, dec: 1, rounds: 10 });
+
+  for (const step of WARMUP_STEPS) {
+    const s = play(step.gameId, ['A'], { ...step.opts }, [D(20)]);
+    assert.equal(s.winner, null);
+  }
+  const s121 = play('c121', ['A'], { ...c121Step.opts }, [D(20, 3)]);
+  assert.deepEqual(s121.target, [121]);
+  assert.deepEqual(s121.left, [61]);
+  assert.equal(s121.opts.darts, 12);
+  assert.equal(s121.opts.rounds, 10);
 });
