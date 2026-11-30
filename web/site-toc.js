@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Sticky "On this page" table of contents with scrollspy for documentation
-// pages (.site). Shown on the right side from the start on wide screens (where
-// any inline .jump bar is hidden), while .jump remains inline on smaller screens.
+// pages (.site). Shown as a right-hand rail on wide screens (>= 1020px) and
+// as a sticky collapsible bar at the top of <main> on mobile and tablet.
 
 (() => {
   const site = document.querySelector('.site');
@@ -38,37 +38,64 @@
   if (entries.length < 2) return;
 
   const head = jump?.textContent.includes('Versions:') ? 'Versions' : 'On this page';
+  const navId = 'site-toc-nav';
+  const escHtml = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
   const toc = document.createElement('aside');
   toc.className = 'site-toc';
   toc.setAttribute('aria-label', head);
-  toc.innerHTML = `<div class="site-toc-head">${head}</div><nav>${entries.map(e =>
-    `<a href="${e.href}">${e.label.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</a>`).join('')}</nav>`;
-  main.append(toc);
+  toc.innerHTML = `<button type="button" class="site-toc-btn" aria-expanded="false" aria-controls="${navId}">
+      <span class="site-toc-kicker">${head}</span>
+      <span class="site-toc-cur">${escHtml(entries[0].label)}</span>
+      <svg class="site-toc-chev" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 4 4 4-4"/></svg>
+    </button>
+    <div class="site-toc-head">${head}</div>
+    <nav id="${navId}">${entries.map(e => `<a href="${e.href}">${escHtml(e.label)}</a>`).join('')}</nav>`;
+
+  const anchor = jump || main.querySelector('.lead') || main.querySelector('h1');
+  if (anchor) anchor.after(toc);
+  else main.prepend(toc);
   site.classList.add('has-toc');
 
-  const tocLinks = [...toc.querySelectorAll('a')];
+  const btn = toc.querySelector('.site-toc-btn');
+  const curEl = toc.querySelector('.site-toc-cur');
+  const nav = toc.querySelector('nav');
+  const tocLinks = [...nav.querySelectorAll('a')];
   let activeId = '';
+
+  const setOpen = open => {
+    toc.classList.toggle('open', open);
+    btn.setAttribute('aria-expanded', String(open));
+    if (open && nav.scrollHeight > nav.clientHeight) {
+      tocLinks.find(a => a.classList.contains('on'))?.scrollIntoView({ block: 'nearest' });
+    }
+  };
+  btn.addEventListener('click', () => setOpen(!toc.classList.contains('open')));
+  toc.addEventListener('click', e => { if (e.target.closest('a')) setOpen(false); });
+  document.addEventListener('click', e => { if (toc.classList.contains('open') && !toc.contains(e.target)) setOpen(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && toc.classList.contains('open')) { setOpen(false); btn.focus(); } });
 
   function updateActive() {
     const sr = site.getBoundingClientRect();
-    const cutoff = sr.top + 120;
+    const cutoff = sr.top + (innerWidth < 1020 ? 150 : 120);
     const atBottom = site.scrollTop + site.clientHeight >= site.scrollHeight - 24;
-    let current = entries[0].id;
+    let current = entries[0];
     if (atBottom) {
-      current = entries[entries.length - 1].id;
+      current = entries[entries.length - 1];
     } else {
       for (const e of entries) {
-        if (e.target.getBoundingClientRect().top <= cutoff) current = e.id;
+        if (e.target.getBoundingClientRect().top <= cutoff) current = e;
       }
     }
-    if (current === activeId) return;
-    activeId = current;
+    if (current.id === activeId) return;
+    activeId = current.id;
+    curEl.textContent = current.label;
     tocLinks.forEach((a, i) => {
-      const on = entries[i].id === current;
+      const on = entries[i].id === current.id;
       a.classList.toggle('on', on);
       if (on) {
         a.setAttribute('aria-current', 'location');
-        if (toc.scrollHeight > toc.clientHeight) a.scrollIntoView({ block: 'nearest' });
+        if (innerWidth >= 1020 && toc.scrollHeight > toc.clientHeight) a.scrollIntoView({ block: 'nearest' });
+        else if (toc.classList.contains('open') && nav.scrollHeight > nav.clientHeight) a.scrollIntoView({ block: 'nearest' });
       } else {
         a.removeAttribute('aria-current');
       }
