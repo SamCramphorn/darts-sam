@@ -454,9 +454,11 @@
   font-size: 17px; line-height: 1.6;
   box-shadow: 0 24px 60px rgba(0, 0, 0, .55), inset 0 0 0 2px rgba(0, 0, 0, .32);
 }
-.t-chalk .site :is(p, li, dd, td, th, figcaption, .small, .muted, .jump, .site-nav, .site-foot, .site-chip, .site-step, .site-toc, .site-eyebrow, .site-btn, .btn) {
+.t-chalk .site :is(p, li, dd, td, th, figcaption, .small, .muted, .jump, .site-nav, .site-foot, .site-chip, .site-step, .site-toc, .site-eyebrow, .site-btn, .btn),
+.t-chalk .site .lang-pick select {
   font-family: var(--site-body);
 }
+.t-chalk .page .lang-pick select { font-family: var(--plain); }
 .t-chalk #app .site h1 { font-size: clamp(32px, 4.1vw, 48px); font-weight: 800; }
 .t-chalk #app .site h2 { font-size: clamp(24px, 2.8vw, 31px); }
 .t-chalk #app .site h3, .t-chalk .dl-row b { font-size: 19px; }
@@ -483,6 +485,9 @@
   .t-chalk .site .wordmark { font-size: 21px; }
   .t-chalk .wordmark::after { width: 32px; height: 14px; margin-left: 6px; vertical-align: 1px; }
   .t-chalk .strap { font-size: 12px; }
+  .t-chalk #app .site.nav-pinned .nav-toggle,
+  .t-chalk .site.nav-pinned .site-nav.open { right: max(22px, calc(env(safe-area-inset-right, 0px) + 22px)); }
+  .t-chalk .site.nav-pinned.has-toc .site-toc { padding-right: 54px; }
 }
 .t-stage .site, .t-arcade .site, .t-sheet .site, .t-classic .site { max-width: 1180px; margin: 0 auto; }
 /* Stage Night: the headings in the big lettering, which has one weight */

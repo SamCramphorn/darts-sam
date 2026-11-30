@@ -9,7 +9,7 @@ import { GAMES } from '../games/index.js';
 import { camScreen, pairing } from './cameras.js';
 import { $app, SOURCE, THEMES, account, data, esc, liveLine, screen, setScreen, store, tracker } from '../app.js';
 import { renderWelcome } from './welcome.js';
-import { LANGUAGES, getLang, localeFor, t, tp } from '../i18n.js';
+import { getLang, langPickerHtml, localeFor, t, tp } from '../i18n.js';
 
 // ---------- the welcome page ----------
 // The hosted version with nobody signed in (account.locked): what the app is,
@@ -32,12 +32,10 @@ const SITE_PLACES = [['./', 'Home'], ['download.html', 'Download'], ['howto.html
 const FOOT_PLACES = [['faq.html', 'FAQ'], ['rules.html', 'Rules'], ['autoscoring.html', 'How autoscoring works'],
   ['obs.html', 'OBS overlay'], ['releases.html', "What's new"], ['opensource.html', 'Open source']];
 const BRAND = '<b class="wordmark">Darts S.A.M</b><span class="strap"><b>S</b>coring <b>A</b>ssisted <b>M</b>arker</span>';
-const langSelect = () => `<select class="plain" data-choose-lang aria-label="${esc(t('Language'))}">${
-  LANGUAGES.map(l => `<option value="${l.id}" ${l.id === getLang() ? 'selected' : ''}>${esc(l.native)}</option>`).join('')
-}</select>`;
+const NAV_ICONS = '<svg class="nav-ico-menu" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 5h14M3 10h14M3 15h14"/></svg><svg class="nav-ico-close" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 5l10 10M15 5 5 15"/></svg>';
 const siteHead = () => `<header class="site-head"><a class="brand" href="./" data-act="land-home">${BRAND}</a>
-      <div class="site-head-actions">${langSelect()}<a href="./" class="go" data-act="land-top">${t('Sign in')}</a>
-        <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">${t('Menu')}</button></div>
+      <div class="site-head-actions">${langPickerHtml()}<a href="./" class="go" data-act="land-top">${t('Sign in')}</a>
+        <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav" aria-label="${esc(t('Menu'))}">${NAV_ICONS}</button></div>
       <nav class="site-nav" id="site-nav" aria-label="Darts S.A.M">${SITE_PLACES.map(([href, name], i) => `<a href="${href}"${i === 0 ? ' aria-current="page"' : ''}>${t(name)}</a>`).join('')}</nav></header>`;
 const siteFoot = () => `<footer class="site-foot">
       <p>${t('Darts S.A.M is free software under the {license}. Copyright © 2026 Sam Cramphorn. {source}.', {
@@ -71,16 +69,64 @@ export const landing = {
 export let mailTo = '';       // the address it went to
 
 let zoomBox = null;
+let extrasAbort = null;
 function wireLandingExtras() {
-  const navBtn = document.querySelector('.site-head .nav-toggle');
-  const navEl = document.querySelector('.site-nav');
-  navBtn?.addEventListener('click', () => {
-    const open = navEl.classList.toggle('open');
-    navBtn.setAttribute('aria-expanded', String(open));
-    navBtn.textContent = open ? t('Close') : t('Menu');
-  });
+  extrasAbort?.abort();
+  extrasAbort = new AbortController();
+  const { signal } = extrasAbort;
+  const site = document.querySelector('.site');
+  const siteHeadEl = site?.querySelector('.site-head');
+  const navBtn = siteHeadEl?.querySelector('.nav-toggle');
+  const navEl = siteHeadEl?.querySelector('.site-nav');
+  if (site && navBtn && navEl) {
+    const headGo = siteHeadEl.querySelector('a.go');
+    if (!navEl.querySelector('.site-nav-foot')) {
+      const foot = document.createElement('div');
+      foot.className = 'site-nav-foot';
+      if (headGo) {
+        const go = document.createElement('a');
+        go.className = 'site-nav-go';
+        go.href = headGo.getAttribute('href') || './';
+        if (headGo.dataset.act) go.dataset.act = headGo.dataset.act;
+        go.textContent = headGo.textContent;
+        foot.append(go);
+      }
+      foot.insertAdjacentHTML('beforeend', langPickerHtml());
+      navEl.append(foot);
+    }
+    const setNavOpen = open => {
+      navEl.classList.toggle('open', open);
+      navBtn.setAttribute('aria-expanded', String(open));
+      navBtn.setAttribute('aria-label', open ? t('Close') : t('Menu'));
+    };
+    navBtn.addEventListener('click', () => setNavOpen(!navEl.classList.contains('open')), { signal });
+    navEl.addEventListener('click', e => { if (e.target.closest('a')) setNavOpen(false); }, { signal });
+    document.addEventListener('click', e => {
+      if (navEl.classList.contains('open') && !navEl.contains(e.target) && !navBtn.contains(e.target)) setNavOpen(false);
+    }, { signal });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && navEl.classList.contains('open')) { setNavOpen(false); navBtn.focus(); }
+    }, { signal });
+    const updateNavPin = () => {
+      if (!site.isConnected) { extrasAbort?.abort(); return; }
+      const pin = innerWidth <= 760 && siteHeadEl.getBoundingClientRect().bottom <= 0;
+      if (pin === site.classList.contains('nav-pinned')) return;
+      siteHeadEl.style.minHeight = pin ? `${siteHeadEl.offsetHeight}px` : '';
+      site.classList.toggle('nav-pinned', pin);
+      if (navEl.classList.contains('open')) setNavOpen(false);
+    };
+    let navRaf = 0;
+    const onNavScroll = () => {
+      if (navRaf) return;
+      navRaf = requestAnimationFrame(() => { navRaf = 0; updateNavPin(); });
+    };
+    addEventListener('scroll', onNavScroll, { passive: true, signal });
+    site.addEventListener('scroll', onNavScroll, { passive: true, signal });
+    addEventListener('resize', updateNavPin, { passive: true, signal });
+    updateNavPin();
+  }
 
-  document.querySelector('.site')?.addEventListener('click', e => {
+  site?.addEventListener('click', e => {
     const img = e.target.closest('.shot img');
     if (!img) return;
     if (!zoomBox) {
@@ -96,7 +142,7 @@ function wireLandingExtras() {
     zImg.alt = img.alt || '';
     zoomBox.querySelector('p').textContent = img.closest('figure')?.querySelector('figcaption')?.textContent || img.alt || '';
     zoomBox.hidden = false;
-  });
+  }, { signal });
 }
 
 export function renderLanding() {
@@ -134,7 +180,7 @@ export function renderLanding() {
   if (account.home && !account.front) {
     $app.innerHTML = `<div class="site door">
       <header class="site-head"><span class="brand">${BRAND}</span>
-        <div class="site-head-actions">${langSelect()}</div>
+        <div class="site-head-actions">${langPickerHtml()}</div>
         <nav class="site-nav"><a href="${esc(account.home)}/">${t('About Darts S.A.M')}</a></nav></header>
       <main><h1>${t('Game on')}</h1>${card}</main>
     </div>`;

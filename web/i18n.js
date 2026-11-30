@@ -130,3 +130,11 @@ export function tAchHow(a, games, topBot = 15) {
   if (a.base === 'topbot') return t('Win against the computer at level {level}', { level: topBot });
   return t(a.how);
 }
+
+const escAttr = s => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+
+export function langPickerHtml() {
+  return `<span class="lang-pick"><svg class="lang-ico" viewBox="0 0 20 20" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="7.5"/><ellipse cx="10" cy="10" rx="3.5" ry="7.5"/><path d="M2.8 10h14.4"/></svg><select data-choose-lang aria-label="${escAttr(t('Language'))}">${
+    LANGUAGES.map(l => `<option value="${l.id}"${l.id === currentLang ? ' selected' : ''}>${escAttr(l.native)}</option>`).join('')
+  }</select><svg class="lang-chev" viewBox="0 0 12 12" width="10" height="10" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 4.5 3 3 3-3"/></svg></span>`;
+}

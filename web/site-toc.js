@@ -13,15 +13,77 @@
   const main = site?.querySelector('main');
   if (!site || !main) return;
 
-  // 1. Mobile nav drawer (.nav-toggle + .site-nav)
+  // 1. Mobile nav drawer (.nav-toggle + .site-nav), pinned top-right on scroll
+  const siteHead = site.querySelector('.site-head');
   const navBtn = document.querySelector('.nav-toggle');
   const navEl = document.querySelector('.site-nav');
+  let setNavOpen = () => {};
   if (navBtn && navEl) {
-    navBtn.addEventListener('click', () => {
-      const open = navEl.classList.toggle('open');
+    if (!navBtn.querySelector('svg')) {
+      navBtn.setAttribute('aria-label', navBtn.textContent.trim() || 'Menu');
+      navBtn.innerHTML = '<svg class="nav-ico-menu" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 5h14M3 10h14M3 15h14"/></svg><svg class="nav-ico-close" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 5l10 10M15 5 5 15"/></svg>';
+    }
+    const subtabs = main.querySelector('.site-subtabs');
+    const curParent = navEl.querySelector('a[aria-current]');
+    if (subtabs && curParent) {
+      const subWrap = document.createElement('div');
+      subWrap.className = 'site-nav-sub';
+      for (const a of subtabs.querySelectorAll('a')) subWrap.append(a.cloneNode(true));
+      curParent.after(subWrap);
+    }
+    const headGo = siteHead?.querySelector('a.go');
+    let navGo = null;
+    if (headGo) {
+      const foot = document.createElement('div');
+      foot.className = 'site-nav-foot';
+      navGo = document.createElement('a');
+      navGo.className = 'site-nav-go';
+      foot.append(navGo);
+      navEl.append(foot);
+    }
+    const syncGo = () => {
+      if (!navGo || !headGo) return;
+      navGo.href = headGo.getAttribute('href') || './';
+      navGo.textContent = headGo.textContent;
+    };
+    syncGo();
+    setNavOpen = open => {
+      if (open) syncGo();
+      navEl.classList.toggle('open', open);
       navBtn.setAttribute('aria-expanded', String(open));
-      navBtn.textContent = open ? 'Close' : 'Menu';
+      navBtn.setAttribute('aria-label', open ? 'Close' : 'Menu');
+      if (open) {
+        const openToc = site.querySelector('.site-toc.open');
+        if (openToc) {
+          openToc.classList.remove('open');
+          openToc.querySelector('.site-toc-btn')?.setAttribute('aria-expanded', 'false');
+        }
+      }
+    };
+    navBtn.addEventListener('click', () => setNavOpen(!navEl.classList.contains('open')));
+    navEl.addEventListener('click', e => { if (e.target.closest('a')) setNavOpen(false); });
+    document.addEventListener('click', e => {
+      if (navEl.classList.contains('open') && !navEl.contains(e.target) && !navBtn.contains(e.target)) setNavOpen(false);
     });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && navEl.classList.contains('open')) { setNavOpen(false); navBtn.focus(); }
+    });
+    const updateNavPin = () => {
+      const pin = innerWidth <= 760 && !!siteHead && siteHead.getBoundingClientRect().bottom <= 0;
+      if (pin === site.classList.contains('nav-pinned')) return;
+      if (siteHead) siteHead.style.minHeight = pin ? `${siteHead.offsetHeight}px` : '';
+      site.classList.toggle('nav-pinned', pin);
+      if (navEl.classList.contains('open')) setNavOpen(false);
+    };
+    let navRaf = 0;
+    const onNavScroll = () => {
+      if (navRaf) return;
+      navRaf = requestAnimationFrame(() => { navRaf = 0; updateNavPin(); });
+    };
+    addEventListener('scroll', onNavScroll, { passive: true });
+    site.addEventListener('scroll', onNavScroll, { passive: true });
+    addEventListener('resize', updateNavPin, { passive: true });
+    updateNavPin();
   }
 
   // 2. Click-to-enlarge screenshot lightbox
@@ -104,6 +166,7 @@
   let activeId = '';
 
   const setOpen = open => {
+    if (open) setNavOpen(false);
     toc.classList.toggle('open', open);
     btn.setAttribute('aria-expanded', String(open));
     if (open && nav.scrollHeight > nav.clientHeight) {
