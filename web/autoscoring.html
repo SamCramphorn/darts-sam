@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#2b1b11">
-<meta name="description" content="How Darts S.A.M scores darts with two or three USB webcams: how the cameras find the board and each dart, what to buy, how to set it up, and how well it works so far.">
+<meta name="description" content="How Darts S.A.M scores darts with two or three USB webcams: board calibration, dart detection, what cameras to buy, setup and current accuracy.">
 <link rel="icon" href="icon-192.png">
 <script src="theme.js"></script>  <!-- the saved look, and a head start on its lettering -->
 <link rel="stylesheet" href="style.css">
@@ -17,8 +17,9 @@
      limits". Change one, change the other; don't claim more here than the README does. -->
 <div id="app"><div class="site">
   <header class="site-head"><a class="brand" href="./"><b class="wordmark">Darts S.A.M</b><span class="strap"><b>S</b>coring <b>A</b>ssisted <b>M</b>arker</span></a>
-    <nav class="site-nav" aria-label="Darts S.A.M"><a href="home.html">Home</a><a href="howto.html">How to</a><a href="faq.html">FAQ</a><a href="compare.html">Compare</a><a href="download.html">Download</a><a href="releases.html">What's new</a><a href="opensource.html">Open source</a>
-      <a href="./#signin" class="go">Sign in</a></nav></header>
+    <div class="site-head-actions"><a href="./#signin" class="go">Sign in</a>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button></div>
+    <nav class="site-nav" id="site-nav" aria-label="Darts S.A.M"><a href="./">Home</a><a href="download.html">Download</a><a href="howto.html">How to</a><a href="compare.html">Compare</a></nav></header>
   <main>
   <h1>How darts autoscoring with webcams works</h1>
   <p class="lead">Two or three USB webcams round the board, a computer they plug into, and Darts S.A.M works out where every dart landed.
@@ -90,7 +91,7 @@
 <script>
 // Someone signed in on this device (app.js keeps who under 'owner') is offered the app, not the sign-in.
 try {
-  if (JSON.parse(localStorage.getItem('owner'))) for (const a of document.querySelectorAll('.site-nav a.go')) {
+  if (JSON.parse(localStorage.getItem('owner'))) for (const a of document.querySelectorAll('.site-head a.go')) {
     a.href = './'; a.textContent = 'Play';
   }
 } catch (e) { /* nothing kept: the page is right as it stands */ }

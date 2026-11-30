@@ -190,6 +190,8 @@ export function startMatch(act, play, order) {
   // The computer takes its seat as the player its level's games are kept under.
   const level = botAt().level;
   const ids = seated.map(id => id === BOT ? botPlayer(level) : id).filter(id => id != null);
+  const pickedHuman = play.ids.find(pid => pid !== BOT && !isBotId(pid) && here(pid));
+  if (pickedHuman != null) store.set('lastPlayer', pickedHuman);
   const opts = play.tournament ? { ...play.opts, tournament: play.tournament } : play.opts;
   const botLevels = ids.map(levelOf);
   const warmup = settings.warmupDarts && !opts.routine ? createWarmup(botLevels) : null;

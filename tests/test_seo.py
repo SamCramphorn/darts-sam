@@ -31,9 +31,14 @@ def main():
         assert r.status_code == 200 and "free darts autoscorer" in r.text.lower() and 'id="signin"' in r.text, r.text[:300]
         assert '<link rel="canonical" href="https://darts.example/">' in r.text
         assert '<meta property="og:image" content="https://darts.example/shots/share.jpg">' in r.text
+        assert '<meta property="og:locale" content="en_GB">' in r.text
+        assert 'property="og:image:alt"' in r.text
         assert '"@type": "SoftwareApplication"' in r.text and '"price": "0"' in r.text
-        ld = r.text.split('<script type="application/ld+json">')[1].split("</script>")[0]
-        json.loads(ld)  # valid JSON
+        ld = json.loads(r.text.split('<script type="application/ld+json">')[1].split("</script>")[0])
+        types = {item["@type"]: item for item in ld["@graph"]}
+        assert "WebSite" in types and "SoftwareApplication" in types
+        assert "Darts SAM" in types["WebSite"]["alternateName"]
+        assert "https://github.com/SonicSamShop/darts-sam" in types["SoftwareApplication"]["sameAs"]
         assert "x-robots-tag" not in r.headers
         r = appc.get("/")
         assert '<div id="app"></div>' in r.text and r.headers["x-robots-tag"] == "noindex"
@@ -59,7 +64,7 @@ def main():
         r = front.get("/sitemap.xml")
         assert r.status_code == 200 and r.headers["content-type"].startswith("application/xml"), r.headers
         for page in seo.PAGES:
-            assert f"<loc>https://darts.example/{page}</loc>" in r.text, page
+            assert f"<loc>https://darts.example/{page}</loc><lastmod>" in r.text, page
             assert page == "" or (host.WEB / page).is_file(), page  # no page listed that isn't there
         assert appc.get("/sitemap.xml").status_code == 404
 
@@ -78,6 +83,8 @@ def main():
 
         # head() on its own: no page text gives no preview lines, and odd characters are escaped
         s = seo.Search(Path(tmp), "https://a.example", "https://h.example")
+        assert s.at_home({"headers": [(b"host", b"H.Example:443")]})
+        assert not s.at_home({"headers": [(b"host", b"a.example")]})
         at_home = {"path": "/nothere.html", "headers": [(b"host", b"h.example")]}
         assert s.head(at_home) == '<link rel="canonical" href="https://h.example/nothere.html">\n', s.head(at_home)
         (Path(tmp) / "odd.html").write_text('<title>A "b" <c> & d</title>')

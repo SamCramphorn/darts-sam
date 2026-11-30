@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#2b1b11">
-<meta name="description" content="How to use Darts S.A.M: playing and scoring, every game explained, camera setup and picture controls, voice scoring, tournaments, stats and adding the live scoreboard to OBS.">
+<meta name="description" content="How to use Darts S.A.M: playing, all 16 games, camera setup, voice scoring, tournaments, stats and adding the live scoreboard overlay to OBS.">
 <link rel="icon" href="icon-192.png">
 <script src="theme.js"></script>  <!-- the saved look, and a head start on its lettering -->
 <link rel="stylesheet" href="style.css">
@@ -14,9 +14,15 @@
 <body>
 <div id="app"><div class="site">
   <header class="site-head"><a class="brand" href="./"><b class="wordmark">Darts S.A.M</b><span class="strap"><b>S</b>coring <b>A</b>ssisted <b>M</b>arker</span></a>
-    <nav class="site-nav" aria-label="Darts S.A.M"><a href="home.html">Home</a><a href="howto.html" aria-current="page">How to</a><a href="faq.html">FAQ</a><a href="compare.html">Compare</a><a href="download.html">Download</a><a href="releases.html">What's new</a><a href="opensource.html">Open source</a>
-      <a href="./#signin" class="go">Sign in</a></nav></header>
+    <div class="site-head-actions"><a href="./#signin" class="go">Sign in</a>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button></div>
+    <nav class="site-nav" id="site-nav" aria-label="Darts S.A.M"><a href="./">Home</a><a href="download.html">Download</a><a href="howto.html" aria-current="page">How to</a><a href="compare.html">Compare</a></nav></header>
   <main>
+  <nav class="site-subtabs" aria-label="How to">
+    <a href="howto.html" aria-current="page">Guides</a>
+    <a href="rules.html">Rules</a>
+    <a href="faq.html">FAQ</a>
+  </nav>
   <h1>How to use Darts S.A.M</h1>
   <p class="lead">Everything you need to start playing, understand all sixteen games, set up cameras and voice scoring, and put the live scoreboard into OBS.</p>
   <p class="jump">On this page: <a href="#play">Playing &amp; scoring</a> · <a href="#games">The 16 games</a> · <a href="#modes">Warm-up, tournaments &amp; bots</a> · <a href="#cameras">Cameras &amp; calibration</a> · <a href="#voice">Voice scoring</a> · <a href="#obs">OBS &amp; streaming</a> · <a href="#stats">Stats, darts &amp; boards</a></p>
@@ -64,7 +70,7 @@
       <li><b><a href="rules.html#c121">121 Checkout</a>:</b> Check out 121 (or 81 / 101) within your dart limit; succeed and the target climbs, miss and it drops. Solo plays for highest checkout; 2+ players play head-to-head legs.</li>
       <li><b><a href="rules.html#countup">Count Up</a>:</b> Heavy-scoring practice over 5, 8 or 10 rounds; highest total wins.</li>
       <li><b><a href="rules.html#random">Random Targets</a>:</b> The board lights up a new target bed after each hit so one visit can take three targets. Includes a hard mode splitting inner and outer singles.</li>
-      <li><b><a href="rules.html#free">Free Mode</a>:</b> Open throwing with no target or winner — every dart and visit total is called aloud.</li>
+      <li><b><a href="rules.html#free">Free Mode</a>:</b> Open throwing with no target or winner. Every dart and visit total is called aloud.</li>
     </ul>
   </section>
 
@@ -94,13 +100,13 @@
     <h2>Voice scoring and the caller</h2>
     <ul>
       <li><b>Spoken caller:</b> Switch on <b>Sound effects</b> and <b>Voice caller</b> under <b>Settings › In game</b>. The caller announces whose turn it is, who starts each leg, visit totals, checkout requirements and game shots (plus <b>Call each dart</b> if enabled).</li>
-      <li><b>Voice input (<code>V</code>):</b> Tap the <b>Voice</b> button in any game to score hands-free from the oche. Say beds like <code>"treble 20"</code>, <code>"double 16"</code>, <code>"tops"</code>, <code>"bull"</code>, <code>"outer bull"</code>, <code>"miss"</code>, <code>"no score"</code>, <code>"bust"</code> or <code>"undo"</code> — or total scores when in keypad mode.</li>
+      <li><b>Voice input (<code>V</code>):</b> Tap the <b>Voice</b> button in any game to score hands-free from the oche. Say beds like <code>"treble 20"</code>, <code>"double 16"</code>, <code>"tops"</code>, <code>"bull"</code>, <code>"outer bull"</code>, <code>"miss"</code>, <code>"no score"</code>, <code>"bust"</code> or <code>"undo"</code>, or total scores when in keypad mode.</li>
     </ul>
   </section>
 
   <section id="obs">
     <h2>OBS Studio live scoreboard overlay</h2>
-    <p>Add a transparent, real-time scoreboard directly over your camera scene in OBS Studio — no window cropping or chroma-keying required.</p>
+    <p>Add a transparent, real-time scoreboard directly over your camera scene in OBS Studio, with no window cropping or chroma-keying required.</p>
     <h3>What you need</h3>
     <ul>
       <li>Darts S.A.M running on your computer (<a href="download.html">desktop app</a> or <code>python -m server.app</code>).</li>
@@ -113,15 +119,15 @@
       <li>Under <b>Sources</b> in OBS Studio, click <b>+</b> → <b>Browser</b> and name it (e.g. <code>Darts S.A.M scoreboard</code>).</li>
       <li>Paste your overlay URL into <b>URL</b>.</li>
       <li>Set <b>Width</b> to <code>800</code> and <b>Height</b> to <code>240</code> (or <code>360</code>–<code>460</code> for 3–6 players).</li>
-      <li>Leave <b>Custom CSS</b> empty — the background is already transparent.</li>
+      <li>Leave <b>Custom CSS</b> empty: the background is already transparent.</li>
       <li>Click <b>OK</b>, then place and resize it above your webcam source.</li>
     </ol>
     <h3>Step 3: URL options</h3>
     <ul>
-      <li><code>?pos=top</code> — pin the scoreboard to the top instead of the bottom.</li>
-      <li><code>?compact=1</code> — smaller rows without averages or progress sub-lines.</li>
-      <li><code>?idle=1</code> — show a <i>Waiting for match…</i> pill between matches (otherwise hidden when idle).</li>
-      <li><code>?theme=stage</code> — override the overlay theme (<code>chalk</code>, <code>stage</code>, <code>arcade</code>, <code>sheet</code> or <code>classic</code>).</li>
+      <li><code>?pos=top</code>: pin the scoreboard to the top instead of the bottom.</li>
+      <li><code>?compact=1</code>: smaller rows without averages or progress sub-lines.</li>
+      <li><code>?idle=1</code>: show a <i>Waiting for match…</i> pill between matches (otherwise hidden when idle).</li>
+      <li><code>?theme=stage</code>: override the overlay theme (<code>chalk</code>, <code>stage</code>, <code>arcade</code>, <code>sheet</code> or <code>classic</code>).</li>
     </ul>
     <p>Example: <code>http://localhost:8000/#/overlay?pos=top&amp;theme=stage</code> · <a href="obs.html">Standalone OBS reference &amp; troubleshooting</a>.</p>
   </section>
@@ -131,7 +137,7 @@
     <ul>
       <li><b>Players, darts and boards:</b> Manage players, multiple sets of darts (brand, tungsten %, barrel shape, grip, shaft, flight) and multiple dartboards under <b>Settings › Players, darts and boards</b>.</li>
       <li><b>Side-by-side comparisons:</b> On <b>Stats</b>, filter by game, dart set or board, compare your sets and boards side by side, inspect the day-by-day 3-dart average trend chart, toggle board dots vs heat map, or export matches to CSV.</li>
-      <li><b>Achievements:</b> Over 60 milestones (180s, Big Fish 170, Madhouse D1, leg darters, game-specific feats) are announced as you throw them — and when cameras score the dart, a photo of the board can be kept with the achievement.</li>
+      <li><b>Achievements:</b> Over 60 milestones (180s, Big Fish 170, Madhouse D1, leg darters, game-specific feats) are announced as you throw them, and when cameras score the dart, a photo of the board can be kept with the achievement.</li>
     </ul>
   </section>
 
@@ -146,7 +152,7 @@
 <script>
 try {
   if (JSON.parse(localStorage.getItem('owner'))) for (const a of document.querySelectorAll('a.go')) {
-    a.href = './'; a.textContent = a.closest('.site-nav') ? 'Play' : 'Back to the game';
+    a.href = './'; a.textContent = a.closest('.site-head') ? 'Play' : 'Back to the game';
   }
 } catch (e) { /* nothing kept: the page is right as it stands */ }
 </script>

@@ -105,7 +105,7 @@ export function renderHome() {
   const defaultTab = game.kind === 'match' ? 'matches' : 'practice';
   if (!menu.tab || (menu.tab === 'modes' && !hasModesTab)) menu.tab = defaultTab;
   const activeTab = menu.tab;
-  const modesTabLabel = TOURNAMENT_ON_MENU ? 'Tournament & Warm-up' : (careerEnabled() ? 'Modes' : 'Daily warm-up');
+  const modesTabLabel = TOURNAMENT_ON_MENU || careerEnabled() ? 'Modes' : 'Daily warm-up';
 
   const steps = [['game', 'Game', esc(game.name)]];
   if (game.options.length) steps.push(['options', 'Options', esc(optsBrief(game))]);

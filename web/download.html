@@ -18,9 +18,15 @@
      server yet says "Coming soon" instead of offering a link that goes nowhere. -->
 <div id="app"><div class="site">
   <header class="site-head"><a class="brand" href="./"><b class="wordmark">Darts S.A.M</b><span class="strap"><b>S</b>coring <b>A</b>ssisted <b>M</b>arker</span></a>
-    <nav class="site-nav" aria-label="Darts S.A.M"><a href="home.html">Home</a><a href="howto.html">How to</a><a href="faq.html">FAQ</a><a href="compare.html">Compare</a><a href="download.html" aria-current="page">Download</a><a href="releases.html">What's new</a><a href="opensource.html">Open source</a>
-      <a href="./#signin" class="go">Sign in</a></nav></header>
+    <div class="site-head-actions"><a href="./#signin" class="go">Sign in</a>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button></div>
+    <nav class="site-nav" id="site-nav" aria-label="Darts S.A.M"><a href="./">Home</a><a href="download.html" aria-current="page">Download</a><a href="howto.html">How to</a><a href="compare.html">Compare</a></nav></header>
   <main>
+  <nav class="site-subtabs" aria-label="Download">
+    <a href="download.html" aria-current="page">Download</a>
+    <a href="releases.html">What's new</a>
+    <a href="opensource.html">Open source</a>
+  </nav>
   <h1>Download Darts S.A.M</h1>
   <p class="lead">Point cameras at your board and Darts S.A.M sees where each dart lands and scores it for you.
     The cameras plug into a Mac, a Windows PC or a Linux PC near the board. This is the app that runs on it.</p>
@@ -63,7 +69,7 @@
 <script>
 // Someone signed in on this device (app.js keeps who under 'owner') is offered the app, not the sign-in.
 try {
-  if (JSON.parse(localStorage.getItem('owner'))) for (const a of document.querySelectorAll('.site-nav a.go')) {
+  if (JSON.parse(localStorage.getItem('owner'))) for (const a of document.querySelectorAll('.site-head a.go')) {
     a.href = './'; a.textContent = 'Play';
   }
 } catch (e) { /* nothing kept: the page is right as it stands */ }

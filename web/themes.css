@@ -158,6 +158,7 @@
   margin: 24px 0 12px;
 }
 .t-chalk h3 { font: 400 var(--sz-pick)/1.3 var(--font); color: var(--accent); }
+.t-chalk .page .sethead3 { font-size: var(--sz-head); font-weight: 700; color: var(--text); }
 /* what is picked out, wherever it is: pressed harder */
 .t-chalk :is(b, strong, dt), .t-chalk button.primary, .t-chalk .actions button, .t-chalk .slot, .t-chalk .pcard .big,
 .t-chalk .pad-out, .t-chalk table.tv :is(th, td), .t-chalk .chip i, .t-chalk table.cricket td:first-child,
@@ -232,10 +233,11 @@
 /* chosen things */
 /* a setting, a tab: raised, with a gold stroke under it */
 .t-chalk button.on { background: var(--raised); color: var(--text); box-shadow: inset 0 -3px var(--accent); }
+.t-chalk .home-tabs button.on { background: var(--accent); color: var(--on-accent); box-shadow: none; }
 /* an option's settings lie in a track cut into the board; the chosen one stands up out of it */
 .t-chalk .choices:not(.stepper) { background: var(--sunk); border-radius: var(--wobble); padding: 4px; gap: 4px; }
 .t-chalk .choices:not(.stepper) button { background: none; color: var(--muted); min-height: 40px; padding-top: 6px; padding-bottom: 6px; }
-.t-chalk .choices:not(.stepper) button.on { background: var(--raised); color: var(--text); }
+.t-chalk .choices:not(.stepper) button.on { background: var(--accent); color: var(--on-accent); box-shadow: none; }
 /* the choice the screen is about (which game, which theme): filled gold, a flight pinned to its corner */
 .t-chalk .game-card.on { position: relative; background: var(--accent); color: var(--on-accent); box-shadow: none; }
 .t-chalk .game-card.on b { color: var(--on-accent); }
@@ -441,27 +443,46 @@
 
 /* ================= the site's pages, in each theme ================= */
 /* What style.css's .site needs changing for a theme. #app, as there: to outrank the headings. */
-/* Chalk & Oche: the page is the board in its frame, like every screen of the app */
-.t-chalk .site { max-width: 1200px; margin: 0 auto; font-size: var(--sz-pick); line-height: 1.55; --line: rgba(239, 234, 219, .2); }
-/* the theme's own sizes (see the top of the theme), reading matter being written a step bigger than a screen's */
-.t-chalk #app .site h1 { font-size: clamp(var(--sz-name), 3.8vw, 42px); font-weight: 800; }
-.t-chalk #app .site h2 { font-size: var(--sz-title); }
-.t-chalk #app .site h3, .t-chalk .site .lead, .t-chalk .dl-row b { font-size: var(--sz-head); }
-.t-chalk #app #signin h2 { font-size: var(--sz-pick); }
+/* Chalk & Oche: the page is the board in its wooden frame, with chalk headings and crisp readable prose */
+.t-chalk body:has(.site) { padding: 16px; }
+.t-chalk .site {
+  max-width: 1180px; margin: 0 auto; min-height: calc(100vh - 32px);
+  --site-body: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --muted: #b6b8ac; --line: rgba(239, 234, 219, .18);
+  font-family: var(--site-body); font-size: 17px; line-height: 1.6;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .55), inset 0 0 0 2px rgba(0, 0, 0, .32);
+}
+.t-chalk .site :is(p, li, dd, td, th, figcaption, .site-nav, .site-foot, .site-chip, .site-step, .site-toc, .site-eyebrow, .site-btn, .btn) {
+  font-family: var(--site-body);
+}
+.t-chalk #app .site h1 { font-size: clamp(32px, 4.1vw, 48px); font-weight: 800; }
+.t-chalk #app .site h2 { font-size: clamp(24px, 2.8vw, 31px); }
+.t-chalk #app .site h3, .t-chalk .dl-row b { font-size: 19px; }
+.t-chalk .site .lead { font-size: 19px; }
+.t-chalk #app #signin h2 { font-size: 19px; }
 .t-chalk .site :is(.small, .muted, .jump, .tag, .ways), .t-chalk .site-nav, .t-chalk .site-foot, .t-chalk .shot figcaption,
-.t-chalk .dl-row span { font-size: var(--sz-body); }
-.t-chalk .strap { font-size: var(--sz-small); }
-.t-chalk .signin button.mail { font-size: var(--sz-pick); font-weight: var(--bold); }
-.t-chalk .site :is(b, dt, tbody th) { font-weight: var(--bold); }
+.t-chalk .dl-row span { font-size: 15px; }
+.t-chalk .strap { font-size: 13px; }
+.t-chalk .signin button.mail { font-size: 17px; font-weight: var(--bold); }
+.t-chalk .site :is(b, dt, tbody th) { font-weight: 700; }
 .t-chalk .site .strap b { font-weight: inherit; }
-.t-chalk .site .wordmark { font-size: var(--sz-title); font-weight: 800; }
+.t-chalk .site .wordmark { font-family: var(--font); font-size: 27px; font-weight: 800; }
+.t-chalk .site-stat b, .t-chalk .site-step-num { font-family: var(--font); }
 .t-chalk .signin-box { background: var(--sunk); border: 0; border-radius: var(--wobble); }
 /* the chalk dart after the name, as on the app's screens (see the logo above) */
 .t-chalk .wordmark::after {
   content: ""; display: inline-block; width: 44px; height: 17px; margin-left: 10px; vertical-align: 2px;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 58 22' fill='none' stroke='%23f2d16b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 11h8M10 11l10-3h14l4 3-4 3H20z M38 11h18'/%3E%3Cpath d='M2 11L7 4h6l-3 7 3 7H7z' fill='%23f2d16b' fill-opacity='.35'/%3E%3C/svg%3E") no-repeat center / contain;
 }
-.t-chalk .shot :is(img, video) { border-color: rgba(0, 0, 0, .55); }
+.t-chalk .shot :is(img, video) { border-color: rgba(239, 234, 219, .16); }
+@media (max-width: 760px) {
+  .t-chalk body:has(.site) { padding: 0; }
+  .t-chalk .site { border-width: 6px; border-radius: 0; min-height: 100vh; }
+  .t-chalk .site .wordmark { font-size: 21px; }
+  .t-chalk .wordmark::after { width: 32px; height: 14px; margin-left: 6px; vertical-align: 1px; }
+  .t-chalk .strap { font-size: 12px; }
+}
+.t-stage .site, .t-arcade .site, .t-sheet .site, .t-classic .site { max-width: 1180px; margin: 0 auto; }
 /* Stage Night: the headings in the big lettering, which has one weight */
 .t-stage #app .site :is(h1, h2), .t-stage .wordmark { font-weight: 400; }
 .t-stage .wordmark { font-size: 30px; }
