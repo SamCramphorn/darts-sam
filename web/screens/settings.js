@@ -18,6 +18,7 @@ import { BOT_HOLD_MAX, BOT_HOLD_USUAL, TURN_HOLD_MAX, TURN_HOLD_USUAL, VISIT_HOL
 import { achievementsOn, photosOn } from './earned.js';
 import { aboutPanel, appRelease } from './release.js';
 import { boardsPanel, wallName } from './boardspanel.js';
+import { LANGUAGES, getLang, langInfo, t, tp } from '../i18n.js';
 
 // A phone or a tablet (anything held upright, narrow or worked by touch), as style.css has it:
 // tabs along the bottom, and the settings as a list that opens a section at a time instead of tabs.
@@ -30,25 +31,25 @@ export const sectShown = id => settingsView.tab === id && (!STACKED.matches || S
 // How long a person's darts stay up after their visit, to be put right: a drop-down of seconds.
 function visitHoldPicker() {
   const now = visitHoldSecs();
-  return `<div class="picks"><label class="pick"><span>Keep my darts up after a visit</span><select data-visithold>
+  return `<div class="picks"><label class="pick"><span>${t('Keep my darts up after a visit')}</span><select data-visithold>
       ${Array.from({ length: VISIT_HOLD_MAX + 1 }, (_, n) =>
-    `<option value="${n}" ${n === now ? 'selected' : ''}>${n ? `${n} second${n > 1 ? 's' : ''}` : 'No, move on at once'}</option>`).join('')}</select></label></div>`;
+    `<option value="${n}" ${n === now ? 'selected' : ''}>${n ? tp(n, '{n} second', '{n} seconds') : t('No, move on at once')}</option>`).join('')}</select></label></div>`;
 }
 // How long to wait between visits with two or more players, to stop double counting: a drop-down of seconds.
 function turnHoldPicker() {
   const now = turnHoldSecs();
-  return `<div class="picks"><label class="pick"><span>Delay between turns (2+ players)</span><select data-turnhold>
+  return `<div class="picks"><label class="pick"><span>${t('Delay between turns (2+ players)')}</span><select data-turnhold>
       ${Array.from({ length: TURN_HOLD_MAX + 1 }, (_, n) =>
-    `<option value="${n}" ${n === now ? 'selected' : ''}>${n ? `${n} second${n > 1 ? 's' : ''}` : 'No wait'}${n === TURN_HOLD_USUAL ? ' Default' : ''}</option>`).join('')}</select></label></div>
-    <p class="muted small">With two or more players, how long after a visit before the next player's throws count, to stop double counting.</p>`;
+    `<option value="${n}" ${n === now ? 'selected' : ''}>${n ? tp(n, '{n} second', '{n} seconds') : t('No wait')}${n === TURN_HOLD_USUAL ? ` ${t('Default')}` : ''}</option>`).join('')}</select></label></div>
+    <p class="muted small">${t('With two or more players, how long after a visit before the next player\'s throws count, to stop double counting.')}</p>`;
 }
 // How long the computer waits after a person's visit before it throws: a drop-down of seconds.
 function botHoldPicker() {
   const now = botHoldSecs();
-  return `<div class="picks"><label class="pick"><span>Bot waits before it throws</span><select data-bothold>
+  return `<div class="picks"><label class="pick"><span>${t('Bot waits before it throws')}</span><select data-bothold>
       ${Array.from({ length: BOT_HOLD_MAX + 1 }, (_, n) =>
-    `<option value="${n}" ${n === now ? 'selected' : ''}>${n ? `${n} second${n > 1 ? 's' : ''}` : 'No wait'}${n === BOT_HOLD_USUAL ? ' Default' : ''}</option>`).join('')}</select></label></div>
-    <p class="muted small">Against the computer, the time you have after your visit to undo a wrongly scored dart before it throws.</p>`;
+    `<option value="${n}" ${n === now ? 'selected' : ''}>${n ? tp(n, '{n} second', '{n} seconds') : t('No wait')}${n === BOT_HOLD_USUAL ? ` ${t('Default')}` : ''}</option>`).join('')}</select></label></div>
+    <p class="muted small">${t('Against the computer, the time you have after your visit to undo a wrongly scored dart before it throws.')}</p>`;
 }
 // Voices can be listed a moment after the page loads: show them once they are.
 globalThis.speechSynthesis?.addEventListener?.('voiceschanged', () => { if (screen === 'settings') renderSettings(); });
@@ -56,14 +57,14 @@ globalThis.speechSynthesis?.addEventListener?.('voiceschanged', () => { if (scre
 // Which voice calls the scores: the device's voices to choose from, or a word
 // on why it is quiet where the device has none.
 function voicePicker() {
-  if (voice.none()) return `<p class="muted small">This device has no voices of its own, so scores are not called aloud. Voices can be added in your device's speech settings.</p>`;
+  if (voice.none()) return `<p class="muted small">${t('This device has no voices of its own, so scores are not called aloud. Voices can be added in your device\'s speech settings.')}</p>`;
   const names = voice.voices();
   if (!names.length) return '';
   const chosen = store.get('voiceName', '');
-  return `<div class="picks"><label class="pick"><span>Voice</span><select data-voicename>
-      <option value="" ${chosen ? '' : 'selected'}>Best available (${esc(names[0])})</option>
+  return `<div class="picks"><label class="pick"><span>${t('Voice')}</span><select data-voicename>
+      <option value="" ${chosen ? '' : 'selected'}>${t('Best available ({name})', { name: esc(names[0]) })}</option>
       ${names.map(n => `<option value="${esc(n)}" ${n === chosen ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label></div>
-    <p class="muted small">Missing a voice? Natural-sounding ones can be added in your device's speech settings.</p>`;
+    <p class="muted small">${t('Missing a voice? Natural-sounding ones can be added in your device\'s speech settings.')}</p>`;
 }
 
 // ---------- settings ----------
@@ -97,37 +98,42 @@ export function renderSettings(jump) {
   const was = screen === 'settings' ? document.querySelector('.setbody') : null;
   setScreen('settings');
   const theme = applyTheme();
-  const look = `<div class="settings"><div class="rows" role="radiogroup" aria-label="Theme">${THEMES.map(t =>
-    pickRow(t.name, t.id === theme.id, `data-theme="${t.id}"`, t.blurb)).join('')}</div></div>`;
+  const curLang = getLang();
+  const langSec = `<div class="settings"><div class="rows" role="radiogroup" aria-label="${esc(t('Language'))}">${LANGUAGES.map(l =>
+    pickRow(l.native, l.id === curLang, `data-lang="${l.id}"`, l.name === l.native ? '' : t(l.name))).join('')}</div></div>`;
+  const look = `<div class="settings"><div class="rows" role="radiogroup" aria-label="${esc(t('Theme'))}">${THEMES.map(th =>
+    pickRow(t(th.name), th.id === theme.id, `data-theme="${th.id}"`, t(th.blurb))).join('')}</div></div>`;
   const hints = settings.checkouts !== false;
   const game = `<div class="settings"><div class="rows">
-    ${switchRow('Sound effects', sfxOn(), `data-sfx="${sfxOn() ? 'off' : 'on'}"`, 'Dart thuds, bust buzzes, and fanfares on 100+, 140+, 180 and checkouts.')}
-    ${switchRow('Voice caller', settings.voice, `data-voice="${settings.voice ? 'off' : 'on'}"`, 'Calls each visit\'s total, busts, what you require and game shot.')}
-    ${settings.voice ? `${switchRow('Call each dart', !!settings.eachDart, `data-eachdart="${settings.eachDart ? 'off' : 'on'}"`, 'Say every dart as it lands too, not just the total. Cricket, Killer and the practice games call each dart anyway.')}
+    ${switchRow(t('Sound effects'), sfxOn(), `data-sfx="${sfxOn() ? 'off' : 'on'}"`, t('Dart thuds, bust buzzes, and fanfares on 100+, 140+, 180 and checkouts.'))}
+    ${switchRow(t('Voice caller'), settings.voice, `data-voice="${settings.voice ? 'off' : 'on'}"`, t('Calls each visit\'s total, busts, what you require and game shot.'))}
+    ${settings.voice ? `${switchRow(t('Call each dart'), !!settings.eachDart, `data-eachdart="${settings.eachDart ? 'off' : 'on'}"`, t('Say every dart as it lands too, not just the total. Cricket, Killer and the practice games call each dart anyway.'))}
     ${voicePicker()}` : ''}
-    ${switchRow('Show each visit\'s score large', flashOn(), `data-visitflash="${flashOn() ? 'off' : 'on'}"`, 'For a couple of seconds after a visit, what it scored takes over the scores, for when the voice can\'t be heard.')}
+    ${switchRow(t('Show each visit\'s score large'), flashOn(), `data-visitflash="${flashOn() ? 'off' : 'on'}"`, t('For a couple of seconds after a visit, what it scored takes over the scores, for when the voice can\'t be heard.'))}
     ${visitHoldPicker()}
     ${turnHoldPicker()}
-    ${switchRow('Checkout hints', hints, `data-checkouts="${hints ? 'off' : 'on'}"`, 'Switch off to practise working out your finishes yourself.')}
-    ${hints ? switchRow('Highlight checkout bed on the board', settings.checkoutHighlight !== false, `data-checkouthighlight="${settings.checkoutHighlight !== false ? 'off' : 'on'}"`, 'Pulses the next recommended bed on the dartboard when you are on a finish.') : ''}
-    ${switchRow('Camera close-up in TV view', settings.tvPip !== false, `data-tvpip="${settings.tvPip !== false ? 'off' : 'on'}"`, 'When cameras are connected, show a zoomed live camera picture in TV view on a checkout or 180.')}
-    ${switchRow('Show achievements as they are earned', achievementsOn(), `data-achievements="${achievementsOn() ? 'off' : 'on'}"`, 'A first 180, a big finish and the like are shown, and called, as they happen. Off, they are still kept on the Stats page.')}
-    ${switchRow('Keep a picture of the board with an achievement', photosOn() === true, `data-photos="${photosOn() === true ? 'off' : 'on'}"`, 'When a camera scores the dart that earns one. Kept with your games and nowhere else, and deleted with the game.')}
-    ${switchRow('Show the bot\'s darts landing', settings.flight !== false, `data-flight="${settings.flight !== false ? 'off' : 'on'}"`, 'Against the computer, each of its darts flies in to where it lands on the board.')}
+    ${switchRow(t('Checkout hints'), hints, `data-checkouts="${hints ? 'off' : 'on'}"`, t('Switch off to practise working out your finishes yourself.'))}
+    ${hints ? switchRow(t('Highlight checkout bed on the board'), settings.checkoutHighlight !== false, `data-checkouthighlight="${settings.checkoutHighlight !== false ? 'off' : 'on'}"`, t('Pulses the next recommended bed on the dartboard when you are on a finish.')) : ''}
+    ${switchRow(t('Camera close-up in TV view'), settings.tvPip !== false, `data-tvpip="${settings.tvPip !== false ? 'off' : 'on'}"`, t('When cameras are connected, show a zoomed live camera picture in TV view on a checkout or 180.'))}
+    ${switchRow(t('Show achievements as they are earned'), achievementsOn(), `data-achievements="${achievementsOn() ? 'off' : 'on'}"`, t('A first 180, a big finish and the like are shown, and called, as they happen. Off, they are still kept on the Stats page.'))}
+    ${switchRow(t('Keep a picture of the board with an achievement'), photosOn() === true, `data-photos="${photosOn() === true ? 'off' : 'on'}"`, t('When a camera scores the dart that earns one. Kept with your games and nowhere else, and deleted with the game.'))}
+    ${switchRow(t('Show the bot\'s darts landing'), settings.flight !== false, `data-flight="${settings.flight !== false ? 'off' : 'on'}"`, t('Against the computer, each of its darts flies in to where it lands on the board.'))}
     ${botHoldPicker()}
-    ${account.hosted ? '' : `<div class="srow obsrow"><span><b>OBS live scoreboard overlay</b><small>${esc((typeof location !== 'undefined' && location.origin ? location.origin + location.pathname : '') + '#/overlay')}: a transparent scoreboard for an OBS Browser Source (add ?pos=top, ?compact=1 or ?idle=1)</small></span>
-      <span class="row"><button data-act="copy-overlay">Copy URL</button><a class="btn ghost" href="#/overlay" target="_blank" rel="noopener">Open</a><a class="btn ghost" href="howto.html#obs" target="_blank" rel="noopener">Guide</a></span></div>`}
+    ${account.hosted ? '' : `<div class="srow obsrow"><span><b>${t('OBS live scoreboard overlay')}</b><small>${esc((typeof location !== 'undefined' && location.origin ? location.origin + location.pathname : '') + '#/overlay')}: ${t('a transparent scoreboard for an OBS Browser Source (add ?pos=top, ?compact=1 or ?idle=1)')}</small></span>
+      <span class="row"><button data-act="copy-overlay">${t('Copy URL')}</button><a class="btn ghost" href="#/overlay" target="_blank" rel="noopener">${t('Open')}</a><a class="btn ghost" href="howto.html#obs" target="_blank" rel="noopener">${t('Guide')}</a></span></div>`}
     </div></div>`;
+  const soundStatus = `${settings.voice && !voice.none() ? (settings.eachDart ? t('Sound on, each dart') : t('Sound on')) : t('Sound off')} · ${hints ? t('checkout hints on') : t('checkout hints off')}`;
   // [id, its name, its name on a tab, how it is set (the list says), the section]: in the list's groups
   const groups = [
-    account.hosted && account.account ? [['acct', 'Account', 'Account', esc(account.account.nickname ?? ''), accountPanel()]] : [],
-    [['players', 'Players, darts and boards', 'Players', esc([players.map(p => p.name).join(', ') || 'Nobody yet', wallName()].filter(Boolean).join(' · ')),
+    account.hosted && account.account ? [['acct', t('Account'), t('Account'), esc(account.account.nickname ?? ''), accountPanel()]] : [],
+    [['players', t('Players, darts and boards'), t('Players'), esc([players.map(p => p.name).join(', ') || t('Nobody yet'), wallName()].filter(Boolean).join(' · ')),
       playersPanel() + boardsPanel()]],
-    [['look', 'Theme', 'Theme', theme.name, look],
-      ['game', 'In game', 'In game', `${settings.voice && !voice.none() ? `Sound on${settings.eachDart ? ', each dart' : ''}` : 'Sound off'} · ${hints ? 'checkout hints on' : 'checkout hints off'}`, game]],
-    [...(!account.hosted && share ? [['share', 'Sharing', 'Sharing', share.on ? 'On' : 'Off', sharePanel()]] : []),
-      ...(canFeedBack() ? [['feedback', 'Send feedback', 'Feedback', '', `<div class="settings">${feedbackBox()}</div>`]] : []),
-      ['about', 'About', 'About', appRelease() && `Version ${esc(appRelease())}`, aboutPanel()]],
+    [['look', t('Theme'), t('Theme'), t(theme.name), look],
+      ['lang', t('Language'), t('Language'), langInfo().native, langSec],
+      ['game', t('In game'), t('In game'), soundStatus, game]],
+    [...(!account.hosted && share ? [['share', t('Sharing'), t('Sharing'), share.on ? t('On') : t('Off'), sharePanel()]] : []),
+      ...(canFeedBack() ? [['feedback', t('Send feedback'), t('Feedback'), '', `<div class="settings">${feedbackBox()}</div>`]] : []),
+      ['about', t('About'), t('About'), appRelease() && t('Version {v}', { v: esc(appRelease()) }), aboutPanel()]],
   ].filter(g => g.length);
   const tabs = groups.flat();
   if (settingsView.tab === 'darts' || settingsView.tab === 'board') settingsView.tab = 'players';  // once tabs of their own
@@ -138,9 +144,9 @@ export function renderSettings(jump) {
     ${pageHead('settings')}
     <div class="row tabs stabs">${tabs.map(([id, , name]) =>
       `<button class="${settingsView.tab === id ? 'on' : ''}" data-stab="${id}">${name}</button>`).join('')}</div>
-    <div class="sethead"><button class="ghost sback" data-act="sback">${icon('<path d="M15 5l-7 7 7 7"/>')}Settings</button></div>
+    <div class="sethead"><button class="ghost sback" data-act="sback">${icon('<path d="M15 5l-7 7 7 7"/>')}${t('Settings')}</button></div>
     <div class="fill setbody" data-view="${view}">
-      <nav class="setlist" aria-label="Settings">${groups.map(g =>
+      <nav class="setlist" aria-label="${esc(t('Settings'))}">${groups.map(g =>
         `<div class="rows">${g.map(([id, name, , value]) => setRow(id, name, value)).join('')}</div>`).join('')}</nav>
       <div class="setsects">${tabs.map(([id, name, , , html]) =>
         `<section class="sect ${settingsView.tab === id ? 'on' : ''}"><h2>${name}</h2>${html}</section>`).join('')}</div>

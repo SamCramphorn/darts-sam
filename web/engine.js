@@ -59,6 +59,7 @@
 // moves straight on to that player, and state.legWon says what just happened.
 import { GAMES } from './games/index.js';
 import { value } from './board.js';
+import { localeFor, t } from './i18n.js';
 
 export const gameById = id => GAMES.find(g => g.id === id);
 
@@ -91,7 +92,7 @@ export function clock(ms) {
 // A length of time added up over many games: 2700000 -> "45 min", 12000000 -> "3 h 20 min"
 export function timeSpent(ms) {
   const m = Math.floor(ms / 60000), h = Math.floor(m / 60);
-  return h ? `${h.toLocaleString()} h ${m % 60} min` : m ? `${m} min` : 'under a minute';
+  return h ? t('{h} h {m} min', { h: h.toLocaleString(localeFor()), m: m % 60 }) : m ? t('{m} min', { m }) : t('under a minute');
 }
 
 // The visit before the one being thrown now: {player, darts, bust, typed}, or

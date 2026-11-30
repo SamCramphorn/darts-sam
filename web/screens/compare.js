@@ -9,6 +9,8 @@
 // web/compare.html has the same table written out at its top: change one, change
 // both. Say where they are ahead as plainly as where we are.
 
+import { t as tr } from '../i18n.js';
+
 // [what, Darts S.A.M, Autodarts, DartCounter]
 const ROWS = [
   ['What it costs', 'Free. No paid plan, no adverts', 'Free, or Plus at £5.99 a month', 'Free, or Ultimate, a subscription'],
@@ -22,8 +24,8 @@ const ROWS = [
 const WHO = ['Darts S.A.M', 'Autodarts', 'DartCounter'];
 export const compareTable = () => `<table class="ways vs">
     <thead><tr><td></td><th scope="col">Darts S.A.M</th><th scope="col">Autodarts</th><th scope="col">DartCounter</th></tr></thead>
-    <tbody>${ROWS.map(([what, ...them]) => `<tr><th scope="row">${what}</th>${them.map((t, i) =>
-      `<td data-who="${WHO[i]}">${t || '<span class="muted">Not on their site</span>'}</td>`).join('')}</tr>`).join('')}</tbody>
+    <tbody>${ROWS.map(([what, ...them]) => `<tr><th scope="row">${tr(what)}</th>${them.map((cell, i) =>
+      `<td data-who="${WHO[i]}">${cell ? tr(cell) : `<span class="muted">${tr('Not on their site')}</span>`}</td>`).join('')}</tr>`).join('')}</tbody>
   </table>`;
 
 export const COMPARE_CHECKED = '23 November 2026';

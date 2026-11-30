@@ -14,6 +14,7 @@
 // what the stats screen shows when the figure is tapped, so the two can never
 // disagree. Plain data in, plain data out: nothing here touches the page.
 import { value, label } from './board.js';
+import { localeFor, t, tp } from './i18n.js';
 
 const sum = (list, f) => list.reduce((t, x) => t + f(x), 0);
 const most = (list, f) => list.reduce((m, x) => Math.max(m, f(x)), -Infinity);
@@ -256,7 +257,7 @@ export const X01_TILES = [
     { key: 'dart3', label: '3rd dart, points', kind: 'visits', rows: full, value: nthAvg(2) },
   ] },
   { group: 'checkouts', tiles: [
-    { key: 'checkout', label: 'Checkout rate', note: s => s.coDarts ? ` (${s.coHit} of ${s.coDarts} darts)` : '', kind: 'doubles',
+    { key: 'checkout', label: 'Checkout rate', note: s => s.coDarts ? t(' ({hit} of {total} darts)', { hit: s.coHit, total: s.coDarts }) : '', kind: 'doubles',
       rows: s => s.doubles, value: s => s.coDarts ? (s.coHit / s.coDarts * 100).toFixed(1) + '%' : null },
     { key: 'bestCheckout', label: 'Highest checkout', kind: 'visits', rows: s => s.visits.filter(v => v.checkout),
       value: (s, rows) => rows.length ? most(rows, v => v.score) : null, sort: { by: 'score' } },
@@ -286,24 +287,25 @@ export const x01Tile = key => X01_TILES.flatMap(g => g.tiles).find(t => t.key ==
 const pad2 = n => String(n).padStart(2, '0');
 function trendBucket(ts, by) {
   const d = new Date(ts);
+  const loc = localeFor();
   if (by === 'years') {
     const key = String(d.getFullYear());
     return { key, label: key };
   }
   if (by === 'months') {
     const key = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
-    const label = d.toLocaleDateString(undefined, { month: 'short', year: '2-digit' });
-    return { key, label };
+    const lbl = d.toLocaleDateString(loc, { month: 'short', year: '2-digit' });
+    return { key, label: lbl };
   }
   if (by === 'weeks') {
     const mon = new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7));
     const key = `${mon.getFullYear()}-${pad2(mon.getMonth() + 1)}-${pad2(mon.getDate())}`;
-    const label = `Wk ${mon.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`;
-    return { key, label };
+    const lbl = t('Wk {date}', { date: mon.toLocaleDateString(loc, { day: 'numeric', month: 'short' }) });
+    return { key, label: lbl };
   }
   const key = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-  const label = d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-  return { key, label };
+  const lbl = d.toLocaleDateString(loc, { day: 'numeric', month: 'short' });
+  return { key, label: lbl };
 }
 
 // Recent X01 3-dart average trend (oldest first, up to `limit` points).
@@ -317,15 +319,15 @@ export function x01Trend(s, opts = 20) {
     if (legs.length < 2) return null;
     points = legs.map(l => ({
       ...l,
-      label: `Leg ${l.n}`,
-      title: `Leg ${l.n}: ${l.avg.toFixed(1)} (${l.darts} darts)`,
+      label: t('Leg {n}', { n: l.n }),
+      title: t('Leg {n}: {avg} ({darts} darts)', { n: l.n, avg: l.avg.toFixed(1), darts: l.darts }),
     }));
   } else {
     const buckets = new Map();
     for (const l of s?.legs ?? []) {
       if (l.avg == null || l.when == null) continue;
-      const { key, label } = trendBucket(l.when, by);
-      const b = buckets.get(key) ?? { key, label, points: 0, darts: 0, count: 0, wins: 0 };
+      const { key, label: bucketLabel } = trendBucket(l.when, by);
+      const b = buckets.get(key) ?? { key, label: bucketLabel, points: 0, darts: 0, count: 0, wins: 0 };
       b.points += l.points;
       b.darts += l.darts;
       b.count++;
@@ -341,7 +343,7 @@ export function x01Trend(s, opts = 20) {
           ...b,
           avg,
           won: b.wins > 0 && b.wins === b.count,
-          title: `${b.label}: ${avg.toFixed(1)} (${b.count} ${b.count === 1 ? 'leg' : 'legs'}, ${b.darts} darts)`,
+          title: `${b.label}: ${avg.toFixed(1)} (${tp(b.count, '{n} leg', '{n} legs')}, ${t('{n} darts', { n: b.darts })})`,
         };
       });
     if (!points.length) return null;
@@ -376,7 +378,7 @@ export function x01Brackets(s) {
     ['t70', '70+', 70, 79, 'mid'],
     ['t60', '60+', 60, 69, 'mid'],
     ['t50', '50+', 50, 59, 'mid'],
-    [null, 'Under 50', 0, 49, 'muted'],
+    [null, t('Under 50'), 0, 49, 'muted'],
   ];
   const rows = defs.map(([key, label, lo, hi, tone]) => {
     const count = visits.filter(v => v.score >= lo && v.score <= hi).length;

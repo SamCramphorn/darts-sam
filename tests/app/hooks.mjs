@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const here = new URL('./', import.meta.url).href;
-const REAL = ['./engine.js', './games/index.js', './bot.js', './sync.js'];
+const REAL = ['./engine.js', './games/index.js', './bot.js', './sync.js', './i18n.js'];
 const isApp = url => /\/web\/app\.js$/.test(url ?? '');
 
 export async function resolve(spec, ctx, next) {

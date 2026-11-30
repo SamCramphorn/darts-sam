@@ -28,7 +28,11 @@ export const createAccount = () => ({ hosted: false, account: null, locked: fals
 export const createTracker = () => ({ track() {}, flush() {} });
 export const createUpdater = () => ({ running() {}, seen() {}, check() {} });
 export const said = [];
-export const createVoice = () => ({ say: text => { said.push(text); }, unlock() {}, choose() {} });
+export const createVoice = () => ({ say: text => { said.push(text); }, unlock() {}, choose() {}, setLang() {}, list: () => [] });
+export const createSpeech = () => ({
+  supported: () => false, active: () => false, listening: () => false,
+  start: () => false, stop() {}, toggle: () => false, setMuted() {}, setLang() {},
+});
 export const createPhoneUi = () => ({ offered() {}, on: () => false, scoring: () => false, statusText: () => '' });
 
 // ---------- what the screens keep, where the app reads or writes it ----------

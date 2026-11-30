@@ -20,6 +20,8 @@
 //   - hit someone else's double before you are a killer and *they* become one;
 //   - a Shanghai on your own number (single, double and treble of it in one
 //     visit, in any order) wins the game there and then.
+import { t } from '../i18n.js';
+
 const picking = s => s.num.includes(null);
 const becomeMult = s => (s.opts.become === 'treble' ? 3 : 2);
 const kills = (s, d) => (s.opts.kill === 'any' ? d.mult > 0 : d.mult === 2);
@@ -27,7 +29,7 @@ const alive = s => s.lives.map((l, i) => (l > 0 ? i : -1)).filter(i => i >= 0);
 
 function loseLife(s, i) {
   s.lives[i]--;
-  s.event = s.lives[i] > 0 ? `${s.players[i]} loses a life` : `${s.players[i]} is out`;
+  s.event = s.lives[i] > 0 ? t('{name} loses a life', { name: s.players[i] }) : t('{name} is out', { name: s.players[i] });
 }
 
 export default {
@@ -38,22 +40,22 @@ export default {
   blurb: 'Weak hand for your number, hit your double (or treble) to become a killer, then take lives off the others\' numbers. Last one standing wins.',
   showTotal: false,  // the three-dart sum means nothing in this game
   options: [
-    { key: 'lives', label: 'Lives', choices: [[3, '3'], [5, '5']], default: 5, brief: v => `${v} lives`,
-      help: v => `Everyone starts with ${v} lives.${v === 3 ? ' A quicker game.' : ''}` },
-    { key: 'become', label: 'Become a killer', choices: [['double', 'Double'], ['treble', 'Treble']], default: 'double', brief: v => v === 'treble' ? 'Treble to start' : '',
+    { key: 'lives', label: 'Lives', choices: [[3, '3'], [5, '5']], default: 5, brief: v => t('{n} lives', { n: v }),
+      help: v => t('Everyone starts with {n} lives.', { n: v }) + (v === 3 ? ' ' + t('A quicker game.') : '') },
+    { key: 'become', label: 'Become a killer', choices: [['double', 'Double'], ['treble', 'Treble']], default: 'double', brief: v => v === 'treble' ? t('Treble to start') : '',
       help: v => v === 'treble'
-        ? 'Hit the treble of your own number (the thin inner ring) to become a killer. Harder, so the game lasts longer.'
-        : 'Hit the double of your own number (the thin outer ring) to become a killer.' },
-    { key: 'kill', label: 'Take lives with', choices: [['double', 'Double'], ['any', 'Any part']], default: 'double', brief: v => v === 'any' ? 'Any part kills' : '',
+        ? t('Hit the treble of your own number (the thin inner ring) to become a killer. Harder, so the game lasts longer.')
+        : t('Hit the double of your own number (the thin outer ring) to become a killer.') },
+    { key: 'kill', label: 'Take lives with', choices: [['double', 'Double'], ['any', 'Any part']], default: 'double', brief: v => v === 'any' ? t('Any part kills') : '',
       help: v => v === 'any'
-        ? 'Once you are a killer, hitting any part of another player\'s number (single, double or treble) takes one of their lives. Hit your own number and you lose one.'
-        : 'Once you are a killer, hitting the double of another player\'s number takes one of their lives. Hit your own double and you lose one.' },
-    { key: 'mode', label: 'Rules', choices: [['house', 'House rules'], ['classic', 'Classic']], default: 'house', brief: v => v === 'classic' ? 'Classic rules' : 'House rules',
+        ? t('Once you are a killer, hitting any part of another player\'s number (single, double or treble) takes one of their lives. Hit your own number and you lose one.')
+        : t('Once you are a killer, hitting the double of another player\'s number takes one of their lives. Hit your own double and you lose one.') },
+    { key: 'mode', label: 'Rules', choices: [['house', 'House rules'], ['classic', 'Classic']], default: 'house', brief: v => v === 'classic' ? t('Classic rules') : t('House rules'),
       help: (v, o) => {
-        const bed = o?.become === 'treble' ? 'treble' : 'double';
+        const bed = t(o?.become === 'treble' ? 'treble' : 'double');
         return v === 'classic'
-          ? `No extras: only your own ${bed} makes you a killer, and the last player with a life left wins.`
-          : `Hit someone else's ${bed} before you are a killer and they become one. A Shanghai on your own number (single, double and treble in one visit) wins the game outright.`;
+          ? t('No extras: only your own {bed} makes you a killer, and the last player with a life left wins.', { bed })
+          : t('Hit someone else\'s {bed} before you are a killer and they become one. A Shanghai on your own number (single, double and treble in one visit) wins the game outright.', { bed });
       } },
   ],
 
@@ -76,10 +78,11 @@ export default {
     if (picking(s)) {
       if (d.mult && d.seg !== 25 && !s.num.includes(d.seg)) {
         s.num[p] = d.seg;
-        s.event = `${s.players[p]} is ${d.seg}`;
+        s.event = t('{name} is {seg}', { name: s.players[p], seg: d.seg });
         s.turnOver = true;  // one dart is all it takes: pull it and move on
       } else {
-        s.event = (!d.mult ? 'Missed' : d.seg === 25 ? 'The bull doesn\'t count' : `${d.seg} is taken`) + ', throw again';
+        const reason = !d.mult ? t('Missed') : d.seg === 25 ? t('The bull doesn\'t count') : t('{n} is taken', { n: d.seg });
+        s.event = t('{reason}, throw again', { reason });
       }
       return;
     }
@@ -91,18 +94,18 @@ export default {
     if (o >= 0 && s.lives[o] > 0) {
       if (o === p) {
         if (s.killer[p]) { if (kills(s, d)) loseLife(s, p); }
-        else if (makes) { s.killer[p] = true; s.event = `${s.players[p]} is a killer`; }
+        else if (makes) { s.killer[p] = true; s.event = t('{name} is a killer', { name: s.players[p] }); }
       } else if (s.killer[p]) { if (kills(s, d)) loseLife(s, o); }
       else if (makes && s.opts.mode === 'house' && !s.killer[o]) {
         s.killer[o] = true;
-        s.event = `${s.players[o]} is a killer`;
+        s.event = t('{name} is a killer', { name: s.players[o] });
       }
     }
 
     // Shanghai first: it wins even if its double cost a killer their last life.
     const mine = s.turn.filter(t => t.seg === s.num[p]).map(t => t.mult);
     if (s.opts.mode === 'house' && [1, 2, 3].every(m => mine.includes(m))) {
-      s.event = 'Shanghai';
+      s.event = t('Shanghai');
       s.winner = p;
       return;
     }
@@ -114,8 +117,8 @@ export default {
   summary(s, i) {
     const big = s.num[i] ?? '–';
     if (picking(s)) return { big, small: '' };
-    if (s.lives[i] <= 0) return { big, small: 'Out', out: true };
-    return { big, small: '♥'.repeat(s.lives[i]) + (s.killer[i] ? ' · KILLER' : '') };
+    if (s.lives[i] <= 0) return { big, small: t('Out'), out: true };
+    return { big, small: '♥'.repeat(s.lives[i]) + (s.killer[i] ? ` · ${t('KILLER')}` : '') };
   },
 
   // Spoken by the app after the dart itself.
@@ -125,11 +128,11 @@ export default {
     if (s.turnOver) return s.event;
     const p = s.current;
     let tip;
-    if (picking(s)) tip = 'Weak hand: one dart for your number';
-    else if (!s.killer[p]) tip = `Hit ${becomeMult(s) === 3 ? 'T' : 'D'}${s.num[p]} to become a killer`;
+    if (picking(s)) tip = t('Weak hand: one dart for your number');
+    else if (!s.killer[p]) tip = t('Hit {target} to become a killer', { target: `${becomeMult(s) === 3 ? 'T' : 'D'}${s.num[p]}` });
     else {
       const bed = s.opts.kill === 'any' ? '' : 'D';
-      tip = 'Killer: ' + alive(s).filter(i => i !== p).map(i => `${bed}${s.num[i]} ${s.players[i]}`).join(', ');
+      tip = `${t('Killer')}: ` + alive(s).filter(i => i !== p).map(i => `${bed}${s.num[i]} ${s.players[i]}`).join(', ');
     }
     return [s.event, tip].filter(Boolean).join(' · ');
   },

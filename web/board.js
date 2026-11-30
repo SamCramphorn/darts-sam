@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Dartboard geometry (mm, origin at bull, +y up) and the tappable SVG board.
+import { t } from './i18n.js';
+
 export const SEGMENTS = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
 export const R = { bull: 6.35, outer: 15.9, tIn: 99, tOut: 107, dIn: 162, dOut: 170 };
 
@@ -47,11 +49,17 @@ export function label(d) {
   return ['', 'D', 'T'][d.mult - 1] + d.seg;
 }
 
+export function dartLabel(d) {
+  return d.mult ? label(d) : t('Miss');
+}
+
 // The same, as the caller says it: "Treble 20", "Bullseye", "Miss".
 export function spoken(d) {
-  if (!d.mult) return 'Miss';
-  if (d.seg === 25) return d.mult === 2 ? 'Bullseye' : '25';
-  return ['', 'Double ', 'Treble '][d.mult - 1] + d.seg;
+  if (!d.mult) return t('Miss');
+  if (d.seg === 25) return d.mult === 2 ? t('Bullseye') : '25';
+  if (d.mult === 2) return t('Double {n}', { n: d.seg });
+  if (d.mult === 3) return t('Treble {n}', { n: d.seg });
+  return String(d.seg);
 }
 
 // Throwing for the bull, to settle who throws first: everyone throws one dart

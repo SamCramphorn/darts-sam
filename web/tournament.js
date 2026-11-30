@@ -19,6 +19,7 @@
 //             played for by the winners of slots 2j and 2j+1 of round r.
 import { newMatch, compute, gameById } from './engine.js';
 import { botLevel, LEVELS } from './bot.js';
+import { getLang, localeFor, t } from './i18n.js';
 
 const BYE = 'bye';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -41,10 +42,11 @@ export const roundCount = t => Math.log2(t.data.slots.length + 1);
 
 // Round r (0 is the first) named by how far it is from the final; the column
 // after the final is the Winner's.
-export function roundName(t, r) {
-  const left = roundCount(t) - 1 - r;
-  if (left < 0) return 'Winner';
-  return ['Final', 'Semi-finals', 'Quarter-finals'][left] ?? `Last ${2 ** (left + 1)}`;
+export function roundName(tr, r) {
+  const left = roundCount(tr) - 1 - r;
+  if (left < 0) return t('Winner');
+  const names = [t('Final'), t('Semi-finals'), t('Quarter-finals')];
+  return names[left] ?? t('Last {n}', { n: 2 ** (left + 1) });
 }
 
 // First to 2 legs in every round, first to 3 in the final.
@@ -55,8 +57,9 @@ export function defaultRounds(n) {
 
 // "Christmas 2026" from 20 to 31 December, otherwise "Tournament 24 Nov".
 export function suggestName(date) {
-  if (date.getMonth() === 11 && date.getDate() >= 20) return `Christmas ${date.getFullYear()}`;
-  return `Tournament ${date.getDate()} ${MONTHS[date.getMonth()]}`;
+  if (date.getMonth() === 11 && date.getDate() >= 20) return t('Christmas {year}', { year: date.getFullYear() });
+  const month = getLang() === 'en' ? MONTHS[date.getMonth()] : date.toLocaleDateString(localeFor(), { month: 'short' });
+  return t('Tournament {day} {month}', { day: date.getDate(), month });
 }
 
 // A bot's level is who it is, so two bots can't share one: `level` if no other

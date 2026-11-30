@@ -7,7 +7,8 @@
 
 import { shareAsk } from './sharing.js';
 import { camScreen } from './cameras.js';
-import { $app, COUNTRIES, THEMES, account, applyTheme, begin, data, esc, fit, loadPlayers, open, saveSetup, setPlayerFlag, setScreen, setup, store } from '../app.js';
+import { $app, THEMES, account, applyTheme, begin, countriesFor, data, esc, fit, loadPlayers, open, saveSetup, setPlayerFlag, setScreen, setup, store } from '../app.js';
+import { LANGUAGES, getLang, t } from '../i18n.js';
 
 // Visual swatch colours for the live theme picker on the welcome screen.
 const SWATCH = {
@@ -19,17 +20,20 @@ const SWATCH = {
 };
 function themePickerHtml() {
   const cur = applyTheme().id;
-  return `<div class="wthemes" role="radiogroup" aria-label="Choose a look">
-    <p class="dim">Pick your look (change any time in Settings)</p>
-    <div class="wtheme-row">${THEMES.map(t => {
-      const [bg, ac, tx] = SWATCH[t.id] ?? ['#111', '#fff', '#fff'];
-      const on = t.id === cur;
-      return `<button class="wtheme ${on ? 'on' : ''}" data-wtheme="${t.id}" role="radio" aria-checked="${on}">
+  return `<div class="wthemes" role="radiogroup" aria-label="${esc(t('Choose a look'))}">
+    <p class="dim">${t('Pick your look (change any time in Settings)')}</p>
+    <div class="wtheme-row">${THEMES.map(th => {
+      const [bg, ac, tx] = SWATCH[th.id] ?? ['#111', '#fff', '#fff'];
+      const on = th.id === cur;
+      return `<button class="wtheme ${on ? 'on' : ''}" data-wtheme="${th.id}" role="radio" aria-checked="${on}">
         <span class="wswatch" style="--sw-bg:${bg};--sw-ac:${ac};--sw-tx:${tx}"><i></i><b></b></span>
-        <span>${esc(t.name)}</span>
+        <span>${esc(t(th.name))}</span>
       </button>`;
     }).join('')}</div></div>`;
 }
+const langSelectHtml = () => `<select class="plain" data-choose-lang aria-label="${esc(t('Language'))}">${
+  LANGUAGES.map(l => `<option value="${l.id}" ${l.id === getLang() ? 'selected' : ''}>${esc(l.native)}</option>`).join('')
+}</select>`;
 
 // ---------- the first time the desktop app is opened ----------
 // After the question about sharing (askShare(), which lies over this until it
@@ -54,25 +58,26 @@ export const welcomeForm = {
 export function renderWelcome() {
   setScreen('welcome');
   const hosted = welcomeDue();
-  const step = !nameDue() && (hosted || welcomeForm.step === 'camera') ? `<b class="camlead">${hosted ? 'Welcome to Darts S.A.M' : 'Will you use a camera?'}</b>
-    ${hosted ? '<p>Will you use a camera?</p>' : ''}
-    <p class="dim">Darts S.A.M scores by itself with a camera pointed at the board.</p>
+  const countries = countriesFor();
+  const step = !nameDue() && (hosted || welcomeForm.step === 'camera') ? `<b class="camlead">${hosted ? t('Welcome to Darts S.A.M') : t('Will you use a camera?')}</b>
+    ${hosted ? `<p>${t('Will you use a camera?')}</p>` : ''}
+    <p class="dim">${t('Darts S.A.M scores by itself with a camera pointed at the board.')}</p>
     ${welcomeForm.note ? `<p class="warn">${esc(welcomeForm.note)}</p>` : ''}
     <div class="camkinds">
-      <button class="game-card" data-act="welcome-cam"><b>Yes, set one up</b></button>
-      <button class="game-card" data-act="welcome-nocam"><b>No, I'll tap the board</b></button>
+      <button class="game-card" data-act="welcome-cam"><b>${t('Yes, set one up')}</b></button>
+      <button class="game-card" data-act="welcome-nocam"><b>${t('No, I\'ll tap the board')}</b></button>
     </div>`
-    : `<b class="camlead">Welcome to Darts S.A.M</b>
-    <p class="dim"><label for="welcome-name">What's your name and country?</label></p>
-    <div class="row camadd"><input type="text" id="welcome-name" placeholder="Your name" maxlength="16" autocomplete="off" value="${esc(welcomeForm.name)}">
-      <select class="plain" id="welcome-flag" aria-label="Country">
-        <option value="">Country…</option>
-        ${COUNTRIES.map(([code, flag, name]) => `<option value="${code}" ${code === welcomeForm.flag ? 'selected' : ''}>${flag} ${name}</option>`).join('')}
+    : `<b class="camlead">${t('Welcome to Darts S.A.M')}</b>
+    <p class="dim"><label for="welcome-name">${t('What\'s your name and country?')}</label></p>
+    <div class="row camadd"><input type="text" id="welcome-name" placeholder="${esc(t('Your name'))}" maxlength="16" autocomplete="off" value="${esc(welcomeForm.name)}">
+      <select class="plain" id="welcome-flag" aria-label="${esc(t('Country'))}">
+        <option value="">${t('Country…')}</option>
+        ${countries.map(([code, flag, name]) => `<option value="${code}" ${code === welcomeForm.flag ? 'selected' : ''}>${flag} ${name}</option>`).join('')}
       </select>
-      <button class="primary" data-act="welcome-name">Continue</button></div>
+      <button class="primary" data-act="welcome-name">${t('Continue')}</button></div>
     ${welcomeForm.note ? `<p class="warn">${esc(welcomeForm.note)}</p>` : ''}`;
   $app.innerHTML = `<div class="page"><div class="camsetup fill">
-    ${welcomeForm.step && !hosted ? '<div class="row"><button class="ghost" data-act="welcome-back">‹ Back</button></div>' : ''}
+    <div class="row">${welcomeForm.step && !hosted ? `<button class="ghost" data-act="welcome-back">${t('‹ Back')}</button>` : ''}<span class="spacer"></span>${langSelectHtml()}</div>
     <div class="camwizard">${step}${themePickerHtml()}</div></div></div>`;
   fit();
   if (!shareAsk) document.getElementById('welcome-name')?.focus();
@@ -80,9 +85,9 @@ export function renderWelcome() {
 export function welcomeNamed() {
   welcomeForm.name = document.getElementById('welcome-name').value.trim();
   welcomeForm.flag = document.getElementById('welcome-flag')?.value ?? '';
-  if (!welcomeForm.name) { welcomeForm.note = 'Type your name first.'; return renderWelcome(); }
+  if (!welcomeForm.name) { welcomeForm.note = t('Type your name first.'); return renderWelcome(); }
   if (!welcomeForm.flag) {
-    welcomeForm.note = 'Pick your country.';
+    welcomeForm.note = t('Pick your country.');
     renderWelcome();
     document.getElementById('welcome-flag')?.focus();
     return;
@@ -98,7 +103,7 @@ async function nameAccount() {
   try {
     await account.rename(welcomeForm.name, true);
   } catch (e) {
-    welcomeForm.note = e.status ? e.message : 'Could not reach the site. Try again.';
+    welcomeForm.note = e.status ? e.message : t('Could not reach the site. Try again.');
     return renderWelcome();
   }
   store.set('unnamed', null);

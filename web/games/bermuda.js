@@ -10,6 +10,7 @@
 
 import { value } from '../board.js';
 import { tvCameraForTarget } from '../tv-camera.js';
+import { t } from '../i18n.js';
 
 export const ROUNDS = [12, 13, 14, 'D', 15, 16, 17, 'T', 18, 19, 20, 25, 50];
 
@@ -19,8 +20,8 @@ const hits = (t, d) =>
   : t === 50 ? d.seg === 25 && d.mult === 2
   : d.seg === t;  // a number, or 25 for the outer or the bull
 
-const said = t => (t === 'D' ? 'Any double' : t === 'T' ? 'Any treble' : t === 25 ? 'Outer bull' : t === 50 ? 'Bull' : String(t));
-const shown = t => (t === 'D' ? 'Dbl' : t === 'T' ? 'Trb' : t === 25 ? 'Outer' : t === 50 ? 'Bull' : String(t));
+const said = tgt => (tgt === 'D' ? t('Any double') : tgt === 'T' ? t('Any treble') : tgt === 25 ? t('Outer bull') : tgt === 50 ? t('Bull') : String(tgt));
+const shown = tgt => (tgt === 'D' ? t('Dbl') : tgt === 'T' ? t('Trb') : tgt === 25 ? t('Outer') : tgt === 50 ? t('Bull') : String(tgt));
 
 function finish(s) {
   const best = Math.max(...s.total);
@@ -52,12 +53,12 @@ export default {
   },
 
   summary(s, i) {
-    return { big: s.total[i], small: `round ${Math.min(s.round, ROUNDS.length)}/${ROUNDS.length}` };
+    return { big: s.total[i], small: t('round {r}/{n}', { r: Math.min(s.round, ROUNDS.length), n: ROUNDS.length }) };
   },
 
   result(s) {
     const w = s.winner;
-    return s.players.length > 1 ? `${s.players[w]} wins with ${s.total[w]}.` : `You finished on ${s.total[w]}.`;
+    return s.players.length > 1 ? t('{name} wins with {score}.', { name: s.players[w], score: s.total[w] }) : t('You finished on {score}.', { score: s.total[w] });
   },
 
   // The bed to light up: the number or the bull. Doubles and trebles can be anywhere.
@@ -76,7 +77,7 @@ export default {
     return `<table class="cricket"><tr>${cells.slice(0, 7).join('')}</tr><tr>${cells.slice(7).join('')}</tr></table>`;
   },
 
-  hint(s) { return s.turnOver || s.winner != null ? '' : `Aim for ${said(ROUNDS[s.round - 1]).toLowerCase()}; a visit with no hit halves your total`; },
+  hint(s) { return s.turnOver || s.winner != null ? '' : t('Aim for {target}; a visit with no hit halves your total', { target: said(ROUNDS[s.round - 1]).toLowerCase() }); },
 
   tvCamera(s) { return tvCameraForTarget(this.target(s)); },
 };

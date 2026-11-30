@@ -14,6 +14,7 @@ import {
   account, api, data, esc, loadStats, mark, match, phone, players, saveSettings, screen, settings, statsPath
 } from '../app.js';
 import { renderGame } from './game.js';
+import { t, tAchHow, tAchName } from '../i18n.js';
 
 // ---------- achievements (achievements.js) ----------
 // None is stored: what a player holds is worked out from their games. For the game in progress the
@@ -71,7 +72,7 @@ export function achieved(before, sheetBefore, after, byCamera) {
     if (!fresh.length) return;
     const top = chief(fresh);
     slips.push({ seat: i, top, also: fresh.filter(a => a !== top), at: match.log.length });
-    said.push(people(match) > 1 ? `${after.players[i]}, ${top.name}` : top.name);
+    said.push(people(match) > 1 ? `${after.players[i]}, ${tAchName(top)}` : tAchName(top));
   });
   if (byCamera && slips.length > shown) {
     const on = photosOn();
@@ -146,12 +147,12 @@ export function askPhotos() {
   photoBox = document.body.appendChild(document.createElement('div'));
   photoBox.className = 'report shareask photoask';
   photoBox.innerHTML = `<div class="report-in">
-    <h1>Keep a picture with your achievements?</h1>
-    <p class="muted">When your camera scores a dart that earns an achievement, the app can keep that picture of the board,
-      darts and all, to look back at. It is kept with your games${account.hosted ? ' on the site' : ''} and nowhere else, and is
-      deleted with the game. You can change this under Settings › In a game.</p>
-    <div class="row"><button class="primary" data-keepphotos="yes">Keep pictures</button>
-      <button data-keepphotos="no">No thanks</button></div></div>`;
+    <h1>${t('Keep a picture with your achievements?')}</h1>
+    <p class="muted">${account.hosted
+      ? t('When your camera scores a dart that earns an achievement, the app can keep that picture of the board, darts and all, to look back at. It is kept with your games on the site and nowhere else, and is deleted with the game. You can change this under Settings › In a game.')
+      : t('When your camera scores a dart that earns an achievement, the app can keep that picture of the board, darts and all, to look back at. It is kept with your games and nowhere else, and is deleted with the game. You can change this under Settings › In a game.')}</p>
+    <div class="row"><button class="primary" data-keepphotos="yes">${t('Keep pictures')}</button>
+      <button data-keepphotos="no">${t('No thanks')}</button></div></div>`;
   photoBox.querySelector('.primary').focus();
 }
 document.addEventListener('click', e => {
@@ -183,9 +184,9 @@ export function slipHtml() {
     slipTimer = setTimeout(() => { slips.shift(); if (screen === 'game' && match) renderGame(); }, SLIP_MS);
   }
   return `<div class="banner slip${fresh ? ' new' : ''}" role="status" data-slip>${badge(s.top, 48)}
-    <span><b>${people(match) > 1 ? `${esc(match.players[s.seat])} · ` : ''}${esc(s.top.name)}</b><small>${esc(s.top.how)}</small>
-    ${s.also.length ? `<small>Also: ${s.also.map(a => esc(a.name)).join(', ')}</small>` : ''}</span>
-    ${s.photo ? `<img class="shot" src="${s.photo}" alt="The board">` : ''}</div>`;
+    <span><b>${people(match) > 1 ? `${esc(match.players[s.seat])} · ` : ''}${esc(tAchName(s.top))}</b><small>${esc(tAchHow(s.top))}</small>
+    ${s.also.length ? `<small>${t('Also: {list}', { list: s.also.map(a => esc(tAchName(a))).join(', ') })}</small>` : ''}</span>
+    ${s.photo ? `<img class="shot" src="${s.photo}" alt="${esc(t('The board'))}">` : ''}</div>`;
 }
 // During a game a tap only closes it. Once the game is over it opens that player's achievements.
 export function slipTapped() {
@@ -206,6 +207,6 @@ export function earnedLine() {
   const sheet = matchSheet(match), named = people(match) > 1;
   const lines = match.playerIds.flatMap((id, i) => !bases.of[i] ? []
     : newly(held(bases.of[i]), held(add(bases.of[i], gameTally(sheet, i))))
-      .map(a => `${named ? `${esc(match.players[i])}, ` : ''}<b>${esc(a.name)}</b>`));
-  return lines.length ? `<div class="earned">Achievements this game: ${lines.join(' · ')}</div>` : '';
+      .map(a => `${named ? `${esc(match.players[i])}, ` : ''}<b>${esc(tAchName(a))}</b>`));
+  return lines.length ? `<div class="earned">${t('Achievements this game: {list}', { list: lines.join(' · ') })}</div>` : '';
 }

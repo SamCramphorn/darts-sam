@@ -10,6 +10,7 @@
 
 import { createPhoneCam, screenPoint, videoPoint } from './phonecam.js';
 import { choices, createQueue, question } from './ask.js';
+import { t } from './i18n.js';
 
 const KEY = 'phonecam';  // this phone's calibration: kept on this device only, as another device's camera is elsewhere
 
@@ -17,30 +18,30 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
 
 // [headline, words, buttons] for each state. Buttons: [action, label, primary?]
 const SAY = {
-  loading: d => ['Getting ready…', `Loading the vision code (step ${d.step || 1} of 3). The first time this downloads about 27 MB; after that it starts in a few seconds.`, [['off', 'Stop using the phone camera']]],
-  denied: () => ['The camera isn\'t allowed', 'Allow this site to use the camera in the browser\'s settings, then try again.', [['retry', 'Try again', true], ['off', 'Stop using the phone camera']]],
-  'no-camera': () => ['No camera found', 'The browser can\'t find a camera on this device.', [['retry', 'Try again', true], ['off', 'Stop using the phone camera']]],
-  busy: () => ['The camera is busy', 'Another app is using the camera. Close it, then try again.', [['retry', 'Try again', true], ['off', 'Stop using the phone camera']]],
-  lost: () => ['The camera stopped', 'The phone stopped the camera, perhaps while the app was in the background. Press Try again to start it.', [['retry', 'Try again', true], ['off', 'Stop using the phone camera']]],
-  error: d => ['Something went wrong', `${esc(d.reason)} You can still score by tapping the board.`, [['retry', 'Try again', true], ['off', 'Stop using the phone camera']]],
-  aim: () => ['Line it up with the board',
-    'Stand the phone to one side of the board, about level with it, with the whole board in the picture. Straight in front hides the dart\'s point behind its flight. Take the darts out, then press <b>Find the board</b>.',
-    [['find', 'Find the board', true], ['off', 'Stop using the phone camera']]],
-  twenty: () => ['Tap the 20', 'Tap anywhere inside the <b>20</b> segment on the picture. That shows which way up the board is. The board must have <b>no darts in it</b>.', [['aim', 'Cancel']]],
-  finding: () => ['Looking for the board…', 'This takes a few seconds.', []],
-  failed: d => ['Couldn\'t find the board', `${esc(d.reason)} Check the whole board is in the picture and well lit, with no darts in it.`,
-    [['find', 'Try again', true], ['off', 'Stop using the phone camera']]],
+  loading: d => [t('Getting ready…'), t('Loading the vision code (step {step} of 3). The first time this downloads about 27 MB; after that it starts in a few seconds.', { step: d.step || 1 }), [['off', t('Stop using the phone camera')]]],
+  denied: () => [t("The camera isn't allowed"), t("Allow this site to use the camera in the browser's settings, then try again."), [['retry', t('Try again'), true], ['off', t('Stop using the phone camera')]]],
+  'no-camera': () => [t('No camera found'), t("The browser can't find a camera on this device."), [['retry', t('Try again'), true], ['off', t('Stop using the phone camera')]]],
+  busy: () => [t('The camera is busy'), t('Another app is using the camera. Close it, then try again.'), [['retry', t('Try again'), true], ['off', t('Stop using the phone camera')]]],
+  lost: () => [t('The camera stopped'), t('The phone stopped the camera, perhaps while the app was in the background. Press Try again to start it.'), [['retry', t('Try again'), true], ['off', t('Stop using the phone camera')]]],
+  error: d => [t('Something went wrong'), t('{reason} You can still score by tapping the board.', { reason: esc(d.reason) }), [['retry', t('Try again'), true], ['off', t('Stop using the phone camera')]]],
+  aim: () => [t('Line it up with the board'),
+    t("Stand the phone to one side of the board, about level with it, with the whole board in the picture. Straight in front hides the dart's point behind its flight. Take the darts out, then press <b>Find the board</b>."),
+    [['find', t('Find the board'), true], ['off', t('Stop using the phone camera')]]],
+  twenty: () => [t('Tap the 20'), t('Tap anywhere inside the <b>20</b> segment on the picture. That shows which way up the board is. The board must have <b>no darts in it</b>.'), [['aim', t('Cancel')]]],
+  finding: () => [t('Looking for the board…'), t('This takes a few seconds.'), []],
+  failed: d => [t("Couldn't find the board"), t('{reason} Check the whole board is in the picture and well lit, with no darts in it.', { reason: esc(d.reason) }),
+    [['find', t('Try again'), true], ['off', t('Stop using the phone camera')]]],
   // Found, but the picture will cost darts (phonevision.checks): say what to change.
-  check: d => ['Found the board, but…', `${(d.checks || []).map(c => esc(c.text)).join('<br><br>')}`,
-    [['find', 'Find the board again', true], ['use', 'Use it anyway']]],
-  watching: () => ['Ready to score',
-    'The green lines should sit on the board\'s wires. If they don\'t, or the phone gets moved, find the board again. When it isn\'t sure of a dart it asks you.',
-    [['close', 'Done', true], ['find', 'Find the board again'], ['off', 'Stop using the phone camera']]],
-  unsettled: () => ['The picture won\'t settle',
-    'Something in the picture keeps changing: a flickering light, the camera refocusing, or the phone moving. Steady the phone and check the light.',
-    [['close', 'Done', true], ['find', 'Find the board again'], ['off', 'Stop using the phone camera']]],
-  knocked: () => ['The phone has moved', 'The board isn\'t where it was in the picture. Take the darts out and find the board again.',
-    [['find', 'Find the board again', true], ['off', 'Stop using the phone camera']]],
+  check: d => [t('Found the board, but…'), `${(d.checks || []).map(c => esc(c.text)).join('<br><br>')}`,
+    [['find', t('Find the board again'), true], ['use', t('Use it anyway')]]],
+  watching: () => [t('Ready to score'),
+    t("The green lines should sit on the board's wires. If they don't, or the phone gets moved, find the board again. When it isn't sure of a dart it asks you."),
+    [['close', t('Done'), true], ['find', t('Find the board again')], ['off', t('Stop using the phone camera')]]],
+  unsettled: () => [t("The picture won't settle"),
+    t('Something in the picture keeps changing: a flickering light, the camera refocusing, or the phone moving. Steady the phone and check the light.'),
+    [['close', t('Done'), true], ['find', t('Find the board again')], ['off', t('Stop using the phone camera')]]],
+  knocked: () => [t('The phone has moved'), t("The board isn't where it was in the picture. Take the darts out and find the board again."),
+    [['find', t('Find the board again'), true], ['off', t('Stop using the phone camera')]]],
 };
 
 // onEvent(ev): a dart, takeout or removed, ready for the game. onChange(): its
@@ -70,8 +71,8 @@ export function createPhoneUi({ onEvent = () => {}, onChange = () => {}, store, 
   function build() {
     sheet = doc.createElement('div');
     sheet.className = 'phonesheet tucked';
-    sheet.innerHTML = `<div class="ps-top"><b>Phone camera</b><span class="beta" title="Still being tried out: it will get some darts wrong">Beta</span>
-        <button class="ghost" data-ps="close">Close</button></div>
+    sheet.innerHTML = `<div class="ps-top"><b>${t('Phone camera')}</b><span class="beta" title="${esc(t('Still being tried out: it will get some darts wrong'))}">Beta</span>
+        <button class="ghost" data-ps="close">${t('Close')}</button></div>
       <div class="ps-view"><video playsinline muted autoplay></video><canvas></canvas></div>
       <div class="ps-say"></div>`;
     doc.body.appendChild(sheet);
@@ -142,10 +143,10 @@ export function createPhoneUi({ onEvent = () => {}, onChange = () => {}, store, 
         if (b) picked(b.dataset.pick === 'else' ? null : choices(queue.current())[+b.dataset.pick]);
       });
     }
-    panel.innerHTML = `<b class="ps-head">Which bed?</b>
-      <p class="dim">The phone camera <span class="beta">Beta</span> isn't sure where that dart landed.</p>
+    panel.innerHTML = `<b class="ps-head">${t('Which bed?')}</b>
+      <p class="dim">${t("The phone camera <span class=\"beta\">Beta</span> isn't sure where that dart landed.")}</p>
       <div class="row">${choices(ev).map((c, i) => `<button class="${i ? '' : 'primary'}" data-pick="${i}">${c.label}<span class="pct">${c.pct}%</span></button>`).join('')}
-        <button class="ghost" data-pick="else">Somewhere else</button></div>`;
+        <button class="ghost" data-pick="else">${t('Somewhere else')}</button></div>`;
     panel.hidden = false;
     say(question(ev));
     // Left the game with the question open: forget it.
@@ -163,7 +164,7 @@ export function createPhoneUi({ onEvent = () => {}, onChange = () => {}, store, 
     // camera saw after it wait until it is in, so the game keeps them in order.
     const had = dartCount();
     queue.settle(null);
-    hint('Tap the board where that dart landed.');
+    hint(t('Tap the board where that dart landed.'));
     clearInterval(waitTap);
     waitTap = setInterval(() => {
       if (!inGame()) { clearInterval(waitTap); hideToast(); return queue.clear(); }
@@ -195,7 +196,7 @@ export function createPhoneUi({ onEvent = () => {}, onChange = () => {}, store, 
     t.hidden = false;
     if (!ev) return;
     const top = choices(ev)[0];
-    t.innerHTML = `<span class="beta">Beta</span><span>${top.label}<span class="pct">${top.pct}%</span></span><button data-change>Change</button>`;
+    toastEl.innerHTML = `<span class="beta">Beta</span><span>${top.label}<span class="pct">${top.pct}%</span></span><button data-change>${t('Change')}</button>`;
     t.hidden = false;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(hideToast, 6000);
@@ -292,26 +293,26 @@ export function createPhoneUi({ onEvent = () => {}, onChange = () => {}, store, 
     const box = doc.body.appendChild(doc.createElement('div'));
     box.className = 'report';
     const show = html => { box.innerHTML = `<div class="report-in">${html}</div>`; };
-    const close = '<div class="row"><button data-rep="close">Close</button></div>';
-    show(`<h1>Report a wrong score <span class="beta">Beta</span></h1>
-      <p class="dim">This sends the phone camera's last few pictures of the board to your account, to help put it right.</p>
-      <label>What should it have been? <input type="text" id="rep-expected" placeholder="T20, or: second dart not seen" autocomplete="off"></label>
-      <div class="row"><button class="primary" data-rep="send">Send report</button><button data-rep="close">Cancel</button></div>`);
+    const close = `<div class="row"><button data-rep="close">${t('Close')}</button></div>`;
+    show(`<h1>${t('Report a wrong score')} <span class="beta">Beta</span></h1>
+      <p class="dim">${t("This sends the phone camera's last few pictures of the board to your account, to help put it right.")}</p>
+      <label>${t('What should it have been?')} <input type="text" id="rep-expected" placeholder="${esc(t('T20, or: second dart not seen'))}" autocomplete="off"></label>
+      <div class="row"><button class="primary" data-rep="send">${t('Send report')}</button><button data-rep="close">${t('Cancel')}</button></div>`);
     box.addEventListener('click', async e => {
       const b = e.target.closest('[data-rep]');
       if (!b) return;
       if (b.dataset.rep === 'close') return box.remove();
       const expected = box.querySelector('#rep-expected')?.value || '';
-      show('<p class="dim">Sending…</p>');
+      show(`<p class="dim">${t('Sending…')}</p>`);
       try {
         const made = await cam.report(app, expected);
         const r = await fetchFn(new URL(`./api/phone/reports/${encodeURIComponent(made.id)}`, import.meta.url), {
           method: 'POST', body: made.zip, credentials: 'same-origin', headers: { 'Content-Type': 'application/zip' } });
-        if (!r.ok) throw new Error(r.status === 413 ? 'There is no room left for reports.' : `the site said ${r.status}`);
+        if (!r.ok) throw new Error(r.status === 413 ? t('There is no room left for reports.') : t('the site said {status}', { status: r.status }));
         note('report', { phone: true });
-        show(`<h1>Report sent</h1><p class="dim">Thank you: it helps make the phone camera better.</p>${close}`);
+        show(`<h1>${t('Report sent')}</h1><p class="dim">${t('Thank you: it helps make the phone camera better.')}</p>${close}`);
       } catch (err) {
-        show(`<p class="warn">The report could not be sent: ${esc(err?.message || err)}.</p>${close}`);
+        show(`<p class="warn">${t('The report could not be sent: {err}.', { err: esc(err?.message || err) })}</p>${close}`);
       }
     });
     box.querySelector('#rep-expected')?.focus();
@@ -350,11 +351,11 @@ export function createPhoneUi({ onEvent = () => {}, onChange = () => {}, store, 
     // For the status line, with the Beta label; '' when it isn't on.
     statusText() {
       if (state === 'off') return '';
-      if (state === 'watching') return 'Auto-scoring · phone camera (Beta)';
-      if (state === 'unsettled') return 'Phone camera (Beta) · picture won\'t settle';
-      if (state === 'knocked') return 'Phone camera (Beta) · find the board again';
-      if (state === 'lost' || state === 'error') return 'Phone camera (Beta) · stopped: open it to start again';
-      return 'Phone camera (Beta) · not lined up';
+      if (state === 'watching') return t('Auto-scoring · phone camera (Beta)');
+      if (state === 'unsettled') return t("Phone camera (Beta) · picture won't settle");
+      if (state === 'knocked') return t('Phone camera (Beta) · find the board again');
+      if (state === 'lost' || state === 'error') return t('Phone camera (Beta) · stopped: open it to start again');
+      return t('Phone camera (Beta) · not lined up');
     },
   };
 }

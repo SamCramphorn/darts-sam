@@ -9,6 +9,7 @@ import { ACHIEVEMENTS, GROUPS, byId, timeline, totalOf, visitOf } from '../achie
 import { connected, esc, loadStats, nameOf, machine, screen, statsPath } from '../app.js';
 import { badge, gamesHere, photoUrl } from './earned.js';
 import { drawPlayers, opens, statsData, statsView } from './stats.js';
+import { localeFor, t, tAchGroup, tAchHow, tAchName } from '../i18n.js';
 
 // ---------- the Achievements tab ----------
 // Worked out from every game the player has on record, whatever game or set of darts the page is
@@ -47,44 +48,44 @@ function achievementsOf(st) {
   }
   return ACH.get(st);
 }
-const dayOf = ts => new Date(ts).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+const dayOf = ts => new Date(ts).toLocaleDateString(localeFor(), { day: 'numeric', month: 'short', year: 'numeric' });
 export function achievementsPane(game) {
   const st = achStats();
-  if (st === undefined) { loadAchAll(); return '<div class="p-achievements"><p class="muted">Loading…</p></div>'; }
-  if (!st) return `<div class="p-achievements"><p class="muted">Achievements are worked out from every game on record, and those
-    aren't on this device yet. They will be here once ${machine()} has been reached.</p></div>`;
+  if (st === undefined) { loadAchAll(); return `<div class="p-achievements"><p class="muted">${t('Loading…')}</p></div>`; }
+  if (!st) return `<div class="p-achievements"><p class="muted">${t("Achievements are worked out from every game on record, and those aren't on this device yet. They will be here once {machine} has been reached.", { machine: machine() })}</p></div>`;
   const { got, total } = achievementsOf(st);
   const list = ACHIEVEMENTS.filter(a => !game || a.game === game.id);
+  const loc = localeFor();
   const line = a => {
     const g = got.get(a.id), steps = a.steps && ACHIEVEMENTS.filter(b => b.base === a.base);
     if (!g && steps && a !== steps.find(b => !got.has(b.id))) return '';  // of the steps not reached, only the next one
     const hidden = a.secret && !g;
-    const far = !g && a.need > 1 ? ` · ${a.value(total).toLocaleString()} of ${a.need.toLocaleString()}` : '';
+    const far = !g && a.need > 1 ? ` · ${t('{val} of {need}', { val: a.value(total).toLocaleString(loc), need: a.need.toLocaleString(loc) })}` : '';
     return `<li class="${g ? 'held' : 'not'}"${g ? opens({ v: 'achievement', id: a.id }) : ''}>${badge(a, 44, !!g, hidden)}
-      <span><b>${hidden ? 'A surprise' : esc(a.name)}</b><small>${hidden ? 'You will know it when you throw it' : esc(a.how) + far}</small></span>
+      <span><b>${hidden ? t('A surprise') : esc(tAchName(a))}</b><small>${hidden ? t('You will know it when you throw it') : esc(tAchHow(a)) + far}</small></span>
       ${g ? `<time>${dayOf(g.at)}</time>` : ''}</li>`;
   };
   const groups = GROUPS.map(name => {
     const rows = list.filter(a => a.group === name).sort((a, b) => got.has(b.id) - got.has(a.id)).map(line).join('');
-    return rows ? `<h2>${name}</h2><ul class="alist">${rows}</ul>` : '';
+    return rows ? `<h2>${tAchGroup(name)}</h2><ul class="alist">${rows}</ul>` : '';
   }).join('');
   const old = [...got.values()].some(g => g.at < ACH_SINCE);
   return `<div class="p-achievements">
-    <h2 class="count">${game ? `${game.name} achievements` : 'Achievements'} · ${list.filter(a => got.has(a.id)).length} of ${list.length}</h2>
-    ${old ? '<p class="muted small">These come from every game on record, so some are from before achievements existed.</p>' : ''}
-    ${groups || '<p class="muted">This game has none of its own.</p>'}</div>`;
+    <h2 class="count">${game ? t('{game} achievements', { game: t(game.name) }) : t('Achievements')} · ${t('{got} of {total}', { got: list.filter(a => got.has(a.id)).length, total: list.length })}</h2>
+    ${old ? `<p class="muted small">${t('These come from every game on record, so some are from before achievements existed.')}</p>` : ''}
+    ${groups || `<p class="muted">${t('This game has none of its own.')}</p>`}</div>`;
 }
 // One achievement that is held: its badge, when it was earned, and the way to the game it was earned in.
 export function achievementView(id, d) {
   const a = byId(id), st = achStats();
   const all = a && st ? achievementsOf(st) : null, g = all?.got.get(id);
   if (!g) return null;
-  return { title: esc(a.name), html: () => {
+  return { title: esc(tAchName(a)), html: () => {
     const at = all.entries.findIndex(e => e.sheet.id === g.match), e = all.entries[at];
     const visit = visitOf(a, totalOf(all.entries.slice(0, at)), e.sheet, e.me);
     const there = d.matches.some(m => m.id === g.match);  // (a game not sent yet has no scoresheet here)
-    return `<div class="achievement">${badge(a, 120)}<p>${esc(a.how)}</p><p class="muted">${esc(nameOf(statsView.player))} · ${dayOf(g.at)}</p>
-      ${visit != null ? `<img class="shot" src="${photoUrl(g.match, visit)}" alt="The board when it was earned">` : ''}
-      ${there ? `<button${opens({ v: 'match', id: g.match, ...(visit != null && { at: visit }) })}>Open the game</button>` : ''}</div>`;
+    return `<div class="achievement">${badge(a, 120)}<p>${esc(tAchHow(a))}</p><p class="muted">${esc(nameOf(statsView.player))} · ${dayOf(g.at)}</p>
+      ${visit != null ? `<img class="shot" src="${photoUrl(g.match, visit)}" alt="${esc(t('The board when it was earned'))}">` : ''}
+      ${there ? `<button${opens({ v: 'match', id: g.match, ...(visit != null && { at: visit }) })}>${t('Open the game')}</button>` : ''}</div>`;
   } };
 }

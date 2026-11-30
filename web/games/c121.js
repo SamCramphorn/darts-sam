@@ -5,6 +5,7 @@
 import { label, value } from '../board.js';
 import { checkout } from './x01.js';
 import { fullViewShot, tvCameraFor } from '../tv-camera.js';
+import { t as tr } from '../i18n.js';
 
 const esc = t => String(t).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 
@@ -100,16 +101,16 @@ export default {
   name: '121 Checkout',
   blurb: 'Check out 121 in nine darts. Hit it and the target goes up; miss and it comes back down, never below the start.',
   options: [
-    { key: 'start', label: 'Start', choices: [[81, '81'], [101, '101'], [121, '121']], default: 121, brief: v => `From ${v}`,
-      help: v => `The first target is ${v}, and however many you miss the target never drops below it.` },
-    { key: 'darts', label: 'Darts per target', choices: [[3, '3'], [6, '6'], [9, '9'], [12, '12'], [15, '15']], default: 9, brief: v => `${v} darts`,
-      help: v => v === 3 ? 'One visit of three darts to check each target out.' : `Up to ${v} darts to check each target out, which is ${v / 3} visits.` },
+    { key: 'start', label: 'Start', choices: [[81, '81'], [101, '101'], [121, '121']], default: 121, brief: v => tr('From {n}', { n: v }),
+      help: v => tr('The first target is {n}, and however many you miss the target never drops below it.', { n: v }) },
+    { key: 'darts', label: 'Darts per target', choices: [[3, '3'], [6, '6'], [9, '9'], [12, '12'], [15, '15']], default: 9, brief: v => tr('{n} darts', { n: v }),
+      help: v => v === 3 ? tr('One visit of three darts to check each target out.') : tr('Up to {n} darts to check each target out, which is {visits} visits.', { n: v, visits: v / 3 }) },
     { key: 'inc', label: 'Increase on success', choices: [[1, '+1'], [2, '+2'], [5, '+5']], default: 1, brief: v => `+${v}`,
-      help: v => `Check a target out and the next one is ${v} higher.` },
-    { key: 'dec', label: 'Decrease on failure', choices: [[1, '−1'], [2, '−2'], [5, '−5'], [10, '−10'], [0, 'Back to start']], default: 1, brief: v => v ? `−${v}` : 'back to start',
-      help: v => v ? `Miss a target and the next one is ${v} lower, but never below the start.` : 'Miss a target and the next one goes straight back to the start.' },
-    { key: 'rounds', label: 'Rounds', choices: [[10, '10'], [20, '20'], [30, '30']], default: 10, brief: v => `${v} rounds`,
-      help: v => `${v} targets. Alone, the highest checkout wins; with two or more players, first to the double wins each leg and the most legs wins.` },
+      help: v => tr('Check a target out and the next one is {n} higher.', { n: v }) },
+    { key: 'dec', label: 'Decrease on failure', choices: [[1, '−1'], [2, '−2'], [5, '−5'], [10, '−10'], [0, 'Back to start']], default: 1, brief: v => v ? `−${v}` : tr('back to start'),
+      help: v => v ? tr('Miss a target and the next one is {n} lower, but never below the start.', { n: v }) : tr('Miss a target and the next one goes straight back to the start.') },
+    { key: 'rounds', label: 'Rounds', choices: [[10, '10'], [20, '20'], [30, '30']], default: 10, brief: v => tr('{n} rounds', { n: v }),
+      help: v => tr('{n} targets. Alone, the highest checkout wins; with two or more players, first to the double wins each leg and the most legs wins.', { n: v }) },
   ],
 
   // Everything is kept per player.
@@ -193,7 +194,7 @@ export default {
     const h2h = s.players.length > 1;
     return {
       big: s.left[i],
-      small: h2h ? `legs ${s.legs[i]} · target ${s.target[i]}` : `target ${s.target[i]}`,
+      small: h2h ? `${tr('legs {n}', { n: s.legs[i] })} · ${tr('target {n}', { n: s.target[i] })}` : tr('target {n}', { n: s.target[i] }),
       out: s.winner == null && this.out(s, i),
     };
   },
@@ -208,15 +209,15 @@ export default {
         `${Math.min((h2h ? s.legsPlayed : tries) + 1, s.opts.rounds)} / ${s.opts.rounds}`,
         `${s.used[i]} / ${s.opts.darts}`,
         s.highest[i] || '–',
-        tries ? `${s.checks[i]} / ${tries} (${Math.round(s.checks[i] / tries * 100)}%)${h2h ? '' : ` · ${darts} darts`}` : '–',
-        `${s.streak[i]} (best ${s.bestStreak[i]})`,
+        tries ? `${s.checks[i]} / ${tries} (${Math.round(s.checks[i] / tries * 100)}%)${h2h ? '' : ` · ${tr('{n} darts', { n: darts })}`}` : '–',
+        `${s.streak[i]} (${tr('best {n}', { n: s.bestStreak[i] })})`,
       ];
       return h2h ? [s.legs[i], ...rows] : rows;
     };
     const cols = s.players.map((_, i) => col(i));
     const head = h2h
       ? `<tr><th></th>${s.players.map((p, i) => `<th class="${i === s.current && s.winner == null ? 'cur' : ''}">${esc(p)}</th>`).join('')}</tr>` : '';
-    const labels = [...(h2h ? ['Legs'] : []), 'Round', 'Darts used', 'Highest checkout', 'Checked out', 'Streak'];
+    const labels = [...(h2h ? [tr('Legs')] : []), tr('Round'), tr('Darts used'), tr('Highest checkout'), tr('Checked out'), tr('Streak')];
     return `<table class="cricket">${head}${labels.map((k, r) =>
       `<tr><td>${k}</td>${cols.map(c => `<td>${c[r]}</td>`).join('')}</tr>`).join('')}</table>`;
   },
@@ -227,11 +228,11 @@ export default {
   // Shown and spoken when the last round is done, instead of "X wins".
   result(s) {
     const w = s.winner ?? 0;
-    const line = `Highest checkout: ${s.highest[w] || 'none'}. Checked out ${s.checks[w]} of ${s.results[w].length}`;
+    const line = `${tr('Highest checkout: {val}', { val: s.highest[w] || tr('none') })}. ${tr('Checked out {made} of {tried}', { made: s.checks[w], tried: s.results[w].length })}`;
     if (s.players.length < 2) return line;
-    if (!s.legs.some(Boolean)) return 'Nobody checked out';
-    const score = s.players.length === 2 ? `${s.legs[w]}–${s.legs[1 - w]}` : `${s.legs[w]} legs`;
-    return `${s.players[w]} wins ${score}. Highest checkout: ${s.highest[w] || 'none'}`;
+    if (!s.legs.some(Boolean)) return tr('Nobody checked out');
+    const score = s.players.length === 2 ? `${s.legs[w]}–${s.legs[1 - w]}` : tr('{n} legs', { n: s.legs[w] });
+    return `${tr('{name} wins {score}.', { name: s.players[w], score })} ${tr('Highest checkout: {val}', { val: s.highest[w] || tr('none') })}`;
   },
 
   hint(s, { checkouts = true } = {}) {
@@ -241,18 +242,18 @@ export default {
       const fresh = s.lastLeg && s.used.every(u => u === 0) && !s.turn.length;
       if (fresh) {
         news = (s.lastLeg.winner != null
-          ? `${s.players[s.lastLeg.winner]} checked out ${s.lastLeg.target} in ${s.lastLeg.darts}`
-          : `Missed ${s.lastLeg.target}`) + `, now ${s.target[p]}`;
+          ? tr('{name} checked out {target} in {darts}', { name: s.players[s.lastLeg.winner], target: s.lastLeg.target, darts: s.lastLeg.darts })
+          : tr('Missed {target}', { target: s.lastLeg.target })) + tr(', now {target}', { target: s.target[p] });
       }
     } else {
       const last = s.results[p].at(-1);
       // Until the first dart at a new target, say how the last one went.
       const fresh = last && s.used[p] === 0 && (s.turnOver || !s.turn.length);
-      news = fresh ? (last.ok ? `Checked out ${last.target} in ${last.darts}` : `Missed ${last.target}`) + `, now ${s.target[p]}` : '';
+      news = fresh ? (last.ok ? tr('Checked out {target} in {darts}', { target: last.target, darts: last.darts }) : tr('Missed {target}', { target: last.target })) + tr(', now {target}', { target: s.target[p] }) : '';
     }
     if (s.turnOver || !checkouts) return news;
     const route = checkout(s.left[p], Math.min(3 - s.turn.length, s.opts.darts - s.used[p]), true);
-    return [news, route ? 'Checkout: ' + route.map(label).join('  ') : ''].filter(Boolean).join(' · ');
+    return [news, route ? tr('Checkout: {route}', { route: route.map(label).join('  ') }) : ''].filter(Boolean).join(' · ');
   },
 
   tvCamera(s) {

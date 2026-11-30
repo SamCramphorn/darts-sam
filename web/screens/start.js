@@ -15,6 +15,7 @@ import { botLevel, throwAt } from '../bot.js';
 import { renderHome, startOpts } from './home.js';
 import { BOT_WAIT, gameBoard, renderGame } from './game.js';
 import { onMatchStarted, openTournament, playBounced, playStands, tourName } from './tournament.js';
+import { getLang, t, tp } from '../i18n.js';
 import {
   $app, BOT, botAt, botPlayer, bots, dartsFor, data, esc, fit, isBotId, levelOf, mark, match, nameOf, players,
   randomOrder, refreshStatus, saveSetup, say, screen, seats, setMatch, setScreen, settings, setup, store
@@ -35,13 +36,11 @@ export function askFirst(act, play) {
   firstAsk.className = 'report shareask firstask';
   firstAsk.dataset.act = act;
   firstAsk.innerHTML = `<div class="report-in">
-    <h1>Who throws first?</h1>
-    <div class="row"><button class="${setup.first === 'random' ? '' : 'primary'}" data-first="bull">Closest to bull</button>
-      <button class="${setup.first === 'random' ? 'primary' : ''}" data-first="random">Random</button>
-      <button data-first="cancel">Cancel</button></div>
-    <p class="muted small"><b>Closest to bull:</b> everyone throws one dart at the bull, taking it out before the next player throws.
-      The nearest throws first and the rest follow, nearest first.<br><b>Random:</b> one of you is picked to throw first,
-      and the rest follow in the order they were picked on the menu.</p></div>`;
+    <h1>${t('Who throws first?')}</h1>
+    <div class="row"><button class="${setup.first === 'random' ? '' : 'primary'}" data-first="bull">${t('Closest to bull')}</button>
+      <button class="${setup.first === 'random' ? 'primary' : ''}" data-first="random">${t('Random')}</button>
+      <button data-first="cancel">${t('Cancel')}</button></div>
+    <p class="muted small"><b>${t('Closest to bull:')}</b> ${t('everyone throws one dart at the bull, taking it out before the next player throws. The nearest throws first and the rest follow, nearest first.')}<br><b>${t('Random:')}</b> ${t('one of you is picked to throw first, and the rest follow in the order they were picked on the menu.')}</p></div>`;
   firstAsk.querySelector('.primary').focus();
 }
 export function closeFirst() { firstAsk?.remove(); firstAsk = null; firstPlay = null; }
@@ -92,7 +91,7 @@ function bullName(id) {
 }
 export function openBull(act, play) {
   bull = { act, play, ids: play.ids, darts: [], timer: 0, botTimer: 0 };
-  say(`Closest to the bull. ${bullName(bull.ids[0])} to throw`);
+  say(t('Closest to the bull. {name} to throw', { name: bullName(bull.ids[0]) }));
   renderBull();
 }
 export function closeBull() {
@@ -118,10 +117,10 @@ export function bullDart(d, bot = false) {
   bull.darts.push(bot ? { ...d, bot } : d);
   const b = bullUp(bull.ids, bull.darts);
   if (b.order) {
-    say(`${bullName(b.order[0])} is closest`);
+    say(t('{name} is closest', { name: bullName(b.order[0]) }));
     bull.timer = setTimeout(bullStart, BULL_PAUSE);
-  } else if (b.again && !b.thrown) say(`Level. ${b.round.map(bullName).join(' and ')} throw again. ${bullName(b.next)} to throw`);
-  else say(`${bullName(b.next)} to throw`);
+  } else if (b.again && !b.thrown) say(t('Level. {names} throw again. {next} to throw', { names: b.round.map(bullName).join(t(' and ')), next: bullName(b.next) }));
+  else say(t('{name} to throw', { name: bullName(b.next) }));
   renderBull();
 }
 export function bullStart() {
@@ -141,7 +140,9 @@ function bullBot() {
     if (bull === mine && screen === 'bull') bullDart(throwAt({ seg: 25, mult: 2 }, botLevel(levelOf(next)).finish), true);
   }, BOT_WAIT);
 }
-const nth = n => `${n}${['th', 'st', 'nd', 'rd'][n % 10 < 4 && (n % 100 - n % 10 !== 10) ? n % 10 : 0]}`;
+const nth = n => (getLang() === 'en'
+  ? `${n}${['th', 'st', 'nd', 'rd'][n % 10 < 4 && (n % 100 - n % 10 !== 10) ? n % 10 : 0]}`
+  : getLang() === 'de' ? `${n}.` : String(n));
 export function renderBull() {
   if (screen !== 'bull' || !document.querySelector('.bullup')) {
     setScreen('bull');
@@ -149,26 +150,26 @@ export function renderBull() {
     gameBoard.ui = buildBoard(document.getElementById('board'), d => bullDart(d));
   }
   const b = bullUp(bull.ids, bull.darts), name = id => esc(bullName(id));
-  const far = d => !d ? '–' : d.seg === 25 ? label(d) : bullMm(d) === Infinity ? 'Miss' : `${bullMm(d)}<small> mm</small>`;
+  const far = d => !d ? '–' : d.seg === 25 ? label(d) : bullMm(d) === Infinity ? t('Miss') : `${bullMm(d)}<small> mm</small>`;
   const place = id => {
     const at = (b.order ?? [...b.round, ...b.tail]).indexOf(id);
-    if (b.order || !b.round.includes(id)) return `throws ${nth(at + 1)}`;
-    if (id === b.next) return b.again ? 'to throw again' : 'to throw';
-    return b.round.indexOf(id) < b.thrown ? 'thrown' : b.again ? 'level: throws again' : '';
+    if (b.order || !b.round.includes(id)) return t('throws {nth}', { nth: nth(at + 1) });
+    if (id === b.next) return b.again ? t('to throw again') : t('to throw');
+    return b.round.indexOf(id) < b.thrown ? t('thrown') : b.again ? t('level: throws again') : '';
   };
-  const banner = b.order ? `<div class="banner win">${name(b.order[0])} is closest and throws first</div>`
-    : `<div class="banner">${b.again && !b.thrown ? `Level! ${b.round.map(name).join(' and ')} throw again. ` : ''}${
-      name(b.next)}: one dart at the bull${bull.darts.length ? ', once the last dart is out' : ''}</div>`;
+  const banner = b.order ? `<div class="banner win">${t('{name} is closest and throws first', { name: name(b.order[0]) })}</div>`
+    : `<div class="banner">${b.again && !b.thrown ? t('Level! {names} throw again. ', { names: b.round.map(name).join(t(' and ')) }) : ''}${
+      t('{name}: one dart at the bull', { name: name(b.next) })}${bull.darts.length ? t(', once the last dart is out') : ''}</div>`;
   document.querySelector('.side').innerHTML = `
-    <div class="top"><button class="ghost" data-act="bull-cancel">‹ Back</button><b>Closest to the bull</b>
+    <div class="top"><button class="ghost" data-act="bull-cancel">${t('‹ Back')}</button><b>${t('Closest to the bull')}</b>
       <span class="spacer"></span><span class="conn brief muted"></span></div>
     <div class="players">${bull.ids.map(id => `<div class="pcard ${b.order?.[0] === id ? 'win' : id === b.next ? 'cur' : ''}">
       <div class="name">${name(id)}</div><div class="big">${far(b.last[id])}</div><div class="small">${place(id)}</div></div>`).join('')}</div>
     ${banner}
     <div class="actions">
-      <button data-act="bull-undo" ${bull.darts.length ? '' : 'disabled'}>Undo</button>
-      <button data-act="bull-random">Random instead</button>
-      <button class="primary" data-act="bull-start" ${b.order ? '' : 'disabled'}>Start game</button>
+      <button data-act="bull-undo" ${bull.darts.length ? '' : 'disabled'}>${t('Undo')}</button>
+      <button data-act="bull-random">${t('Random instead')}</button>
+      <button class="primary" data-act="bull-start" ${b.order ? '' : 'disabled'}>${t('Start game')}</button>
     </div>`;
   // the darts of the round being thrown stay marked, though they are out of the board
   gameBoard.ui.showDarts(b.thrown ? bull.darts.slice(-b.thrown) : bull.darts.slice(-b.round.length));
@@ -204,7 +205,7 @@ export function startMatch(act, play, order) {
   store.set('match', match);
   if (play.tournament) onMatchStarted(match);
   if (warmup) {
-    say(`Warm-up darts. ${match.players[warmup.current]} to throw`);
+    say(t('Warm-up darts. {name} to throw', { name: match.players[warmup.current] }));
   } else {
     const opening = compute(match), aim = gameById(match.gameId).aim?.(opening);  // the first thing to aim at (Random Targets, Around the Clock)
     say(starterCall(opening.players, opening.current, { aim }));

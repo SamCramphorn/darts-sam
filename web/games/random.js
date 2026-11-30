@@ -4,13 +4,19 @@
 
 import { half, rng } from '../board.js';
 import { tvCameraForTarget } from '../tv-camera.js';
+import { t as tr, tp } from '../i18n.js';
 
 // "Treble 16", "Single 16": a single is spelled out, since only that bed
 // counts. In hard mode a single is one half of it: "Inner 16", "Outer 16".
-const single = t => (t.part === 'in' ? 'Inner ' : t.part === 'out' ? 'Outer ' : 'Single ');
-const bed = t => [single(t), 'Double ', 'Treble '][t.mult - 1] + t.seg;
-const name = t => (t.seg === 25 ? (t.mult === 2 ? 'Bull' : 'Outer bull (25)') : bed(t));
-const said = t => (t.seg === 25 ? (t.mult === 2 ? 'Bullseye' : 'Outer bull') : bed(t));  // as the caller says it
+const bed = target => {
+  if (target.mult === 3) return tr('Treble {n}', { n: target.seg });
+  if (target.mult === 2) return tr('Double {n}', { n: target.seg });
+  if (target.part === 'in') return tr('Inner {n}', { n: target.seg });
+  if (target.part === 'out') return tr('Outer {n}', { n: target.seg });
+  return tr('Single {n}', { n: target.seg });
+};
+const name = tgt => (tgt.seg === 25 ? (tgt.mult === 2 ? tr('Bull') : tr('Outer bull (25)')) : bed(tgt));
+const said = tgt => (tgt.seg === 25 ? (tgt.mult === 2 ? tr('Bullseye') : tr('Outer bull')) : bed(tgt));  // as the caller says it
 
 // Random Targets: like Around the Clock, but the app picks where to aim. The
 // bed to aim at is lit up on the board. A go is a visit of three darts: hit the
@@ -70,15 +76,15 @@ export default {
   showTotal: false,  // the three-dart sum means nothing in this game
   seeded: true,
   options: [
-    { key: 'doubles', label: 'Doubles', choices: [['yes', 'Include'], ['no', 'Leave out']], default: 'yes', brief: v => v === 'no' ? 'No doubles' : '',
-      help: v => v === 'no' ? 'No double comes up as a target, and nor does the bull itself: only the outer bull.' : 'Doubles come up among the targets, and the bull with them.' },
-    { key: 'trebles', label: 'Trebles', choices: [['yes', 'Include'], ['no', 'Leave out']], default: 'yes', brief: v => v === 'no' ? 'No trebles' : '',
-      help: v => v === 'no' ? 'No treble comes up as a target.' : 'Trebles come up among the targets.' },
-    { key: 'hard', label: 'Hard mode', choices: [['no', 'Off'], ['yes', 'Inner & outer singles']], default: 'no', brief: v => v === 'yes' ? 'Hard mode' : '',
-      help: v => v === 'yes' ? 'Each single is split in two: the inner single, between the bull and the treble ring, and the outer single, between the treble and double rings. Only the half called counts.'
-        : 'A single counts anywhere in its number, inside the treble ring or outside it.' },
-    { key: 'goes', label: 'Goes', min: 5, max: 50, default: 20, brief: v => `${v} goes`,
-      help: v => `${v} visits each. The most points after the last one wins.` },
+    { key: 'doubles', label: 'Doubles', choices: [['yes', 'Include'], ['no', 'Leave out']], default: 'yes', brief: v => v === 'no' ? tr('No doubles') : '',
+      help: v => v === 'no' ? tr('No double comes up as a target, and nor does the bull itself: only the outer bull.') : tr('Doubles come up among the targets, and the bull with them.') },
+    { key: 'trebles', label: 'Trebles', choices: [['yes', 'Include'], ['no', 'Leave out']], default: 'yes', brief: v => v === 'no' ? tr('No trebles') : '',
+      help: v => v === 'no' ? tr('No treble comes up as a target.') : tr('Trebles come up among the targets.') },
+    { key: 'hard', label: 'Hard mode', choices: [['no', 'Off'], ['yes', 'Inner & outer singles']], default: 'no', brief: v => v === 'yes' ? tr('Hard mode') : '',
+      help: v => v === 'yes' ? tr('Each single is split in two: the inner single, between the bull and the treble ring, and the outer single, between the treble and double rings. Only the half called counts.')
+        : tr('A single counts anywhere in its number, inside the treble ring or outside it.') },
+    { key: 'goes', label: 'Goes', min: 5, max: 50, default: 20, brief: v => tr('{n} goes', { n: v }),
+      help: v => tr('{n} visits each. The most points after the last one wins.', { n: v }) },
   ],
 
   init(n, opts) {
@@ -111,19 +117,22 @@ export default {
 
   summary(s, i) {
     const n = s.thrown[i];
-    return { big: s.hits[i], small: n ? `${n} dart${n === 1 ? '' : 's'}` : '' };
+    return { big: s.hits[i], small: n ? tp(n, '{n} dart', '{n} darts') : '' };
   },
 
   panel(s) {
-    return `<table class="cricket"><tr><td>Go</td><td>${Math.min(s.round, s.opts.goes)} / ${s.opts.goes}</td></tr></table>`;
+    return `<table class="cricket"><tr><td>${tr('Go')}</td><td>${Math.min(s.round, s.opts.goes)} / ${s.opts.goes}</td></tr></table>`;
   },
 
-  hint(s) { const t = this.target(s); return t ? `Aim for ${name(t)}` : ''; },
+  hint(s) { const tgt = this.target(s); return tgt ? tr('Aim for {target}', { target: name(tgt) }) : ''; },
 
   // Alone there is nobody to beat: say how it went instead.
   result(s) {
     if (s.players.length > 1) return undefined;
-    return `Hit ${s.hits[0]} target${s.hits[0] === 1 ? '' : 's'} in ${s.thrown[0]} darts`;
+    return tr('Hit {targets} in {darts}', {
+      targets: tp(s.hits[0], '{n} target', '{n} targets'),
+      darts: tr('{n} darts', { n: s.thrown[0] }),
+    });
   },
 
   tvCamera(s) { return tvCameraForTarget(this.target(s)); },

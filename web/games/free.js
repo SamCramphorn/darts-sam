@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { value } from '../board.js';
+import { t } from '../i18n.js';
 
 // Free Mode: just throw. Every dart is called out, then the visit's total.
 // Nothing is added up from one visit to the next, so there is no score to
@@ -23,6 +24,6 @@ export default {
 
   summary(s, i) {
     if (s.visit[i] == null) return { big: '–', small: '' };
-    return { big: s.visit[i], small: i === s.current && s.turn.length ? 'this visit' : 'last visit' };
+    return { big: s.visit[i], small: i === s.current && s.turn.length ? t('this visit') : t('last visit') };
   },
 };
