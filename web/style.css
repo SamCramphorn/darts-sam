@@ -240,19 +240,17 @@ select.plain { min-height: 48px; padding: 10px 36px 10px 14px; }  /* no label in
   .page .srow.cur { box-shadow: inset 0 0 0 2px var(--accent); }
 }
 
-/* home: quick start & mode tabs across the top, pick on the left, setup on the right */
+/* home: mode tabs across the top, pick on the left, setup on the right */
 .home-body {
   flex: 1; min-height: 0; display: grid; gap: 10px 28px;
   grid-template:
     "inprogress inprogress" auto
-    "quickstarts quickstarts" auto
     "tabs tabs" auto
     "pick setup" minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr);
 }
 .home-body.modes-active {
   grid-template:
     "inprogress" auto
-    "quickstarts" auto
     "tabs" auto
     "pick" minmax(0, 1fr) / minmax(0, 1fr);
 }
@@ -275,16 +273,7 @@ select.plain { min-height: 48px; padding: 10px 36px 10px 14px; }  /* no label in
 .game-card span { color: var(--muted); font-size: 14px; }
 .game-card.on b { color: var(--accent); }
 .blurb { margin: 10px 0 0; }
-/* home: Quick start pills & Mode tabs */
-.quickstarts { grid-area: quickstarts; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
-.qs-label { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
-.qlist { display: flex; flex-wrap: wrap; gap: 6px; }
-.qpill {
-  background: var(--panel); border: 1px solid var(--line); border-radius: 999px;
-  padding: 6px 13px; min-height: 36px; font-size: 14px;
-  display: inline-flex; align-items: center; gap: 6px;
-}
-.qpill span { color: var(--muted); font-size: 13px; }
+/* home: Mode tabs */
 .home-tabs {
   grid-area: tabs; display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 6px;
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--round); padding: 4px;
@@ -692,8 +681,9 @@ svg.heat .b-num { fill: #d9dce3; }
   background: linear-gradient(90deg, rgb(0 0 4), rgb(87 16 110), rgb(188 55 84), rgb(249 142 9), rgb(252 255 164)); }
 @media (orientation: portrait), (max-width: 800px) {
   .home-body, .home-body.modes-active {
-    grid-template: "inprogress" auto "quickstarts" auto "tabs" auto "pick" auto "setup" auto / minmax(0, 1fr);
+    display: flex; flex-direction: column; gap: 10px;
   }
+  .home-body > * { flex: none; }
 }
 /* phones: tighter spacing */
 @media (max-width: 600px), (max-height: 600px) {

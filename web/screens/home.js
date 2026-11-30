@@ -50,6 +50,26 @@ export const menu = {
 
 const PRACTICE_FAVS = new Set(['clock', 'bobs27', 'c121']);
 
+export const tabOfGame = game => (game.kind === 'match' ? 'matches' : 'practice');
+const defaultGameFor = tab => GAMES.find(g => tabOfGame(g) === tab)?.id ?? 'x01';
+
+// Switch between the Play screen tabs, remembering and restoring the last game for Matches and Practice.
+export function switchHomeTab(tab) {
+  menu.tab = tab;
+  menu.rulesOpen = false;
+  menu.optHelp = null;
+  if (tab !== 'matches' && tab !== 'practice') return false;
+  const cur = gameById(setup.gameId);
+  const curTab = tabOfGame(cur);
+  const lastGame = { ...setup.lastGame, [curTab]: cur.id };
+  const want = lastGame[tab];
+  const next = want && GAMES.some(g => g.id === want && tabOfGame(g) === tab) ? want : defaultGameFor(tab);
+  const changed = setup.gameId !== next || setup.lastGame?.[curTab] !== cur.id;
+  setup.lastGame = lastGame;
+  setup.gameId = next;
+  return changed;
+}
+
 // ---------- home ----------
 export function renderHome() {
   if (account.locked) return renderLanding();
@@ -64,6 +84,8 @@ export function renderHome() {
   }
   updater.check();  // back on the menu with no game going: the moment to load a new version
   const game = gameById(setup.gameId);
+  const gameTab = tabOfGame(game);
+  if (setup.lastGame?.[gameTab] !== game.id) setup.lastGame = { ...setup.lastGame, [gameTab]: game.id };
   for (const o of game.options) {
     const v = setup.opts[o.key];
     if (o.choices ? !o.choices.some(c => c[0] === v) : !(Number.isInteger(v) && v >= o.min && v <= o.max)) setup.opts[o.key] = o.default;
@@ -130,7 +152,6 @@ export function renderHome() {
     ${pageHead('home')}
     <div class="home-body ${activeTab === 'modes' ? 'modes-active' : ''}">
     ${going ? `<div class="inprogress-bar"><h2>In progress</h2><div class="inprogress">${going}</div></div>` : ''}
-    ${quickStartsHtml()}
     <div class="home-tabs" role="tablist" aria-label="Play modes">
       <button role="tab" aria-selected="${activeTab === 'matches'}" class="${activeTab === 'matches' ? 'on' : ''}" data-hometab="matches">Matches</button>
       <button role="tab" aria-selected="${activeTab === 'practice'}" class="${activeTab === 'practice' ? 'on' : ''}" data-hometab="practice">Practice</button>
@@ -222,37 +243,6 @@ const careerLine = (where = '') => {
   const sub = c ? `${tierByIndex(c.tier).name} · Season ${c.season}` : 'Climb 5 tiers against 30 AI pros';
   return `<button class="tourline careerlink ${where}" data-act="career" title="${esc(sub)}"><b>Career</b><span>${esc(sub)}</span></button>`;
 };
-// One-tap recent setups on phones, filling the empty space below the 3 steps.
-export function quickPresets() {
-  const valid = r => {
-    const g = gameById(r.gameId);
-    if (!g) return false;
-    const ps = (r.players ?? []).filter(id => id === BOT ? !!g.bot : players.some(p => p.id === id));
-    return ps.some(id => id !== BOT) && canStart(g, ps.length);
-  };
-  const saved = store.get('recents', []).filter(valid);
-  if (saved.length) return saved;
-  if (!players.length) return [];
-  const p = players[0].id;
-  return [
-    { gameId: 'x01', opts: { start: 501, legs: 1, sets: 1 }, players: [p, BOT], bot: setup.bot ?? 5 },
-    { gameId: 'clock', opts: {}, players: [p], bot: setup.bot ?? 5 },
-  ];
-}
-function quickStartsHtml() {
-  const list = quickPresets();
-  if (!list.length) return '';
-  const describe = r => {
-    const g = gameById(r.gameId);
-    const title = r.gameId === 'x01' ? `${r.opts?.start ?? 501}${r.opts?.legs > 1 ? ` · ${r.opts.legs} legs` : ''}` : g.name;
-    const who = r.players.map(id => id === BOT ? `Bot ${r.bot ?? 5}` : nameOf(id)).join(', ');
-    return { title, who };
-  };
-  return `<div class="quickstarts"><span class="qs-label">Quick start</span><div class="qlist">${list.map((r, i) => {
-    const { title, who } = describe(r);
-    return `<button class="qpill" data-quickstart="${i}"><b>${esc(title)}</b> <span>${esc(who)}</span></button>`;
-  }).join('')}</div></div>`;
-}
 function warmupHtml() {
   if (!players.length) return '';
   const { days, doneToday } = practiceStreak(store);

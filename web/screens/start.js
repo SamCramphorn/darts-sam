@@ -200,13 +200,6 @@ export function startMatch(act, play, order) {
     ...(warmup ? { warmup } : {}),
   });
   store.set('match', match);
-  if (!play.tournament) {
-    // Remember the last 3 setups for one-tap Quick start on mobile.
-    const entry = { gameId: play.gameId, opts: { ...play.opts }, players: [...(setup.players ?? [])], bot: setup.bot ?? 5 };
-    const key = e => JSON.stringify([e.gameId, e.opts, e.players, e.bot]);
-    const list = [entry, ...store.get('recents', []).filter(r => key(r) !== key(entry))].slice(0, 3);
-    store.set('recents', list);
-  }
   if (play.tournament) onMatchStarted(match);
   if (warmup) {
     say(`Warm-up darts. ${match.players[warmup.current]} to throw`);
