@@ -30,7 +30,7 @@ const FILES = [
   'icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png',
   'fonts/anton-400.woff2', 'fonts/barlow-condensed-600.woff2', 'fonts/barlow-condensed-700.woff2',
   'fonts/bungee-400.woff2', 'fonts/playpen-sans-100-800.woff2',
-  'fonts/rokkitt-500-800.woff2', 'fonts/russo-one-400.woff2', 'fonts/special-elite-400.woff2',
+  'fonts/rokkitt-500-800.woff2', 'fonts/russo-one-400.woff2', 'fonts/source-sans-3-200-900.woff2', 'fonts/special-elite-400.woff2',
   'fonts/vt323-400.woff2',
   'audio/pub.mp3', 'audio/pub-cafe.mp3', 'audio/pub-lively.mp3', 'audio/pub-crowd.mp3',
   'audio/cheer.mp3', 'audio/cheer-2.mp3', 'audio/cough.mp3',

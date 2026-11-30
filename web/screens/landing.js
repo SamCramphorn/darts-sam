@@ -18,30 +18,23 @@ import { renderWelcome } from './welcome.js';
 
 // A small number as it is written in a sentence: 8 -> "eight".
 const inWords = n => ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'][n] ?? String(n);
+const capsWords = n => inWords(n).replace(/^./, c => c.toUpperCase());
 const APPLE_LOGO = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>';
 const MAIL_LOGO = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>';
 
-// Getting about before signing in: the name leads back here, then the questions, how it compares, the downloads,
-// what is new and the source. The foot of the page has those and the rules of the games as well.
+// Getting about before signing in: the name leads back here, then the downloads, how to use it
+// and how it compares. The foot of the page has the questions, the rules, autoscoring, OBS,
+// what is new, open source and what is stored about you.
 // The same lines are written out at the top and bottom of web/howto.html, web/faq.html, web/rules.html, web/download.html,
 // web/releases.html, web/opensource.html, web/privacy.html, web/autoscoring.html, web/obs.html and web/compare.html: change one, change them all.
-const SITE_PLACES = [
-  ['./', 'Home'],
-  ['download.html', 'Download', [['download.html', 'Download'], ['releases.html', "What's new"], ['opensource.html', 'Open source']]],
-  ['howto.html', 'How to', [['howto.html', 'Guides'], ['rules.html', 'Rules'], ['faq.html', 'FAQ']]],
-  ['compare.html', 'Compare'],
-];
-const NAV_CARET = '<svg class="nav-caret" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const FOOT_PLACES = [['howto.html', 'How to'], ['faq.html', 'FAQ'], ['rules.html', 'How to play'], ['autoscoring.html', 'How autoscoring works'],
-  ['obs.html', 'OBS overlay'], ['compare.html', 'Compared with Autodarts and DartCounter'], ['download.html', 'Download'], ['releases.html', "What's new"], ['opensource.html', 'Open source']];
+const SITE_PLACES = [['./', 'Home'], ['download.html', 'Download'], ['howto.html', 'How to'], ['compare.html', 'Compare']];
+const FOOT_PLACES = [['faq.html', 'FAQ'], ['rules.html', 'Rules'], ['autoscoring.html', 'How autoscoring works'],
+  ['obs.html', 'OBS overlay'], ['releases.html', "What's new"], ['opensource.html', 'Open source']];
 const BRAND = '<b class="wordmark">Darts S.A.M</b><span class="strap"><b>S</b>coring <b>A</b>ssisted <b>M</b>arker</span>';
-const navItemHtml = ([href, name, sub], i) => sub
-  ? `<div class="nav-group"><div class="nav-row"><a href="${href}" class="nav-parent">${name}</a><button type="button" class="nav-expand" aria-expanded="false" aria-label="${name} menu">${NAV_CARET}</button></div><div class="nav-sub">${sub.map(([h, l]) => `<a href="${h}">${l}</a>`).join('')}</div></div>`
-  : `<a href="${href}"${i === 0 ? ' aria-current="page"' : ''}>${name}</a>`;
 const siteHead = () => `<header class="site-head"><a class="brand" href="./" data-act="land-home">${BRAND}</a>
       <div class="site-head-actions"><a href="./" class="go" data-act="land-top">Sign in</a>
         <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button></div>
-      <nav class="site-nav" id="site-nav" aria-label="Darts S.A.M">${SITE_PLACES.map(navItemHtml).join('')}</nav></header>`;
+      <nav class="site-nav" id="site-nav" aria-label="Darts S.A.M">${SITE_PLACES.map(([href, name], i) => `<a href="${href}"${i === 0 ? ' aria-current="page"' : ''}>${name}</a>`).join('')}</nav></header>`;
 const siteFoot = () => `<footer class="site-foot">
       <p>Darts S.A.M is free software under the <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">AGPL-3.0</a>.
         Copyright © 2026 Sam Cramphorn. <a href="${SOURCE}" target="_blank" rel="noopener">The source code is on GitHub</a>.</p>
@@ -67,44 +60,13 @@ export const landing = {
 export let mailTo = '';       // the address it went to
 
 let zoomBox = null;
-let navDocWired = false;
 function wireLandingExtras() {
   const navBtn = document.querySelector('.site-head .nav-toggle');
   const navEl = document.querySelector('.site-nav');
-  const closeGroups = except => {
-    document.querySelectorAll('.site-nav .nav-group.open').forEach(g => {
-      if (g === except) return;
-      g.classList.remove('open');
-      g.querySelector('.nav-expand')?.setAttribute('aria-expanded', 'false');
-    });
-  };
-  navEl?.addEventListener('click', e => {
-    const trig = e.target.closest('.nav-expand');
-    if (!trig) return;
-    const g = trig.closest('.nav-group');
-    const next = !g.classList.contains('open');
-    if (window.innerWidth > 760) closeGroups(g);
-    g.classList.toggle('open', next);
-    trig.setAttribute('aria-expanded', String(next));
-  });
-  if (!navDocWired) {
-    navDocWired = true;
-    document.addEventListener('click', e => { if (!e.target.closest('.site-nav, .nav-toggle')) closeGroups(); });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeGroups(); });
-  }
   navBtn?.addEventListener('click', () => {
     const open = navEl.classList.toggle('open');
     navBtn.setAttribute('aria-expanded', String(open));
     navBtn.textContent = open ? 'Close' : 'Menu';
-  });
-
-  document.querySelectorAll('[data-set-theme]').forEach(btn => {
-    const cur = document.documentElement.className.replace(/^t-/, '') || 'chalk';
-    btn.classList.toggle('on', btn.dataset.setTheme === cur);
-    btn.addEventListener('click', () => {
-      document.documentElement.className = 't-' + btn.dataset.setTheme;
-      document.querySelectorAll('[data-set-theme]').forEach(b => b.classList.toggle('on', b === btn));
-    });
   });
 
   document.querySelector('.site')?.addEventListener('click', e => {
@@ -135,7 +97,7 @@ export function renderLanding() {
   if (account.front && location.hash === '#signin') return location.replace(account.app + '/#signin');
   const card = account.front ? `<div class="acts" id="signin">
         <button class="primary" data-act="land-top">Open the app</button>
-        <a href="autoscoring.html">How camera scoring works</a>
+        <a href="autoscoring.html">How autoscoring works</a>
       </div>
       <p class="muted small">Free to use, no adverts, open source under AGPL-3.0.
         <a href="privacy.html" target="_blank" rel="noopener">What is stored about you</a>.</p>`
@@ -169,20 +131,20 @@ export function renderLanding() {
     appleReady();
     return;
   }
-  const gamesTitle = inWords(GAMES.length).replace(/^./, c => c.toUpperCase());
+  const gamesTitle = capsWords(GAMES.length);
   $app.innerHTML = `<div class="site">
     ${siteHead()}
     <main>
     <div class="intro">
       <div>
-        <h1>Every dart, scored by itself.</h1>
+        <h1>A free darts autoscorer using ordinary webcams</h1>
         <p class="lead">Point two or three ordinary webcams at the board and Darts S.A.M sees where each dart lands.
           No cameras? Tap the board or type your score on any phone, tablet or laptop.</p>
         ${card}
       </div>
       <figure class="shot">
-        ${pic('game.webp', 'A game of 501 in Darts S.A.M: the scores beside the board', 1800, 1125, false, 'hero-shot')}
-        <figcaption><b>Chalk &amp; Oche.</b> Each dart marked on the board with visit totals and checkout hints. Tap any picture to enlarge.</figcaption>
+        ${pic('game.webp', 'A game of 501 in Darts S.A.M, Chalk &amp; Oche theme: the scores beside the board', 1800, 1125, false, 'hero-shot')}
+        <figcaption><b>Chalk &amp; Oche.</b> A leg of 501 with each dart marked on the board and checkout hints. Tap any picture to enlarge.</figcaption>
       </figure>
     </div>
 
@@ -191,35 +153,38 @@ export function renderLanding() {
     <section id="ways">
       <h2>Two ways to play</h2>
       <table class="ways">
-        <thead><tr><th></th><th>With webcams</th><th>Without cameras</th></tr></thead>
+        <thead><tr><th></th><th scope="col">With webcams</th><th scope="col">Without cameras</th></tr></thead>
         <tbody>
-          <tr><th>What you need</th><td>2 or 3 USB webcams plugged into a Mac, Windows or Linux PC by the board</td><td>Any phone, tablet, laptop or browser</td></tr>
-          <tr><th>How you score</th><td>Darts are detected automatically and called out as they land</td><td>Tap the board where the dart landed, type scores on the keypad, or speak them</td></tr>
-          <tr><th>Cost</th><td>Free, including all ${inWords(GAMES.length)} games and stats</td><td>Free, including all ${inWords(GAMES.length)} games and stats</td></tr>
-          <tr><th>Screens</th><td>Show the scoreboard on any phone, tablet or TV signed in with the same account</td><td>Everything stays synced across your devices</td></tr>
+          <tr><th scope="row">What you need</th><td data-who="With webcams">2 or 3 USB webcams plugged into a Mac, Windows or Linux PC by the board</td><td data-who="Without cameras">Any phone, tablet, laptop or browser</td></tr>
+          <tr><th scope="row">How you score</th><td data-who="With webcams">Darts are detected automatically and called out as they land</td><td data-who="Without cameras">Tap the board where the dart landed, type scores on the keypad, or speak them</td></tr>
+          <tr><th scope="row">Screens</th><td data-who="With webcams">Show the scoreboard on any phone, tablet or TV signed in with the same account</td><td data-who="Without cameras">Everything stays synced across your devices</td></tr>
         </tbody>
       </table>
-      <p><button class="primary" data-act="download">Download for Mac, Windows or Linux</button> or read <a href="howto.html">how to get started</a> and <a href="autoscoring.html">how camera scoring works</a>.</p>
+      <p><button class="primary" data-act="download">Download for Mac, Windows and Linux</button></p>
       <figure class="shot">${pic('cameras.webp', "Two webcams' pictures of a dartboard from either side, each with the wires it found drawn in green", 1600, 468)}
         <figcaption>Two webcams, one each side of the board, with the wires each one found drawn in green.</figcaption></figure>
+      <h3>Setting up the cameras</h3>
+      <ol>
+        <li>Open <b>Cameras</b> with two or three webcams plugged in.</li>
+        <li>Take the darts out of the board.</li>
+        <li>Press <b>Find the board</b> for each camera.</li>
+        <li>Tap anywhere in the <b>20</b> so Darts S.A.M fits every wire.</li>
+      </ol>
     </section>
 
     <section id="looks">
-      <h2>Made to read from the oche</h2>
-      <p>${capsWords(THEMES.length)} board looks switch the whole app, plus full-screen Stage and TV views for a monitor or wall screen.</p>
-      <div class="wthemes" role="group" aria-label="Preview theme">
-        ${THEMES.map(t => `<button type="button" data-set-theme="${t.id}">${esc(t.name)}</button>`).join('')}
-      </div>
+      <h2>${capsWords(THEMES.length)} themes and a TV view</h2>
+      <p>${capsWords(THEMES.length)} themes restyle the whole app, alongside a full-screen TV view for a monitor or wall screen.</p>
       <div class="site-gallery">
-        <figure class="shot">${pic('tv.webp', 'TV scoreboard view for a wall monitor', 1800, 1125)}
-          <figcaption><b>TV view.</b> Big leg and visit numbers sized for a screen across the room.</figcaption></figure>
-        <figure class="shot">${pic('stage.webp', 'Stage scoreboard layout', 1800, 1125)}
-          <figcaption><b>Stage view.</b> Tournament strip with dart slots, averages and finish prompts.</figcaption></figure>
+        <figure class="shot">${pic('tv.webp', 'TV view in the Soft-tip Arcade theme, showing the board above the scoreboard strip', 1800, 1125)}
+          <figcaption><b>Soft-tip Arcade · TV view.</b> Big leg and visit numbers sized for a screen across the room.</figcaption></figure>
+        <figure class="shot">${pic('stage.webp', '501 on a finish in the Stage Night theme', 1800, 1125)}
+          <figcaption><b>Stage Night.</b> High-contrast scores, dart slots and checkout prompts.</figcaption></figure>
         <div class="shot wide">
-          <figure class="shot">${pic('stats.webp', 'Player averages and match history chart', 1800, 1125)}
-            <figcaption><b>Stats.</b> Three-dart averages, doubles percentage, checkouts and session trends.</figcaption></figure>
-          <figure class="shot">${pic('game-phone.webp', 'Darts S.A.M keypad and scoreboard on a phone', 780, 1688)}
-            <figcaption><b>On a phone.</b> One-hand scoring keypad and full board view.</figcaption></figure>
+          <figure class="shot">${pic('stats.webp', 'Player averages by leg and by day, trebles and doubles, and where every dart landed in the League Scoresheet theme', 1800, 1125)}
+            <figcaption><b>League Scoresheet · Stats.</b> Three-dart averages by leg and by day, trebles and doubles, and where every dart landed.</figcaption></figure>
+          <figure class="shot">${pic('game-phone.webp', 'Cricket on a phone in the Classic theme', 780, 1560)}
+            <figcaption><b>Classic · on a phone.</b> A game of Cricket laid out for one-hand scoring.</figcaption></figure>
         </div>
       </div>
     </section>
@@ -229,21 +194,20 @@ export function renderLanding() {
       <div class="site-glist">
         <div>
           <h3>Matches</h3>
-          <p><a href="rules.html#x01">X01 (301 / 501 / 701)</a> · <a href="rules.html#cricket">Cricket</a> · <a href="rules.html#killer">Killer</a> · <a href="rules.html#gotcha">Gotcha</a></p>
+          <p>X01 (301 / 501 / 701) · Cricket · Killer · Gotcha</p>
         </div>
         <div>
           <h3>Practice &amp; training</h3>
-          <p><a href="rules.html#clock">Around the Clock</a> · <a href="rules.html#bobs27">Bob's 27</a> · <a href="rules.html#c121">121 Checkout</a> · <a href="rules.html#shanghai">Shanghai</a> · <a href="rules.html#bermuda">Bermuda</a> · <a href="rules.html#rcheckout">Random Checkout</a> · <a href="rules.html#segment">Segment Training</a> · <a href="rules.html#d99">99 Darts</a> · <a href="rules.html#bullseye">Bullseye</a> · <a href="rules.html#countup">Count Up</a> · <a href="rules.html#random">Random Targets</a> · <a href="rules.html#free">Free Mode</a></p>
+          <p>Around the Clock · Bob's 27 · 121 Checkout · Shanghai · Bermuda · Random Checkout · Segment Training · 99 Darts · Bullseye · Count Up · Random Targets · Free Mode</p>
         </div>
       </div>
       <p><a href="rules.html">Rules for all ${inWords(GAMES.length)} games</a> · Includes a dartbot opponent, Career ladder and local knockouts.</p>
     </section>
 
     <section id="maker">
-      <h2>Built by one player</h2>
-      <p>I built Darts S.A.M in the UK to score games on my own board with spare webcams instead of paying a monthly subscription.
-        It is <a href="opensource.html">open source under AGPL-3.0</a>, and you can read <a href="compare.html">how it compares with Autodarts and DartCounter</a>.</p>
-      <p>Ready to throw? <button class="link" data-act="land-top">Sign in to play</button> or <a href="obs.html">set up an OBS stream overlay</a>.</p>
+      <h2>Who made it</h2>
+      <p>Built by Sam Cramphorn, a 40 average home casual darts player who is sick of paying for subscriptions!</p>
+      <p>The code is open source under AGPL-3.0, and <a href="${SOURCE}" target="_blank" rel="noopener">the repository is on GitHub</a>. See <a href="compare.html">how it compares with Autodarts and DartCounter</a>.</p>
     </section>
     </main>
     ${siteFoot()}

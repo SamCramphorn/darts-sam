@@ -6,7 +6,8 @@
     "Camera scoring can be paused for the rest of a game and scored by hand: tap the camera status in the game header, or Pause camera scoring.",
     "Per-camera exposure, focus, white balance, brightness, contrast, gain and digital zoom/crop settings are now saved permanently. The board is found again after a change of zoom or crop.",
     "OBS live scoreboard overlay at #/overlay with a transparent background for streaming (with the desktop app; the address is in Settings, In game).",
-    "In X01's TV view the camera moves to treble 19, then 18, when a dart is sitting in the way of treble 20."
+    "In X01's TV view the camera moves to treble 19, then 18, when a dart is sitting in the way of treble 20.",
+    "In the Classic theme the sound button's icon now shows when sound is on."
   ],
   "notes": {
     "1.0": [

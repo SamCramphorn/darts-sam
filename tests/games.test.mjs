@@ -1067,7 +1067,7 @@ test('every page of the site has the same links at its foot, the rules among the
     return page.slice(page.indexOf('<footer')).split('\n').find(line => line.includes('href="faq.html"'))?.trim();
   };
   const first = await foot('faq');
-  assert.match(first, /href="rules\.html">How to play</);
+  assert.match(first, /href="rules\.html">Rules</);
   for (const name of ['rules', 'download', 'releases', 'opensource', 'privacy']) assert.equal(await foot(name), first, `${name}.html's foot`);
 });
 

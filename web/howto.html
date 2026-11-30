@@ -7,6 +7,7 @@
 <meta name="description" content="How to use Darts S.A.M: playing, all 16 games, camera setup, voice scoring, tournaments, stats and adding the live scoreboard overlay to OBS.">
 <link rel="icon" href="icon-192.png">
 <script src="theme.js"></script>  <!-- the saved look, and a head start on its lettering -->
+<link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/source-sans-3-200-900.woff2">  <!-- the body lettering, asked for at once: it is narrower than a stand-in face, and the page would jump when it arrived -->
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="themes.css">
 <title>How to use Darts S.A.M · guides, games and OBS</title>
@@ -19,7 +20,7 @@
     <nav class="site-nav" id="site-nav" aria-label="Darts S.A.M"><a href="./">Home</a><a href="download.html">Download</a><a href="howto.html" aria-current="page">How to</a><a href="compare.html">Compare</a></nav></header>
   <main>
   <nav class="site-subtabs" aria-label="How to">
-    <a href="howto.html" aria-current="page">Guides</a>
+    <a href="howto.html" aria-current="page">How to</a>
     <a href="rules.html">Rules</a>
     <a href="faq.html">FAQ</a>
   </nav>
@@ -47,7 +48,7 @@
 
   <section id="games">
     <h2>The sixteen games</h2>
-    <p>The Play screen splits games into <b>Matches</b> and <b>Training</b>. Tap <b>How to play</b> under any game on the menu, or read the full options on <a href="rules.html">How to play</a>.</p>
+    <p>The Play screen splits games into <b>Matches</b> and <b>Training</b>. Tap <b>How to play</b> under any game on the menu, or read the full options on <a href="rules.html">Rules</a>.</p>
 
     <h3>Matches</h3>
     <ul>
@@ -93,7 +94,7 @@
       <li><b>Picture &amp; crop settings:</b> Open a camera and expand <b>Picture &amp; crop settings</b> to save exposure, focus, white balance, brightness, contrast, gain and digital zoom/pan permanently in <code>config.json</code>.</li>
       <li><b>Pausing or fixing a dart in-game:</b> Tap the camera status pill in the top bar (or <b>Pause cameras</b>) to switch temporarily to tapping/voice without disconnecting, press <b>Board is empty now</b> if detection gets stuck, or press <b>Report a dart</b> when a dart is misread.</li>
     </ol>
-    <p><a href="autoscoring.html">How camera detection works</a> · <a href="faq.html#connect">Full camera &amp; account connection steps</a>.</p>
+    <p><a href="autoscoring.html">How autoscoring works</a> · <a href="faq.html#connect">Full camera &amp; account connection steps</a>.</p>
   </section>
 
   <section id="voice">
@@ -141,12 +142,12 @@
     </ul>
   </section>
 
-  <p class="acts"><a href="./#signin" class="go">Sign in to play</a> <a href="rules.html">All game rules &amp; options</a></p>
+  <p class="acts"><a href="./#signin" class="go">Sign in to play</a> <a href="rules.html">Rules for all sixteen games</a></p>
   </main>
   <footer class="site-foot">
     <p>Darts S.A.M is free software under the <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">AGPL-3.0</a>.
       Copyright © 2026 Sam Cramphorn. <a href="https://github.com/SonicSamShop/darts-sam" target="_blank" rel="noopener">The source code is on GitHub</a>.</p>
-    <p><a href="howto.html" aria-current="page">How to</a> · <a href="faq.html">FAQ</a> · <a href="rules.html">How to play</a> · <a href="autoscoring.html">How autoscoring works</a> · <a href="obs.html">OBS overlay</a> · <a href="compare.html">Compared with Autodarts and DartCounter</a> · <a href="download.html">Download</a> · <a href="releases.html">What's new</a> · <a href="opensource.html">Open source</a> · <a href="privacy.html">What is stored about you</a></p>
+    <p><a href="faq.html">FAQ</a> · <a href="rules.html">Rules</a> · <a href="autoscoring.html">How autoscoring works</a> · <a href="obs.html">OBS overlay</a> · <a href="releases.html">What's new</a> · <a href="opensource.html">Open source</a> · <a href="privacy.html">What is stored about you</a></p>
   </footer>
 </div></div>
 <script>
