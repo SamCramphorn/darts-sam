@@ -31,7 +31,8 @@ def replay(folder: Path) -> None:
         lines, seen = [], []
         for cam, c in look["cameras"].items():
             before, after = (calib.read_picture(folder / c[k]) for k in ("before", "after"))
-            s = detect.find_dart(detect.diff_mask(before, after), H[cam])
+            s = detect.find_dart(detect.diff_mask(before, after), H[cam],
+                                 detect.diff_strength(before, after), after=after)
             if s is not None:
                 lines.append(s)
                 seen.append(f"cam {int(cam) + 1} {report.label(board.score(*s.tip))}")

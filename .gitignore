@@ -1,8 +1,14 @@
 # Python and Node
 __pycache__/
 .venv/
+.venv-train/
 .pytest_cache/
 node_modules/
+
+# Pose model training artifacts and exported weights
+runs/
+models/
+*.pt
 
 # What a running server keeps: settings, pairing tokens, players and games
 config.json
