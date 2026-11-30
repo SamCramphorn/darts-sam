@@ -8,7 +8,7 @@
 export const WARMUP_STEPS = [
   { gameId: 'clock', label: 'Around the Clock', short: 'Clock', opts: {} },
   { gameId: 'bobs27', label: "Bob's 27", short: "Bob's 27", opts: {} },
-  { gameId: 'c121', label: '121 Checkout', short: '121', opts: {} },
+  { gameId: 'c121', label: '121 Checkout', short: '121', opts: { start: 121, darts: 12, inc: 1, dec: 1, rounds: 10 } },
 ];
 
 export function dayKey(d = new Date()) {
