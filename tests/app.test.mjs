@@ -217,3 +217,15 @@ test('app: starting a new game checks confirmNewGame before starting', async () 
   asked('confirmNewGame')[0][0]();
   assert.equal(asked('startMatch').length, 1);
 });
+
+test('app: toggling flashHold setting updates settings.flashHold and redraws settings', async () => {
+  await fresh([sam]);
+  assert.notEqual(app.settings.flashHold, false);
+  tap({ flashhold: 'off' });
+  assert.equal(app.settings.flashHold, false);
+  assert.deepEqual(drawn(), ['renderSettings']);
+  calls.length = 0;
+  tap({ flashhold: 'on' });
+  assert.equal(app.settings.flashHold, true);
+  assert.deepEqual(drawn(), ['renderSettings']);
+});

@@ -14,7 +14,7 @@ import {
   $app, THEMES, account, applyTheme, depth, esc, fit, icon, mark, pageFoot, pageHead, players, refreshStatus,
   screen, setScreen, settings, sfxOn, store, voice
 } from '../app.js';
-import { BOT_HOLD_MAX, BOT_HOLD_USUAL, TURN_HOLD_MAX, TURN_HOLD_USUAL, VISIT_HOLD_MAX, botHoldSecs, flashOn, turnHoldSecs, visitHoldSecs } from './game.js';
+import { BOT_HOLD_MAX, BOT_HOLD_USUAL, TURN_HOLD_MAX, TURN_HOLD_USUAL, VISIT_HOLD_MAX, botHoldSecs, flashHoldOn, flashOn, turnHoldSecs, visitHoldSecs } from './game.js';
 import { achievementsOn, photosOn } from './earned.js';
 import { aboutPanel, appRelease } from './release.js';
 import { boardsPanel, wallName } from './boardspanel.js';
@@ -110,6 +110,7 @@ export function renderSettings(jump) {
     ${settings.voice ? `${switchRow(t('Call each dart'), !!settings.eachDart, `data-eachdart="${settings.eachDart ? 'off' : 'on'}"`, t('Say every dart as it lands too, not just the total. Cricket, Killer and the practice games call each dart anyway.'))}
     ${voicePicker()}` : ''}
     ${switchRow(t('Show each visit\'s score large'), flashOn(), `data-visitflash="${flashOn() ? 'off' : 'on'}"`, t('For a couple of seconds after a visit, what it scored takes over the scores, for when the voice can\'t be heard.'))}
+    ${flashOn() ? switchRow(t('Keep score up until darts are pulled'), flashHoldOn(), `data-flashhold="${flashHoldOn() ? 'off' : 'on'}"`, t('When using a camera, keep the visit\'s score on screen until you pull your darts out (not for bots).')) : ''}
     ${visitHoldPicker()}
     ${turnHoldPicker()}
     ${switchRow(t('Checkout hints'), hints, `data-checkouts="${hints ? 'off' : 'on'}"`, t('Switch off to practise working out your finishes yourself.'))}

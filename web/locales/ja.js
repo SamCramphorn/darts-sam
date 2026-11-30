@@ -393,6 +393,8 @@ export default {
   "Missing a voice? Natural-sounding ones can be added in your device's speech settings.": '声が見つからない場合は、端末の音声設定から自然な音声を追加できます。',
   "Show each visit's score large": 'ラウンド得点を大きく表示',
   "For a couple of seconds after a visit, what it scored takes over the scores, for when the voice can't be heard.": 'ラウンド終了後、音声が聞こえにくい環境向けに合計得点を数秒間大きく表示します。',
+  'Keep score up until darts are pulled': 'ダーツを抜くまで得点を表示したままにする',
+  "When using a camera, keep the visit's score on screen until you pull your darts out (not for bots).": 'カメラ使用時、ダーツをボードから抜くまでラウンドの得点を画面に表示したままにします（ボットには適用されません）。',
   'Keep my darts up after a visit': 'ラウンド終了後にダーツを残して表示',
   'No, move on at once': 'いいえ、すぐ次へ進む',
   '{n} second': '{n}秒',

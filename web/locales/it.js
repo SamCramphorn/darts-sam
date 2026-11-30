@@ -393,6 +393,8 @@ export default {
   "Missing a voice? Natural-sounding ones can be added in your device's speech settings.": 'Manca una voce? Puoi scaricare voci naturali nelle impostazioni vocali del dispositivo.',
   "Show each visit's score large": 'Mostra in grande il punteggio della mano',
   "For a couple of seconds after a visit, what it scored takes over the scores, for when the voice can't be heard.": 'Mostra per un paio di secondi il punteggio ottenuto al posto del tabellone, utile in ambienti rumorosi.',
+  'Keep score up until darts are pulled': 'Mantieni il punteggio finché non togli le frecce',
+  "When using a camera, keep the visit's score on screen until you pull your darts out (not for bots).": 'Quando usi una fotocamera, il punteggio della mano resta sullo schermo finché non togli le frecce (non per i bot).',
   'Keep my darts up after a visit': 'Mantieni visibili le frecce dopo la mano',
   'No, move on at once': 'No, prosegui subito',
   '{n} second': '{n} secondo',

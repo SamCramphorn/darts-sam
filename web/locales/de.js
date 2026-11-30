@@ -393,6 +393,8 @@ export default {
   "Missing a voice? Natural-sounding ones can be added in your device's speech settings.": 'Fehlt eine Stimme? Natürlich klingende Stimmen lassen sich in den Geräteeinstellungen hinzufügen.',
   "Show each visit's score large": 'Aufnahme-Punktzahl groß einblenden',
   "For a couple of seconds after a visit, what it scored takes over the scores, for when the voice can't be heard.": 'Zeigt nach einer Aufnahme kurz die erzielten Punkte groß an, wenn der Ansager nicht zu hören ist.',
+  'Keep score up until darts are pulled': 'Punktzahl anzeigen, bis Darts gezogen werden',
+  "When using a camera, keep the visit's score on screen until you pull your darts out (not for bots).": 'Bei Kameranutzung bleibt die Punktzahl der Aufnahme auf dem Bildschirm, bis du deine Darts herausziehst (nicht bei Bots).',
   'Keep my darts up after a visit': 'Meine Darts nach der Aufnahme stehen lassen',
   'No, move on at once': 'Nein, sofort weiter',
   '{n} second': '{n} Sekunde',
