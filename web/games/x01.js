@@ -316,7 +316,8 @@ export default {
     if (s.winner != null) return tvCameraFor(0);
     const p = s.current, n = s.score[p], outMode = s.opts.out ?? 'double';
     const dartsLeft = Math.max(1, 3 - s.turn.length);
-    const route = n <= 170 ? (checkout(n, dartsLeft, outMode) ?? (dartsLeft < 3 ? checkout(n, 3, outMode) : null)) : null;
-    return tvCameraFor(n, route, { opened: s.opened[p] });
+    const liveRoute = n <= 170 ? checkout(n, dartsLeft, outMode) : null;
+    const route = liveRoute ?? (n <= 170 && dartsLeft < 3 ? checkout(n, 3, outMode) : null);
+    return tvCameraFor(n, route, { opened: s.opened[p], turn: s.turn, canFinish: !!liveRoute });
   },
 };

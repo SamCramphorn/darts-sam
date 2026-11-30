@@ -7,7 +7,7 @@
 
 import { clock, compute, elapsed, gameById, previousVisit } from '../engine.js';
 import { buildBoard, label, spoken, value } from '../board.js';
-import { cameraForDart, dartInView } from '../tv-camera.js';
+import { cameraForBed, cameraForDart, dartInView } from '../tv-camera.js';
 import { starterCall } from '../voice.js';
 import { parseSpeech } from '../speech.js';
 import { matchSheet } from '../sync.js';
@@ -17,6 +17,7 @@ import { menu, renderHome } from './home.js';
 import { summaryHtml } from './stats.js';
 import { onMatchQuit, onMatchUndone, onMatchWon, openTournament, quitTerms } from './tournament.js';
 import { onCareerUndone, onCareerWon, openCareer } from './career.js';
+import { publishLive } from './overlay.js';
 import { accentFor, banterClipUrl, careerIntensity, coughPlan, pickBanterEntry, tierAtmosphere } from '../banter.js';
 import { WARMUP_STEPS, recordPracticeDay, warmupDart, warmupNext, warmupUndo } from '../routine.js';
 import {
@@ -24,7 +25,7 @@ import {
   loadBases, photoAsk, photosOn, slipHtml
 } from './earned.js';
 import {
-  $app, account, atmosphereOn, cameraCount, careerOpt, connected, dartsName, data, esc, fit, flagHtml, goHome, icon, mark, match, phone, queueSync,
+  $app, account, atmosphereOn, autoScoreOn, cameraCount, careerOpt, connected, dartsName, data, esc, fit, flagHtml, flagOf, goHome, icon, mark, match, phone, queueSync,
   refreshStatus, say, sayBanter, screen, setMatch, setScreen, setsOf, settings, sfx, sfxOn, speech, store, tracker
 } from '../app.js';
 
@@ -507,6 +508,7 @@ function quitGame(save, loser = null, onDone = null) {
   if (ofTournament) onMatchQuit(match, loser, save);  // given up: the other goes through
   setMatch(null);
   store.set('match', null);
+  publishLive({ active: false });
   clearCough();
   clearTimeout(banterSpeakTimer);
   coughKey = '';
@@ -671,27 +673,91 @@ function padHtml(s) {
 }
 
 // ---------- TV view ----------
-// Another way to see a game (games with tv() only: X01), for one or two
-// players: the board gets the screen and the scores go in one scoreboard along
-// the bottom, a line per player, the way a match is shown on television.
-const canTv = (game, s) => !!game.tv && s.players.length <= 2;
+// Another way to see a game (for one or two players): the board gets the screen
+// and the scores go in one scoreboard along the bottom, a line per player, the
+// way a match is shown on television.
+const canTv = (game, s) => s.players.length <= 2;
 const usingTv = (game, s) => canTv(game, s) && settings.view === 'tv';
 const tvCamOn = () => settings.tvCam !== false;
+const tvPipOn = () => settings.tvPip !== false;
+const CHECKOUT_GAMES = ['x01', 'c121', 'rcheckout'];  // a last dart at a double (or the bull) is a checkout in these only
 const TV_PEEK_MS = 900;
 let tvPeek = null;  // {at: match.log.length, cam, until} briefly follows a dart outside the current frame
 let tvPeekTimer = 0;
 let lastTvCam = null;  // the TV camera shot on screen before the latest dart landed
 let tvPanned = false;  // true while the player has manually dragged the zoomed-in board
 let lastAutoCamKey = '';
+// The camera close-up in the corner (a checkout, a 180): a new picture of the
+// bed a little under once a second, for as long as that bed is the one to watch.
+let tvPipTimer = 0;
+let tvPipKey = '';   // the bed being followed; '' while the close-up is off
+let tvPipWrap = null;  // ...and the box it is shown in (the game screen is built afresh each time it opens)
+let tvPipRun = 0;    // every start and stop moves this on, so a picture that arrives late belongs to nothing
+function stopTvPip() {
+  clearTimeout(tvPipTimer);
+  tvPipTimer = 0;
+  tvPipKey = '';
+  tvPipWrap = null;
+  tvPipRun++;
+}
+function syncTvPip(bed, title) {
+  const wrap = document.querySelector('.tvpip');
+  if (!wrap || !bed) {
+    stopTvPip();
+    if (wrap) wrap.hidden = true;
+    return;
+  }
+  const rad = bed.seg === 25 ? 40 : bed.mult === 2 ? 48 : 55;
+  const key = `${bed.seg}x${bed.mult}`;
+  const labelEl = wrap.querySelector('.tvpip-head b');
+  if (labelEl) labelEl.textContent = title;
+  if (key === tvPipKey && wrap === tvPipWrap) return;  // already following it, a picture on its way or due
+  stopTvPip();
+  tvPipKey = key;
+  tvPipWrap = wrap;
+  const run = tvPipRun, img = wrap.querySelector('img');
+  // Still the close-up that is wanted? If its screen has gone, it ends (and can be started again).
+  const wanted = () => {
+    if (run !== tvPipRun) return false;
+    if (screen === 'game' && match && wrap.isConnected) return true;
+    stopTvPip();
+    return false;
+  };
+  const tick = () => {
+    if (!wanted()) return;
+    const next = new Image();
+    const arrived = (shown, wait) => () => {
+      if (!wanted()) return;
+      if (shown && img) img.src = next.src;
+      wrap.hidden = !shown;
+      tvPipTimer = setTimeout(tick, wait);
+    };
+    next.onload = arrived(true, 700);
+    next.onerror = arrived(false, 2000);  // no camera sees that bed just now: look again in a while
+    next.src = `/api/cameras/focus.jpg?seg=${bed.seg}&mult=${bed.mult}&radius=${rad}&t=${Date.now()}`;
+  };
+  tick();
+}
 function tvHtml(game, s) {
-  const rows = s.players.map((p, i) => ({ p, i, ...game.tv(s, i) }));
-  const sets = rows[0].sets != null;
-  return `<table class="tv"><thead><tr><th class="title">${esc(game.tvTitle(s))}</th>
-    ${sets ? '<th>Sets</th>' : ''}<th>Legs</th><th>Score</th><td class="gap"></td>
-    <th>100+</th><th>140+</th><th>180s</th><th>Average</th></tr></thead>
-    ${rows.map(r => `<tr class="${s.winner === r.i ? 'win' : s.winner == null && r.i === s.current ? 'cur' : ''}">
-      <td class="name">${playerFlag(r.i)}${esc(r.p)}</td>${sets ? `<td>${r.sets}</td>` : ''}<td>${r.legs}</td><td class="score">${bigOf(r.i, r.score)}</td>
-      <td class="gap"></td><td>${r.t100}</td><td>${r.t140}</td><td>${r.t180}</td><td class="avg">${r.average}</td></tr>`).join('')}
+  if (game.tv) {
+    const rows = s.players.map((p, i) => ({ p, i, ...game.tv(s, i) }));
+    const sets = rows[0].sets != null;
+    return `<table class="tv"><thead><tr><th class="title">${esc(game.tvTitle(s))}</th>
+      ${sets ? '<th>Sets</th>' : ''}<th>Legs</th><th>Score</th><td class="gap"></td>
+      <th>100+</th><th>140+</th><th>180s</th><th>Average</th></tr></thead>
+      ${rows.map(r => `<tr class="${s.winner === r.i ? 'win' : s.winner == null && r.i === s.current ? 'cur' : ''}">
+        <td class="name">${playerFlag(r.i)}${esc(r.p)}</td>${sets ? `<td>${r.sets}</td>` : ''}<td>${r.legs}</td><td class="score">${bigOf(r.i, r.score)}</td>
+        <td class="gap"></td><td>${r.t100}</td><td>${r.t140}</td><td>${r.t180}</td><td class="avg">${r.average}</td></tr>`).join('')}
+    </table>`;
+  }
+  const title = game.tvTitle?.(s) ?? game.name;
+  return `<table class="tv"><thead><tr><th class="title">${esc(title)}</th><th>Score</th><td class="gap"></td><th>Progress</th></tr></thead>
+    ${s.players.map((p, i) => {
+      const v = game.summary(s, i);
+      return `<tr class="${s.winner === i ? 'win' : s.winner == null && i === s.current ? 'cur' : ''}">
+        <td class="name">${playerFlag(i)}${esc(p)}</td><td class="score">${bigOf(i, v.big)}</td>
+        <td class="gap"></td><td class="avg">${esc(v.small ?? '')}</td></tr>`;
+    }).join('')}
   </table>`;
 }
 
@@ -727,7 +793,7 @@ export function renderGame() {
   if (screen !== 'game' || !document.querySelector('.game')) {
     setScreen('game');
     $app.innerHTML = `<div class="game"><div class="side"></div>
-      <div class="boardwrap"><div class="tvcam-tag" hidden></div><svg id="board"></svg><div class="pad"></div><div class="matchstats" hidden></div></div><div class="tvbar"></div></div>`;
+      <div class="boardwrap"><div class="tvcam-tag" hidden></div><div class="tvpip" hidden><div class="tvpip-head"><span class="dot"></span><b>Camera</b><button class="ghost" data-act="tvpip-off" title="Hide camera preview" aria-label="Hide camera preview">×</button></div><img alt="Live camera close-up"></div><svg id="board"></svg><div class="pad"></div><div class="matchstats" hidden></div></div><div class="tvbar"></div></div>`;
     const onPan = () => {
       tvPanned = true;
       tvPeek = null;
@@ -823,8 +889,9 @@ export function renderGame() {
     s.winner != null && `<button class="ghost" data-act="matchstats">${statsUp(s) ? 'Show the board' : 'Match stats'}</button>`,
     s.winner != null && '<button class="ghost" data-act="sharecard">Share card</button>',
     canTv(game, s) && `<button class="ghost" data-act="tv">${tv ? 'Card view' : 'TV view'}</button>`,
-    tv && !pad && !summary && game.tvCamera && `<button class="ghost" data-act="tvcam">${tvCamOn() ? 'Full board' : 'TV camera'}</button>`,
+    tv && !pad && !summary && (game.tvCamera || game.target) && `<button class="ghost" data-act="tvcam">${tvCamOn() ? 'Full board' : 'TV camera'}</button>`,
     game.visit && `<button class="ghost" data-act="entry">${pad ? 'Use board' : 'Type scores'}</button>`,
+    ((connected && cameraCount > 0) || phone.scoring()) && `<button class="ghost" data-act="cam-toggle">${autoScoreOn() ? 'Pause camera scoring' : 'Resume camera scoring'}</button>`,
     ((connected && cameraCount > 0) || phone.scoring()) && '<button class="ghost" data-act="report" title="A dart was scored wrongly: save what the cameras saw">Report a dart</button>',
     s.winner == null && '<button class="ghost" data-act="quit">Quit game</button>',
   ].filter(Boolean).join('');
@@ -849,10 +916,12 @@ export function renderGame() {
   document.querySelector('.side').innerHTML = `
     <div class="top"><button class="ghost" data-act="home">‹ Menu</button>
       <span class="title"><b>${game.name}</b>${routineTag} <span class="clock" title="Match time">${clock(elapsed(match, s))}</span></span>
-      <span class="spacer"></span><span class="conn brief muted"></span>
+      <span class="spacer"></span><button class="ghost conn brief" data-act="cam-quick" title="Camera status"></button>
       ${micBtn}
       <button class="ghost soundbtn ${sfxOn() ? 'on' : ''}" data-act="sfx-toggle" title="${sfxOn() ? 'Mute sound effects' : 'Turn on sound effects'}" aria-label="${sfxOn() ? 'Mute sound effects' : 'Turn on sound effects'}">${sfxIcon}</button></div>
     ${micBar}
+    ${!warming && s.winner == null && !autoScoreOn() && ((connected && cameraCount > 0) || phone.scoring())
+      ? '<div class="micbar bad pausedbar" role="status">Camera scoring is paused for this game.<button data-act="cam-toggle">Resume</button></div>' : ''}
     ${tv ? '' : flash ? `<div class="players">${flashHtml(s)}</div>` : `<div class="players">${s.players.map((p, i) => {
       const v = warming
         ? { big: w.thrown[i] >= w.darts ? 'Ready' : w.darts - w.thrown[i], small: w.thrown[i] >= w.darts ? 'warm-up done' : 'warm-up darts left' }
@@ -918,7 +987,7 @@ export function renderGame() {
   const target = game.target?.(s) ?? null;
   const coOn = settings.checkouts !== false && settings.checkoutHighlight !== false;
   const coTarget = !target && !botUp(s) ? game.checkoutTarget?.(s, { checkouts: coOn }) ?? null : null;
-  let tvCam = tv && !pad && !summary && tvCamOn() && !target ? game.tvCamera?.(s) ?? null : null;
+  let tvCam = tv && !pad && !summary && tvCamOn() ? (game.tvCamera?.(s) ?? (target ? cameraForBed(target) : null)) : null;
   const autoCamKey = tvCam ? tvCam.viewBox.map(n => Math.round(n)).join(',') : '';
   if (!tvCam || s.winner != null || arrive || ((grew || shrank) && !s.turn.length) || autoCamKey !== lastAutoCamKey) tvPanned = false;
   lastAutoCamKey = autoCamKey;
@@ -955,12 +1024,60 @@ export function renderGame() {
       : tvPanned ? '<span class="dot"></span><b>Manual view</b><span class="muted"> · Reset</span>'
       : `<span class="dot"></span><b>${esc(tvCam.camTag)}</b>${tvCam.subtitle ? `<span class="muted"> · ${esc(tvCam.subtitle)}</span>` : ''}`;
   }
+  const on180 = !pad && !summary && s.winner == null && game.id === 'x01'
+    && ((s.turn.length === 2 && s.turn.every(d => d.seg === 20 && d.mult === 3))
+      || (s.turn.length === 0 && s.lastVisit?.total === 180));
+  const onCheckout = !pad && !summary && s.winner == null && CHECKOUT_GAMES.includes(game.id) && !!tvCam?.finishing && !!tvCam?.target;
+  if (tv && tvCamOn() && tvPipOn() && connected && cameraCount > 0 && (on180 || onCheckout)) {
+    const pipBed = on180 ? { seg: 20, mult: 3 } : tvCam.target;
+    const pipTitle = on180 ? (s.lastVisit?.total === 180 ? '180!' : 'On 180 · T20') : `Checkout · ${tvCam.camTag}`;
+    syncTvPip(pipBed, pipTitle);
+  } else {
+    syncTvPip(null, '');
+  }
   const activeView = tvPanned && tvCam ? (gameBoard.ui.viewBox?.() ?? tvCam.viewBox) : (tvCam?.viewBox ?? null);
-  gameBoard.ui.showTarget(target ?? coTarget, { zoom: !!target, viewBox: activeView, glideMs: tvPeek ? 260 : tvCam?.finishing ? 520 : 340 });
+  gameBoard.ui.showTarget(target ?? coTarget, { zoom: !!target && !tvCam, viewBox: activeView, glideMs: tvPeek ? 260 : tvCam?.finishing ? 520 : 340 });
   refreshStatus();
   fit();
   botSoon();
   syncAtmosphere(s);
+  publishLive(buildLiveSnapshot(game, s, { flash, tvCam, warming, w, banner }));
+}
+
+export function buildLiveSnapshot(game, s, { flash: fl = null, tvCam = null, warming = false, w = null, banner = '' } = {}) {
+  const title = game.tvTitle?.(s) ?? game.name;
+  const inSlots = warming && w ? w.turn : s.turn;
+  const turn = inSlots.map(d => ({ label: label(d), seg: d.seg, mult: d.mult }));
+  const visitTotal = game.showTotal === false ? null : inSlots.reduce((t, d) => t + value(d), 0);
+  const players = s.players.map((p, i) => {
+    const tvRow = game.tv?.(s, i);
+    const sum = game.summary(s, i);
+    return {
+      name: p,
+      flag: match?.opts?.career?.proFlag && i === 1 ? match.opts.career.proFlag : flagOf(match?.playerIds?.[i]),
+      score: tvRow ? tvRow.score : sum.big,
+      small: tvRow ? '' : (sum.small ?? ''),
+      legs: tvRow?.legs ?? null,
+      sets: tvRow?.sets ?? null,
+      avg: tvRow?.average ?? '',
+    };
+  });
+  const co = game.id === 'x01' && s.winner == null && tvCam?.finishing && tvCam?.camTag ? `Checkout · ${tvCam.camTag}` : '';
+  return {
+    active: true,
+    game: game.id,
+    title,
+    players,
+    current: warming && w ? w.current : s.current,
+    turn,
+    visitTotal,
+    showTotal: game.showTotal !== false,
+    winner: s.winner ?? null,
+    banner: s.winner != null ? (s.capWin ? `Max darts hit — ${s.players[s.winner]} wins!` : game.result?.(s) ?? `${s.players[s.winner]} wins!`) : (s.legWon ? `${s.legWon.set ? 'Set' : 'Leg'} to ${s.players[s.legWon.player]}!` : ''),
+    checkout: co,
+    flash: fl ? { text: fl.bust ? 'Bust' : String(fl.text), bust: !!fl.bust } : null,
+    updated: Date.now(),
+  };
 }
 
 // The match clock in the top bar ticks between renders.

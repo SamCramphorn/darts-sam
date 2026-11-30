@@ -13,10 +13,11 @@ import segment from './segment.js';
 import d99 from './darts99.js';
 import rcheckout from './rcheckout.js';
 import countup from './countup.js';
+import bullseye from './bullseye.js';
 import c121 from './c121.js';
 import killer from './killer.js';
 import gotcha from './gotcha.js';
 import random from './random.js';
 import free from './free.js';
 
-export const GAMES = [x01, cricket, killer, gotcha, clock, bobs27, shanghai, bermuda, segment, d99, rcheckout, c121, countup, random, free];
+export const GAMES = [x01, cricket, killer, gotcha, clock, bobs27, shanghai, bermuda, segment, d99, bullseye, rcheckout, c121, countup, random, free];

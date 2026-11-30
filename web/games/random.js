@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { half, rng } from '../board.js';
+import { tvCameraForTarget } from '../tv-camera.js';
 
 // "Treble 16", "Single 16": a single is spelled out, since only that bed
 // counts. In hard mode a single is one half of it: "Inner 16", "Outer 16".
@@ -124,4 +125,6 @@ export default {
     if (s.players.length > 1) return undefined;
     return `Hit ${s.hits[0]} target${s.hits[0] === 1 ? '' : 's'} in ${s.thrown[0]} darts`;
   },
+
+  tvCamera(s) { return tvCameraForTarget(this.target(s)); },
 };

@@ -15,8 +15,9 @@ PTS = [[0, 0], [100, 0], [100, 100], [0, 100]]
 
 class FakeCamera:
     made, dead = [], set()  # dead: devices that never deliver a picture
+    refused = []
 
-    def __init__(self, cam_id, device, width, height, fps):
+    def __init__(self, cam_id, device, width, height, fps, **settings):
         self.id, self.device, self.frame = cam_id, device, None
         self.ok = device not in FakeCamera.dead
         self.stopped = self.joined = False

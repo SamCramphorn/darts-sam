@@ -4,7 +4,7 @@
 
 // Dartboard geometry (mm, origin at bull, +y up) and the tappable SVG board.
 export const SEGMENTS = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
-const R = { bull: 6.35, outer: 15.9, tIn: 99, tOut: 107, dIn: 162, dOut: 170 };
+export const R = { bull: 6.35, outer: 15.9, tIn: 99, tOut: 107, dIn: 162, dOut: 170 };
 
 export function scoreAt(x, y) {
   const r = Math.hypot(x, y);

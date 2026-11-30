@@ -33,6 +33,7 @@ export const camScreen = {
   first: false,  // ...opened by the desktop app's first screens: asked as if there were no camera yet
   note: '',  // why the cameras could not be changed
   step: '',  // adding one: '' which kind, then 'usb' or 'phone'
+  controlsOpen: false,  // per-camera picture & crop controls panel
 };
 let calibBusy = false;  // the server is looking for the board in a camera's picture
 let camSearch = false;  // the server is looking for its cameras again
@@ -165,6 +166,81 @@ export function cameraSettings() {
   return changeCameras('/cameras/settings', { width, height, fps: +v('fps'), standby: +v('standby') });
 }
 
+// What the server calls each picture setting, as the screen says it.
+const CONTROL_WORDS = {
+  auto_exposure: 'exposure', exposure: 'exposure level', auto_focus: 'focus', focus: 'focus distance',
+  auto_wb: 'white balance', wb_temp: 'colour temperature', brightness: 'brightness', contrast: 'contrast', gain: 'gain',
+};
+function camControlsPanel(status, cam) {
+  const ctrl = status.controls?.[cam.name] ?? {};
+  const [expMin, expMax, expStep] = status.choices?.exposure ?? [-13, -1, 1];  // counted differently on each system
+  const refused = (status.refused?.[cam.name] ?? []).map(k => CONTROL_WORDS[k] ?? k);
+  const modePick = (label, key, val) => {
+    const cur = val === true ? 'auto' : val === false ? 'manual' : 'default';
+    return `<label class="pick"><span>${label}</span><select data-camctrl="${cam.id}" data-key="${key}" data-kind="tri">
+      <option value="default" ${cur === 'default' ? 'selected' : ''}>Camera default</option>
+      <option value="auto" ${cur === 'auto' ? 'selected' : ''}>Auto</option>
+      <option value="manual" ${cur === 'manual' ? 'selected' : ''}>Manual</option>
+    </select></label>`;
+  };
+  const rangeRow = (label, key, min, max, step, val, unit = '') => {
+    const shown = val == null ? 'Default' : `${val}${unit}`;
+    return `<label class="camrange"><span>${label} <b class="muted">${shown}</b></span>
+      <input type="range" min="${min}" max="${max}" step="${step}" value="${val ?? min}" data-camctrl="${cam.id}" data-key="${key}" data-kind="num"></label>`;
+  };
+  const usb = cam.kind === 'usb' ? `
+    ${modePick('Exposure', 'auto_exposure', ctrl.auto_exposure)}
+    ${ctrl.auto_exposure === false ? rangeRow('Exposure level', 'exposure', expMin, expMax, expStep, ctrl.exposure ?? Math.round((expMin + expMax) / 2)) : ''}
+    ${modePick('Focus', 'auto_focus', ctrl.auto_focus)}
+    ${ctrl.auto_focus === false ? rangeRow('Focus distance', 'focus', 0, 255, 5, ctrl.focus ?? 0) : ''}
+    ${modePick('White balance', 'auto_wb', ctrl.auto_wb)}
+    ${ctrl.auto_wb === false ? rangeRow('Colour temp', 'wb_temp', 2800, 6500, 100, ctrl.wb_temp ?? 4600, 'K') : ''}
+    ${rangeRow('Brightness', 'brightness', 0, 255, 5, ctrl.brightness)}
+    ${rangeRow('Contrast', 'contrast', 0, 255, 5, ctrl.contrast)}
+    ${rangeRow('Gain', 'gain', 0, 255, 5, ctrl.gain)}` : '';
+  return `<details class="camctrl" data-camctrl-box="${cam.id}" ${camScreen.controlsOpen ? 'open' : ''}>
+    <summary>Picture &amp; crop settings</summary>
+    <div class="camctrl-body">
+      ${usb}
+      ${refused.length ? `<p class="warn small">This camera did not take: ${esc(refused.join(', '))}. Not every camera can be set from here.</p>` : ''}
+      ${rangeRow('Digital zoom', 'zoom', 1, 3, 0.1, Number(ctrl.zoom ?? 1).toFixed(1), '×')}
+      ${Number(ctrl.zoom ?? 1) > 1.01 ? `
+        ${rangeRow('Crop horizontal', 'pan_x', 0, 1, 0.05, ctrl.pan_x ?? 0.5)}
+        ${rangeRow('Crop vertical', 'pan_y', 0, 1, 0.05, ctrl.pan_y ?? 0.5)}` : ''}
+      <p class="dim">Zoom and crop move the board in the picture, so the board is found again after each change.</p>
+      <div class="row"><button data-camctrl-reset="${cam.id}">Reset to defaults</button></div>
+    </div>
+  </details>`;
+}
+
+// Send one change to a camera's picture settings (or `reset` them all) and show what came of it.
+async function sendControls(camId, body) {
+  camScreen.note = '';
+  try {
+    const res = await api(`/cameras/${camId}/controls`, 'POST', body, 8000);
+    const cam = camStatus?.cameras?.find(c => c.id === camId);
+    if (cam && camStatus) {
+      camStatus.controls = { ...camStatus.controls, [cam.name]: res.controls };
+      camStatus.refused = { ...camStatus.refused, [cam.name]: res.refused ?? [] };
+    }
+    // Zoom or crop moved the board in the picture, and its old line-up was put
+    // aside: find the board again, starting from where the 20 has moved to.
+    if (res.refind) return autoCalibrate(camId, res.refind.twenty, 20);
+  } catch (err) {
+    camScreen.note = err.message;
+  }
+  if (onCamerasTab()) drawCameras(camStatus);
+}
+
+export function updateCameraControl(camId, key, kind, rawValue) {
+  let value = rawValue;
+  if (kind === 'tri') value = rawValue === 'auto' ? true : rawValue === 'manual' ? false : null;
+  else if (kind === 'num') value = Number(rawValue);
+  return sendControls(camId, { [key]: value });
+}
+
+export const resetCameraControls = camId => sendControls(camId, { reset: true });
+
 // One camera: which one, its picture, and what to do about it.
 function camPanel(status, cams, cam) {
   const pts = camScreen.calib[cam.id];
@@ -204,7 +280,7 @@ function camPanel(status, cams, cam) {
     ${camScreen.note ? `<p class="warn">${esc(camScreen.note)}</p>` : ''}
     <div class="cambody fill">
       <div class="camstage">${cam.ok ? `<div class="camview ${pts || wantTwenty ? 'tapping' : ''}" data-cam="${cam.id}">
-        <img src="/api/cameras/${cam.id}/snapshot.jpg?overlay=${pts || wantTwenty ? 0 : 1}&t=${Date.now()}" alt="">
+        <img ${!quiet && camScreen.controlsOpen && !pts && !wantTwenty ? `data-live="${cam.id}"` : ''} src="/api/cameras/${cam.id}/snapshot.jpg?overlay=${pts || wantTwenty ? 0 : 1}&t=${Date.now()}" alt="">
         ${(pts ?? []).map(p => `<i style="left:${p.fx * 100}%;top:${p.fy * 100}%"></i>`).join('')}
       </div>` : '<span class="dim">No picture</span>'}</div>
       <div class="camside">
@@ -212,6 +288,7 @@ function camPanel(status, cams, cam) {
           ${acts ? `<div class="row">${acts}</div>` : ''}
           ${camScreen.calibNote && !camScreen.calibFailed && look === 'ok' ? `<p class="dim">${esc(camScreen.calibNote)}</p>` : ''}</div>
         ${quiet ? '' : `${lined && cam.ok ? extra('Scoring stuck, or darts missed? Take the darts out, then press:', '<button data-act="reset">Board is empty now</button>') : ''}
+        ${cam.ok ? camControlsPanel(status, cam) : ''}
         ${status.fixed ? '' : extra(cam.kind === 'added' ? 'Not using this camera any more?' : 'Not for the board (a laptop\'s own webcam, say)?',
           `<button data-camoff="${esc(cam.name)}">Switch off</button>${cam.kind === 'added' ? `<button class="danger" data-camremove="${esc(cam.name)}">Remove</button>` : ''}`)}
         ${cams.some(c => c.points) ? `<div class="camextra">${switchRow('Auto-calibrate on start', settings.autoCal !== false,
@@ -432,12 +509,12 @@ export function addCamera() {
 
 // Auto-calibrate one camera. `twenty` is a tapped pixel in the 20 segment; left
 // out, the server uses the camera's existing calibration to know which way is up.
-export async function autoCalibrate(camId, twenty) {
+export async function autoCalibrate(camId, twenty, number = camScreen.number) {
   camScreen.autoCal = null; camScreen.finding = camId;
   calibBusy = true; camScreen.calibNote = ''; camScreen.calibFailed = false;
   drawCameras(await api('/status', 'GET', undefined, 4000).catch(() => null));
   try {
-    const r = await api(`/cameras/${camId}/autocalibration`, 'POST', twenty ? { twenty, number: camScreen.number } : {});
+    const r = await api(`/cameras/${camId}/autocalibration`, 'POST', twenty ? { twenty, number } : {});
     camScreen.calibNote = `Board found: ${r.joins} of 40 points, within ${r.rms_px} px.`;
     setCameraCount(Math.max(cameraCount, 1));
     tracker.track('calibrated', { ok: true, how: 'auto', joins: r.joins, rms_px: r.rms_px, tapped: !!twenty });

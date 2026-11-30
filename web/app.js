@@ -20,7 +20,7 @@ import { deleteShared, loadShare, openDetail, setShare, share, sharing } from '.
 import { accountDo, acct, sendFeedback } from './screens/accountpanel.js';
 import {
   addCamera, autoCalibrate, calibTap, calibrateOnStart, camScreen, camStatus, changeCameras, drawCameras, linkDo,
-  cameraSettings, findAll, pairCameras, pairing, placeCamera, refreshCameras, renderCameras, resetDetection, unpairCameras, usbChosen
+  cameraSettings, findAll, pairCameras, pairing, placeCamera, refreshCameras, renderCameras, resetCameraControls, resetDetection, unpairCameras, updateCameraControl, usbChosen
 } from './screens/cameras.js';
 import { appleSignIn, landing, mailTo, renderLanding, sendCode, signIn } from './screens/landing.js';
 import {
@@ -42,6 +42,7 @@ import { reportProblem } from './screens/report.js';
 import { labEvent, renderAccuracy } from './screens/accuracy.js';
 import { openTournament, renderTournament, tourAct, tourRemapped, tourView } from './screens/tournament.js';
 import { careerAct, careerRemapped, careerView, openCareer, renderCareer } from './screens/career.js';
+import { onLiveSnapshot, publishLive, renderOverlay } from './screens/overlay.js';
 import { finishWelcome, nameDue, renderWelcome, welcomeDue, welcomeForm, welcomeNamed } from './screens/welcome.js';
 
 export const $app = document.getElementById('app');
@@ -106,7 +107,8 @@ export const machine = () => account.hosted ? 'the server' : 'the computer';
 export const Machine = () => account.hosted ? 'The server' : 'The computer';
 
 export let match = store.get('match', null);
-export const setMatch = v => { match = v; };  // for screens/home.js, screens/game.js, screens/start.js
+// for screens/home.js, screens/game.js, screens/start.js. A game that is over and done with (or given up) leaves the streaming overlay too.
+export const setMatch = v => { match = v; if (!v) publishLive({ active: false }); };
 // The people who play: [{id, name}]. The computer's players are kept apart, so that no list of
 // players has them in it: [{id, name, bot: its level}] (see "computer players" below).
 export let players = [];
@@ -130,7 +132,16 @@ delete settings.board;  // (the one board there was, before boards had a list of
 export let totals = store.get('totals', null);  // {darts, reports}: everything on the server, as it last said
 export const setTotals = v => { totals = v; };  // for screens/home.js
 export let screen = match ? 'game' : 'home';
-export const setScreen = v => { screen = v; if (v !== 'game') { speech?.stop?.(); sfx?.ambienceStop?.(); voice?.stopBanter?.(); } counted(); wakeCameras(); };  // for screens/*.js: each sets its own
+export const setScreen = v => {
+  screen = v;
+  if (v !== 'overlay') {
+    document.documentElement?.classList?.remove('obs-overlay');
+    document.body?.classList?.remove('obs-overlay');
+  }
+  if (v !== 'game') { speech?.stop?.(); sfx?.ambienceStop?.(); voice?.stopBanter?.(); }
+  counted();
+  wakeCameras();
+};  // for screens/*.js: each sets its own
 // The cameras rest after a while unused (standby, on the Cameras screen). A game,
 // or the Cameras screen, keeps them awake, and wakes them if they are resting.
 let woke = 0;
@@ -403,14 +414,21 @@ function connect() {
   ws.onmessage = e => {
     const ev = JSON.parse(e.data);
     if (ev.type === 'hello') { cameraCount = ev.cameras; helperLinked = !!ev.helper; refreshStatus(); calibrateOnStart(); return updater.seen(ev.version); }
+    if (ev.type === 'live') return onLiveSnapshot(ev.state);
     onBoardEvent(ev);
   };
 }
+// Camera scoring can be paused for the game in progress (it is scored by hand
+// meanwhile). The next game starts with it on again.
+const gameKey = () => match && (match.id ?? match.started);  // which game it is: every one has a start time
+export const autoScoreOn = () => !match || store.get('scoringPaused', null) !== gameKey();
+const setAutoScore = on => store.set('scoringPaused', on ? null : gameKey());
 // What the cameras saw: from the cameras' computer (/ws) or this phone's own camera (phoneui.js).
 function onBoardEvent(ev) {
   if (screen === 'accuracy') return labEvent(ev);
   if (screen === 'bull' && bull) { if (ev.type === 'dart') bullDart({ seg: ev.seg, mult: ev.mult, x: ev.x, y: ev.y }); return; }
   if (screen !== 'game' || !match) return;
+  if (!autoScoreOn()) return;  // auto-scoring paused by the player
   if (botUp()) return;  // the computer is throwing: nothing at the board is part of the game
   if (ev.type === 'dart') push({ t: 'dart', seg: ev.seg, mult: ev.mult, x: ev.x, y: ev.y, src: 'cam' });
   // A takeout with no darts thrown is just someone touching the board.
@@ -420,7 +438,9 @@ function onBoardEvent(ev) {
 export function refreshStatus() {
   document.querySelectorAll('.conn').forEach(n => {
     const cams = connected && cameraCount > 0, auto = cams || phone.scoring(), owed = data.waiting();
+    const active = auto && autoScoreOn(), paused = auto && !autoScoreOn();
     const full = (camScreen.startCal === 'busy' ? 'Finding the board again…'
+      : paused ? `Auto-scoring paused · ${cams ? `${cameraCount} cam${cameraCount > 1 ? 's' : ''}` : 'Phone camera'}`
       : cams ? `Auto-scoring · ${cameraCount} cam${cameraCount > 1 ? 's' : ''}`
       : phone.on() ? phone.statusText()
       : !connected ? 'Offline · manual scoring'
@@ -431,7 +451,8 @@ export function refreshStatus() {
     // The game's top bar is short of room: it gets fewer words (the full ones are the tooltip).
     const brief = n.classList.contains('brief') && !auto;
     n.title = full;
-    n.innerHTML = `<span class="dot ${auto ? 'ok' : ''}"></span>${brief ? (phone.on() ? 'Phone camera (Beta)' : !connected ? 'Offline' : 'No cameras') : full}`;
+    if (n.tagName === 'BUTTON') n.setAttribute('aria-pressed', String(active));
+    n.innerHTML = `<span class="dot ${active ? 'ok' : paused ? 'warn' : ''}"></span>${brief ? (phone.on() ? 'Phone camera (Beta)' : !connected ? 'Offline' : 'No cameras') : paused ? 'Scoring paused' : full}`;
   });
   fit();  // the new wording can wrap onto another line
 }
@@ -529,6 +550,7 @@ function place() {
   if (screen === 'accuracy') url = '#/accuracy';
   if (screen === 'tournament') { at.tourId = tourView.id; at.tourPast = tourView.past; url = '#/tournament'; }
   if (screen === 'career') { at.careerPlayer = careerView.player; url = '#/career'; }
+  if (screen === 'overlay') url = location.hash || '#/overlay';
   return [at, '', url];
 }
 // Note where the app is now: as a new history entry (push), or in place of the current one.
@@ -541,7 +563,9 @@ export function mark(push) {
 }
 // What an address on its own asks for.
 function fromHash() {
-  const [a, b] = location.hash.slice(1).split('/').filter(Boolean);
+  const clean = location.hash.slice(1).split('?')[0];
+  const [a, b] = clean.split('/').filter(Boolean);
+  if (a === 'overlay' && !b) return { screen: 'overlay' };
   if (a === 'stats' && !b) return { screen: 'players' };
   if (a === 'settings' && !b) return { screen: 'settings' };
   if (a === 'cameras' && !b) return { screen: 'cameras' };
@@ -572,6 +596,7 @@ function show(at) {
   if (at.screen === 'accuracy') return renderAccuracy();
   if (at.screen === 'tournament') return openTournament(at.tourId ?? null, !!at.tourPast);
   if (at.screen === 'career') return careerEnabled() ? openCareer(at.careerPlayer ?? null) : renderHome();
+  if (at.screen === 'overlay') return renderOverlay();
   if (at.screen === 'settings') { settingsView.tab = at.settingsTab ?? settingsView.tab; settingsView.open = !!at.settingsOpen; settingsView.fromList = !!at.fromList; return renderSettings(); }
   return renderHome();
 }
@@ -778,12 +803,18 @@ $app.addEventListener('click', e => {
     say('One hundred and eighty');  // so the voice can be heard, and checked, from here
     return renderSettings();
   }
+  if (d.tvpip) {
+    settings.tvPip = d.tvpip === 'on';
+    saveSettings();
+    return renderSettings();
+  }
   if (d.eachdart) {
     settings.eachDart = d.eachdart === 'on';
     saveSettings();
     say(settings.eachDart ? 'Treble 20. Treble 20. Treble 20. One hundred and eighty' : 'One hundred and eighty');
     return renderSettings();
   }
+  if (d.camctrlReset !== undefined) return resetCameraControls(+d.camctrlReset);
   if (d.calib) {
     if (camScreen.calib[d.calib]) delete camScreen.calib[d.calib]; else camScreen.calib[d.calib] = [];
     camScreen.autoCal = null; camScreen.calibNote = ''; camScreen.calibFailed = false;
@@ -885,6 +916,24 @@ $app.addEventListener('click', e => {
     case 'sharecard': return shareMatchCard(match);
     case 'tv': settings.view = settings.view === 'tv' ? 'cards' : 'tv'; saveSettings(); return renderGame();
     case 'tvcam': settings.tvCam = settings.tvCam === false; saveSettings(); return renderGame();
+    case 'tvpip-off': settings.tvPip = false; saveSettings(); return renderGame();
+    case 'cam-toggle':
+      setAutoScore(!autoScoreOn());
+      return renderGame();
+    case 'copy-overlay': {
+      const url = `${location.origin}${location.pathname}#/overlay`, btn = e.target.closest('[data-act]');
+      const said = text => { btn.textContent = text; setTimeout(() => { if (btn.isConnected) btn.textContent = 'Copy URL'; }, 2000); };
+      if (!navigator.clipboard?.writeText) return said('Could not copy');
+      return navigator.clipboard.writeText(url).then(() => said('Copied'), () => said('Could not copy'));
+    }
+    case 'cam-quick':
+      if ((connected && cameraCount > 0) || phone.scoring()) {
+        setAutoScore(!autoScoreOn());
+        return renderGame();
+      }
+      camScreen.adding = false; camScreen.step = camScreen.note = '';
+      renderCameras();
+      return mark(true);
     case 'sfx-toggle':
       settings.sfx = !sfxOn();
       saveSettings();
@@ -989,6 +1038,9 @@ $app.addEventListener('change', e => {
   if (e.target.dataset?.tapnumber !== undefined) { camScreen.number = +e.target.value; return renderCameras(); }
   if (e.target.dataset?.place !== undefined) return placeCamera(+e.target.dataset.place, e.target.value);
   if (e.target.dataset?.camset !== undefined) return cameraSettings();
+  if (e.target.dataset?.camctrl !== undefined) {
+    return updateCameraControl(+e.target.dataset.camctrl, e.target.dataset.key, e.target.dataset.kind, e.target.value);
+  }
   const choose = e.target.dataset?.choose;
   if (!choose) return;
   if (choose === 'career-player') { openCareer(+e.target.value); return; }
@@ -1000,6 +1052,13 @@ $app.addEventListener('change', e => {
   renderPlayers(choose === 'player' ? +e.target.value : statsView.player);
   mark();
 });
+$app.addEventListener('toggle', e => {
+  // Drawn open, a <details> says so with a toggle of its own: only a change is news.
+  if (e.target.matches?.('.camctrl') && camScreen.controlsOpen !== e.target.open) {
+    camScreen.controlsOpen = e.target.open;
+    if (screen === 'cameras') drawCameras(camStatus);
+  }
+}, true);
 // The camera picture is sized once it has loaded ('load' doesn't bubble, hence the capture).
 $app.addEventListener('load', e => { if (e.target.matches?.('.camview img')) fitCam(); }, true);
 $app.addEventListener('keydown', e => {
@@ -1054,7 +1113,7 @@ document.addEventListener('keydown', e => {
     e.preventDefault();
     if (!s.lastVisit?.auto) return push({ t: 'next' });
   }
-  if (k === 't' && game.tv && s.players.length <= 2) {
+  if (k === 't' && s.players.length <= 2) {
     e.preventDefault();
     settings.view = settings.view === 'tv' ? 'cards' : 'tv';
     saveSettings();

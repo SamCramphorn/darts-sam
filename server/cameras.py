@@ -51,18 +51,166 @@ def open_usb(index: int, w: int, h: int, fps: int):
     return cap
 
 
+# What can be set about a camera's picture (the Cameras screen, "Picture and
+# crop"), saved per camera in config.json. None: left as the camera has it.
+CONTROL_DEFAULTS = {
+    "auto_exposure": None,
+    "exposure": None,
+    "auto_focus": None,
+    "focus": None,
+    "auto_wb": None,
+    "wb_temp": None,
+    "brightness": None,
+    "contrast": None,
+    "gain": None,
+    "zoom": 1.0,
+    "pan_x": 0.5,
+    "pan_y": 0.5,
+}
+AUTO = {"auto_exposure": cv2.CAP_PROP_AUTO_EXPOSURE, "auto_focus": cv2.CAP_PROP_AUTOFOCUS,
+        "auto_wb": cv2.CAP_PROP_AUTO_WB}
+# set by hand, and only while the automatic it belongs to isn't on
+MANUAL = {"exposure": ("auto_exposure", cv2.CAP_PROP_EXPOSURE), "focus": ("auto_focus", cv2.CAP_PROP_FOCUS),
+          "wb_temp": ("auto_wb", cv2.CAP_PROP_WB_TEMPERATURE)}
+LEVELS = {"brightness": cv2.CAP_PROP_BRIGHTNESS, "contrast": cv2.CAP_PROP_CONTRAST, "gain": cv2.CAP_PROP_GAIN}
+# Exposure is counted differently by each system's camera driver: [least, most, step].
+# (OpenCV can't say what range a camera takes for anything, so the levels' range
+# in the app is the usual one, and a camera that refuses a value is named: see
+# Camera.refused.)
+EXPOSURE_RANGE = [1, 5000, 10] if sys.platform == "linux" else [-13, -1, 1]
+
+
+def _switch(key: str, on: bool) -> float:
+    """The number that turns one of a camera's automatics on or off."""
+    if key != "auto_exposure":
+        return 1.0 if on else 0.0
+    if sys.platform == "linux":
+        return 3.0 if on else 1.0  # V4L2: 3 is automatic, 1 by hand
+    return 0.75 if on else 0.25
+
+
+def read_levels(cap) -> dict:
+    """Brightness, contrast and gain as the camera has them now: what clearing
+    one goes back to. Read before anything of ours is set."""
+    return {key: cap.get(prop) for key, prop in LEVELS.items()}
+
+
+def apply_controls(cap, controls: dict | None, back: dict | None = None) -> list[str]:
+    """Set an open USB camera as `controls` says. The settings in `back` have
+    just been cleared, and are put back first: an automatic is switched on
+    again, a level goes back to the value given. Returns the names in
+    `controls` that the camera would not take (not every camera, or every
+    system's driver, has every setting)."""
+    controls, refused = controls or {}, []
+
+    def put(key, prop, value, asked=True):
+        try:
+            took = cap.set(prop, float(value))
+        except Exception:
+            took = False
+        if asked and not took:
+            refused.append(key)
+
+    for key, value in (back or {}).items():
+        if key in AUTO:
+            put(key, AUTO[key], _switch(key, True), asked=False)
+        elif key in LEVELS and value is not None:
+            put(key, LEVELS[key], value, asked=False)
+    for key, prop in AUTO.items():
+        if controls.get(key) is not None:
+            put(key, prop, _switch(key, controls[key]))
+    for key, (auto, prop) in MANUAL.items():
+        if controls.get(key) is not None and controls.get(auto) is not True:
+            put(key, prop, controls[key])
+    for key, prop in LEVELS.items():
+        if controls.get(key) is not None:
+            put(key, prop, controls[key])
+    return refused
+
+
+def crop_window(controls: dict | None) -> tuple[float, float, float]:
+    """The part of a camera's picture that its zoom and crop keep, in fractions
+    of the whole picture: (left, top, share of the width and height).
+    (0, 0, 1) is all of it."""
+    controls = controls or {}
+    zoom = min(3.0, max(1.0, float(controls.get("zoom") or 1.0)))
+    if zoom <= 1.01:
+        return (0.0, 0.0, 1.0)
+
+    def pan(key):
+        at = controls.get(key)
+        return min(1.0, max(0.0, float(0.5 if at is None else at)))
+    share = 1.0 / zoom
+    return ((1.0 - share) * pan("pan_x"), (1.0 - share) * pan("pan_y"), share)
+
+
+def apply_crop(frame, controls: dict | None):
+    """A picture zoomed in to its crop window, at the size it came in: a
+    camera's pictures are one size whatever its zoom. The board is somewhere
+    else in the picture afterwards, so a calibration has to follow (recrop(),
+    and the app's set_camera_controls)."""
+    left, top, share = crop_window(controls)
+    if share >= 1.0:
+        return frame
+    h, w = frame.shape[:2]
+    cw, ch = max(16, round(w * share)), max(16, round(h * share))
+    x0, y0 = min(w - cw, round(w * left)), min(h - ch, round(h * top))
+    return cv2.resize(frame[y0:y0 + ch, x0:x0 + cw], (w, h), interpolation=cv2.INTER_LINEAR)
+
+
+def recrop(point, size, before, after) -> list[float]:
+    """Where a place [x, y] in a picture of `size` [w, h] made with one crop
+    window is in a picture made with another."""
+    moved = []
+    for at, full, was, now in zip(point, size, before[:2], after[:2]):
+        whole = was + at / full * before[2]  # as a fraction of the camera's whole picture
+        moved.append((whole - now) / after[2] * full)
+    return moved
+
+
 class Camera:
-    def __init__(self, cam_id: int, device, width: int, height: int, fps: int):
+    def __init__(self, cam_id: int, device, width: int, height: int, fps: int,
+                 controls: dict | None = None, levels: dict | None = None):
         self.id = cam_id
         self.device = device
         self.frame = None
         self.ok = False
+        self.levels = levels  # brightness, contrast and gain before any was set here (read_levels)
+        self.refused: list[str] = []  # the settings the camera would not take, the last time it was set
         self._size = (width, height, fps)
+        self._controls = dict(controls or {})
+        self._back: dict = {}  # settings cleared since the camera was last set: put back then
+        self._asked = 0   # how many times the settings have changed
+        self._set = -1    # ...which of those the camera is set to
+        self._shown = -1  # ...and the newest picture was made with
+        self._tuning = threading.Lock()
         self._stop = False
         self._awake = threading.Event()  # cleared: resting (standby), the device let go
         self._awake.set()
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
+
+    def set_controls(self, controls: dict | None):
+        """New picture settings, from the next picture on. One that has been
+        cleared goes back to how the camera had it: an automatic on, a level
+        where it started."""
+        new = dict(controls or {})
+        with self._tuning:
+            for key, was in self._controls.items():
+                if was is not None and new.get(key) is None:
+                    if key in AUTO:
+                        self._back[key] = True
+                    elif key in LEVELS:
+                        self._back[key] = (self.levels or {}).get(key)
+            self._controls = new
+            self._asked += 1
+
+    def wait_applied(self, timeout: float = 1.5) -> bool:
+        """Wait for a picture made with the newest settings. False: none came."""
+        end = time.time() + timeout
+        while self._shown != self._asked and time.time() < end:
+            time.sleep(0.02)
+        return self._shown == self._asked
 
     def _open(self):
         w, h, fps = self._size
@@ -72,9 +220,22 @@ class Camera:
             return cv2.VideoCapture(self.device)
         return open_usb(self.device, w, h, fps)
 
+    def _tune(self, cap) -> dict:
+        """Set the camera as last asked (a USB camera: a phone's stream has
+        nothing to set). Returns the settings, for the crop."""
+        with self._tuning:
+            asked, controls, back, self._back = self._asked, self._controls, self._back, {}
+        if not isinstance(self.device, str) and cap.isOpened():
+            if self.levels is None:
+                self.levels = read_levels(cap)
+            self.refused = apply_controls(cap, controls, back)
+        self._set = asked
+        return controls
+
     def _run(self):
         cap = None
         w, h, _ = self._size
+        controls = self._controls
         while not self._stop:
             if not self._awake.is_set():
                 if cap is not None:
@@ -83,15 +244,19 @@ class Camera:
                 self.frame, self.ok = None, False
                 self._awake.wait(1)
                 continue
-            if cap is None or not cap.isOpened():
+            opened = cap is None or not cap.isOpened()
+            if opened:
                 cap = self._open()
+            if opened or self._set != self._asked:
+                controls = self._tune(cap)
             good, frame = cap.read()
             if good:
                 if not isinstance(self.device, str) and frame.shape[:2] != (h, w):
                     # A USB camera that can't give the size asked for: every
                     # picture is the size its calibration is saved at.
                     frame = cv2.resize(frame, (w, h))
-                self.frame, self.ok = frame, True
+                self.frame, self.ok = apply_crop(frame, controls), True
+                self._shown = self._set
             else:
                 self.ok = False
                 cap.release()

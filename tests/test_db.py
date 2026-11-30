@@ -256,6 +256,12 @@ def main():
         d = db.stats(alex["id"], "d99")["detail"]
         assert d == {"hit_rate": 75.0, "single_rate": 25.0, "double_rate": 25.0, "treble_rate": 25.0, "best_rate": 75.0, "darts": 4}, d
 
+        # Bullseye: inner bull is 2 pts, outer bull is 1 pt
+        bull_throws = [throw(0, 1, 25, 2), throw(0, 1, 25, 1), throw(0, 1, 20, 3), throw(0, 2, 25, 2)]
+        assert db.save_match("bull1", match(1, [alex["id"]], bull_throws, winner=0, game="bullseye", opts={"mode": "darts", "darts": 30}))
+        d = db.stats(alex["id"], "bullseye")["detail"]
+        assert d == {"hit_rate": 75.0, "bulls": 2, "outer": 1, "points_per_dart": 1.25, "best_points": 5}, d
+
         # Random Checkout: the server makes the same targets from the seed as the app.
         # Expected lists are the output of
         #   node -e "import('./web/games/rcheckout.js').then(m => console.log(JSON.stringify(m.targets(12345, 'mid', 5))))"

@@ -2,6 +2,8 @@
 // AGPL v3: see LICENSE and NOTICE, or https://github.com/SonicSamShop/darts-sam
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { fullViewShot, tvCameraForTarget } from '../tv-camera.js';
+
 const TARGETS = [20, 19, 18, 17, 16, 15, 25];
 // The marks as a chalker draws them: one stroke, a cross, then a ring round the cross to close the number.
 // Drawn rather than typed: few devices have a letter for the third.
@@ -50,5 +52,15 @@ export default {
         s.marks.map(m => `<td class="mark"${m[t] ? ` aria-label="${SAID[m[t]]}"` : ''}>${MARK[m[t]]}</td>`).join('') + '</tr>';
     }).join('');
     return `<table class="cricket"><tr><th></th>${head}</tr>${rows}</table>`;
+  },
+
+  tvCamera(s) {
+    if (s.winner != null) return fullViewShot();
+    const p = s.current;
+    // Frame the highest live Cricket bed the thrower still needs to close, or one they can score on.
+    const open = TARGETS.find(t => s.marks[p][t] < 3)
+      ?? TARGETS.find(t => s.marks.some((m, o) => o !== p && m[t] < 3));
+    if (!open) return fullViewShot();
+    return tvCameraForTarget(open === 25 ? { seg: 25, mult: 2 } : { seg: open, mult: 3 });
   },
 };

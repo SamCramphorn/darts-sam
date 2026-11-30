@@ -9,6 +9,7 @@
 // total after the last round wins.
 
 import { value } from '../board.js';
+import { tvCameraForTarget } from '../tv-camera.js';
 
 export const ROUNDS = [12, 13, 14, 'D', 15, 16, 17, 'T', 18, 19, 20, 25, 50];
 
@@ -76,4 +77,6 @@ export default {
   },
 
   hint(s) { return s.turnOver || s.winner != null ? '' : `Aim for ${said(ROUNDS[s.round - 1]).toLowerCase()}; a visit with no hit halves your total`; },
+
+  tvCamera(s) { return tvCameraForTarget(this.target(s)); },
 };

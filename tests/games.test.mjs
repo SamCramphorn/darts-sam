@@ -696,7 +696,7 @@ test('closest to the bull: who throws first', () => {
 test('games are grouped into matches and training', () => {
   const ids = k => GAMES.filter(g => g.kind === k).map(g => g.id);
   assert.deepEqual(ids('match'), ['x01', 'cricket', 'killer', 'gotcha']);
-  assert.deepEqual(ids('training'), ['clock', 'bobs27', 'shanghai', 'bermuda', 'segment', 'd99', 'rcheckout', 'c121', 'countup', 'random', 'free']);
+  assert.deepEqual(ids('training'), ['clock', 'bobs27', 'shanghai', 'bermuda', 'segment', 'd99', 'bullseye', 'rcheckout', 'c121', 'countup', 'random', 'free']);
   assert.ok(GAMES.every(g => g.kind === 'match' || g.kind === 'training'));
 });
 
@@ -880,6 +880,40 @@ test('99 darts: most hits wins, then more trebles', () => {
   assert.equal(s.winner, 1);  // 33 hits each, B has the trebles
   assert.match(gameById('d99').result(s), /^B wins with 33 of 33 in the 19/);
   assert.match(gameById('d99').panel(s), /Trebles/);
+});
+
+test('bullseye: 2 pts bull, 1 pt outer bull, darts limit and target score race', () => {
+  let s = play('bullseye', ['A'], { mode: 'darts', darts: 30 }, [D(25, 2), D(25, 1), D(20, 3)]);
+  assert.deepEqual([s.points[0], s.bulls[0], s.outer[0], s.thrown[0]], [3, 1, 1, 3]);
+  assert.equal(s.winner, null);
+  assert.match(gameById('bullseye').summary(s, 0).small, /Bull 1 · 25 1 · 67% · 3 of 30 darts/);
+
+  // Darts limit: inner bulls break ties.
+  const visit = d => [d, d, d];
+  const log = [];
+  // 10 rounds of 3 darts each = 30 darts. A hits 1 bull + 2 misses (2 pts/visit -> 20 pts, 10 bulls);
+  // B hits 2 outer bulls + 1 miss (2 pts/visit -> 20 pts, 0 bulls).
+  for (let r = 0; r < 10; r++) {
+    log.push(D(25, 2), D(0, 0), D(0, 0));
+    log.push(D(25, 1), D(25, 1), D(0, 0));
+  }
+  s = play('bullseye', ['A', 'B'], { mode: 'darts', darts: 30 }, log.slice(0, -1));
+  assert.equal(s.winner, null);
+  s = play('bullseye', ['A', 'B'], { mode: 'darts', darts: 30 }, log);
+  assert.equal(s.winner, 0);
+  assert.match(gameById('bullseye').result(s), /^A wins with 20 points/);
+
+  // Target score race: first to reach target wins immediately.
+  s = play('bullseye', ['A', 'B'], { mode: 'race', target: 15 }, [
+    ...visit(D(25, 2)),  // A: 6
+    ...visit(D(25, 1)),  // B: 3
+    ...visit(D(25, 2)),  // A: 12
+    ...visit(D(25, 2)),  // B: 9
+    D(25, 2), D(25, 1),  // A: 15 -> wins on dart 8
+  ]);
+  assert.equal(s.winner, 0);
+  assert.equal(s.points[0], 15);
+  assert.match(gameById('bullseye').result(s), /^A wins, reaching 15 in 8 darts\./);
 });
 
 test('random checkout: targets are seeded, in range and finishable', () => {
