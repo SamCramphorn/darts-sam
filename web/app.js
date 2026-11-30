@@ -452,7 +452,7 @@ export function refreshStatus() {
     const brief = n.classList.contains('brief') && !auto;
     n.title = full;
     if (n.tagName === 'BUTTON') n.setAttribute('aria-pressed', String(active));
-    n.innerHTML = `<span class="dot ${active ? 'ok' : paused ? 'warn' : ''}"></span>${brief ? (phone.on() ? 'Phone camera (Beta)' : !connected ? 'Offline' : 'No cameras') : paused ? 'Scoring paused' : full}`;
+    n.innerHTML = `<span class="dot ${active ? 'ok' : paused ? 'warn' : ''}"></span>${brief ? (phone.on() ? 'Phone cam' : !connected ? 'Offline' : 'Manual') : paused ? 'Paused' : full}`;
   });
   fit();  // the new wording can wrap onto another line
 }
@@ -966,7 +966,7 @@ $app.addEventListener('click', e => {
     case 'feedback': return sendFeedback();
     case 'apple': return appleSignIn();
     case 'download': return location.assign('download.html');
-    case 'land-home': return document.querySelector('.site').scrollTo({ top: 0, behavior: 'smooth' });
+    case 'land-home': return scrollTo({ top: 0, behavior: 'smooth' });
     case 'land-top': if (account.front) return location.assign(account.app);  // signing in is at the app's address
       return document.getElementById('signin').scrollIntoView({ behavior: 'smooth', block: 'center' });
     case 'mail': landing.mailStep = 'ask'; landing.note = ''; renderLanding(); return document.getElementById('mail-addr').focus();

@@ -14,7 +14,7 @@ import { renderLanding } from './landing.js';
 import { achTab, achievementView, achievementsPane } from './achievements.js';
 import {
   $app, Machine, account, boards, connected, dartsName, data, esc, grams, loadStats, mark, nameOf, pageFoot, pageHead, machine,
-  players, refreshStatus, screen, setScreen, setsOf, settings, shelf, statsPath
+  players, refreshStatus, screen, setScreen, setsOf, settings, setup, shelf, statsPath, store
 } from '../app.js';
 
 // How the stats board shows where darts landed: each dart as a dot, a heat map, or both.
@@ -82,7 +82,14 @@ export function exportStatsCsv() {
 export async function renderPlayers(id = statsView.player) {
   if (account.locked) return renderLanding();
   setScreen('players');
-  statsView.player = players.some(p => p.id === id) ? id : players[0]?.id ?? null;
+  const last = store.get('lastPlayer', null);
+  const fallback = [last, ...(setup.order ?? [])].find(pid => players.some(p => p.id === pid)) ?? players[0]?.id ?? null;
+  if (id != null && players.some(p => p.id === id)) {
+    statsView.player = id;
+    store.set('lastPlayer', id);
+  } else {
+    statsView.player = fallback;
+  }
   achTab.all = null;  // (asked for again if the Achievements tab needs it)
   // The stats the side-by-side tables need besides these (see alsoStats): asked for again, but
   // starting from the stats that were showing.
@@ -180,13 +187,13 @@ function x01ChartsHtml(x) {
 function dayChart(x) {
   const days = x01Daily(x).filter(d => d.avg != null).slice(-60);
   if (days.length < 2) return '';
-  const W = 320, H = 104, L = 24, R = 6, T = 8, B = 8;
+  const W = 320, H = 104, L = 28, R = 6, T = 8, B = 8;
   const avgs = days.map(d => d.avg), all = x.average ?? 0;
   let lo = Math.floor(Math.min(...avgs, all) / 10) * 10, hi = Math.ceil(Math.max(...avgs, all) / 10) * 10;
   if (hi === lo) hi = lo + 10;
   const px = i => L + i * (W - L - R) / (days.length - 1), py = v => T + (hi - v) * (H - T - B) / (hi - lo);
   const line = days.map((d, i) => `${px(i).toFixed(1)},${py(d.avg).toFixed(1)}`).join(' ');
-  const short = day => `${+day.slice(8)}.${+day.slice(5, 7)}.`;
+  const short = day => new Date(day + 'T12:00:00').toLocaleDateString([], { day: 'numeric', month: 'short' });
   return `<div class="chart-card">
     <div class="chart-head"><span>3-dart average · by day</span><span class="muted small">${days.length} days</span></div>
     <div class="trend-wrap">
@@ -256,7 +263,7 @@ export function deep(st) {
 // phone) it breaks after the day, never in the middle of it.
 const when = ts => {
   const d = new Date(ts), nb = t => `<span class="nb">${t}</span>`;
-  return `${nb(d.toLocaleDateString([], { day: 'numeric', month: 'short', year: '2-digit' }))}, ${
+  return `${nb(d.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }))}, ${
     nb(d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}`;
 };
 const num = n => n == null ? '–' : n.toFixed(1);
@@ -431,13 +438,13 @@ export function drawPlayers() {
   const panes = () => `<div class="p-stats">
     ${game?.id === 'x01' ? (x ? `${x01ChartsHtml(x)}${x01Tiles(x)}` : '')
       : game && st.detail ? `<h2>${game.name} averages</h2><div class="tiles">${gameTiles(game.id, st.detail, gamesOf(game.name))}</div>` : ''}
-    <h2>${game ? `${game.name} darts` : 'All games'}${st.since ? ` · since ${new Date(st.since).toLocaleDateString()}` : ''}</h2>
+    <h2>${game ? `${game.name} darts` : 'All games'}${st.since ? ` · since ${new Date(st.since).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}</h2>
     <div class="tiles">${tile('Darts thrown', st.darts, numbers)}${tile('Time played', st.played_ms ? timeSpent(st.played_ms) : null)}${tile('Trebles', pct(st.trebles, st.darts), numbers)}
       ${tile('Doubles', pct(st.doubles, st.darts), numbers)}${tile('Bulls and 25s', st.bulls, numbers)}${tile('Misses', pct(st.misses, st.darts), numbers)}
       ${tile('Most hit', st.segments.slice(0, 3).map(g => g.seg === 25 ? 'Bull' : g.seg).join(', ') || null, numbers)}</div>
     ${x && !game ? `<h2>X01</h2>${x01ChartsHtml(x)}<div class="tiles">${x01Tiles(x, X01_HEADLINES)}</div>` : ''}
     ${h2hHtml(deep(st).matches)}</div>
-    <div class="p-games">${st.games.length ? `<h2>Finished games</h2>
+    <div class="p-games">${st.games.length ? `<div class="row games-head"><h2>Finished games</h2>${deep(st).matches.length ? '<button class="ghost export-csv" data-act="export-csv" title="Download filtered visit history as CSV">Export CSV</button>' : ''}</div>
     <table class="plain"><tr><th>Game</th><th>Played</th><th>Won (2+ players)</th><th>Average time</th><th>Quickest</th><th class="wide">Total time</th></tr>${st.games.map(g =>
       `<tr${opens(gamesOf(g.game))}><td>${esc(g.game)}</td><td>${g.played}</td><td>${g.won}</td>
        <td>${g.avg_ms != null ? clock(g.avg_ms) : '–'}</td><td>${g.best_ms != null ? clock(g.best_ms) : '–'}</td>
@@ -469,8 +476,7 @@ export function drawPlayers() {
         ...boards.map(b => [b.id, boardName(b, boards)])].map(([id, name]) => `<option value="${esc(id)}" ${id === (statsView.board ?? '') ? 'selected' : ''}>${
         esc(name)}</option>`).join('')}</select></label>` : ''}</div>
     <div class="row tabs">${STAT_TABS.map(([id, name]) =>
-      `<button class="${lit(id) ? 'on' : ''}" data-tab="${id}">${name}</button>`).join('')}${
-      st && deep(st).matches.length ? '<button class="ghost export-csv" data-act="export-csv" title="Download filtered visit history as CSV">Export CSV</button>' : ''}</div>
+      `<button class="${lit(id) ? 'on' : ''}" data-tab="${id}">${name}</button>`).join('')}</div>
     ${old}<div class="fill panes tab-${tab}">${message || panes()}</div>
     ${pageFoot('players')}
   </div>`;
@@ -562,7 +568,7 @@ async function loadAlso(path) {
   also.set(path, st);
   if (screen === 'players') drawPlayers();
 }
-const day = ts => ts ? new Date(ts).toLocaleDateString([], { day: 'numeric', month: 'short', year: '2-digit' }) : '–';
+const day = ts => ts ? new Date(ts).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) : '–';
 // A table of things side by side (sets of darts, or boards): how much each was used, and how the
 // player throws with each. A figure waits until there are ENOUGH darts behind it, and nothing says
 // which is best: a small gap can be a good or bad week. A line can be tapped to see its stats alone.

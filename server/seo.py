@@ -23,6 +23,7 @@ With one address for both (no "home"), / stays the app and nothing is hidden.
 import html
 import json
 import re
+from datetime import datetime, timezone
 from functools import cache
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -57,13 +58,15 @@ class Search:
     def __init__(self, web: Path, site: str, home: str | None):
         self.web, self.site, self.home = web, site.rstrip("/"), (home or "").rstrip("/") or None
         self.base = self.home or self.site  # the address search engines are told to list
-        self.home_host = urlsplit(self.home).netloc if self.home else None
+        self.home_host = urlsplit(self.home).netloc.lower() if self.home else None
 
     def at_home(self, scope) -> bool:
         """Whether a request is for the home address (always true with one address)."""
         if not self.home:
             return True
-        host = dict(scope.get("headers") or []).get(b"host", b"").decode("latin-1")
+        host = dict(scope.get("headers") or []).get(b"host", b"").decode("latin-1").strip().lower()
+        if host.endswith((":80", ":443")):
+            host = host.rsplit(":", 1)[0]
         return host == self.home_host
 
     def install(self, app: FastAPI) -> None:
@@ -88,7 +91,17 @@ class Search:
         def sitemap(request: Request):
             if not self.at_home(request.scope):
                 raise HTTPException(404, "The sitemap is at the home page's address.")
-            urls = "".join(f"<url><loc>{html.escape(self.base)}/{page}</loc></url>\n" for page in PAGES)
+            lines = []
+            for page in PAGES:
+                name = page or ("home.html" if self.home else "index.html")
+                lastmod = ""
+                try:
+                    mtime = (self.web / name).stat().st_mtime
+                    lastmod = f"<lastmod>{datetime.fromtimestamp(mtime, tz=timezone.utc).strftime('%Y-%m-%d')}</lastmod>"
+                except OSError:
+                    pass
+                lines.append(f"<url><loc>{html.escape(self.base)}/{page}</loc>{lastmod}</url>\n")
+            urls = "".join(lines)
             return Response('<?xml version="1.0" encoding="UTF-8"?>\n'
                             f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{urls}</urlset>\n',
                             media_type="application/xml")
@@ -116,14 +129,27 @@ class Search:
                       f'<meta property="og:description" content="{e(desc)}">',
                       f'<meta property="og:url" content="{e(url)}">',
                       f'<meta property="og:image" content="{e(picture)}">',
+                      '<meta property="og:image:alt" content="Darts S.A.M scoreboard during a game of 501">',
                       '<meta property="og:type" content="website">',
+                      '<meta property="og:locale" content="en_GB">',
                       '<meta property="og:site_name" content="Darts S.A.M">',
                       '<meta name="twitter:card" content="summary_large_image">']
             if front and self.at_home(scope):
-                about = {"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Darts S.A.M",
+                names = ["Darts SAM", "Darts S.A.M.", "Scoring Assisted Marker"]
+                about = {
+                    "@context": "https://schema.org",
+                    "@graph": [
+                        {"@type": "WebSite", "name": "Darts S.A.M", "alternateName": names,
+                         "url": f"{self.base}/"},
+                        {"@type": "SoftwareApplication", "name": "Darts S.A.M", "alternateName": names,
                          "applicationCategory": "SportsApplication", "operatingSystem": "Web, Windows, macOS, Linux",
                          "description": desc, "url": f"{self.base}/", "image": picture,
-                         "offers": {"@type": "Offer", "price": "0", "priceCurrency": "GBP"}}
+                         "sameAs": ["https://github.com/SonicSamShop/darts-sam"],
+                         "license": "https://www.gnu.org/licenses/agpl-3.0.html",
+                         "author": {"@type": "Person", "name": "Sam Cramphorn"},
+                         "offers": {"@type": "Offer", "price": "0", "priceCurrency": "GBP"}},
+                    ],
+                }
                 ld = json.dumps(about, indent=1, ensure_ascii=False).replace("</", "<\\/")
                 lines.append(f'<script type="application/ld+json">\n{ld}\n</script>')
         return "".join(line + "\n" for line in lines)

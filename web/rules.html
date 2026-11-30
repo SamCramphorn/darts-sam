@@ -19,9 +19,15 @@
      change its section here (tests/games.test.mjs checks every game and option is here). -->
 <div id="app"><div class="site">
   <header class="site-head"><a class="brand" href="./"><b class="wordmark">Darts S.A.M</b><span class="strap"><b>S</b>coring <b>A</b>ssisted <b>M</b>arker</span></a>
-    <nav class="site-nav" aria-label="Darts S.A.M"><a href="home.html">Home</a><a href="howto.html">How to</a><a href="faq.html">FAQ</a><a href="compare.html">Compare</a><a href="download.html">Download</a><a href="releases.html">What's new</a><a href="opensource.html">Open source</a>
-      <a href="./#signin" class="go">Sign in</a></nav></header>
+    <div class="site-head-actions"><a href="./#signin" class="go">Sign in</a>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button></div>
+    <nav class="site-nav" id="site-nav" aria-label="Darts S.A.M"><a href="./">Home</a><a href="download.html">Download</a><a href="howto.html" aria-current="true">How to</a><a href="compare.html">Compare</a></nav></header>
   <main>
+  <nav class="site-subtabs" aria-label="How to">
+    <a href="howto.html">Guides</a>
+    <a href="rules.html" aria-current="page">Rules</a>
+    <a href="faq.html">FAQ</a>
+  </nav>
   <h1>How to play</h1>
   <p class="lead">The rules of each game as Darts S.A.M keeps score, and what each option changes. The app does all the adding up, so you only need to know what to aim at.</p>
   <p class="jump">Matches: <a href="#x01">X01</a> · <a href="#cricket">Cricket</a> · <a href="#killer">Killer</a> · <a href="#gotcha">Gotcha</a><br>
@@ -249,7 +255,7 @@
 // "Play" at the top, and the way back to their game at the foot of the rules.
 try {
   if (JSON.parse(localStorage.getItem('owner'))) for (const a of document.querySelectorAll('a.go')) {
-    a.href = './'; a.textContent = a.closest('.site-nav') ? 'Play' : 'Back to the game';
+    a.href = './'; a.textContent = a.closest('.site-head') ? 'Play' : 'Back to the game';
   }
 } catch (e) { /* nothing kept: the page is right as it stands */ }
 </script>

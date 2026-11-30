@@ -110,7 +110,7 @@ test('menu: "Menu" on a won match whose result the bracket never heard of puts t
 test('menu: with TOURNAMENT_ON_MENU on, Tournament is in the Modes tab, shared by computer and phone', () => {
   fresh();
   On.renderHome();
-  assert.match(app.$app.innerHTML, /data-hometab="modes"[^>]*>Tournament & Warm-up</);
+  assert.match(app.$app.innerHTML, /data-hometab="modes"[^>]*>Modes</);
   On.menu.tab = 'modes';
   On.renderHome();
   assert.equal(lines().length, 1, 'one Tournament line shared across desktop and phone');

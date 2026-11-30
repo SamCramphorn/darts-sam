@@ -14,8 +14,9 @@
 <body>
 <div id="app"><div class="site">
   <header class="site-head"><a class="brand" href="./"><b class="wordmark">Darts S.A.M</b><span class="strap"><b>S</b>coring <b>A</b>ssisted <b>M</b>arker</span></a>
-    <nav class="site-nav" aria-label="Darts S.A.M"><a href="home.html">Home</a><a href="howto.html">How to</a><a href="faq.html">FAQ</a><a href="compare.html">Compare</a><a href="download.html">Download</a><a href="releases.html">What's new</a><a href="opensource.html">Open source</a>
-      <a href="./#signin" class="go">Sign in</a></nav></header>
+    <div class="site-head-actions"><a href="./#signin" class="go">Sign in</a>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button></div>
+    <nav class="site-nav" id="site-nav" aria-label="Darts S.A.M"><a href="./">Home</a><a href="download.html">Download</a><a href="howto.html">How to</a><a href="compare.html">Compare</a></nav></header>
   <main>
   <h1>OBS live scoreboard overlay</h1>
   <p class="lead">Put a transparent, live darts scoreboard straight over your webcam or board feed in OBS Studio.
@@ -24,7 +25,7 @@
   <section>
     <h2>What you need</h2>
     <ul>
-      <li><b>Darts S.A.M running on your computer</b> — either <a href="download.html">the desktop app</a> or the Python server (<code>python -m server.app</code>).</li>
+      <li><b>Darts S.A.M running on your computer:</b> either <a href="download.html">the desktop app</a> or the Python server (<code>python -m server.app</code>).</li>
       <li><b>OBS Studio</b> on the same computer, or on another PC on the same home network.</li>
     </ul>
     <p>The live overlay reads directly from the server on your home computer, so there is no sign-in required in OBS.</p>
@@ -46,7 +47,7 @@
       <li>Name it something like <code>Darts S.A.M scoreboard</code> and click <b>OK</b>.</li>
       <li>Paste your overlay address into <b>URL</b>.</li>
       <li>Set <b>Width</b> to <code>800</code> and <b>Height</b> to <code>240</code> (use <code>360</code>–<code>460</code> if you regularly play with 3 to 6 players).</li>
-      <li>Leave <b>Custom CSS</b> empty — the page background is already transparent.</li>
+      <li>Leave <b>Custom CSS</b> empty: the page background is already transparent.</li>
       <li>Click <b>OK</b>, then drag and resize the scoreboard onto your scene above your camera source.</li>
     </ol>
   </section>
@@ -55,10 +56,10 @@
     <h2>Step 3: Customise with URL options</h2>
     <p>Add any of these after <code>#/overlay</code> (join multiple options with <code>&amp;</code>):</p>
     <ul>
-      <li><code>?pos=top</code> — pin the scoreboard to the top of the frame instead of the bottom.</li>
-      <li><code>?compact=1</code> — tighter layout without averages or sub-lines, handy for a smaller corner overlay.</li>
-      <li><code>?idle=1</code> — show a small <i>Waiting for match…</i> badge when no game is open. Without this, the overlay stays completely invisible between matches.</li>
-      <li><code>?theme=stage</code> — pick a visual style just for the stream: <code>chalk</code>, <code>stage</code>, <code>arcade</code>, <code>sheet</code> or <code>classic</code>.</li>
+      <li><code>?pos=top</code>: pin the scoreboard to the top of the frame instead of the bottom.</li>
+      <li><code>?compact=1</code>: tighter layout without averages or sub-lines, handy for a smaller corner overlay.</li>
+      <li><code>?idle=1</code>: show a small <i>Waiting for match…</i> badge when no game is open. Without this, the overlay stays completely invisible between matches.</li>
+      <li><code>?theme=stage</code>: pick a visual style just for the stream: <code>chalk</code>, <code>stage</code>, <code>arcade</code>, <code>sheet</code> or <code>classic</code>.</li>
     </ul>
     <p>For example: <code>http://localhost:8000/#/overlay?pos=top&amp;theme=stage</code></p>
   </section>
@@ -71,7 +72,7 @@
   <section>
     <h2>Troubleshooting</h2>
     <ul>
-      <li><b>The overlay is blank:</b> start a game in Darts S.A.M — by default the overlay hides itself when no match is in progress unless you add <code>?idle=1</code>.</li>
+      <li><b>The overlay is blank:</b> start a game in Darts S.A.M. By default the overlay hides itself when no match is in progress unless you add <code>?idle=1</code>.</li>
       <li><b>OBS says it cannot connect:</b> check that Darts S.A.M is open and that the port in the URL matches the port it is running on (<code>8000</code> by default).</li>
       <li><b>The scoreboard has a solid background:</b> check that the URL ends with <code>#/overlay</code> (not <code>#/</code>) and that no OBS colour filter is applied to the source.</li>
     </ul>
@@ -88,7 +89,7 @@
 <script>
 try {
   if (JSON.parse(localStorage.getItem('owner'))) for (const a of document.querySelectorAll('a.go')) {
-    a.href = './'; a.textContent = a.closest('.site-nav') ? 'Play' : 'Back to the game';
+    a.href = './'; a.textContent = a.closest('.site-head') ? 'Play' : 'Back to the game';
   }
 } catch (e) { /* nothing kept: the page is right as it stands */ }
 </script>

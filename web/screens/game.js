@@ -313,7 +313,12 @@ export function push(ev) {
   match.log.push({ ...ev, ts: Date.now() });
   const after = compute(match);
   const earned = sheetBefore ? achieved(before, sheetBefore, after, ev.src === 'cam') : [];  // said after the score: "Sam, Maximum"
-  if (after.winner != null) { endedHere(); recordPracticeDay(store); }
+  if (after.winner != null) {
+    endedHere();
+    recordPracticeDay(store);
+    const winId = match.playerIds?.[after.winner];
+    if (winId != null && !match.bots?.[after.winner]) store.set('lastPlayer', winId);
+  }
   store.set('match', match);
   queueSync();
   if (after.winner != null && match.opts?.tournament) onMatchWon(match);  // the result counts from the winning dart
@@ -954,7 +959,7 @@ export function renderGame() {
                 ? `<button class="primary" data-act="warmup-next">Next: ${esc(nextWarmup.short)} ›</button>`
                 : '<button class="primary" data-act="rematch">Play again</button>'}`
           : pad ? '' : `<button data-act="miss" ${botUp(s) ? 'disabled' : ''}>Miss</button>
-             <button class="primary end${s.turnOver ? ' ready' : ''}" data-act="next" ${botUp(s) ? 'disabled' : ''}>End turn</button>`}
+             <button class="${s.turnOver ? 'primary ready ' : ''}end" data-act="next" ${botUp(s) ? 'disabled' : ''}>End turn</button>`}
     </div>
     ${!warming && s.winner == null && !pad ? `<div class="quick-acts${game.bust ? '' : ' solo'}">
       <button data-act="noscore" ${botUp(s) || s.turn.length || s.turnOver ? 'disabled' : ''}>No score</button>${
