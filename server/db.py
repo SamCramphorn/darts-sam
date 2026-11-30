@@ -1220,7 +1220,34 @@ def _rcheckout(db, player_id: int, dart_set: str | None = None, board: str | Non
     }
 
 
-GAME_STATS = {"cricket": _cricket, "clock": _clock, "countup": _countup, "c121": _c121, "bobs27": _bobs27, "shanghai": _shanghai, "bermuda": _bermuda, "segment": _segment, "d99": _d99, "rcheckout": _rcheckout, "gotcha": _gotcha}
+def _bullseye(db, player_id: int, dart_set: str | None = None, board: str | None = None):
+    """Bullseye: 2 points for the bull (seg 25, mult 2), 1 for the outer bull
+    (seg 25, mult 1)."""
+    darts = bulls = outer = points = 0
+    best = []
+    for m, _ids, throws in _matches(db, player_id, "bullseye", dart_set, board):
+        mine = [t for t in throws if t["player_id"] == player_id]
+        darts += len(mine)
+        b = sum(1 for t in mine if t["seg"] == 25 and t["mult"] == 2)
+        o = sum(1 for t in mine if t["seg"] == 25 and t["mult"] == 1)
+        pts = b * 2 + o
+        bulls += b
+        outer += o
+        points += pts
+        if m["finished"] and mine:
+            best.append(pts)
+    if not darts:
+        return None
+    return {
+        "hit_rate": round((bulls + outer) / darts * 100, 1),
+        "bulls": bulls,
+        "outer": outer,
+        "points_per_dart": round(points / darts, 2),
+        "best_points": max(best, default=None),
+    }
+
+
+GAME_STATS = {"cricket": _cricket, "clock": _clock, "countup": _countup, "c121": _c121, "bobs27": _bobs27, "shanghai": _shanghai, "bermuda": _bermuda, "segment": _segment, "d99": _d99, "bullseye": _bullseye, "rcheckout": _rcheckout, "gotcha": _gotcha}
 
 
 def _gear(db, player_id: int, game_id: str | None, board: str | None = None) -> list[dict]:

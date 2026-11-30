@@ -4,6 +4,7 @@
 
 import { label, rng, value } from '../board.js';
 import { checkout } from './x01.js';
+import { fullViewShot, tvCameraFor } from '../tv-camera.js';
 
 const esc = t => String(t).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 
@@ -153,5 +154,13 @@ export default {
     if (s.turnOver || !checkouts) return news;
     const route = checkout(s.left[p], Math.min(3 - s.turn.length, s.opts.darts - s.used[p]), true);
     return [news, route ? 'Checkout: ' + route.map(label).join('  ') : ''].filter(Boolean).join(' · ');
+  },
+
+  tvCamera(s) {
+    if (s.winner != null) return fullViewShot();
+    const p = s.current, n = s.left[p];
+    const route = checkout(n, Math.min(3 - s.turn.length, s.opts.darts - s.used[p]), true)
+      ?? checkout(n, 3, true);
+    return tvCameraFor(n, route);
   },
 };

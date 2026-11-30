@@ -8,10 +8,12 @@
 // - Doubles: zooms in tightly on the double bed with 1 number either side.
 // - Bullseye: zooms in tightly on the bull.
 
-import { SEGMENTS } from './board.js';
+import { R, SEGMENTS } from './board.js';
 
 export const FULL_VIEW = [-226, -226, 452, 452];
 export const TOP_20_VIEW = [-127, -226, 254, 254];
+const BLOCK_MM = 5;
+const COVER_NEXT = { 20: 19, 19: 18 };
 
 // Adjacent segment numbers [left, center, right] around `seg`.
 export function neighborsOf(seg) {
@@ -112,13 +114,47 @@ export function cameraForBed(bed, { tightness = 'broadcast', finishing = false }
   };
 }
 
+export function fullViewShot() {
+  return { viewBox: FULL_VIEW, mode: 'full', camTag: 'Full board', subtitle: '', target: null, neighbors: [], finishing: false };
+}
+
+// Whether a landed dart at (x, y, +y up) sits just below treble `seg` and blocks it.
+// On the top half of the board (e.g. T20) "below" is just inside the inner wire;
+// on the bottom half (e.g. T19) "below" is just outside the outer wire.
+export function isBlockingTreble(d, seg, maxMm = BLOCK_MM) {
+  if (!d || d.x == null || d.y == null || d.seg !== seg || d.mult !== 1) return false;
+  const idx = SEGMENTS.indexOf(seg);
+  if (idx < 0) return false;
+  const r = Math.hypot(d.x, d.y);
+  const lowerHalf = Math.cos(idx * 18 * Math.PI / 180) < 0;
+  return lowerHalf
+    ? r > R.tOut && r - R.tOut <= maxMm
+    : r < R.tIn && R.tIn - r <= maxMm;
+}
+
+// If a dart in `turn` is blocking T20 (or T19), shift to the next cover bed (20 -> 19 -> 18).
+export function unblockedTarget(bed, turn) {
+  if (!bed || bed.mult !== 3 || !turn?.length) return bed;
+  let { seg } = bed;
+  while (COVER_NEXT[seg] && turn.some(d => isBlockingTreble(d, seg))) {
+    seg = COVER_NEXT[seg];
+  }
+  return seg === bed.seg ? bed : { seg, mult: 3 };
+}
+
 // Decide the TV camera shot for a remaining score and optional checkout route.
-export function tvCameraFor(score, route = null, { opened = true, tightness = 'broadcast' } = {}) {
+export function tvCameraFor(score, route = null, { opened = true, tightness = 'broadcast', turn = null, canFinish = false } = {}) {
   if (!opened) return cameraForBed({ seg: 20, mult: 2 }, { tightness });
-  if (score <= 0) return { viewBox: FULL_VIEW, mode: 'full', camTag: 'Full board', subtitle: '', target: null, neighbors: [], finishing: false };
-  const nextBed = route?.[0] ?? { seg: 20, mult: 3 };
-  const finishing = route?.length === 1 && nextBed.mult === 2;
+  if (score <= 0) return fullViewShot();
+  const planned = route?.[0] ?? { seg: 20, mult: 3 };
+  const finishing = route?.length === 1 && planned.mult === 2;
+  const nextBed = canFinish ? planned : unblockedTarget(planned, turn);
   return cameraForBed(nextBed, { tightness, finishing });
+}
+
+// Decide the TV camera shot for any target-based game given its target bed {seg, mult}.
+export function tvCameraForTarget(bed, { tightness = 'broadcast', finishing = false } = {}) {
+  return bed ? cameraForBed(bed, { tightness, finishing }) : fullViewShot();
 }
 
 // Whether a landed dart at board coordinates (x, y, +y up) sits inside viewBox

@@ -7,6 +7,8 @@
 // doubles or only the trebles of it, if you chose that. Everyone throws the same
 // number of darts and the most points wins.
 
+import { tvCameraForTarget } from '../tv-camera.js';
+
 const MULT = { single: 1, double: 2, treble: 3 };
 const WORD = { any: '', single: 'single ', double: 'double ', treble: 'treble ' };
 const bed = n => (n === 25 ? 'bull' : String(n));
@@ -73,4 +75,6 @@ export default {
     const left = darts(s) - s.thrown[s.current];
     return `${left} dart${left === 1 ? '' : 's'} left on ${word(s)}${bed(s.opts.seg)}`;
   },
+
+  tvCamera(s) { return tvCameraForTarget(this.target(s)); },
 };

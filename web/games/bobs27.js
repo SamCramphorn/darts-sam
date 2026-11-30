@@ -7,6 +7,8 @@
 // value; a visit that hits none takes that double's value away. Each player has
 // their own score, double and fate. The best score wins.
 
+import { tvCameraForTarget } from '../tv-camera.js';
+
 const name = t => (t === 25 ? 'Bull' : `Double ${t}`);
 const short = t => (t === 25 ? 'Bull' : `D${t}`);
 const last = s => (s.opts.bull === 'no' ? 20 : 25);
@@ -70,4 +72,6 @@ export default {
   aim(s) { return s.winner == null && s.end[s.current] == null ? name(s.target[s.current]) : ''; },
 
   hint(s) { return s.turnOver || s.winner != null ? '' : `Aim for ${name(s.target[s.current])}`; },
+
+  tvCamera(s) { return tvCameraForTarget(this.target(s)); },
 };

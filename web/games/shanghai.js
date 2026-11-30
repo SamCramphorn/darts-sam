@@ -8,6 +8,7 @@
 // and you win on the spot; otherwise the highest total after the last round wins.
 
 import { value } from '../board.js';
+import { tvCameraForTarget } from '../tv-camera.js';
 
 const rounds = s => s.opts.rounds ?? 7;  // the app always sends the options; a bare {} gets the default
 
@@ -64,4 +65,6 @@ export default {
   aim(s) { return s.winner == null ? String(s.round) : ''; },
 
   hint(s) { return s.turnOver || s.winner != null ? '' : `Only the ${s.round}s score this round`; },
+
+  tvCamera(s) { return tvCameraForTarget(this.target(s)); },
 };

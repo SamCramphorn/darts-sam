@@ -110,10 +110,13 @@ export function renderSettings(jump) {
     ${turnHoldPicker()}
     ${switchRow('Checkout hints', hints, `data-checkouts="${hints ? 'off' : 'on'}"`, 'Switch off to practise working out your finishes yourself.')}
     ${hints ? switchRow('Highlight checkout bed on the board', settings.checkoutHighlight !== false, `data-checkouthighlight="${settings.checkoutHighlight !== false ? 'off' : 'on'}"`, 'Pulses the next recommended bed on the dartboard when you are on a finish.') : ''}
+    ${switchRow('Camera close-up in TV view', settings.tvPip !== false, `data-tvpip="${settings.tvPip !== false ? 'off' : 'on'}"`, 'When cameras are connected, show a zoomed live camera picture in TV view on a checkout or 180.')}
     ${switchRow('Show achievements as they are earned', achievementsOn(), `data-achievements="${achievementsOn() ? 'off' : 'on'}"`, 'A first 180, a big finish and the like are shown, and called, as they happen. Off, they are still kept on the Stats page.')}
     ${switchRow('Keep a picture of the board with an achievement', photosOn() === true, `data-photos="${photosOn() === true ? 'off' : 'on'}"`, 'When a camera scores the dart that earns one. Kept with your games and nowhere else, and deleted with the game.')}
     ${switchRow('Show the bot\'s darts landing', settings.flight !== false, `data-flight="${settings.flight !== false ? 'off' : 'on'}"`, 'Against the computer, each of its darts flies in to where it lands on the board.')}
     ${botHoldPicker()}
+    ${account.hosted ? '' : `<div class="srow obsrow"><span><b>OBS live scoreboard overlay</b><small>${esc((typeof location !== 'undefined' && location.origin ? location.origin + location.pathname : '') + '#/overlay')}: a transparent scoreboard for an OBS Browser Source (add ?pos=top, ?compact=1 or ?idle=1)</small></span>
+      <span class="row"><button data-act="copy-overlay">Copy URL</button><a class="btn ghost" href="#/overlay" target="_blank" rel="noopener">Open</a></span></div>`}
     </div></div>`;
   // [id, its name, its name on a tab, how it is set (the list says), the section]: in the list's groups
   const groups = [

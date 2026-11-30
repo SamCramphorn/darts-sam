@@ -7,6 +7,8 @@
 // singles, doubles and trebles are counted apart. Most hits wins; with the
 // same number of hits, more trebles, then more doubles.
 
+import { tvCameraForTarget } from '../tv-camera.js';
+
 const bed = n => (n === 25 ? 'the bull' : `the ${n}`);
 const darts = s => s.opts.darts ?? 99;  // the app always sends the options; a bare {} gets the default
 const target = s => s.opts.seg ?? 20;
@@ -76,4 +78,6 @@ export default {
     const left = darts(s) - s.thrown[s.current];
     return `${left} dart${left === 1 ? '' : 's'} left at ${bed(target(s))}`;
   },
+
+  tvCamera(s) { return tvCameraForTarget(this.target(s)); },
 };

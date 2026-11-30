@@ -2,6 +2,8 @@
 // AGPL v3: see LICENSE and NOTICE, or https://github.com/SonicSamShop/darts-sam
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { tvCameraForTarget } from '../tv-camera.js';
+
 const name = t => (t === 25 ? 'Bull' : String(t));
 const RING = { double: 2, treble: 3 };
 // What to aim at: with Round the World the ring too ("Double 5"); the bull is the bull.
@@ -57,5 +59,11 @@ export default {
     const t = s.target[s.current], m = RING[s.opts.hit];
     if (s.winner != null || !m) return null;
     return t === 25 ? { seg: 25, mult: 1 } : { seg: t, mult: m };
+  },
+
+  tvCamera(s) {
+    if (s.winner != null) return tvCameraForTarget(null);
+    const t = s.target[s.current], m = RING[s.opts.hit] ?? 1;
+    return tvCameraForTarget(t === 25 ? { seg: 25, mult: 2 } : { seg: t, mult: m }, { finishing: t === 25 });
   },
 };

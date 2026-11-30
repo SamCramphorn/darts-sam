@@ -53,7 +53,7 @@ CONFIG_PATH = paths.HOME / "config.json"
 # it records without an account (see share.py). Without "link" or a yes in
 # "share" this server contacts nothing.
 DEFAULTS = {"devices": None, "added": [], "off": [], "order": [], "width": 1280, "height": 720, "fps": 15,
-            "standby": 15, "calibration": {}, "host": None, "link": None, "share": None}
+            "standby": 15, "calibration": {}, "camera_controls": {}, "camera_levels": {}, "host": None, "link": None, "share": None}
 SIZES = [(640, 360), (1280, 720), (1920, 1080)]  # all one shape, so calibration scales from one to another
 RATES = [15, 30]
 STANDBY = [0, 5, 15, 30, 60]
@@ -89,6 +89,7 @@ resting = False  # standby: the cameras have let go of their devices until wante
 tracker = Tracker({})
 clients: set[WebSocket] = set()
 lock = threading.Lock()
+live_state: dict | None = None
 
 
 def load_config():
@@ -125,7 +126,9 @@ def start_cameras():
     print("cameras:", devices)
     global resting, wanted
     resting, wanted = False, time.time()
-    cams = {i: cameras.Camera(i, dev, config["width"], config["height"], config["fps"])
+    cams = {i: cameras.Camera(i, dev, config["width"], config["height"], config["fps"],
+                              controls=_controls_for(camlist.name(dev)),
+                              levels=(config.get("camera_levels") or {}).get(camlist.name(dev)))
             for i, dev in enumerate(devices)}
     moved = camlist.adopt(config["calibration"], [camlist.name(dev) for dev in devices])  # from before cameras had names
     if resize_calibration(devices) or moved:
@@ -182,14 +185,19 @@ def scoring_cameras() -> int:
     return sum(1 for i in cams if i in tracker.H)
 
 
-async def broadcast(event: dict):
-    if the_link:
-        the_link.send_event(event)  # and to the person's apps on the hosted site
+async def broadcast_local(event: dict):
+    """Push an event only to open browser tabs/overlays on this server."""
     for ws in list(clients):
         try:
             await ws.send_json(event)
         except Exception:
             clients.discard(ws)
+
+
+async def broadcast(event: dict):
+    if the_link:
+        the_link.send_event(event)  # and to the person's apps on the hosted site
+    await broadcast_local(event)
 
 
 def vision_loop():
@@ -251,6 +259,46 @@ async def ws_endpoint(ws: WebSocket):
         clients.discard(ws)
 
 
+class LiveState(BaseModel):
+    active: bool = True
+    game: str = ""
+    title: str = ""
+    players: list[dict] = []
+    current: int = 0
+    turn: list[dict] = []
+    visitTotal: int | str | None = None
+    showTotal: bool = True
+    winner: int | None = None
+    banner: str = ""
+    checkout: str = ""
+    flash: dict | None = None
+    updated: float = 0
+
+
+@app.get("/api/live")
+def get_live():
+    return live_state or {"active": False}
+
+
+@app.post("/api/live")
+def set_live(body: LiveState):
+    global live_state
+    data = body.model_dump()
+    live_state = data if data.get("active") else None
+    if loop:
+        asyncio.run_coroutine_threadsafe(broadcast_local({"type": "live", "state": live_state or {"active": False}}), loop)
+    return {"ok": True}
+
+
+@app.delete("/api/live")
+def clear_live():
+    global live_state
+    live_state = None
+    if loop:
+        asyncio.run_coroutine_threadsafe(broadcast_local({"type": "live", "state": {"active": False}}), loop)
+    return {"ok": True}
+
+
 @app.get("/api/status")
 def status():
     return {
@@ -264,8 +312,15 @@ def status():
         "resting": resting,
         "settings": {"width": config["width"], "height": config["height"], "fps": config["fps"],
                      "standby": config.get("standby") or 0},
-        "choices": {"sizes": SIZES, "rates": RATES, "standby": STANDBY},
+        "controls": {camlist.name(c.device): _controls_for(camlist.name(c.device)) for c in cams.values()},
+        "refused": {camlist.name(c.device): c.refused for c in cams.values()},  # settings a camera would not take
+        "choices": {"sizes": SIZES, "rates": RATES, "standby": STANDBY, "exposure": cameras.EXPOSURE_RANGE},
     }
+
+
+def _controls_for(name: str) -> dict:
+    saved = (config.get("camera_controls") or {}).get(name) or {}
+    return {**cameras.CONTROL_DEFAULTS, **saved}
 
 
 def _about(name: str) -> dict:
@@ -356,6 +411,8 @@ def remove_camera(body: CameraName):
         if body.name in config["off"]:
             config["off"].remove(body.name)
         config["calibration"].pop(body.name, None)
+        for kept in ("camera_controls", "camera_levels"):
+            (config.get(kept) or {}).pop(body.name, None)
     return change_cameras(remove)
 
 
@@ -441,11 +498,157 @@ def camera_settings(body: CameraSettings):
     return change_cameras(change)
 
 
+class CameraControls(BaseModel):
+    auto_exposure: bool | None = None
+    exposure: float | None = None
+    auto_focus: bool | None = None
+    focus: float | None = None
+    auto_wb: bool | None = None
+    wb_temp: float | None = None
+    brightness: float | None = None
+    contrast: float | None = None
+    gain: float | None = None
+    zoom: float | None = None
+    pan_x: float | None = None
+    pan_y: float | None = None
+    reset: bool = False
+
+
+def _follow_crop(cam, name: str, before: dict, after: dict) -> dict | None:
+    """A camera's zoom or crop has changed, so the board is somewhere else in
+    its picture and the saved calibration is wrong. One tapped in (four points)
+    is moved with the picture, which is exact. One found from the picture
+    (autocalib.py) also knows the lens, which a crop off to one side changes:
+    it is dropped, so no dart is scored against it, and where its 20 now is
+    is returned for the app to find the board again from: {"twenty": [x, y]}."""
+    was, now = cameras.crop_window(before), cameras.crop_window(after)
+    saved = config["calibration"].get(name)
+    if was == now or not saved:
+        return None
+    if cam.frame is not None:
+        size = [cam.frame.shape[1], cam.frame.shape[0]]
+    elif isinstance(saved, dict) and saved.get("size"):
+        size = list(saved["size"])
+    else:
+        size = [config["width"], config["height"]]
+    if isinstance(saved, dict):
+        twenty = calib.view(fit_to(saved, size)).to_picture([board.polar(0, 130)])[0].tolist()
+        del config["calibration"][name]
+        return {"twenty": [round(v, 1) for v in cameras.recrop(twenty, size, was, now)]}
+    config["calibration"][name] = [cameras.recrop(p, size, was, now) for p in saved]
+    return None
+
+
+@app.post("/api/cameras/{cam_id}/controls")
+def set_camera_controls(cam_id: int, body: CameraControls):
+    """One camera's picture settings (exposure, focus, white balance, levels,
+    zoom and crop): kept in config.json and used from the next picture on.
+    Says which the camera would not take, and whether the board has to be
+    found again (see _follow_crop)."""
+    name, cam = key(cam_id), cams[cam_id]
+    wake_cameras()
+    before = _controls_for(name)
+    if body.reset:
+        after = dict(cameras.CONTROL_DEFAULTS)
+    else:
+        patch = body.model_dump(exclude_unset=True, exclude={"reset"})
+        if patch.get("zoom") is not None:
+            patch["zoom"] = round(min(3.0, max(1.0, float(patch["zoom"]))), 2)
+        for k in ("pan_x", "pan_y"):
+            if patch.get(k) is not None:
+                patch[k] = round(min(1.0, max(0.0, float(patch[k]))), 2)
+        after = {**before, **patch}
+    kept = {k: v for k, v in after.items() if v != cameras.CONTROL_DEFAULTS.get(k)}
+    store, levels = config.setdefault("camera_controls", {}), config.setdefault("camera_levels", {})
+    if kept:
+        store[name] = kept
+    else:
+        store.pop(name, None)
+    # The levels the camera started with are kept for as long as one of them is
+    # set: a camera can hold on to what it was last given, so after a restart
+    # they could no longer be read from it.
+    if any(k in kept for k in cameras.LEVELS):
+        if name not in levels and cam.levels:
+            levels[name] = cam.levels
+    else:
+        levels.pop(name, None)
+    refind = _follow_crop(cam, name, before, after)
+    save_config()
+    cam.set_controls(after)
+    shown = cam.wait_applied()
+    rebuild_tracker()  # the picture has changed under the tracker, and perhaps the calibration
+    return {"ok": True, "controls": after, "refused": cam.refused if shown else [], "refind": refind}
+
+
 @app.post("/api/cameras/wake")
 def wake():
     """The app is in a game or on the Cameras screen: keep the cameras awake."""
     wake_cameras()
     return {"ok": True, "resting": resting}
+
+
+def _target_mm(seg: int, mult: int) -> tuple[float, float]:
+    """Board coordinates (mm) for the middle of a target bed."""
+    if seg == 25 or seg not in board.SEGMENTS:
+        return (0.0, 0.0)
+    idx = board.SEGMENTS.index(seg)
+    r = 103.0 if mult == 3 else 166.0 if mult == 2 else 134.5
+    return board.polar(idx * 18.0, r)
+
+
+def _focus_crop(img, view, bx: float, by: float, radius: float):
+    """Crop a 4:3 broadcast close-up around board coordinates (bx, by) in `img`."""
+    h, w = img.shape[:2]
+    pts_mm = [[bx, by], [bx - radius, by - radius], [bx + radius, by + radius],
+              [bx - radius, by + radius], [bx + radius, by - radius]]
+    px = view.to_picture(pts_mm)
+    cx, cy = float(px[0, 0]), float(px[0, 1])
+    if not (0 <= cx < w and 0 <= cy < h):
+        return None
+    span_x = max(160.0, float(np.ptp(px[1:, 0])))
+    span_y = max(120.0, float(np.ptp(px[1:, 1])))
+    cw = min(float(w), max(span_x, span_y * 4.0 / 3.0))
+    ch = min(float(h), cw * 3.0 / 4.0)
+    cw = ch * 4.0 / 3.0
+    x0 = int(round(max(0.0, min(w - cw, cx - cw / 2.0))))
+    y0 = int(round(max(0.0, min(h - ch, cy - ch / 2.0))))
+    x1 = min(w, x0 + max(1, int(round(cw))))
+    y1 = min(h, y0 + max(1, int(round(ch))))
+    crop = img[y0:y1, x0:x1]
+    if crop.size == 0:
+        return None
+    return cv2.resize(crop, (360, 270), interpolation=cv2.INTER_AREA)
+
+
+@app.get("/api/cameras/focus.jpg")
+def focus_snapshot(seg: int = 20, mult: int = 3, radius: float = 55.0, cam_id: int | None = None):
+    """Live zoomed crop from the best calibrated camera focused on a target bed
+    (for TV broadcast PIP on checkouts and 180s)."""
+    wake_cameras()
+    bx, by = _target_mm(seg, mult)
+    rad = max(25.0, min(140.0, float(radius)))
+    candidates = [cams[cam_id]] if cam_id is not None and cam_id in cams else list(cams.values())
+    best_crop = None
+    best_score = -1.0
+    for c in candidates:
+        if not c.ok or c.frame is None:
+            continue
+        saved = config["calibration"].get(camlist.name(c.device))
+        if not saved:
+            continue
+        frame = c.frame.copy()
+        view = calib.view(fit_to(saved, [frame.shape[1], frame.shape[0]]))
+        crop = _focus_crop(frame, view, bx, by, rad)
+        if crop is None:
+            continue
+        px = view.to_picture([[bx - 20.0, by], [bx + 20.0, by], [bx, by - 20.0], [bx, by + 20.0]])
+        area = float(np.ptp(px[:, 0]) * np.ptp(px[:, 1]))
+        if area > best_score:
+            best_score = area
+            best_crop = crop
+    if best_crop is None:
+        raise HTTPException(404, "no calibrated camera sees that bed")
+    return _jpeg(best_crop)
 
 
 @app.get("/api/cameras/{cam_id}/snapshot.jpg")
