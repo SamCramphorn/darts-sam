@@ -3,9 +3,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Shared helpers for the public site pages (.site):
-// 1. Mobile navigation drawer (.nav-toggle + .site-nav)
-// 2. Click-to-enlarge lightbox on screenshots (.shot img)
-// 3. Sticky "On this page" / "Versions" table of contents with scrollspy
+// 1. Discreet language picker (.lang-pick) in header and mobile drawer
+// 2. Mobile navigation drawer (.nav-toggle + .site-nav), pinned top-right on scroll
+// 3. Click-to-enlarge lightbox on screenshots (.shot img)
+// 4. Sticky "On this page" / "Versions" table of contents with scrollspy
 //    (shown on the right rail >= 1020px and as a sticky bar < 1020px).
 
 (() => {
@@ -13,8 +14,87 @@
   const main = site?.querySelector('main');
   if (!site || !main) return;
 
-  // 1. Mobile nav drawer (.nav-toggle + .site-nav), pinned top-right on scroll
+  // 1. Discreet language picker (.lang-pick)
+  const LANGS = [['en', 'English'], ['de', 'Deutsch'], ['it', 'Italiano'], ['nl', 'Nederlands'], ['ja', '日本語']];
+  const LANG_IDS = new Set(LANGS.map(([id]) => id));
+  const normLang = code => {
+    if (!code) return null;
+    const base = String(code).trim().toLowerCase().replace('_', '-').split('-')[0];
+    return LANG_IDS.has(base) ? base : null;
+  };
+  let activeLang = (() => {
+    try {
+      const s = JSON.parse(localStorage.getItem('settings'));
+      const fromSet = normLang(s?.lang);
+      if (fromSet) return fromSet;
+    } catch { /* ignore */ }
+    try {
+      const fromStore = normLang(localStorage.getItem('lang'));
+      if (fromStore) return fromStore;
+    } catch { /* ignore */ }
+    const list = navigator.languages?.length ? navigator.languages : (navigator.language ? [navigator.language] : []);
+    for (const c of list) { const id = normLang(c); if (id) return id; }
+    return 'en';
+  })();
+  document.documentElement.lang = activeLang;
+  const makeLangPick = () => {
+    const wrap = document.createElement('span');
+    wrap.className = 'lang-pick';
+    wrap.innerHTML = `<svg class="lang-ico" viewBox="0 0 20 20" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="7.5"/><ellipse cx="10" cy="10" rx="3.5" ry="7.5"/><path d="M2.8 10h14.4"/></svg><select data-choose-lang aria-label="Language">${
+      LANGS.map(([id, label]) => `<option value="${id}"${id === activeLang ? ' selected' : ''}>${label}</option>`).join('')
+    }</select><svg class="lang-chev" viewBox="0 0 12 12" width="10" height="10" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 4.5 3 3 3-3"/></svg>`;
+    return wrap;
+  };
   const siteHead = site.querySelector('.site-head');
+  const headActions = siteHead?.querySelector('.site-head-actions');
+  if (headActions && !headActions.querySelector('.lang-pick')) {
+    const headGo = headActions.querySelector('a.go');
+    if (headGo) headGo.before(makeLangPick());
+    else headActions.prepend(makeLangPick());
+  }
+  let i18nMod = null;
+  const translateChrome = async lang => {
+    if (lang === 'en' && !i18nMod) return;
+    if (!i18nMod) i18nMod = await import('./i18n.js').catch(() => null);
+    if (!i18nMod) return;
+    i18nMod.setLang(lang, { persist: false });
+    const tr = el => {
+      if (!el.dataset.en) el.dataset.en = el.textContent;
+      el.textContent = lang === 'en' ? el.dataset.en : i18nMod.t(el.dataset.en);
+    };
+    site.querySelectorAll('.site-nav a, .site-head a.go, .site-subtabs a, .site-foot a').forEach(tr);
+    site.querySelectorAll('[data-choose-lang]').forEach(sel => sel.setAttribute('aria-label', i18nMod.t('Language')));
+    const tocHead = site.querySelector('.site-toc-head');
+    if (tocHead) tr(tocHead);
+    const tocKicker = site.querySelector('.site-toc-kicker');
+    if (tocKicker) tr(tocKicker);
+  };
+  const setSiteLang = lang => {
+    activeLang = normLang(lang) || 'en';
+    document.documentElement.lang = activeLang;
+    try { localStorage.setItem('lang', activeLang); } catch { /* ignore */ }
+    try {
+      const raw = localStorage.getItem('settings');
+      if (raw) {
+        const s = JSON.parse(raw);
+        if (s && typeof s === 'object' && s.lang !== activeLang) {
+          s.lang = activeLang;
+          localStorage.setItem('settings', JSON.stringify(s));
+        }
+      }
+    } catch { /* ignore */ }
+    site.querySelectorAll('[data-choose-lang]').forEach(sel => { sel.value = activeLang; });
+    translateChrome(activeLang);
+  };
+  site.addEventListener('change', e => {
+    if (e.target.dataset?.chooseLang !== undefined) setSiteLang(e.target.value);
+  });
+  if (activeLang !== 'en') {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => translateChrome(activeLang));
+    else queueMicrotask(() => translateChrome(activeLang));
+  }
+
+  // 2. Mobile nav drawer (.nav-toggle + .site-nav), pinned top-right on scroll
   const navBtn = document.querySelector('.nav-toggle');
   const navEl = document.querySelector('.site-nav');
   let setNavOpen = () => {};
@@ -33,17 +113,21 @@
     }
     const headGo = siteHead?.querySelector('a.go');
     let navGo = null;
-    if (headGo) {
+    if (!navEl.querySelector('.site-nav-foot')) {
       const foot = document.createElement('div');
       foot.className = 'site-nav-foot';
-      navGo = document.createElement('a');
-      navGo.className = 'site-nav-go';
-      foot.append(navGo);
+      if (headGo) {
+        navGo = document.createElement('a');
+        navGo.className = 'site-nav-go';
+        foot.append(navGo);
+      }
+      foot.append(makeLangPick());
       navEl.append(foot);
     }
     const syncGo = () => {
       if (!navGo || !headGo) return;
       navGo.href = headGo.getAttribute('href') || './';
+      if (headGo.dataset.en) navGo.dataset.en = headGo.dataset.en;
       navGo.textContent = headGo.textContent;
     };
     syncGo();
