@@ -584,13 +584,21 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
     @app.get("/api/downloads")
     def downloads_there():
         """Which of the apps are in the downloads folder now, and how big each is."""
+        try:
+            rels = json.loads((downloads / RELEASES).read_text())
+        except (OSError, ValueError):
+            rels = {}
         there = []
         for name, file in DOWNLOADS.items():
             try:
                 st = (downloads / file).stat()
             except OSError:
                 continue  # not put on the server (yet): the page says so
-            there.append({"id": name, "file": file, "size": st.st_size, "updated": int(st.st_mtime * 1000)})
+            item = {"id": name, "file": file, "size": st.st_size, "updated": int(st.st_mtime * 1000)}
+            ver = (rels.get(file) or {}).get("version") if isinstance(rels, dict) else None
+            if ver:
+                item["version"] = ver
+            there.append(item)
         return {"downloads": there}
 
     @app.get("/api/release")

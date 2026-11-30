@@ -31,7 +31,7 @@ import cv2
 import numpy as np
 import uvicorn
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
 from . import autocalib, board, build, cameras, camlist, data_api, db, guard, limits, link, paths, release, report, reportsync, share
@@ -273,6 +273,12 @@ class LiveState(BaseModel):
     checkout: str = ""
     flash: dict | None = None
     updated: float = 0
+
+
+@app.get("/play")
+def play():
+    """Links on home.html go to /play; on the local server that is the app at /."""
+    return RedirectResponse("/", status_code=302)
 
 
 @app.get("/api/live")

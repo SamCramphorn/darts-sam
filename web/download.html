@@ -18,13 +18,14 @@
      server yet says "Coming soon" instead of offering a link that goes nowhere. -->
 <div id="app"><div class="site">
   <header class="site-head"><a class="brand" href="./"><b class="wordmark">Darts S.A.M</b><span class="strap"><b>S</b>coring <b>A</b>ssisted <b>M</b>arker</span></a>
-    <nav class="site-nav" aria-label="Darts S.A.M"><a href="faq.html">FAQ</a><a href="compare.html">Compare</a><a href="download.html" aria-current="page">Download</a><a href="releases.html">What's new</a><a href="opensource.html">Open source</a>
+    <nav class="site-nav" aria-label="Darts S.A.M"><a href="home.html">Home</a><a href="howto.html">How to</a><a href="faq.html">FAQ</a><a href="compare.html">Compare</a><a href="download.html" aria-current="page">Download</a><a href="releases.html">What's new</a><a href="opensource.html">Open source</a>
       <a href="./#signin" class="go">Sign in</a></nav></header>
   <main>
   <h1>Download Darts S.A.M</h1>
   <p class="lead">Point cameras at your board and Darts S.A.M sees where each dart lands and scores it for you.
     The cameras plug into a Mac, a Windows PC or a Linux PC near the board. This is the app that runs on it.</p>
   <p class="warn" id="dl-note" hidden></p>
+  <p class="muted small" id="dl-latest" hidden></p>
   <div class="dl-list" id="dl-cards"></div>
   <p class="muted" id="dl-where" hidden>You are on a phone or tablet. Open this page on the computer your cameras are plugged into:
     <b>dartssam.co.uk/download.html</b></p>
@@ -56,7 +57,7 @@
   <footer class="site-foot">
     <p>Darts S.A.M is free software under the <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">AGPL-3.0</a>.
       Copyright © 2026 Sam Cramphorn. <a href="https://github.com/SonicSamShop/darts-sam" target="_blank" rel="noopener">The source code is on GitHub</a>.</p>
-    <p><a href="faq.html">FAQ</a> · <a href="rules.html">How to play</a> · <a href="autoscoring.html">How autoscoring works</a> · <a href="compare.html">Compared with Autodarts and DartCounter</a> · <a href="download.html">Download</a> · <a href="releases.html">What's new</a> · <a href="opensource.html">Open source</a> · <a href="privacy.html">What is stored about you</a></p>
+    <p><a href="howto.html">How to</a> · <a href="faq.html">FAQ</a> · <a href="rules.html">How to play</a> · <a href="autoscoring.html">How autoscoring works</a> · <a href="obs.html">OBS overlay</a> · <a href="compare.html">Compared with Autodarts and DartCounter</a> · <a href="download.html">Download</a> · <a href="releases.html">What's new</a> · <a href="opensource.html">Open source</a> · <a href="privacy.html">What is stored about you</a></p>
   </footer>
 </div></div>
 <script>
@@ -77,15 +78,26 @@ const phone = /iPhone|iPad|Android/.test(navigator.userAgent) || (/Mac/.test(pla
 const mine = phone ? '' : /Win/.test(platform) ? 'windows' : /Mac/.test(platform) ? 'mac' : /Linux/.test(platform) ? 'linux' : '';
 const size = bytes => bytes < 1e6 ? Math.max(1, Math.round(bytes / 1e3)) + ' KB' : Math.round(bytes / 1e6) + ' MB';
 
-// there: {id: {file, size, updated}} for the apps the site has; null: not asked yet, or no answer
+// there: {id: {file, size, updated, version?}} for the apps the site has; null: not asked yet, or no answer
 function draw(there) {
   // the computer this page was opened on comes first, and its button stands out
   const apps = [...APPS].sort((a, b) => (b.os === mine) - (a.os === mine));
-  const day = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
+  const when = t => new Date(t).toLocaleString(undefined, { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const list = there ? Object.values(there) : [];
+  const latestEl = document.getElementById('dl-latest');
+  if (list.length) {
+    const newest = list.reduce((a, b) => (b.updated > a.updated ? b : a));
+    latestEl.textContent = `Latest build: ${newest.version ? `v${newest.version} · ` : ''}${when(newest.updated)}`;
+    latestEl.title = new Date(newest.updated).toISOString();
+    latestEl.hidden = false;
+  } else {
+    latestEl.hidden = true;
+  }
   document.getElementById('dl-cards').innerHTML = apps.map(a => {
     const f = there?.[a.id];
+    const meta = f ? `${f.file}${f.version ? ` · v${f.version}` : ''} · ${when(f.updated)}` : '';
     return `<div class="dl-row">
-      <div><b>${a.name}</b><span>${a.who}</span>${f ? `<span>${f.file} · ${day(f.updated)}</span>` : ''}</div>
+      <div><b>${a.name}</b><span>${a.who}</span>${meta ? `<span title="${new Date(f.updated).toISOString()}">${meta}</span>` : ''}</div>
       ${f ? `<button class="${a.os === mine || !mine ? 'primary' : ''}" data-file="${f.file}">Download · ${size(f.size)}</button>`
         : `<button disabled>${there ? 'Coming soon' : '…'}</button>`}
     </div>`;
@@ -105,5 +117,6 @@ fetch('api/downloads').then(r => r.ok ? r.json() : Promise.reject(r)).then(
     note.hidden = false;
   });
 </script>
+<script src="site-toc.js"></script>
 </body>
 </html>
