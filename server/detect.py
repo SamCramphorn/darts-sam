@@ -169,6 +169,39 @@ def _axis(pts: np.ndarray) -> tuple[np.ndarray, np.ndarray, float]:
     return o_new, d_new, quality
 
 
+def _dart_components(mask: np.ndarray):
+    """Connected components near the biggest changed blob, or None if empty."""
+    n, labels, stats, cents = cv2.connectedComponentsWithStats(mask, connectivity=8)
+    if n < 2:
+        return None
+    areas = stats[:, cv2.CC_STAT_AREA]
+    biggest = 1 + int(np.argmax(areas[1:]))
+    reach = MAX_DART_LENGTH * max(mask.shape)
+    near_biggest = np.linalg.norm(cents - cents[biggest], axis=1) <= reach
+    keep = [i for i in range(1, n) if (areas[i] >= MIN_PART_AREA and near_biggest[i]) or i == biggest]
+    return labels, areas, cents, biggest, keep
+
+
+def _seed_axis(pts_by_id: dict[int, np.ndarray], biggest: int, keep: list[int]) -> tuple[np.ndarray, np.ndarray]:
+    """Pick an initial (point, direction) through `biggest` that captures the
+    most pixels across `keep` without being tilted by distant specks or shake."""
+    all_pts = np.vstack([pts_by_id[i] for i in keep])
+    candidates = []
+    if len(pts_by_id[biggest]) >= 16:
+        candidates.append(_axis(pts_by_id[biggest])[:2])
+    for j in keep:
+        if j != biggest:
+            candidates.append(_axis(np.vstack([pts_by_id[biggest], pts_by_id[j]]))[:2])
+    best_od, best_score = None, -1.0
+    for o_c, d_c in candidates:
+        perp = np.abs((all_pts - o_c) @ np.array([-d_c[1], d_c[0]]))
+        score = float((perp <= MAX_OFF_AXIS).sum()) + 0.5 * float((perp <= 6.0).sum())
+        if score > best_score:
+            best_score = score
+            best_od = (o_c, d_c)
+    return best_od if best_od is not None else _axis(all_pts)[:2]
+
+
 def find_dart(mask: np.ndarray, H, strength: np.ndarray | None = None,
               after: np.ndarray | None = None) -> DartLine | None:
     """Locate the dart blob in a diff mask. H is the camera's calibration: a
@@ -183,33 +216,31 @@ def find_dart(mask: np.ndarray, H, strength: np.ndarray | None = None,
             return nn
     view = calib.view(H)
     H = view.H
-    n, labels, stats, cents = cv2.connectedComponentsWithStats(mask, connectivity=8)
-    if n < 2:
+    comps = _dart_components(mask)
+    if comps is None:
         return None
-    # A dart rarely shows up in one piece: wires, glare on the barrel and the
-    # thin point split it, and the flight is usually far bigger than the rest.
-    # Keep every piece that isn't speckle (judging pieces against the biggest
-    # one throws the barrel and point away and leaves only the flight), then
-    # drop the ones that don't lie along the dart, such as its shadow.
-    areas = stats[:, cv2.CC_STAT_AREA]
-    biggest = 1 + int(np.argmax(areas[1:]))
-    # ... and that is within a dart's length of the biggest piece: when a dart
-    # thumps in, the camera can shake, and every sharp edge in the picture
-    # (numbers, wires) then shows up as a scatter of small changes.
-    reach = MAX_DART_LENGTH * max(mask.shape)
-    near_biggest = np.linalg.norm(cents - cents[biggest], axis=1) <= reach
-    keep = [i for i in range(1, n) if (areas[i] >= MIN_PART_AREA and near_biggest[i]) or i == biggest]
+    labels, areas, cents, biggest, keep = comps
+    # Straight through the lens: a straight dart is a straight line again.
+    pts_by_id = {}
+    for i in keep:
+        ys, xs = np.nonzero(labels == i)
+        pts_by_id[i] = view.straighten(np.column_stack([xs, ys])).astype(np.float32)
+    cent_s = {i: view.straighten(cents[i : i + 1])[0] for i in keep}
+
     quality = 1.0
+    if len(keep) > 1:
+        o, d = _seed_axis(pts_by_id, biggest, keep)
+        n_vec = np.array([-d[1], d[0]])
+        keep = [i for i in keep if abs((cent_s[i] - o) @ n_vec) <= MAX_OFF_AXIS or i == biggest]
     for _ in range(3):
-        ys, xs = np.nonzero(np.isin(labels, keep))
-        # Straight through the lens: a straight dart is a straight line again.
-        pts = view.straighten(np.column_stack([xs, ys])).astype(np.float32)
+        pts = np.vstack([pts_by_id[i] for i in keep])
         o, d, quality = _axis(pts)
-        off = np.abs((view.straighten(cents[keep]) - o) @ np.array([-d[1], d[0]]))
-        on_line = [i for i, far in zip(keep, off) if far <= MAX_OFF_AXIS or i == biggest]
+        n_vec = np.array([-d[1], d[0]])
+        on_line = [i for i in keep if abs((cent_s[i] - o) @ n_vec) <= MAX_OFF_AXIS or i == biggest]
         if len(on_line) == len(keep):
             break
         keep = on_line
+    pts = np.vstack([pts_by_id[i] for i in keep])
     total = int(areas[keep].sum())
     if total < MIN_DART_AREA:
         return None

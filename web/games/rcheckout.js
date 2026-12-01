@@ -147,15 +147,23 @@ export default {
     return s.made[w] ? `${t('{name} wins.', { name: s.players[w] })} ${line}` : t('Nobody checked out');
   },
 
+  freshTarget(s) {
+    if (s.winner != null || s.turnOver || s.turn.length) return null;
+    const p = s.current, last = s.last[p];
+    if (!last || s.used[p] !== 0) return null;
+    return { prev: last.target, next: s.target[p], ok: last.ok, darts: last.darts };
+  },
+
   hint(s, { checkouts = true } = {}) {
     if (s.winner != null) return '';
     const p = s.current, last = s.last[p];
-    // Until the first dart at a new target, say how the last one went.
-    const fresh = last && s.used[p] === 0 && (s.turnOver || !s.turn.length);
-    const news = fresh ? (last.ok ? t('Checked out {target} in {darts}', { target: last.target, darts: last.darts }) : t('Missed {target}', { target: last.target })) + t(', now {target}', { target: s.target[p] }) : '';
+    let news = '';
+    if (s.turnOver && last && s.used[p] === 0) {
+      news = (last.ok ? t('Checked out {target} in {darts}', { target: last.target, darts: last.darts }) : t('Missed {target}', { target: last.target })) + t(', now {target}', { target: s.target[p] });
+    }
     if (s.turnOver || !checkouts) return news;
     const route = checkout(s.left[p], Math.min(3 - s.turn.length, s.opts.darts - s.used[p]), true);
-    return [news, route ? t('Checkout: {route}', { route: route.map(label).join('  ') }) : ''].filter(Boolean).join(' · ');
+    return route ? t('Checkout: {route}', { route: route.map(label).join('  ') }) : '';
   },
 
   tvCamera(s) {

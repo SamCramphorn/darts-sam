@@ -1639,6 +1639,7 @@ export default {
   'Checked out {made} of {tried}': '{made} von {tried} gecheckt',
   '{name} wins {score}.': '{name} gewinnt ({score}).',
   ', now {target}': ', jetzt {target}',
+  'New target: {target}': 'Neues Ziel: {target}',
   'Makes no difference with {ring}s only: every hit moves you on one number.': 'Macht bei Nur-{ring} keinen Unterschied: jeder Treffer zählt eine Zahl weiter.',
   'Only the {ring} of each number counts, from 1 to 20. Any part of the bull finishes.': 'Nur der {ring}-Ring jeder Zahl von 1 bis 20 zählt. Jedes Bull beendet das Spiel.',
   '{pct}% hit': '{pct}% Treffer',

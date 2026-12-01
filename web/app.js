@@ -34,7 +34,7 @@ import { deep, drawPlayers, exportStatsCsv, renderPlayers, renderSheet, sheet, s
 import { avgAsked, careerEnabled, followSuggestion, loadAverages, loadRules, loadTotals, menu, renderHome, switchHomeTab, tabOfGame } from './screens/home.js';
 import { slipTapped } from './screens/earned.js';
 import {
-  askQuit, botThrow, botTimer, botUp, bustVisit, closeQuit, confirmNewGame, endHold, finishWarmup, handleVoice, micState, noScore, numPad, onTakeout, padCommit, padKey, padQuick, push, renderGame, toggleMatchStats, undo
+  askQuit, botThrow, botTimer, botUp, bustVisit, closeQuit, confirmNewGame, endHold, finishWarmup, handleVoice, micState, noScore, numPad, onTakeout, padCommit, padKey, padQuick, pullWaiting, push, renderGame, toggleMatchStats, undo
 } from './screens/game.js';
 import {
   askFirst, bull, bullDart, bullRandom, bullStart, closeBull, closeFirst, dropBull, homePlay, playRemapped, renderBull, startMatch
@@ -70,7 +70,7 @@ function onPhoneEvent(ev) {
   onBoardEvent(ev);
 }
 export const phone = createPhoneUi({ onEvent: onPhoneEvent, onChange: refreshStatus, store,
-  inGame: () => screen === 'game' && !!match && !botUp(), say: text => say(text),
+  inGame: () => screen === 'game' && !!match && !botUp() && !pullWaiting(), say: text => say(text),
   note: (kind, detail) => tracker.track(kind, { match: match?.id, ...detail }), undoLast: () => undo(),
   dartCount: () => (match ? match.log.filter(e => e.t === 'dart').length : 0) });
 phone.offered();  // is it offered here? (asked once, before the Cameras screen needs to know)
@@ -459,7 +459,10 @@ function onBoardEvent(ev) {
     if (ev.type === 'takeout') onTakeout();
     return;  // the computer is throwing: nothing at the board is part of the game
   }
-  if (ev.type === 'dart') push({ t: 'dart', seg: ev.seg, mult: ev.mult, x: ev.x, y: ev.y, src: 'cam' });
+  if (ev.type === 'dart') {
+    if (pullWaiting()) return;  // darts are still in the board: wait for takeout before scoring more
+    push({ t: 'dart', seg: ev.seg, mult: ev.mult, x: ev.x, y: ev.y, src: 'cam' });
+  }
   // A takeout with no darts thrown is just someone touching the board.
   const s = compute(match);
   if (ev.type === 'takeout') {
@@ -1010,13 +1013,19 @@ $app.addEventListener('click', e => {
     case 'mic-toggle':
       speech.toggle();
       return renderGame();
-    case 'miss': return botUp() ? undefined : push({ t: 'dart', seg: 0, mult: 0, src: 'miss' });
+    case 'miss': return botUp() || pullWaiting() || compute(match).turnOver ? undefined : push({ t: 'dart', seg: 0, mult: 0, src: 'miss' });
     case 'warmup-skip': return finishWarmup();
     case 'noscore': return noScore();
     case 'bust': return bustVisit();
     case 'holdgo': return endHold();
     case 'botgo': return botUp() ? (clearTimeout(botTimer), botThrow()) : undefined;
     case 'next':
+      if (pullWaiting()) {
+        const cur = compute(match);
+        if (!cur.turn.length && !cur.turnOver) return onTakeout();
+        onTakeout({ render: false });
+        return push({ t: 'next' });
+      }
       if (compute(match).lastVisit?.auto || botUp()) return;  // the third dart already moved play on, or the computer is up
       return push({ t: 'next' });
     case 'reset': return resetDetection();
@@ -1169,7 +1178,7 @@ document.addEventListener('keydown', e => {
     numPad.value = ''; numPad.ask = null; numPad.error = '';
     return undo();
   }
-  if (k === 'm' && !pad && s.winner == null && !botUp(s)) {
+  if (k === 'm' && !pad && s.winner == null && !botUp(s) && !pullWaiting() && !s.turnOver) {
     e.preventDefault();
     return push({ t: 'dart', seg: 0, mult: 0, src: 'miss' });
   }
@@ -1183,6 +1192,11 @@ document.addEventListener('keydown', e => {
   }
   if (e.key === ' ' && !pad && s.winner == null && !botUp(s)) {
     e.preventDefault();
+    if (pullWaiting()) {
+      if (!s.turn.length && !s.turnOver) return onTakeout();
+      onTakeout({ render: false });
+      return push({ t: 'next' });
+    }
     if (!s.lastVisit?.auto) return push({ t: 'next' });
   }
   if (k === 't' && s.players.length <= 2) {

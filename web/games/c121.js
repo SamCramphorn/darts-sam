@@ -235,25 +235,30 @@ export default {
     return `${tr('{name} wins {score}.', { name: s.players[w], score })} ${tr('Highest checkout: {val}', { val: s.highest[w] || tr('none') })}`;
   },
 
+  freshTarget(s) {
+    if (s.winner != null || s.turnOver || s.turn.length) return null;
+    const p = s.current;
+    if (s.players.length > 1) {
+      if (!s.lastLeg || !s.used.every(u => u === 0)) return null;
+      return { prev: s.lastLeg.target, next: s.target[p], ok: s.lastLeg.winner != null, darts: s.lastLeg.darts };
+    }
+    const last = s.results[p].at(-1);
+    if (!last || s.used[p] !== 0) return null;
+    return { prev: last.target, next: s.target[p], ok: last.ok, darts: last.darts };
+  },
+
   hint(s, { checkouts = true } = {}) {
     const p = s.current;
     let news = '';
-    if (s.players.length > 1) {
-      const fresh = s.lastLeg && s.used.every(u => u === 0) && !s.turn.length;
-      if (fresh) {
-        news = (s.lastLeg.winner != null
-          ? tr('{name} checked out {target} in {darts}', { name: s.players[s.lastLeg.winner], target: s.lastLeg.target, darts: s.lastLeg.darts })
-          : tr('Missed {target}', { target: s.lastLeg.target })) + tr(', now {target}', { target: s.target[p] });
-      }
-    } else {
+    if (s.turnOver && s.players.length === 1) {
       const last = s.results[p].at(-1);
-      // Until the first dart at a new target, say how the last one went.
-      const fresh = last && s.used[p] === 0 && (s.turnOver || !s.turn.length);
-      news = fresh ? (last.ok ? tr('Checked out {target} in {darts}', { target: last.target, darts: last.darts }) : tr('Missed {target}', { target: last.target })) + tr(', now {target}', { target: s.target[p] }) : '';
+      if (last && s.used[p] === 0) {
+        news = (last.ok ? tr('Checked out {target} in {darts}', { target: last.target, darts: last.darts }) : tr('Missed {target}', { target: last.target })) + tr(', now {target}', { target: s.target[p] });
+      }
     }
     if (s.turnOver || !checkouts) return news;
     const route = checkout(s.left[p], Math.min(3 - s.turn.length, s.opts.darts - s.used[p]), true);
-    return [news, route ? tr('Checkout: {route}', { route: route.map(label).join('  ') }) : ''].filter(Boolean).join(' · ');
+    return route ? tr('Checkout: {route}', { route: route.map(label).join('  ') }) : '';
   },
 
   tvCamera(s) {

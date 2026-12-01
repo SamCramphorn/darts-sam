@@ -1637,6 +1637,7 @@ export default {
   'Checked out {made} of {tried}': '{made} van {tried} uitgegooid',
   '{name} wins {score}.': '{name} wint ({score}).',
   ', now {target}': ', nu {target}',
+  'New target: {target}': 'Nieuw doel: {target}',
   'Makes no difference with {ring}s only: every hit moves you on one number.': 'Maakt bij alleen-{ring} geen verschil: elke treffer schuift één getal op.',
   'Only the {ring} of each number counts, from 1 to 20. Any part of the bull finishes.': 'Alleen de {ring}-ring van elk getal van 1 t/m 20 telt. Elk deel van de bull rondt af.',
   '{pct}% hit': '{pct}% raak',

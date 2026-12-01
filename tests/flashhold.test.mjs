@@ -14,6 +14,7 @@ const fakeEl = () => ({
 });
 
 const sideEl = fakeEl();
+const tvBarEl = fakeEl();
 const appEl = { innerHTML: '' };
 const state = {
   match: null,
@@ -24,6 +25,7 @@ const state = {
   phoneScoring: false,
   settings: { voice: false, sfx: false, entry: 'board' },
   storeData: new Map(),
+  said: [],
 };
 
 globalThis.__flashHoldState = state;
@@ -32,7 +34,7 @@ globalThis.requestAnimationFrame = () => 0;
 globalThis.setInterval = () => 0;
 globalThis.document = {
   addEventListener: () => {},
-  querySelector: sel => (sel === '.side' ? sideEl : fakeEl()),
+  querySelector: sel => (sel === '.side' ? sideEl : sel === '.tvbar' ? tvBarEl : fakeEl()),
   querySelectorAll: () => [],
   getElementById: () => fakeEl(),
 };
@@ -89,7 +91,7 @@ export async function load(url, ctx, next) {
       phone: '{ scoring: () => globalThis.__flashHoldState.phoneScoring }',
       queueSync: '() => {}',
       refreshStatus: '() => {}',
-      say: '() => {}',
+      say: 'text => { globalThis.__flashHoldState.said.push(text); }',
       sayBanter: '() => {}',
       screen: '"game"',
       setMatch: 'm => { globalThis.__flashHoldState.match = m; }',
@@ -127,15 +129,16 @@ globalThis.__flashHoldAppEl = appEl;
 register('data:text/javascript,' + encodeURIComponent(loader));
 
 const appStub = await import('../web/app.js');
-const { newMatch } = await import('../web/engine.js');
+const { compute, newMatch } = await import('../web/engine.js');
 const game = await import('../web/screens/game.js');
 
 let nextId = 1;
-function setupMatch(players, bots = null) {
-  const m = newMatch('x01', players, { start: 501, out: 'double' });
+function setupMatch(players, bots = null, gameId = 'x01', opts = { start: 501, out: 'double' }) {
+  const m = newMatch(gameId, players, opts);
   m.id = `fh${nextId++}`;
   if (bots) m.bots = bots;
   state.match = m;
+  state.said = [];
   appStub.__setMatch(m);
   game.gameBoard.ui = { showDarts() {}, showTarget() {}, viewBox: () => [0, 0, 100, 100] };
   sideEl.innerHTML = '';
@@ -300,4 +303,194 @@ test('camera bust and pausing camera scoring mid-hold', (t) => {
   state.autoScore = true;
   appStub.__setCam(false, 0);
   t.mock.timers.reset();
+});
+
+test('121 checkout: busting on dart 2 ignores dart 3 and waits for takeout before starting new 121', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  appStub.__setCam(true, 2);
+  state.autoScore = true;
+  state.settings.flashHold = false;  // even with flashHold off, takeout must gate the new target and 3rd dart
+
+  const m2 = setupMatch(['Sam'], null, 'c121', { start: 121, darts: 6, inc: 1, dec: 1, rounds: 10 });
+  m2.log.push(
+    { t: 'dart', seg: 20, mult: 3 },
+    { t: 'dart', seg: 20, mult: 1 },
+    { t: 'dart', seg: 1, mult: 1 }, // 121 - 81 = 40 left for visit 2
+    { t: 'dart', seg: 20, mult: 2 }, // checkout 121 on D20 -> turnOver, then next
+    { t: 'next' },
+    { t: 'dart', seg: 20, mult: 3 },
+    { t: 'dart', seg: 20, mult: 1 },
+    { t: 'dart', seg: 2, mult: 1 },  // 122 - 82 = 40 left for visit 2
+  );
+  assert.equal(compute(m2).target[0], 122);
+  assert.equal(compute(m2).left[0], 40);
+
+  state.said = [];
+  game.push({ t: 'dart', seg: 20, mult: 1, src: 'cam' }); // 20 left
+  game.push({ t: 'dart', seg: 20, mult: 3, src: 'cam' }); // BUST on dart 2!
+  assert.equal(game.pullWaiting(), true);
+  assert.deepEqual(state.said, ['Bust']); // has NOT called "You require 121" yet!
+
+  // Even after FLASH_MS clears the Bust flash, the card still shows target 122 (not 121 yet)
+  t.mock.timers.tick(game.FLASH_MS);
+  assert.equal(hasFlash(), false);
+  assert.ok(sideEl.innerHTML.includes('target 122'));
+  assert.ok(!sideEl.innerHTML.includes('target 121'));
+  assert.ok(sideEl.innerHTML.includes('6 / 6'));
+  assert.ok(sideEl.innerHTML.includes('2 / 10'));
+  assert.ok(!sideEl.innerHTML.includes('Missed 122'));
+
+  // Throwing the 3rd dart after busting is ignored and does not start the new 121
+  const lenBefore = m2.log.length;
+  game.push({ t: 'dart', seg: 20, mult: 1, src: 'cam' });
+  assert.equal(m2.log.length, lenBefore);
+  assert.equal(game.pullWaiting(), true);
+
+  // Pulling the darts out registers takeout and starts the new 121
+  assert.equal(game.onTakeout(), true);
+  assert.equal(game.pullWaiting(), false);
+  assert.deepEqual(state.said, ['Bust', 'You require 121']);
+  assert.ok(sideEl.innerHTML.includes('target 121'));
+  assert.ok(sideEl.innerHTML.includes('New target: 121'));
+  assert.ok(sideEl.innerHTML.includes('0 / 6'));
+  assert.ok(sideEl.innerHTML.includes('3 / 10'));
+
+  // Next dart after takeout scores in the new 121 and clears the new-target banner
+  game.push({ t: 'dart', seg: 20, mult: 3, src: 'cam' });
+  assert.equal(m2.log.length, lenBefore + 1);
+  assert.equal(compute(m2).left[0], 61);
+  assert.ok(!sideEl.innerHTML.includes('New target: 121'));
+
+  delete state.settings.flashHold;
+  appStub.__setCam(false, 0);
+  t.mock.timers.reset();
+});
+
+test('121 checkout: NO_OUT and checkout on dart 2 wait for takeout and ignore dart 3', () => {
+  appStub.__setCam(true, 2);
+  state.autoScore = true;
+  delete state.settings.flashHold;
+
+  // NO_OUT on dart 2 (121 in 3 darts: T20, S20 leaves 41 with 1 dart)
+  const m1 = setupMatch(['Sam'], null, 'c121', { start: 121, darts: 3, inc: 1, dec: 1, rounds: 10 });
+  game.push({ t: 'dart', seg: 20, mult: 3, src: 'cam' });
+  game.push({ t: 'dart', seg: 20, mult: 1, src: 'cam' });
+  assert.equal(game.pullWaiting(), true);
+  assert.deepEqual(state.said, ["Can't check out"]);
+  assert.ok(sideEl.innerHTML.includes('3 / 3'));
+  assert.ok(sideEl.innerHTML.includes('1 / 10'));
+
+  const len1 = m1.log.length;
+  game.push({ t: 'dart', seg: 20, mult: 1, src: 'cam' }); // 3rd dart ignored
+  assert.equal(m1.log.length, len1);
+
+  game.onTakeout();
+  assert.equal(game.pullWaiting(), false);
+  assert.deepEqual(state.said, ["Can't check out", 'You require 121']);
+  assert.ok(sideEl.innerHTML.includes('2 / 10'));
+
+  // Checkout on dart 2 (81 -> 82): turnOver waits for takeout, dart 3 is ignored
+  const m2 = setupMatch(['Sam'], null, 'c121', { start: 81, darts: 9, inc: 1, dec: 1, rounds: 10 });
+  game.push({ t: 'dart', seg: 19, mult: 3, src: 'cam' });
+  game.push({ t: 'dart', seg: 12, mult: 2, src: 'cam' });
+  assert.equal(game.pullWaiting(), true);
+  assert.equal(compute(m2).turnOver, true);
+  assert.deepEqual(state.said, ['81']); // does NOT announce 82 yet
+  assert.ok(sideEl.innerHTML.includes('2 / 9'));
+  assert.ok(sideEl.innerHTML.includes('1 / 10'));
+  assert.ok(!sideEl.innerHTML.includes('Checked out 81'));
+
+  const len2 = m2.log.length;
+  game.push({ t: 'dart', seg: 20, mult: 1, src: 'cam' }); // 3rd dart ignored
+  assert.equal(m2.log.length, len2);
+
+  // On takeout when turnOver is true, app calls onTakeout({ render: false }) then push({ t: 'next' })
+  game.onTakeout({ render: false });
+  game.push({ t: 'next' });
+  assert.equal(game.pullWaiting(), false);
+  assert.deepEqual(state.said, ['81', 'You require 82']);
+  assert.ok(sideEl.innerHTML.includes('target 82'));
+  assert.ok(sideEl.innerHTML.includes('2 / 10'));
+
+  appStub.__setCam(false, 0);
+});
+
+test('camera bust undo clears pullWaiting so the corrected dart can be entered', () => {
+  appStub.__setCam(true, 2);
+  state.autoScore = true;
+
+  const m = setupMatch(['Sam'], null, 'c121', { start: 121, darts: 6, inc: 1, dec: 1, rounds: 10 });
+  m.log.push({ t: 'dart', seg: 20, mult: 3 }, { t: 'dart', seg: 20, mult: 1 }, { t: 'dart', seg: 1, mult: 1 }); // 40 left
+  game.push({ t: 'dart', seg: 20, mult: 1, src: 'cam' }); // 20 left
+  game.push({ t: 'dart', seg: 20, mult: 3, src: 'cam' }); // misread bust
+  assert.equal(game.pullWaiting(), true);
+
+  game.undo();
+  assert.equal(game.pullWaiting(), false);
+  assert.equal(compute(m).left[0], 20);
+  game.push({ t: 'dart', seg: 10, mult: 2, src: 'cam' }); // corrected D10 checkout!
+  assert.equal(compute(m).target[0], 122);
+
+  appStub.__setCam(false, 0);
+});
+
+test('121 checkout TV view and X01 camera bust: wait for takeout and ignore extra dart', () => {
+  appStub.__setCam(true, 2);
+  state.autoScore = true;
+  state.settings.flashHold = false;
+  state.settings.view = 'tv';
+
+  // 121 Checkout in TV view: bust on 3rd dart keeps target 122 on TV scoreboard until takeout
+  const m121 = setupMatch(['Sam'], null, 'c121', { start: 121, darts: 3, inc: 1, dec: 1, rounds: 10 });
+  m121.log.push({ t: 'dart', seg: 20, mult: 3 }, { t: 'dart', seg: 11, mult: 1 }, { t: 'dart', seg: 25, mult: 2 }); // -> 122
+  game.push({ t: 'dart', seg: 25, mult: 2, src: 'cam' }); // 72 left
+  game.push({ t: 'dart', seg: 16, mult: 2, src: 'cam' }); // 40 left
+  game.push({ t: 'dart', seg: 20, mult: 3, src: 'cam' }); // bust on 3rd dart
+  assert.equal(game.pullWaiting(), true);
+  assert.deepEqual(state.said, ['Bust']);
+  assert.ok(sideEl.innerHTML.includes('2 / 10'));
+  assert.ok(tvBarEl.innerHTML.includes('target 122'));
+  assert.ok(!tvBarEl.innerHTML.includes('target 121'));
+  assert.ok(!sideEl.innerHTML.includes('Missed 122'));
+
+  game.onTakeout();
+  assert.equal(game.pullWaiting(), false);
+  assert.deepEqual(state.said, ['Bust', 'You require 121']);
+  assert.ok(sideEl.innerHTML.includes('3 / 10'));
+  assert.ok(tvBarEl.innerHTML.includes('target 121'));
+
+  // X01 bust on dart 2: 3rd dart ignored until takeout
+  delete state.settings.view;
+  const mx = setupMatch(['Sam'], null, 'x01', { start: 40, out: 'double' });
+  game.push({ t: 'dart', seg: 20, mult: 1, src: 'cam' }); // 20 left
+  game.push({ t: 'dart', seg: 20, mult: 3, src: 'cam' }); // bust on dart 2
+  assert.equal(game.pullWaiting(), true);
+  game.push({ t: 'dart', seg: 20, mult: 1, src: 'cam' }); // dart 3 ignored
+  assert.equal(mx.log.length, 2);
+
+  game.onTakeout();
+  assert.equal(game.pullWaiting(), false);
+  game.push({ t: 'dart', seg: 20, mult: 2, src: 'cam' }); // checkout after takeout
+  assert.equal(compute(mx).winner, 0);
+
+  delete state.settings.flashHold;
+  appStub.__setCam(false, 0);
+});
+
+test('121 checkout: clicking Miss on a bounce-out shows a prominent new-target banner and vflash note', () => {
+  appStub.__setCam(true, 2);
+  state.autoScore = true;
+  delete state.settings.flashHold;
+
+  const m = setupMatch(['Sam'], null, 'c121', { start: 121, darts: 3, inc: 1, dec: 1, rounds: 10 });
+  game.push({ t: 'dart', seg: 20, mult: 3, src: 'cam' }); // 61 left
+  game.push({ t: 'dart', seg: 11, mult: 1, src: 'cam' }); // 50 left (Bull finish)
+  // 3rd dart bounces out and isn't registered by cameras; player clicks Miss
+  game.push({ t: 'dart', seg: 0, mult: 0, src: 'miss' });
+  assert.equal(compute(m).target[0], 121);
+  assert.ok(sideEl.innerHTML.includes('class="banner target"'));
+  assert.ok(sideEl.innerHTML.includes('New target: 121'));
+  assert.ok(sideEl.innerHTML.includes('Scored this visit · New target: 121'));
+
+  appStub.__setCam(false, 0);
 });

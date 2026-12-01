@@ -42,8 +42,12 @@ def _get_net():
 
 
 def crop_box(mask: np.ndarray, pad: int = 48) -> tuple[int, int, int, int] | None:
-    """Square (x0, y0, x1, y1) around non-zero pixels in `mask`."""
-    ys, xs = np.nonzero(mask)
+    """Square (x0, y0, x1, y1) around the primary dart cluster in `mask`."""
+    comps = detect._dart_components(mask)
+    if comps is None:
+        return None
+    labels, _areas, _cents, _biggest, keep = comps
+    ys, xs = np.nonzero(np.isin(labels, keep))
     if len(xs) == 0:
         return None
     h, w = mask.shape[:2]
@@ -57,8 +61,21 @@ def crop_box(mask: np.ndarray, pad: int = 48) -> tuple[int, int, int, int] | Non
     return x0, y0, min(w, x0 + side), min(h, y0 + side)
 
 
+def _mask_overlap(mask_dil: np.ndarray, tip_px: np.ndarray, tail_px: np.ndarray) -> float:
+    """Fraction of points along [tip_px, tail_px] falling on changed pixels."""
+    h, w = mask_dil.shape[:2]
+    ts = np.linspace(0.0, 1.0, 21)[:, None]
+    pts = tip_px + ts * (tail_px - tip_px)
+    xi = np.clip(np.round(pts[:, 0]).astype(int), 0, w - 1)
+    yi = np.clip(np.round(pts[:, 1]).astype(int), 0, h - 1)
+    inside = (pts[:, 0] >= 0) & (pts[:, 0] < w) & (pts[:, 1] >= 0) & (pts[:, 1] < h)
+    hits = (mask_dil[yi, xi] > 0) & inside
+    return float(hits.mean())
+
+
 def decode_pose(output: np.ndarray, box: tuple[int, int, int, int],
-                conf_thresh: float = CONF_THRESH) -> tuple[np.ndarray, np.ndarray, float] | None:
+                conf_thresh: float = CONF_THRESH,
+                mask: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray, float] | None:
     """Decode YOLO-pose ONNX output (1, 11, N) or (1, N, 11) -> (tip_px, tail_px, conf)."""
     preds = np.squeeze(output, axis=0)
     if preds.ndim != 2:
@@ -68,22 +85,51 @@ def decode_pose(output: np.ndarray, box: tuple[int, int, int, int],
     if preds.shape[1] < 11:
         return None
     confs = preds[:, 4]
-    best_i = int(np.argmax(confs))
-    conf = float(confs[best_i])
-    if conf < conf_thresh:
-        return None
-    row = preds[best_i]
     x0, y0, x1, y1 = box
     sx = (x1 - x0) / float(INPUT_SIZE)
     sy = (y1 - y0) / float(INPUT_SIZE)
-    tip_px = np.array([x0 + float(row[5]) * sx, y0 + float(row[6]) * sy], dtype=np.float64)
-    tail_px = np.array([x0 + float(row[8]) * sx, y0 + float(row[9]) * sy], dtype=np.float64)
-    return tip_px, tail_px, conf
+
+    if mask is None:
+        best_i = int(np.argmax(confs))
+        conf = float(confs[best_i])
+        if conf < conf_thresh:
+            return None
+        row = preds[best_i]
+        tip_px = np.array([x0 + float(row[5]) * sx, y0 + float(row[6]) * sy], dtype=np.float64)
+        tail_px = np.array([x0 + float(row[8]) * sx, y0 + float(row[9]) * sy], dtype=np.float64)
+        return tip_px, tail_px, conf
+
+    cands = np.nonzero(confs >= conf_thresh)[0]
+    if len(cands) == 0:
+        return None
+    if len(cands) > 32:
+        cands = cands[np.argsort(confs[cands])[-32:]]
+    mask_dil = cv2.dilate(mask, np.ones((9, 9), np.uint8))
+    best = None
+    best_score = -1.0
+    for i in cands:
+        row = preds[i]
+        conf = float(confs[i])
+        tip_px = np.array([x0 + float(row[5]) * sx, y0 + float(row[6]) * sy], dtype=np.float64)
+        tail_px = np.array([x0 + float(row[8]) * sx, y0 + float(row[9]) * sy], dtype=np.float64)
+        if np.linalg.norm(tail_px - tip_px) < 8.0:
+            continue
+        ov = _mask_overlap(mask_dil, tip_px, tail_px)
+        if ov < 0.20:
+            continue
+        score = conf * (0.25 + ov)
+        if score > best_score:
+            best_score = score
+            best = (tip_px, tail_px, conf)
+    return best
 
 
 def find_dart(after: np.ndarray, mask: np.ndarray, H) -> "detect.DartLine | None":
     """Predict (tip, tail) on the changed crop and return a `detect.DartLine`."""
     if not available():
+        return None
+    area = int(cv2.countNonZero(mask))
+    if area < detect.MIN_DART_AREA or detect.changed_fraction(mask) > detect.MAX_DART_FRACTION:
         return None
     box = crop_box(mask)
     if box is None:
@@ -94,7 +140,7 @@ def find_dart(after: np.ndarray, mask: np.ndarray, H) -> "detect.DartLine | None
     net = _get_net()
     net.setInput(blob)
     out = net.forward()
-    decoded = decode_pose(out, box)
+    decoded = decode_pose(out, box, mask=mask)
     if decoded is None:
         return None
     tip_px, tail_px, conf = decoded
@@ -105,7 +151,6 @@ def find_dart(after: np.ndarray, mask: np.ndarray, H) -> "detect.DartLine | None
     norm = float(np.linalg.norm(direction))
     if norm < 1e-6:
         return None
-    area = int(cv2.countNonZero(mask))
     return detect.DartLine(
         point=a,
         direction=direction / norm,

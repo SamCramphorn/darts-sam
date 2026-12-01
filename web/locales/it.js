@@ -1638,6 +1638,7 @@ export default {
   'Checked out {made} of {tried}': 'Chiusi {made} su {tried}',
   '{name} wins {score}.': '{name} vince con {score}.',
   ', now {target}': ', ora {target}',
+  'New target: {target}': 'Nuovo bersaglio: {target}',
   'Makes no difference with {ring}s only: every hit moves you on one number.': 'Con solo {ring} non fa differenza: ogni centro fa avanzare di un numero.',
   'Only the {ring} of each number counts, from 1 to 20. Any part of the bull finishes.': 'Conta solo il {ring} di ogni numero da 1 a 20. Qualsiasi parte del bull conclude.',
   '{pct}% hit': '{pct}% centri',
