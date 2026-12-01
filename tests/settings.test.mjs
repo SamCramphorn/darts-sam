@@ -79,6 +79,7 @@ export async function load(url, ctx, next) {
         'export const visitHoldSecs = () => 0;',
         'export const flashOn = () => globalThis.__settingsTestState.settings.visitFlash !== false;',
         'export const flashHoldOn = () => globalThis.__settingsTestState.settings.flashHold !== false;',
+        'export const simpleOn = () => globalThis.__settingsTestState.settings.simple === true;',
       ].join('\\n'),
       shortCircuit: true,
     };
@@ -142,7 +143,7 @@ test('settings In game orders all settings under clear labelled sections', () =>
   ]);
 
   assert.match(sections[0].body, /Sound effects[\s\S]*Voice caller[\s\S]*<div class="setsub">[\s\S]*Call each dart[\s\S]*data-voicename/);
-  assert.match(sections[1].body, /Show each visit's score large[\s\S]*<div class="setsub">[\s\S]*Keep score up until darts are pulled[\s\S]*<\/div>[\s\S]*Keep my darts up after a visit[\s\S]*Off \(clear at once\)[\s\S]*Leaves your three darts on the board[\s\S]*Delay between turns \(2\+ players\)/);
+  assert.match(sections[1].body, /Show each visit's score large[\s\S]*<div class="setsub">[\s\S]*Keep score up until darts are pulled[\s\S]*<\/div>[\s\S]*Keep my darts up after a visit[\s\S]*Off \(clear at once\)[\s\S]*Leaves your three darts on the board[\s\S]*Delay between turns \(2\+ players\)[\s\S]*Simple mode/);
   assert.match(sections[2].body, /Checkout hints[\s\S]*<div class="setsub">[\s\S]*Highlight checkout bed on the board/);
   assert.match(sections[3].body, /Show the bot's darts landing[\s\S]*Bot waits before it throws/);
   assert.match(sections[4].body, /Show achievements as they are earned[\s\S]*Keep a picture of the board with an achievement/);

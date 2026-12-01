@@ -101,6 +101,7 @@ let flashTimer = 0;
 let pullWait = null;  // {id, at, sayOnPull, preview} while darts are still in the board after a camera visit ends
 export const flashOn = () => settings.visitFlash !== false;
 export const flashHoldOn = () => settings.flashHold !== false;
+export const simpleOn = () => settings.simple === true;
 const usingCamera = () => autoScoreOn() && ((connected && cameraCount > 0) || phone.scoring());
 export const pullWaiting = () => !!pullWait && pullWait.id === match?.id && pullWait.at === match?.log.length && usingCamera();
 export function onTakeout({ render = true } = {}) {
@@ -163,18 +164,70 @@ function visitFlash(game, before, after) {
 }
 // What player i's score on the TV scoreboard shows just now: the visit's flash, or their score as usual.
 const bigOf = (i, usual) => flash?.player === i
-  ? `<span class="flash${flash.bust ? ' bust' : ''}${flash.noOut ? ' noout' : ''}">${flash.text}</span>` : usual;
+  ? `<span class="flash${flash.bust ? ' bust' : ''}${flash.noOut ? ' noout' : ''}">${flash.text}</span><span class="tv-usual">${usual}</span>` : usual;
 // The panel that stands in for the player cards while the flash is on.
-const flashHtml = (s, game) => {
+const flashHtml = (s, game, darts = []) => {
   const n = typeof flash.text === 'number' ? flash.text : 0;
   const cls = flash.bust ? `bust${flash.noOut ? ' noout' : ''}` : n >= 180 ? 'max' : n >= 100 ? 'ton' : '';
   const base = flash.noOut ? t('Not enough darts left') : flash.bust ? t('Scores nothing')
     : n >= 180 ? t('Maximum!') : n >= 140 ? t('Ton forty!') : n >= 100 ? t('Ton+!') : n === 0 ? t('No score') : t('Scored this visit');
   const fresh = game.freshTarget?.(s);
   const sub = fresh ? `${base} · ${t('New target: {target}', { target: fresh.next })}` : base;
+  const chips = darts.length ? `<div class="vflash-darts">${darts.map(d => `<span>${esc(dartLabel(d))}</span>`).join('')}</div>` : '';
+  const pull = flash.onPull ? `<div class="vflash-pull">${t('Pull darts out to continue')}</div>` : '';
   return `<div class="vflash ${cls}" role="status">
   ${s.players.length > 1 ? `<div class="name">${playerFlag(flash.player)}${esc(s.players[flash.player])}</div>` : ''}
-  <div class="big">${flash.text}</div><div class="small">${sub}</div></div>`;
+  <div class="big">${flash.text}</div>${chips}<div class="small">${sub}</div>${pull}</div>`;
+};
+// Prominent remaining/target card for the current thrower in TV view, where player cards are along the bottom.
+const tvRemainHtml = (game, s, hintText) => {
+  const sum = game.summary(s, s.current);
+  const head = [
+    s.players.length > 1 ? `${playerFlag(s.current)}${esc(s.players[s.current])}` : '',
+    game.left ? t('Remaining') : (s.players.length > 1 ? '' : esc(t(game.name))),
+  ].filter(Boolean).join(' · ');
+  const need = hintText ? `<div class="tvremain-need">${esc(hintText)}</div>` : '';
+  const showMeta = sum.small && (!hintText || game.id === 'c121' || game.id === 'rcheckout' || !game.left);
+  const meta = showMeta ? `<div class="tvremain-meta">${esc(sum.small)}</div>` : '';
+  return `<div class="tvremain" role="status">
+    ${head ? `<div class="name">${head}</div>` : ''}
+    <div class="big">${sum.big}</div>
+    ${need}${meta}
+  </div>`;
+};
+// Simple mode: shows only what is remaining, potential checkout, and the score on this visit.
+const simpleHtml = (game, s, { tv, pad, inSlots, total, noteText, hintText, left }) => {
+  const sum = game.summary(s, s.current);
+  const head = [
+    s.players.length > 1 ? `${playerFlag(s.current)}${esc(s.players[s.current])}` : '',
+    game.left ? t('Remaining') : (s.players.length > 1 ? '' : esc(t(game.name))),
+  ].filter(Boolean).join(' · ');
+  const need = hintText ? `<div class="simple-co">${esc(hintText)}</div>` : '';
+  const showMeta = sum.small && !hintText && (game.id === 'c121' || game.id === 'rcheckout' || !game.left);
+  const meta = showMeta ? `<div class="simple-meta">${esc(sum.small)}</div>` : '';
+  const others = !tv && s.players.length > 1
+    ? `<div class="simple-others">${s.players.map((p, i) => i === s.current ? ''
+      : `<span>${playerFlag(i)}${esc(p)}: <b>${esc(game.summary(s, i).big)}</b></span>`).filter(Boolean).join('')}</div>`
+    : '';
+  const visitScore = noteText || (game.showTotal === false ? '–' : total);
+  const darts = [0, 1, 2].map(i => inSlots[i]
+    ? `<span>${dartLabel(inSlots[i])}</span>`
+    : `<span class="empty${i === s.turn.length && s.winner == null && !s.turnOver ? ' next' : ''}">–</span>`).join('');
+  const visitBox = pad && !s.turn.length && !held ? '' : `<div class="simple-visit">
+    <div class="simple-visit-head"><span>${t('This visit')}</span><span class="muted">${left}</span></div>
+    <div class="simple-visit-main">
+      <div class="simple-visit-score${noteText ? ' bust' : ''}">${visitScore}</div>
+      <div class="simple-visit-darts">${darts}</div>
+    </div>
+  </div>`;
+  return `<div class="simple-board">
+    <div class="simple-rem" role="status">
+      ${head ? `<div class="name">${head}</div>` : ''}
+      <div class="big">${sum.big}</div>
+      ${need}${meta}${others}
+    </div>
+    ${visitBox}
+  </div>`;
 };
 
 // ---------- a visit kept up ----------
@@ -829,25 +882,25 @@ function syncTvPip(bed, title) {
   };
   tick();
 }
-function tvHtml(game, s) {
+function tvHtml(game, s, simple = false) {
   if (game.tv) {
     const rows = s.players.map((p, i) => ({ p, i, ...game.tv(s, i) }));
     const sets = rows[0].sets != null;
     return `<table class="tv"><thead><tr><th class="title">${esc(game.tvTitle(s))}</th>
-      ${sets ? `<th>${t('Sets')}</th>` : ''}<th>${t('Legs')}</th><th>${t('Score')}</th><td class="gap"></td>
-      <th>${t('100+')}</th><th>${t('140+')}</th><th>${t('180s')}</th><th>${t('Average')}</th></tr></thead>
+      ${sets ? `<th>${t('Sets')}</th>` : ''}<th>${t('Legs')}</th><th>${t('Score')}</th>${simple ? '' : `<td class="gap"></td>
+      <th>${t('100+')}</th><th>${t('140+')}</th><th>${t('180s')}</th><th>${t('Average')}</th>`}</tr></thead>
       ${rows.map(r => `<tr class="${s.winner === r.i ? 'win' : s.winner == null && r.i === s.current ? 'cur' : ''}">
         <td class="name">${playerFlag(r.i)}${esc(r.p)}</td>${sets ? `<td>${r.sets}</td>` : ''}<td>${r.legs}</td><td class="score">${bigOf(r.i, r.score)}</td>
-        <td class="gap"></td><td>${r.t100}</td><td>${r.t140}</td><td>${r.t180}</td><td class="avg">${r.average}</td></tr>`).join('')}
+        ${simple ? '' : `<td class="gap"></td><td>${r.t100}</td><td>${r.t140}</td><td>${r.t180}</td><td class="avg">${r.average}</td>`}</tr>`).join('')}
     </table>`;
   }
   const title = game.tvTitle?.(s) ?? t(game.name);
-  return `<table class="tv"><thead><tr><th class="title">${esc(title)}</th><th>${t('Score')}</th><td class="gap"></td><th>${t('Progress')}</th></tr></thead>
+  return `<table class="tv"><thead><tr><th class="title">${esc(title)}</th><th>${t('Score')}</th>${simple ? '' : `<td class="gap"></td><th>${t('Progress')}</th>`}</tr></thead>
     ${s.players.map((p, i) => {
       const v = game.summary(s, i);
       return `<tr class="${s.winner === i ? 'win' : s.winner == null && i === s.current ? 'cur' : ''}">
         <td class="name">${playerFlag(i)}${esc(p)}</td><td class="score">${bigOf(i, v.big)}</td>
-        <td class="gap"></td><td class="avg">${esc(v.small ?? '')}</td></tr>`;
+        ${simple ? '' : `<td class="gap"></td><td class="avg">${esc(v.small ?? '')}</td>`}</tr>`;
     }).join('')}
   </table>`;
 }
@@ -927,10 +980,15 @@ export function renderGame() {
   const pad = !warming && usingPad(game);
   // The TV view: the player cards give way to one scoreboard along the bottom.
   const tv = !warming && usingTv(game, s);
-  document.querySelector('.game').classList.toggle('tv', tv);
+  const simple = !warming && simpleOn();
+  const flashing = !warming && !!flash;
+  const gameEl = document.querySelector('.game');
+  gameEl.classList.toggle('tv', tv);
+  gameEl.classList.toggle('simple', simple);
+  gameEl.classList.toggle('flashing', flashing);
   const tvBar = document.querySelector('.tvbar');
   tvBar.toggleAttribute('hidden', !tv);
-  tvBar.innerHTML = tv ? tvHtml(game, view) : '';
+  tvBar.innerHTML = tv ? tvHtml(game, view, simple) : '';
   const summary = statsUp(s);
   document.getElementById('board').toggleAttribute('hidden', pad || summary);
   const padBox = document.querySelector('.pad');
@@ -995,9 +1053,17 @@ export function renderGame() {
   const arrive = (same && seen.current != null && view.current !== seen.current && view.winner == null) || targetArrived;
   const moved = i => i === won ? ' checkout' : i === ended ? ' busted' : arrive && i === view.current ? ' arrive' : '';
   // the rest of the game's controls, out of the way under the buttons that score
-  const tools = [
+  const tools = simple ? [
     s.winner != null && `<button class="ghost" data-act="matchstats">${statsUp(s) ? t('Show the board') : t('Match stats')}</button>`,
     s.winner != null && `<button class="ghost" data-act="sharecard">${t('Share card')}</button>`,
+    `<button class="ghost" data-act="simple">${t('Detailed mode')}</button>`,
+    canTv(game, s) && `<button class="ghost" data-act="tv">${tv ? t('Card view') : t('TV view')}</button>`,
+    tv && !pad && !summary && (game.tvCamera || game.target) && `<button class="ghost" data-act="tvcam">${tvCamOn() ? t('Full board') : t('TV camera')}</button>`,
+    s.winner == null && `<button class="ghost" data-act="quit">${t('Quit game')}</button>`,
+  ].filter(Boolean).join('') : [
+    s.winner != null && `<button class="ghost" data-act="matchstats">${statsUp(s) ? t('Show the board') : t('Match stats')}</button>`,
+    s.winner != null && `<button class="ghost" data-act="sharecard">${t('Share card')}</button>`,
+    `<button class="ghost" data-act="simple">${t('Simple mode')}</button>`,
     canTv(game, s) && `<button class="ghost" data-act="tv">${tv ? t('Card view') : t('TV view')}</button>`,
     tv && !pad && !summary && (game.tvCamera || game.target) && `<button class="ghost" data-act="tvcam">${tvCamOn() ? t('Full board') : t('TV camera')}</button>`,
     game.visit && `<button class="ghost" data-act="entry">${pad ? t('Use board') : t('Type scores')}</button>`,
@@ -1024,6 +1090,8 @@ export function renderGame() {
   const micBar = micToast
     ? `<div class="micbar ${micToast.bad ? 'bad' : 'ok'}" role="status">${esc(micToast.text)}</div>`
     : micOn ? `<div class="micbar live" role="status"><i class="micdot"></i>${speech.listening() ? (pad ? t('Listening… say a score, "no score", "bust" or "undo"') : t('Listening… say a bed (e.g. "treble 20"), "miss", "bust" or "undo"')) : t('Paused while caller speaks…')}</div>` : '';
+  const hintText = !warming && view.winner == null && game.hint ? game.hint(view, { checkouts: settings.checkouts !== false }) : '';
+  const showTvRemain = !simple && tv && !warming && !flashing && view.winner == null;
   document.querySelector('.side').innerHTML = `
     <div class="top"><button class="ghost" data-act="home">${t('‹ Menu')}</button>
       <span class="title"><b>${t(game.name)}</b>${routineTag} <span class="clock" title="${esc(t('Match time'))}">${clock(elapsed(match, s))}</span></span>
@@ -1033,7 +1101,11 @@ export function renderGame() {
     ${micBar}
     ${!warming && s.winner == null && !autoScoreOn() && ((connected && cameraCount > 0) || phone.scoring())
       ? `<div class="micbar bad pausedbar" role="status">${t('Camera scoring is paused for this game.')}<button data-act="cam-toggle">${t('Resume')}</button></div>` : ''}
-    ${tv ? '' : flash ? `<div class="players">${flashHtml(view, game)}</div>` : `<div class="players">${s.players.map((p, i) => {
+    ${flashing ? `<div class="players${tv ? ' tv-flash' : ''}">${flashHtml(view, game, shown)}</div>`
+      : simple ? (view.winner == null ? simpleHtml(game, view, { tv, pad, inSlots, total, noteText, hintText, left }) : '')
+      : showTvRemain ? tvRemainHtml(game, view, hintText)
+      : tv ? ''
+      : `<div class="players">${s.players.map((p, i) => {
       const v = warming
         ? { big: w.thrown[i] >= w.darts ? t('Ready') : w.darts - w.thrown[i], small: w.thrown[i] >= w.darts ? t('warm-up done') : t('warm-up darts left') }
         : game.summary(view, i);
@@ -1041,10 +1113,10 @@ export function renderGame() {
       return `<div class="pcard ${!warming && view.winner === i ? 'win' : cur ? 'cur' : ''}${v.out ? ' out' : ''}${warming ? '' : moved(i)}">
         <div class="name">${playerFlag(i)}${esc(p)}${playingWith(i)}</div><div class="big">${v.big}</div><div class="small">${v.small}</div></div>`;
     }).join('')}</div>`}
-    ${banterHtml()}
-    ${game.panel ? game.panel(view) : ''}
-    ${visit}
-    ${game.hint ? `<div class="hint">${view.winner == null ? esc(game.hint(view, { checkouts: settings.checkouts !== false })) : ''}</div>` : ''}
+    ${simple ? '' : banterHtml()}
+    ${simple ? '' : (game.panel ? game.panel(view) : '')}
+    ${simple ? '' : visit}
+    ${!simple && game.hint && !showTvRemain ? `<div class="hint">${esc(hintText)}</div>` : ''}
     ${slipHtml()}
     ${banner}${s.winner != null ? earnedLine() : ''}
     ${held ? `<div class="botwait visithold"><span>${t('{who} stay up for {s}s. Score wrong? Undo it now.', {
@@ -1073,12 +1145,12 @@ export function renderGame() {
           : pad ? '' : `<button data-act="miss" ${botUp(s) || view.turnOver ? 'disabled' : ''}>${t('Miss')}</button>
              <button class="${view.turnOver ? 'primary ready ' : ''}end" data-act="next" ${botUp(s) ? 'disabled' : ''}>${t('End turn')}</button>`}
     </div>
-    ${!warming && s.winner == null && !pad ? `<div class="quick-acts${game.bust ? '' : ' solo'}">
+    ${!simple && !warming && s.winner == null && !pad ? `<div class="quick-acts${game.bust ? '' : ' solo'}">
       <button data-act="noscore" ${botUp(s) || view.turn.length || view.turnOver ? 'disabled' : ''}>${t('No score')}</button>${
       game.bust ? `<button class="bust-btn" data-act="bust" ${botUp(s) || view.turnOver || !game.canBust?.(view) ? 'disabled' : ''}>${t('Bust')}</button>` : ''}
     </div>` : ''}
     ${tools ? `<div class="tools">${tools}</div>` : ''}
-    ${s.winner == null ? `<div class="kbd-hint">${pad
+    ${!simple && s.winner == null ? `<div class="kbd-hint">${pad
       ? t('Keys: 0–9 type · Enter submit · N no score{bust} · P board · Z undo{voice}', { bust: game.bust ? t(' · B bust') : '', voice: speech.supported() ? t(' · V voice') : '' })
       : t('Keys: M miss · N no score{bust} · Space end turn · Z undo · T TV · P keypad{voice}', { bust: game.bust ? t(' · B bust') : '', voice: speech.supported() ? t(' · V voice') : '' })}</div>` : ''}`;
   // A score that has changed counts down (or up) to its new figure.
@@ -1136,12 +1208,14 @@ export function renderGame() {
   lastTvCam = tvCam;
   const camTag = document.querySelector('.tvcam-tag');
   if (camTag) {
+    const camLeft = tvCam && !tvPanned && game.left && view.winner == null ? game.summary(view, view.current).big : 0;
+    const leftBadge = camLeft > 0 ? `<span class="tvcam-rem">${t('{n} left', { n: camLeft })}</span>` : '';
     camTag.toggleAttribute('hidden', !tvCam);
     camTag.classList.toggle('panned', !!tvCam && tvPanned);
     camTag.classList.toggle('finish', !!tvCam && !tvPanned && !!tvCam.finishing);
     camTag.innerHTML = !tvCam ? ''
       : tvPanned ? `<span class="dot"></span><b>${t('Manual view')}</b><span class="muted"> · ${t('Reset')}</span>`
-      : `<span class="dot"></span><b>${esc(tvCam.camTag)}</b>${tvCam.subtitle ? `<span class="muted"> · ${esc(tvCam.subtitle)}</span>` : ''}`;
+      : `<span class="dot"></span><b>${esc(tvCam.camTag)}</b>${tvCam.subtitle ? `<span class="muted"> · ${esc(tvCam.subtitle)}</span>` : ''}${leftBadge}`;
   }
   const on180 = !pad && !summary && view.winner == null && game.id === 'x01'
     && ((view.turn.length === 2 && view.turn.every(d => d.seg === 20 && d.mult === 3))

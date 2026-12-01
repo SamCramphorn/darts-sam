@@ -858,6 +858,60 @@ svg.heat .b-num { fill: #d9dce3; }
 .flash.bust { color: var(--warn); }
 .vflash.noout .big { font-size: 56px; }
 .flash.noout { font-size: 0.5em; }
+.vflash-darts { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 4px; }
+.vflash-darts span {
+  padding: 2px 10px; border-radius: var(--round);
+  background: color-mix(in srgb, var(--bg) 55%, var(--panel));
+  border: 1px solid var(--line);
+  font-family: var(--display); font-size: 18px; font-weight: 700; color: var(--text);
+}
+.vflash-pull {
+  margin-top: 4px; font-size: 13px; font-weight: 700; letter-spacing: .04em;
+  text-transform: uppercase; color: var(--accent); opacity: .9;
+}
+.vflash.bust .vflash-pull { color: var(--warn); }
+.vflash.ton .vflash-pull, .vflash.max .vflash-pull { color: var(--gold); }
+/* TV mode: prominent remaining / needed card in the side panel so mid-visit is readable from the oche */
+.tvremain {
+  background: var(--panel); border: 2px solid var(--accent); border-radius: var(--round);
+  padding: 8px 14px; display: flex; flex-direction: column; gap: 2px;
+}
+.tvremain .name { font-size: 14px; font-weight: 700; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tvremain .big { font-family: var(--display); font-size: clamp(48px, 7.5vmin, 76px); font-weight: 800; line-height: .96; font-variant-numeric: tabular-nums; color: var(--text); }
+.tvremain-need { font-size: clamp(16px, 2.2vmin, 21px); font-weight: 700; color: var(--gold); line-height: 1.25; }
+.tvremain-meta { font-size: 14px; color: var(--muted); }
+/* Simple mode: only what is remaining, potential checkout, and the score on this visit */
+.simple-board { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.simple-rem {
+  background: var(--panel); border: 2px solid var(--accent); border-radius: var(--round);
+  padding: 14px 16px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; gap: 4px; min-height: 0;
+}
+.simple-rem .name { font-size: clamp(15px, 2.2vh, 20px); font-weight: 700; color: var(--accent); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.simple-rem .big { font-family: var(--display); font-size: clamp(56px, 12vh, 136px); font-weight: 800; line-height: .94; font-variant-numeric: tabular-nums; color: var(--text); }
+.simple-co { font-size: clamp(18px, 2.8vh, 28px); font-weight: 800; color: var(--gold); line-height: 1.2; margin-top: 2px; }
+.simple-meta { font-size: 15px; color: var(--muted); }
+.simple-others { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; margin-top: 4px; font-size: 14px; color: var(--muted); }
+.simple-others b { color: var(--text); font-variant-numeric: tabular-nums; }
+.simple-visit {
+  background: var(--panel); border-radius: var(--round); padding: 10px 14px;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.simple-visit-head { display: flex; justify-content: space-between; gap: 10px; font-size: 15px; }
+.simple-visit-main { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.simple-visit-score {
+  font-family: var(--display); font-size: clamp(36px, 6vh, 64px); font-weight: 800; line-height: 1;
+  font-variant-numeric: tabular-nums; color: var(--accent);
+}
+.simple-visit-score.bust { color: var(--warn); font-size: clamp(26px, 4.4vh, 44px); }
+.simple-visit-darts { display: flex; gap: 6px; flex: 1; justify-content: flex-end; }
+.simple-visit-darts span {
+  min-width: 44px; padding: 6px 10px; border-radius: var(--round); text-align: center;
+  background: color-mix(in srgb, var(--bg) 55%, var(--panel));
+  font-family: var(--display); font-size: clamp(18px, 2.6vh, 24px); font-weight: 700; color: var(--text);
+}
+.simple-visit-darts span.empty { color: var(--line); }
+.simple-visit-darts span.next { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
 .turn { display: grid; grid-template-columns: repeat(3, 1fr) 1.1fr; gap: 8px; }
 .slot { background: var(--panel); border-radius: var(--round); text-align: center; padding: 8px 4px 6px; font-family: var(--display); font-size: 26px; font-weight: 700; min-height: 62px;
   display: flex; flex-direction: column; align-items: center; justify-content: center; }
@@ -927,6 +981,12 @@ svg.heat .b-num { fill: #d9dce3; }
 .tvcam-tag.finish { border-color: var(--gold); }
 .tvcam-tag.finish .dot { background: var(--gold); }
 .tvcam-tag.panned { pointer-events: auto; cursor: pointer; border-color: var(--accent); }
+.tvcam-rem {
+  margin-left: 2px; padding: 1px 7px; border-radius: var(--round);
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.tvcam-tag.finish .tvcam-rem { background: color-mix(in srgb, var(--gold) 24%, transparent); color: var(--gold); }
 .tvpip {
   position: absolute; top: 8px; right: 8px; z-index: 4; width: clamp(132px, 24%, 220px);
   border-radius: var(--round); border: 1px solid var(--gold); overflow: hidden;
@@ -1007,8 +1067,40 @@ table.tv td.name { width: 100%; max-width: 0; overflow: hidden; text-overflow: e
 table.tv td.score { background: var(--panel2); font-size: clamp(20px, 5.4vmin, 46px); min-width: 3.4ch; }
 table.tv td.avg { color: var(--accent); min-width: 4.6ch; }
 table.tv tr.cur td.name { opacity: 1; box-shadow: inset clamp(6px, 1vw, 12px) 0 var(--accent); padding-left: clamp(14px, 2.4vw, 34px); }
+table.tv tr.cur td.score { color: var(--accent); }
+table.tv tr:not(.cur):not(.win) td { opacity: .65; }
 table.tv tr.win td.name { opacity: 1; background: var(--gold); }
+@media (orientation: landscape) {
+  /* Desktop / landscape: when a visit score flashes, it takes over most of the left side (never the dartboard) */
+  .game.flashing .side > :is(.banter, table.cricket, .visit, .hint, .earned, .quick-acts, .tools, .kbd-hint) { display: none; }
+  .game.flashing .side > .players { flex: 1 1 auto; display: flex; min-height: 0; }
+  .game.flashing .vflash {
+    flex: 1 1 auto; width: 100%; min-height: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 10px; padding: 20px 18px;
+  }
+  .game.flashing .vflash .name { font-size: clamp(20px, 3vh, 34px); max-width: 100%; }
+  .game.flashing .vflash .big { font-size: clamp(72px, 22vh, 220px); line-height: .94; }
+  .game.flashing .vflash.noout .big { font-size: clamp(40px, 10vh, 96px); line-height: 1.05; }
+  .game.flashing .vflash .small { font-size: clamp(16px, 2.3vh, 24px); }
+  .game.flashing .vflash-darts { gap: 8px; }
+  .game.flashing .vflash-darts span { font-size: clamp(16px, 2.4vh, 24px); padding: 4px 12px; }
+  .game.flashing .vflash-pull { font-size: clamp(13px, 1.8vh, 17px); margin-top: 6px; }
+  .tvbar .flash { display: none; }
+  .game.simple:not(.flashing) .simple-board { flex: 1 1 auto; }
+  .game.simple:not(.flashing) .simple-rem { flex: 1 1 auto; }
+}
 @media (orientation: portrait) {
+  .players.tv-flash { display: none; }
+  .tvbar .tv-usual { display: none; }
+  .tvremain { padding: 5px 10px; }
+  .tvremain .big { font-size: clamp(34px, 6vh, 52px); }
+  .simple-rem { padding: 8px 12px; }
+  .simple-rem .big { font-size: clamp(42px, 7.5vh, 64px); }
+  .simple-co { font-size: 17px; }
+  .simple-visit { padding: 8px 10px; }
+  .simple-visit-score { font-size: clamp(28px, 5vh, 42px); }
+  .simple-visit-darts span { min-width: 36px; padding: 4px 8px; font-size: 18px; }
   /* the scoreboard takes what it needs, the board gets the rest (and always some) */
   .game { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, auto) minmax(38vh, 1fr); }
   .game:has(.pad:not([hidden])) { grid-template-rows: minmax(0, auto) minmax(min(350px, 54vh), 1fr); }

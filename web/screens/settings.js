@@ -14,7 +14,7 @@ import {
   $app, THEMES, account, applyTheme, depth, esc, fit, icon, mark, pageFoot, pageHead, players, refreshStatus,
   screen, setScreen, settings, sfxOn, store, voice
 } from '../app.js';
-import { BOT_HOLD_MAX, BOT_HOLD_USUAL, TURN_HOLD_MAX, TURN_HOLD_USUAL, VISIT_HOLD_MAX, botHoldSecs, flashHoldOn, flashOn, turnHoldSecs, visitHoldSecs } from './game.js';
+import { BOT_HOLD_MAX, BOT_HOLD_USUAL, TURN_HOLD_MAX, TURN_HOLD_USUAL, VISIT_HOLD_MAX, botHoldSecs, flashHoldOn, flashOn, simpleOn, turnHoldSecs, visitHoldSecs } from './game.js';
 import { achievementsOn, photosOn } from './earned.js';
 import { aboutPanel, appRelease } from './release.js';
 import { boardsPanel, wallName } from './boardspanel.js';
@@ -123,7 +123,8 @@ export function renderSettings(jump) {
         ${switchRow(t('Keep score up until darts are pulled'), flashHoldOn(), `data-flashhold="${flashHoldOn() ? 'off' : 'on'}"`, t('When using a camera, keep the visit\'s score on screen until you pull your darts out (not for bots).'))}
       </div>` : ''}
       ${visitHoldPicker()}
-      ${turnHoldPicker()}`)}
+      ${turnHoldPicker()}
+      ${switchRow(t('Simple mode'), simpleOn(), `data-simple="${simpleOn() ? 'off' : 'on'}"`, t('Show only your visit score, what is remaining, and checkout hints. Off uses Detailed mode with full stats.'))}`)}
     ${setGroup(t('Checkouts'), `
       ${switchRow(t('Checkout hints'), hints, `data-checkouts="${hints ? 'off' : 'on'}"`, t('Switch off to practise working out your finishes yourself.'))}
       ${hints ? `<div class="setsub">
