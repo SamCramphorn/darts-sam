@@ -2,10 +2,15 @@
 # AGPL v3: see LICENSE and NOTICE, or https://github.com/SonicSamShop/darts-sam
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""Unit tests for ONNX pose decoding and crop export helpers."""
-import numpy as np
+"""Unit tests for ONNX pose decoding, crop export, and detector switching."""
+import tempfile
+from pathlib import Path
 
-from server import detect_nn
+import numpy as np
+from fastapi.testclient import TestClient
+
+from server import app as srv, detect_nn
+from server.tracker import STABLE_FRAMES, Tracker
 from tools import export_crops
 
 
@@ -77,8 +82,80 @@ def test_decode_pose_prefers_new_dart_on_mask():
     assert abs(tip_px[0] - 510.0) < 1.0
 
 
+def test_tracker_use_nn_switch():
+    calls = []
+    orig = detect_nn.find_dart
+
+    def spy(*args, **kwargs):
+        calls.append(True)
+        return orig(*args, **kwargs)
+
+    detect_nn.find_dart = spy
+    try:
+        frame0 = np.zeros((180, 320, 3), dtype=np.uint8)
+        frame1 = frame0.copy()
+        frame1[60:110, 150:160] = 255
+        for use_nn, expected in [(False, 0), (True, 1)]:
+            calls.clear()
+            t = Tracker({0: np.eye(3)}, use_nn=use_nn)
+            t.update({0: frame0})
+            for _ in range(STABLE_FRAMES + 2):
+                t.update({0: frame1})
+            assert len(calls) == expected, (use_nn, len(calls))
+    finally:
+        detect_nn.find_dart = orig
+
+
+def test_camera_settings_detector_switch():
+    old_path = srv.CONFIG_PATH
+    old_cfg = dict(srv.config)
+    old_use_nn = srv.tracker.use_nn
+    with tempfile.TemporaryDirectory() as tmp:
+        srv.CONFIG_PATH = Path(tmp) / "config.json"
+        srv.config.clear()
+        srv.config.update(srv.DEFAULTS)
+        try:
+            client = TestClient(srv.app)
+            st = client.get("/api/status").json()
+            assert "detector" in st["settings"]
+            assert "classic" in st["choices"]["detectors"]
+
+            res = client.post("/api/cameras/settings", json={
+                "width": srv.config["width"], "height": srv.config["height"],
+                "fps": srv.config["fps"], "standby": srv.config["standby"],
+                "detector": "classic",
+            })
+            assert res.status_code == 200
+            assert res.json()["settings"]["detector"] == "classic"
+            assert srv.tracker.use_nn is False
+
+            if detect_nn.available():
+                res = client.post("/api/cameras/settings", json={
+                    "width": srv.config["width"], "height": srv.config["height"],
+                    "fps": srv.config["fps"], "standby": srv.config["standby"],
+                    "detector": "nn",
+                })
+                assert res.status_code == 200
+                assert res.json()["settings"]["detector"] == "nn"
+                assert srv.tracker.use_nn is True
+
+            bad = client.post("/api/cameras/settings", json={
+                "width": srv.config["width"], "height": srv.config["height"],
+                "fps": srv.config["fps"], "standby": srv.config["standby"],
+                "detector": "bogus",
+            })
+            assert bad.status_code == 400
+        finally:
+            srv.CONFIG_PATH = old_path
+            srv.config.clear()
+            srv.config.update(old_cfg)
+            srv.tracker.use_nn = old_use_nn
+
+
 if __name__ == "__main__":
     test_crop_box_and_decode_roundtrip()
     test_crop_box_ignores_distant_specks()
     test_decode_pose_prefers_new_dart_on_mask()
+    test_tracker_use_nn_switch()
+    test_camera_settings_detector_switch()
     print("OK")

@@ -34,7 +34,7 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
-from . import autocalib, board, build, cameras, camlist, data_api, db, guard, limits, link, paths, release, report, reportsync, share
+from . import autocalib, board, build, cameras, camlist, data_api, db, detect_nn, guard, limits, link, paths, release, report, reportsync, share
 from .awake import keep_awake
 from . import calib
 from .tracker import Tracker
@@ -48,15 +48,19 @@ CONFIG_PATH = paths.HOME / "config.json"
 # cameras' names in the order they are shown. "width", "height", "fps": what
 # USB cameras are asked for (Cameras screen, one of SIZES and RATES);
 # "standby": minutes unused before the cameras rest, 0 never (STANDBY).
+# "detector": "nn" (trained ONNX pose model with classical fallback) or "classic"
+# (fixed classical detector).
 # "host": the hosted site's address; "link": {"token"} once paired with an
 # account there (see link.py). "share": whether its owner agreed to send what
 # it records without an account (see share.py). Without "link" or a yes in
 # "share" this server contacts nothing.
 DEFAULTS = {"devices": None, "added": [], "off": [], "order": [], "width": 1280, "height": 720, "fps": 15,
-            "standby": 15, "calibration": {}, "camera_controls": {}, "camera_levels": {}, "host": None, "link": None, "share": None}
+            "standby": 15, "detector": "classic", "calibration": {}, "camera_controls": {}, "camera_levels": {},
+            "host": None, "link": None, "share": None}
 SIZES = [(640, 360), (1280, 720), (1920, 1080)]  # all one shape, so calibration scales from one to another
 RATES = [15, 30]
 STANDBY = [0, 5, 15, 30, 60]
+DETECTORS = ["classic", "nn"]
 SHARED_PATH = paths.HOME / "data" / "shared.json"  # which games have been sent (share.py)
 
 loop: asyncio.AbstractEventLoop | None = None
@@ -92,9 +96,15 @@ lock = threading.Lock()
 live_state: dict | None = None
 
 
+def _detector() -> str:
+    d = config.get("detector")
+    return d if d in DETECTORS and (d == "classic" or detect_nn.available()) else "classic"
+
+
 def load_config():
     if CONFIG_PATH.exists():
         config.update(json.loads(CONFIG_PATH.read_text()))
+    tracker.use_nn = _detector() == "nn"
 
 
 def save_config():
@@ -104,6 +114,7 @@ def save_config():
 def rebuild_tracker():
     with lock:
         tracker.H = {int(i): calib.view(p) for i, p in calibration_by_id().items()}
+        tracker.use_nn = _detector() == "nn"
         tracker.reset()
     if the_link:
         the_link.say_hello()  # the hosted site shows how many cameras score
@@ -317,10 +328,12 @@ def status():
         "fixed": fixed(),
         "resting": resting,
         "settings": {"width": config["width"], "height": config["height"], "fps": config["fps"],
-                     "standby": config.get("standby") or 0},
+                     "standby": config.get("standby") or 0, "detector": _detector()},
         "controls": {camlist.name(c.device): _controls_for(camlist.name(c.device)) for c in cams.values()},
         "refused": {camlist.name(c.device): c.refused for c in cams.values()},  # settings a camera would not take
-        "choices": {"sizes": SIZES, "rates": RATES, "standby": STANDBY, "exposure": cameras.EXPOSURE_RANGE},
+        "choices": {"sizes": SIZES, "rates": RATES, "standby": STANDBY,
+                    "detectors": ["classic", "nn"] if detect_nn.available() else ["classic"],
+                    "exposure": cameras.EXPOSURE_RANGE},
     }
 
 
@@ -480,14 +493,22 @@ class CameraSettings(BaseModel):
     height: int
     fps: int
     standby: int
+    detector: str | None = None
 
 
 @app.post("/api/cameras/settings")
 def camera_settings(body: CameraSettings):
-    """Picture size, frames a second and standby. A new size or rate restarts
-    the cameras; each USB camera's calibration is scaled to the new size."""
+    """Picture size, frames a second, standby and dart detector. A new size or
+    rate restarts the cameras; each USB camera's calibration is scaled to the
+    new size."""
     if (body.width, body.height) not in SIZES or body.fps not in RATES or body.standby not in STANDBY:
         raise HTTPException(400, "Not one of the choices.")
+    if body.detector is not None:
+        if body.detector not in DETECTORS or (body.detector == "nn" and not detect_nn.available()):
+            raise HTTPException(400, "Not one of the choices.")
+        config["detector"] = body.detector
+        with lock:
+            tracker.use_nn = _detector() == "nn"
     config["standby"] = body.standby
     if (body.width, body.height, body.fps) == (config["width"], config["height"], config["fps"]):
         save_config()

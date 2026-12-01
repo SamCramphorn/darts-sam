@@ -49,9 +49,11 @@ def _small(frame):
 
 
 class Tracker:
-    def __init__(self, homographies: dict, steady: bool = False, anchors: dict | None = None):
+    def __init__(self, homographies: dict, steady: bool = False, anchors: dict | None = None,
+                 use_nn: bool = True):
         self.H = homographies  # cam id -> calib.View (or a bare 3x3 image->board matrix)
         self.steady = steady   # line pictures up before comparing them (a phone's camera)
+        self.use_nn = use_nn   # prefer ONNX pose detector when installed, else classical only
         # cam id -> the picture its calibration was made from (small_grey): what
         # pictures are lined up with, so they are where the calibration says the
         # board is. Without one, the first still picture stands in.
@@ -246,7 +248,7 @@ class Tracker:
 
         # A phone has one camera, so the tip is all it has: follow the thin point.
         sightings = {c: detect.find_dart(m, self.H[c], detect.diff_strength(self.ref[c], frames[c]) if self.steady else None,
-                                         after=frames[c])
+                                         after=frames[c] if self.use_nn else None)
                      for c, m in masks.items() if c in self.H}
         lines = [s for s in sightings.values() if s is not None]
         if not lines:

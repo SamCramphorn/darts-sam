@@ -156,6 +156,8 @@ if (ROOT / "release-key.pub").is_file():  # what updates are checked with (serve
     options += ["--add-data", f"{ROOT / 'release-key.pub'}{os.pathsep}."]
 else:
     print("No release-key.pub: this build will not offer updates (tools/sign_release.py new-key makes one).")
+if (ROOT / "models" / "dart-pose.onnx").is_file():
+    options += ["--add-data", f"{ROOT / 'models' / 'dart-pose.onnx'}{os.pathsep}models"]
 if MAC:
     options += [
         "--windowed", "--onedir",  # an .app; one file would unpack itself at every start
