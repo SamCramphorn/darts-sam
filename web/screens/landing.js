@@ -232,6 +232,19 @@ export function renderLanding() {
       </ol>
     </section>
 
+    <section id="live">
+      <h2>${t('Live with two cameras')}</h2>
+      <p>${t('How a real 501 match looks with two webcams scoring onto a Mac and a phone synced to the same game.')}</p>
+      <div class="row3">
+        <figure class="shot">${pic('live-mac.webp', esc(t('Darts S.A.M desktop app on a Mac scoring a 105 visit with two cameras, showing the Ton achievement and the 8-second undo countdown before Bot 3 throws')), 1280, 858)}
+          <figcaption>${t('<b>Mac app · TV view.</b> Auto-scoring with two cameras, a Ton achievement popup, and an 8-second window to undo a dart before the bot throws.')}</figcaption></figure>
+        <figure class="shot tall">${pic('live-checkout.webp', esc(t('Darts S.A.M on a phone in Stage Night theme zoomed in on Double 2 for a checkout, with a live camera picture in the corner showing the dart in the board')), 920, 2048)}
+          <figcaption>${t('<b>On a phone · checkout close-up.</b> Zoomed in on Double 2 with a live camera picture in the corner.')}</figcaption></figure>
+        <figure class="shot tall">${pic('live-win.webp', esc(t('Darts S.A.M on a phone at the end of a leg, showing the win banner, achievement earned and full match stats')), 920, 2048)}
+          <figcaption>${t('<b>Match stats at the finish.</b> Leg summary with achievements earned, three-dart and first-nine averages, and checkout rate.')}</figcaption></figure>
+      </div>
+    </section>
+
     <section id="looks">
       <h2>${t('{n} themes and a TV view', { n: themesNum })}</h2>
       <p>${t('{n} themes restyle the whole app, alongside a full-screen TV view for a monitor or wall screen.', { n: themesNum })}</p>
