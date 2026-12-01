@@ -27,7 +27,7 @@ const FILES = [
   'screens/settings.js', 'screens/playerspanel.js', 'screens/boardspanel.js', 'screens/release.js', 'screens/welcome.js', 'screens/compare.js',
   'screens/tournament.js', 'screens/bracket.js', 'screens/career.js', 'screens/accuracy.js', 'screens/overlay.js',
   'games/index.js', 'games/x01.js', 'games/cricket.js', 'games/clock.js', 'games/bobs27.js', 'games/shanghai.js', 'games/bermuda.js', 'games/segment.js', 'games/darts99.js', 'games/bullseye.js', 'games/rcheckout.js', 'games/countup.js', 'games/c121.js', 'games/random.js', 'games/killer.js', 'games/gotcha.js', 'games/free.js',
-  'style.css', 'themes.css', 'manifest.json', 'home.html', 'privacy.html', 'faq.html', 'rules.html', 'howto.html', 'obs.html', 'download.html', 'opensource.html', 'releases.html', 'compare.html', 'site-toc.js',
+  'style.css', 'themes.css', 'manifest.json', 'home.html', 'about.html', 'privacy.html', 'faq.html', 'rules.html', 'howto.html', 'obs.html', 'download.html', 'opensource.html', 'releases.html', 'compare.html', 'site-toc.js',
   'icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png',
   'fonts/anton-400.woff2', 'fonts/barlow-condensed-600.woff2', 'fonts/barlow-condensed-700.woff2',
   'fonts/bungee-400.woff2', 'fonts/playpen-sans-100-800.woff2',

@@ -1333,6 +1333,10 @@ button.apple {
 /* release notes (web/releases.html): which version is the newest */
 .tag { margin-left: 10px; font: 400 16px/1 var(--font); color: var(--accent); vertical-align: middle; }
 #app .site .when { margin: -8px 0 14px; }
+/* about page (web/about.html): bio beside Sam's photo */
+.about-bio { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 20px 32px; align-items: start; }
+.about-bio p:last-child { margin-bottom: 0; }
+.about-photo { max-width: 260px; }
 @media (max-width: 900px) {
   .intro { grid-template-columns: 1fr; gap: 24px; }
   .site-glist, .site-gallery, .site-gallery .shot.wide { grid-template-columns: 1fr; }
@@ -1411,6 +1415,8 @@ button.apple {
   :is(.site .ways, .vs) td::before { content: attr(data-who); color: var(--muted); }
   .vs td { background: none !important; }
   .vs td:first-of-type::before { color: inherit; font-weight: 700; }
+  .about-bio { grid-template-columns: 1fr; }
+  .about-photo { max-width: 280px; }
   .dl-row button { width: 100%; }
 }
 .settings a { color: inherit; }
