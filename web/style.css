@@ -1229,6 +1229,9 @@ html:has(.site) { overflow-x: clip; }
 .row3 { display: flex; align-items: flex-start; gap: 24px; margin-bottom: 22px; }
 .row3 > .shot { flex: 1.6 1 0; min-width: 0; }
 .row3 > .shot.tall { flex: .5 1 0; }
+/* two phone screenshots side by side */
+.shot-phones { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 24px; margin-top: 18px; }
+.shot-phones > .shot { flex: 0 1 250px; min-width: 0; }
 /* everyone's darts, counted by the site (GET /api/tally): shown once it has answered */
 .site .tally { display: block; margin-top: 28px; padding: 10px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); color: var(--muted); text-decoration: none; }
 .tally b { color: var(--text); font-variant-numeric: tabular-nums; }
@@ -1406,6 +1409,7 @@ button.apple {
   .row3 { flex-direction: column; }
   .row3 > .shot { flex: none; width: 100%; }
   .row3 > .shot.tall { max-width: 230px; }
+  .shot-phones > .shot { flex: 0 1 230px; }
   .ways { font-size: 15px; }
   /* a phone: each row stacked, with the column name beside each answer */
   :is(.site .ways, .vs), :is(.site .ways, .vs) :is(tbody, tr, th, td) { display: block; }
