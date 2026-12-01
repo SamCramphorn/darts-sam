@@ -203,8 +203,8 @@ export function renderLanding() {
         ${card}
       </div>
       <figure class="shot">
-        ${pic('game.webp', esc(t('A game of 501 in Darts S.A.M, Chalk & Oche theme: the scores beside the board')), 1800, 1125, false, 'hero-shot')}
-        <figcaption>${t('<b>Chalk &amp; Oche.</b> A leg of 501 with each dart marked on the board and checkout hints. Tap any picture to enlarge.')}</figcaption>
+        ${pic('live-mac.webp', esc(t('Darts S.A.M desktop app on a Mac scoring a 105 visit with two cameras, showing the Ton achievement and the 8-second undo countdown before Bot 3 throws')), 1280, 858, false, 'hero-shot')}
+        <figcaption>${t('<b>Chalk &amp; Oche · live with two cameras.</b> A real 501 leg on Mac with auto-scoring, a Ton achievement popup, and an 8-second window to undo a dart before the bot throws. Tap any picture to enlarge.')}</figcaption>
       </figure>
     </div>
 
@@ -233,11 +233,9 @@ export function renderLanding() {
     </section>
 
     <section id="live">
-      <h2>${t('Live with two cameras')}</h2>
-      <p>${t('How a real 501 match looks with two webcams scoring onto a Mac and a phone synced to the same game.')}</p>
-      <div class="row3">
-        <figure class="shot">${pic('live-mac.webp', esc(t('Darts S.A.M desktop app on a Mac scoring a 105 visit with two cameras, showing the Ton achievement and the 8-second undo countdown before Bot 3 throws')), 1280, 858)}
-          <figcaption>${t('<b>Mac app · TV view.</b> Auto-scoring with two cameras, a Ton achievement popup, and an 8-second window to undo a dart before the bot throws.')}</figcaption></figure>
+      <h2>${t('Live on your phone too')}</h2>
+      <p>${t('Every phone signed into your account follows the same two-camera match in real time.')}</p>
+      <div class="shot-phones">
         <figure class="shot tall">${pic('live-checkout.webp', esc(t('Darts S.A.M on a phone in Stage Night theme zoomed in on Double 2 for a checkout, with a live camera picture in the corner showing the dart in the board')), 920, 2048)}
           <figcaption>${t('<b>On a phone · checkout close-up.</b> Zoomed in on Double 2 with a live camera picture in the corner.')}</figcaption></figure>
         <figure class="shot tall">${pic('live-win.webp', esc(t('Darts S.A.M on a phone at the end of a leg, showing the win banner, achievement earned and full match stats')), 920, 2048)}
