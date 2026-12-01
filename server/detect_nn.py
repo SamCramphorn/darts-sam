@@ -124,7 +124,51 @@ def decode_pose(output: np.ndarray, box: tuple[int, int, int, int],
     return best
 
 
-def find_dart(after: np.ndarray, mask: np.ndarray, H) -> "detect.DartLine | None":
+def _refine_tip(mask: np.ndarray, tip_px: np.ndarray, tail_px: np.ndarray,
+                view=None, strength: np.ndarray | None = None) -> np.ndarray:
+    """Snap `tip_px` to the furthest changed pixel along the dart corridor in `mask`."""
+    vec = tip_px - tail_px
+    length = float(np.linalg.norm(vec))
+    if length < 8.0:
+        return tip_px
+    u = vec / length
+    n_vec = np.array([-u[1], u[0]])
+    h, w = mask.shape[:2]
+    pad = 24
+    x0 = max(0, int(min(tip_px[0], tail_px[0])) - pad)
+    x1 = min(w, int(max(tip_px[0], tail_px[0])) + pad + 1)
+    y0 = max(0, int(min(tip_px[1], tail_px[1])) - pad)
+    y1 = min(h, int(max(tip_px[1], tail_px[1])) + pad + 1)
+    ys, xs = np.nonzero(mask[y0:y1, x0:x1])
+    if len(xs) < 10:
+        return tip_px
+    pts = np.column_stack([xs + x0, ys + y0]).astype(np.float64)
+    rel = pts - tail_px
+    proj = rel @ u
+    perp = rel @ n_vec
+    in_corridor = (np.abs(perp) <= 8.0) & (proj >= 0.0) & (proj <= length + 30.0)
+    if int(in_corridor.sum()) < 10:
+        return tip_px
+    proj_c = proj[in_corridor]
+    perp_c = perp[in_corridor]
+    max_proj = float(proj_c.max())
+    if abs(max_proj - length) > 35.0:
+        return tip_px
+    near_tip = perp_c[proj_c >= max_proj - 6.0]
+    across = float(near_tip.mean()) if len(near_tip) else 0.0
+    refined = tail_px + u * max_proj + n_vec * across
+    if strength is not None and view is not None:
+        ends_s = view.straighten(np.vstack([tail_px, refined]))
+        out = ends_s[1] - ends_s[0]
+        onorm = float(np.linalg.norm(out))
+        if onorm > 1e-6:
+            followed = detect._follow_point(strength, view, ends_s[1], out / onorm)
+            refined = view.bend(followed)[0]
+    return refined
+
+
+def find_dart(after: np.ndarray, mask: np.ndarray, H,
+              strength: np.ndarray | None = None) -> "detect.DartLine | None":
     """Predict (tip, tail) on the changed crop and return a `detect.DartLine`."""
     if not available():
         return None
@@ -145,6 +189,7 @@ def find_dart(after: np.ndarray, mask: np.ndarray, H) -> "detect.DartLine | None
         return None
     tip_px, tail_px, conf = decoded
     view = calib.view(H)
+    tip_px = _refine_tip(mask, tip_px, tail_px, view=view, strength=strength)
     ends_straight = view.straighten(np.vstack([tip_px, tail_px]))
     a, b = detect.to_board(view.H, ends_straight)
     direction = b - a

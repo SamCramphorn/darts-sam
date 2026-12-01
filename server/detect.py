@@ -211,7 +211,7 @@ def find_dart(mask: np.ndarray, H, strength: np.ndarray | None = None,
     is installed, `detect_nn.find_dart` runs first with classical fallback."""
     if after is not None:
         from . import detect_nn
-        nn = detect_nn.find_dart(after, mask, H)
+        nn = detect_nn.find_dart(after, mask, H, strength=strength)
         if nn is not None:
             return nn
     view = calib.view(H)
