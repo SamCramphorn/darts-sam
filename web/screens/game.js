@@ -98,16 +98,60 @@ export function botThrow() {
 export const FLASH_MS = 2200;
 let flash = null;  // {id, player, text, bust, until, onPull} while it is showing
 let flashTimer = 0;
+let pullWait = null;  // {id, at, sayOnPull, preview} while darts are still in the board after a camera visit ends
 export const flashOn = () => settings.visitFlash !== false;
 export const flashHoldOn = () => settings.flashHold !== false;
 const usingCamera = () => autoScoreOn() && ((connected && cameraCount > 0) || phone.scoring());
+export const pullWaiting = () => !!pullWait && pullWait.id === match?.id && pullWait.at === match?.log.length && usingCamera();
 export function onTakeout({ render = true } = {}) {
-  if (!flash?.onPull) return false;
-  flash = null;
-  clearTimeout(flashTimer);
-  flashTimer = 0;
+  const hadFlash = !!flash?.onPull;
+  const hadPull = !!pullWait && pullWait.id === match?.id;
+  if (!hadFlash && !hadPull) return false;
+  if (hadFlash) {
+    flash = null;
+    clearTimeout(flashTimer);
+    flashTimer = 0;
+  }
+  const s = match ? compute(match) : null;
+  const speech = hadPull && s && !s.turn.length && !s.turnOver ? pullWait.sayOnPull : '';
+  pullWait = null;
+  if (speech && screen === 'game' && match) say(speech);
   if (render && screen === 'game' && match) renderGame();
   return true;
+}
+function buildPullPreview(game, before, after, ev) {
+  const p = before.current;
+  const bust = after.bust != null;
+  const noOut = after.noOut != null;
+  const preview = {
+    ...after,
+    current: p,
+    round: before.round,
+    turn: [...before.turn, ev],
+    turnOver: true,
+    note: bust ? 'BUST' : noOut ? 'NO_OUT' : '',
+  };
+  const keepTarget = keys => {
+    const done = bust || noOut ? Math.ceil((before.used[p] + 1) / 3) * 3 : before.used[p] + 1;
+    Object.assign(preview, {
+      target: [...before.target],
+      left: before.left.map((l, i) => (i === p ? (bust ? before.turnStartLeft : Math.max(0, l - value(ev))) : l)),
+      used: before.used.map((u, i) => (i === p ? done : u)),
+    });
+    for (const k of keys) preview[k] = before[k];
+  };
+  if (game.id === 'c121' && (after.results[p].length > before.results[p].length || after.legsPlayed > before.legsPlayed)) {
+    keepTarget(['results', 'checks', 'streak', 'bestStreak', 'highest', 'legs', 'legDone', 'legsPlayed', 'lastLeg']);
+  } else if (game.id === 'rcheckout' && after.tried[p] > before.tried[p]) {
+    keepTarget(['made', 'tried', 'dartsMade', 'last']);
+  } else if (game.id === 'x01' && after.legWon) {
+    Object.assign(preview, {
+      score: before.score.map((sc, i) => (i === p ? 0 : sc)),
+      legs: before.legs,
+      sets: before.sets,
+    });
+  }
+  return preview;
 }
 function visitFlash(game, before, after) {
   if (!flashOn() || game.showTotal === false || after.winner != null) return null;
@@ -121,11 +165,13 @@ function visitFlash(game, before, after) {
 const bigOf = (i, usual) => flash?.player === i
   ? `<span class="flash${flash.bust ? ' bust' : ''}${flash.noOut ? ' noout' : ''}">${flash.text}</span>` : usual;
 // The panel that stands in for the player cards while the flash is on.
-const flashHtml = s => {
+const flashHtml = (s, game) => {
   const n = typeof flash.text === 'number' ? flash.text : 0;
   const cls = flash.bust ? `bust${flash.noOut ? ' noout' : ''}` : n >= 180 ? 'max' : n >= 100 ? 'ton' : '';
-  const sub = flash.noOut ? t('Not enough darts left') : flash.bust ? t('Scores nothing')
+  const base = flash.noOut ? t('Not enough darts left') : flash.bust ? t('Scores nothing')
     : n >= 180 ? t('Maximum!') : n >= 140 ? t('Ton forty!') : n >= 100 ? t('Ton+!') : n === 0 ? t('No score') : t('Scored this visit');
+  const fresh = game.freshTarget?.(s);
+  const sub = fresh ? `${base} · ${t('New target: {target}', { target: fresh.next })}` : base;
   return `<div class="vflash ${cls}" role="status">
   ${s.players.length > 1 ? `<div class="name">${playerFlag(flash.player)}${esc(s.players[flash.player])}</div>` : ''}
   <div class="big">${flash.text}</div><div class="small">${sub}</div></div>`;
@@ -147,7 +193,7 @@ let held = null;  // {at: match.log.length, player, darts, total, bust, until} w
 let heldTick = 0;
 const holding = () => !!held && held.at === match?.log.length && Date.now() < held.until;
 const heldLeft = () => Math.max(1, Math.ceil((held.until - Date.now()) / 1000));
-export function endHold() { held = null; flash = null; clearTimeout(flashTimer); flashTimer = 0; renderGame(); }
+export function endHold() { held = null; onTakeout({ render: false }); flash = null; clearTimeout(flashTimer); flashTimer = 0; renderGame(); }
 function holdVisit(before, after, ev) {
   held = null;
   const secs = visitHoldSecs();
@@ -296,6 +342,7 @@ export function finishWarmup() {
 }
 export function push(ev) {
   if (ev.src !== 'bot' && turnWaiting()) return;
+  if (ev.src === 'cam' && pullWaiting()) return;
   if (warmupActive(match)) {
     const w = match.warmup;
     if (ev.t === 'dart') {
@@ -344,9 +391,12 @@ export function push(ev) {
   // settings. Games with no total to call (Cricket, Killer and the like) call
   // every dart regardless: there the dart is the score.
   const game = gameById(match.gameId);
+  const camEnded = ev.t === 'dart' && ev.src === 'cam' && after.winner == null && (after.turnOver || !after.turn.length) && usingCamera();
+  const deferSay = camEnded && !botUp(after);
   const dart = ev.t === 'dart' && (settings.eachDart || game.showTotal === false) ? spoken(ev) : '';
   const require = left && !after.turn.length
     ? (after.players.length > 1 ? t('{name}, you require {left}', { name: after.players[after.current], left }) : t('You require {left}', { left })) : '';
+  const sayRequire = deferSay ? '' : require;
   let rest = [];
   if (after.winner != null) {
     const result = game.result?.(after);  // practice games have a result, not a winner
@@ -356,18 +406,18 @@ export function push(ev) {
   } else if (after.legWon) {
     // Play has already moved on to whoever throws first in the next leg.
     const lead = t(after.legWon.cap ? 'Max darts hit,' : 'Game shot, and');
-    rest = [t('{lead} the {unit}, {name}', { lead, unit: t(after.legWon.set ? 'set' : 'leg'), name: after.players[after.legWon.player] }), require];
+    rest = [t('{lead} the {unit}, {name}', { lead, unit: t(after.legWon.set ? 'set' : 'leg'), name: after.players[after.legWon.player] }), sayRequire];
   } else if (after.bust != null) {
-    rest = [t('Bust'), require];  // play has already moved on
+    rest = [t('Bust'), sayRequire];  // play has already moved on
   } else if (after.noOut != null) {
-    rest = [t("Can't check out"), require];
+    rest = [t("Can't check out"), sayRequire];
   } else if (after.lastVisit) {
     // Play has already moved on. Games where the sum means nothing skip the total.
-    rest = [game.showTotal === false ? '' : after.lastVisit.total === 0 ? t('No score') : after.lastVisit.total, require];
+    rest = [game.showTotal === false ? '' : after.lastVisit.total === 0 ? t('No score') : after.lastVisit.total, sayRequire];
   } else if (after.turnOver && !before.turnOver) {
     const sum = after.turn.reduce((t, d) => t + value(d), 0);
     rest = [game.showTotal === false ? '' : sum === 0 ? t('No score') : sum];
-  } else rest = [require];
+  } else rest = [sayRequire];
   // What the dart did, in games that have something to say about it (Killer).
   const call = ev.t === 'dart' ? game.call?.(after) ?? '' : '';
   // With two or more playing, whoever is up is called by name as their visit
@@ -383,7 +433,7 @@ export function push(ev) {
   const changed = aimAt(after) !== aimAt(before);
   const aim = began || changed ? aimAt(after) : '';
   const next = legStart || (name ? (aim ? `${name}, ${aim}` : name) : aim && `${t(changed ? 'Next,' : 'Aim for')} ${aim}`);
-  const said = [dart, call, ...rest, ...earned, next].filter(x => x !== '');
+  const said = [dart, call, ...rest, ...earned, ...(deferSay ? [] : [next])].filter(x => x !== '');
   if (said.length) say(said.join('. '));
   if (sfxOn()) {
     const scored = after.lastVisit ? after.lastVisit.total
@@ -438,6 +488,16 @@ export function push(ev) {
   } else if (ev.t === 'dart' || ev.t === 'visit' || ev.t === 'next' || ev.t === 'bust') {
     flash = null;  // the next visit has begun
   }
+  if (camEnded) {
+    pullWait = {
+      id: match.id,
+      at: match.log.length,
+      sayOnPull: deferSay ? [require, next].filter(x => x !== '').join('. ') : '',
+      preview: buildPullPreview(game, before, after, ev),
+    };
+  } else {
+    pullWait = null;
+  }
   renderGame();
 }
 export function undo() {
@@ -452,6 +512,7 @@ export function undo() {
   while (match.log.at(-1)?.src === 'bot') match.log.pop();
   const gone = match.log.pop();
   flash = null;
+  pullWait = null;
   held = null;
   tracker.undone(match.id, gone?.t === 'dart' ? gone : undefined);  // a camera dart undone may be about to be put right
   // Whatever those darts earned goes with them: it is worked out again from the darts that are left.
@@ -532,6 +593,7 @@ function quitGame(save, loser = null, onDone = null) {
   store.set('match', null);
   publishLive({ active: false });
   flash = null;
+  pullWait = null;
   clearTimeout(flashTimer);
   flashTimer = 0;
   held = null;
@@ -814,7 +876,7 @@ function playingWith(i) {
 }
 // What the last render showed, so that what changed since can move: a dart that has just come
 // into its slot, a score counting down, the next player's card coming up (moved() below).
-const seen = { id: null, len: 0, turn: 0, current: null, bigs: [] };
+const seen = { id: null, len: 0, turn: 0, current: null, targetKey: null, bigs: [] };
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 export function renderGame() {
   if (account.locked) return renderLanding();
@@ -849,6 +911,7 @@ export function renderGame() {
     flash = { ...flash, onPull: false, until: Date.now() + FLASH_MS };
   }
   if (flash && (flash.id !== match.id || (flash.until != null && Date.now() >= flash.until))) flash = null;
+  if (pullWait && (pullWait.id !== match.id || pullWait.at !== match.log.length || !usingCamera())) pullWait = null;
   clearTimeout(flashTimer);
   if (flash && flash.until != null) flashTimer = setTimeout(() => { if (screen === 'game' && match) renderGame(); }, flash.until - Date.now());
   if (held && !holding()) held = null;
@@ -860,18 +923,19 @@ export function renderGame() {
   }, 250);
   const warming = warmupActive(match);
   const w = warming ? match.warmup : null;
+  const view = !warming && pullWaiting() ? pullWait.preview : s;
   const pad = !warming && usingPad(game);
   // The TV view: the player cards give way to one scoreboard along the bottom.
   const tv = !warming && usingTv(game, s);
   document.querySelector('.game').classList.toggle('tv', tv);
   const tvBar = document.querySelector('.tvbar');
   tvBar.toggleAttribute('hidden', !tv);
-  tvBar.innerHTML = tv ? tvHtml(game, s) : '';
+  tvBar.innerHTML = tv ? tvHtml(game, view) : '';
   const summary = statsUp(s);
   document.getElementById('board').toggleAttribute('hidden', pad || summary);
   const padBox = document.querySelector('.pad');
   padBox.toggleAttribute('hidden', !pad || summary);
-  padBox.innerHTML = pad && !summary ? padHtml(s) : '';
+  padBox.innerHTML = pad && !summary ? padHtml(view) : '';
   const statsBox = document.querySelector('.matchstats');
   statsBox.toggleAttribute('hidden', !summary);
   statsBox.innerHTML = summary ? `<h2>${t('Match stats')}</h2>${summaryHtml(matchSheet(match))}` : '';
@@ -879,16 +943,16 @@ export function renderGame() {
   // new visit; the board keeps the old darts marked until the next one lands,
   // and the old visit is listed in small print under the slots.
   // While a visit is kept up (above), its darts stay in the slots instead.
-  const prev = previousVisit(s);
-  const inSlots = warming ? w.turn : held ? held.darts : s.turn;
-  const shown = warming ? w.turn : held ? held.darts : s.turn.length ? s.turn : s.lastVisit?.darts ?? (s.bust != null ? prev?.darts : null) ?? s.turn;
+  const prev = previousVisit(view);
+  const inSlots = warming ? w.turn : held ? held.darts : view.turn;
+  const shown = warming ? w.turn : held ? held.darts : view.turn.length ? view.turn : view.lastVisit?.darts ?? (view.bust != null ? prev?.darts : null) ?? view.turn;
   const total = inSlots.reduce((t, d) => t + value(d), 0);
   const same = seen.id === match.id, grew = same && match.log.length > seen.len, shrank = same && match.log.length < seen.len;
   // a dart that has just come into its slot drops in; one an Undo has given back fades back in
   const came = i => (grew || shrank) && i >= seen.turn ? (grew ? ' pop' : ' back') : '';
   const slots = [0, 1, 2].map(i => inSlots[i]
     ? `<div class="slot${held ? '' : came(i)}"><b>${dartLabel(inSlots[i])}</b><small>${t('Dart {n}', { n: i + 1 })}</small></div>`
-    : `<div class="slot empty${!held && i === s.turn.length && s.winner == null && !s.turnOver ? ' next' : ''}"><b>–</b><small>${t('Dart {n}', { n: i + 1 })}</small></div>`).join('');
+    : `<div class="slot empty${!held && i === view.turn.length && view.winner == null && !view.turnOver ? ' next' : ''}"><b>–</b><small>${t('Dart {n}', { n: i + 1 })}</small></div>`).join('');
   // A typed visit has no single darts to list (the number pad says what it scored).
   // The last visit: who threw it and its darts, small, on the left; what it scored, large, on the right.
   // A bust says so in place of the score; a game that keeps no totals has no score.
@@ -900,22 +964,36 @@ export function renderGame() {
   const routine = match.opts?.routine;
   const nextWarmup = routine && WARMUP_STEPS[routine.step + 1];
   const routineTag = routine ? ` <span class="rtag">${t('Warm-up {a}/{b}', { a: routine.step + 1, b: WARMUP_STEPS.length })}</span>` : '';
+  const freshTarget = !warming && s.winner == null ? game.freshTarget?.(view) ?? null : null;
+  const targetKey = view.results ? `${view.legsPlayed ?? 0}:${view.results[view.current]?.length ?? 0}`
+    : view.tried ? String(view.tried[view.current] ?? 0) : '';
   let banner = '';
   if (warming) banner = `<div class="banner">${tp(w.darts - w.thrown[w.current], 'Warm-up · {name} · {n} dart left', 'Warm-up · {name} · {n} darts left', { name: esc(s.players[w.current]) })}</div>`;
   else if (s.winner != null) banner = `<div class="banner win">${routine && !nextWarmup ? t('Warm-up complete! ') : ''}${esc(s.capWin ? t('Max darts hit — {name} wins!', { name: s.players[s.winner] }) : game.result?.(s) ?? t('{name} wins!', { name: s.players[s.winner] }))}</div>`;
-  else if (s.legWon) banner = `<div class="banner win">${s.legWon.cap ? t('Max darts hit — ') : ''}${t('{unit} to {name}!', { unit: t(s.legWon.set ? 'Set' : 'Leg'), name: esc(s.players[s.legWon.player]) })}${
+  else if (view.legWon) banner = `<div class="banner win">${view.legWon.cap ? t('Max darts hit — ') : ''}${t('{unit} to {name}!', { unit: t(view.legWon.set ? 'Set' : 'Leg'), name: esc(s.players[view.legWon.player]) })}${
+    freshTarget ? ` · ${t('New target: {target}', { target: freshTarget.next })}` : ''}${
     s.players.length > 1 ? t(' {name} throws first', { name: esc(s.players[s.current]) }) : ''}</div>`;
-  else if (s.bust != null) banner = `<div class="banner bust">${t('Bust!')}${s.players.length > 1
-    ? t(' {name} to throw', { name: esc(s.players[s.current]) }) : ''}</div>`;
-  else if (s.noOut != null) banner = `<div class="banner bust">${t("Can't check out!")}${s.players.length > 1
-    ? t(' {name} to throw', { name: esc(s.players[s.current]) }) : ''}</div>`;
+  else if (view.bust != null) banner = `<div class="banner bust">${t('Bust!')}${
+    freshTarget ? ` ${freshTarget.prev !== freshTarget.next ? `${t('Missed {target}', { target: freshTarget.prev })} · ` : ''}${t('New target: {target}', { target: freshTarget.next })}` : ''}${
+    s.players.length > 1 ? t(' {name} to throw', { name: esc(s.players[s.current]) }) : ''}</div>`;
+  else if (view.noOut != null) banner = `<div class="banner bust">${t("Can't check out!")}${
+    freshTarget ? ` ${freshTarget.prev !== freshTarget.next ? `${t('Missed {target}', { target: freshTarget.prev })} · ` : ''}${t('New target: {target}', { target: freshTarget.next })}` : ''}${
+    s.players.length > 1 ? t(' {name} to throw', { name: esc(s.players[s.current]) }) : ''}</div>`;
+  else if (freshTarget) {
+    const msg = freshTarget.ok
+      ? `${t('Checked out {target} in {darts}', { target: freshTarget.prev, darts: freshTarget.darts })} · ${t('New target: {target}', { target: freshTarget.next })}`
+      : `${freshTarget.prev !== freshTarget.next ? `${t('Missed {target}', { target: freshTarget.prev })} · ` : ''}${t('New target: {target}', { target: freshTarget.next })}`;
+    const starter = s.players.length > 1 ? t(' {name} throws first', { name: esc(s.players[s.current]) }) : '';
+    banner = `<div class="banner ${freshTarget.ok ? 'win' : 'target'}">${esc(msg)}${starter}</div>`;
+  }
 
   // The moment a visit ends: a bust goes red on the card of the player who bust, a leg or the
   // match won goes gold, and the next player's card comes up.
-  const ended = grew && s.bust != null ? s.bust : null;
-  const won = grew ? s.winner ?? s.legWon?.player ?? null : null;
-  const arrive = same && seen.current != null && s.current !== seen.current && s.winner == null;
-  const moved = i => i === won ? ' checkout' : i === ended ? ' busted' : arrive && i === s.current ? ' arrive' : '';
+  const ended = grew && view.bust != null ? view.bust : null;
+  const won = grew ? view.winner ?? view.legWon?.player ?? null : null;
+  const targetArrived = same && targetKey !== '' && seen.targetKey !== null && targetKey !== seen.targetKey && view.winner == null;
+  const arrive = (same && seen.current != null && view.current !== seen.current && view.winner == null) || targetArrived;
+  const moved = i => i === won ? ' checkout' : i === ended ? ' busted' : arrive && i === view.current ? ' arrive' : '';
   // the rest of the game's controls, out of the way under the buttons that score
   const tools = [
     s.winner != null && `<button class="ghost" data-act="matchstats">${statsUp(s) ? t('Show the board') : t('Match stats')}</button>`,
@@ -927,12 +1005,12 @@ export function renderGame() {
     ((connected && cameraCount > 0) || phone.scoring()) && `<button class="ghost" data-act="report" title="${esc(t('A dart was scored wrongly: save what the cameras saw'))}">${t('Report a dart')}</button>`,
     s.winner == null && `<button class="ghost" data-act="quit">${t('Quit game')}</button>`,
   ].filter(Boolean).join('');
-  const left = held || s.winner != null || s.turnOver ? '' : tp(3 - s.turn.length, '{n} dart to throw', '{n} darts to throw');
-  const noteText = s.note === 'BUST' ? t('Bust') : s.note === 'NO_OUT' ? t("Can't check out") : s.note;
-  const visit = `<div class="visit${grew && s.bust != null ? ' busted' : ''}">
-      ${pad && !s.turn.length && !held ? '' : `<div class="visit-head"><span>${s.players.length > 1 && s.winner == null ? t("{name}'s visit", { name: esc(s.players[held ? held.player : s.current]) }) : t('This visit')}</span><span class="muted">${left}</span></div>
-      <div class="turn">${slots}<div class="slot total ${held?.bust || !held && s.note ? 'bust' : ''}"><b>${held ? (held.bust ? t('Bust') : game.showTotal === false ? '' : total)
-        : noteText || (game.showTotal === false ? '' : total)}</b><small>${!held && s.note || held?.bust ? '' : t('Total')}</small></div></div>`}
+  const left = held || view.winner != null || view.turnOver ? '' : tp(3 - view.turn.length, '{n} dart to throw', '{n} darts to throw');
+  const noteText = view.note === 'BUST' ? t('Bust') : view.note === 'NO_OUT' ? t("Can't check out") : view.note;
+  const visit = `<div class="visit${grew && view.bust != null ? ' busted' : ''}">
+      ${pad && !view.turn.length && !held ? '' : `<div class="visit-head"><span>${s.players.length > 1 && view.winner == null ? t("{name}'s visit", { name: esc(s.players[held ? held.player : view.current]) }) : t('This visit')}</span><span class="muted">${left}</span></div>
+      <div class="turn">${slots}<div class="slot total ${held?.bust || !held && view.note ? 'bust' : ''}"><b>${held ? (held.bust ? t('Bust') : game.showTotal === false ? '' : total)
+        : noteText || (game.showTotal === false ? '' : total)}</b><small>${!held && view.note || held?.bust ? '' : t('Total')}</small></div></div>`}
       ${last}</div>`;
   const sfxIcon = sfxOn()
     ? icon('<path d="M11 5L6 9H3v6h3l5 4zM15.5 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/>')
@@ -955,18 +1033,18 @@ export function renderGame() {
     ${micBar}
     ${!warming && s.winner == null && !autoScoreOn() && ((connected && cameraCount > 0) || phone.scoring())
       ? `<div class="micbar bad pausedbar" role="status">${t('Camera scoring is paused for this game.')}<button data-act="cam-toggle">${t('Resume')}</button></div>` : ''}
-    ${tv ? '' : flash ? `<div class="players">${flashHtml(s)}</div>` : `<div class="players">${s.players.map((p, i) => {
+    ${tv ? '' : flash ? `<div class="players">${flashHtml(view, game)}</div>` : `<div class="players">${s.players.map((p, i) => {
       const v = warming
         ? { big: w.thrown[i] >= w.darts ? t('Ready') : w.darts - w.thrown[i], small: w.thrown[i] >= w.darts ? t('warm-up done') : t('warm-up darts left') }
-        : game.summary(s, i);
-      const cur = warming ? i === w.current : s.winner == null && i === s.current;
-      return `<div class="pcard ${!warming && s.winner === i ? 'win' : cur ? 'cur' : ''}${v.out ? ' out' : ''}${warming ? '' : moved(i)}">
+        : game.summary(view, i);
+      const cur = warming ? i === w.current : view.winner == null && i === view.current;
+      return `<div class="pcard ${!warming && view.winner === i ? 'win' : cur ? 'cur' : ''}${v.out ? ' out' : ''}${warming ? '' : moved(i)}">
         <div class="name">${playerFlag(i)}${esc(p)}${playingWith(i)}</div><div class="big">${v.big}</div><div class="small">${v.small}</div></div>`;
     }).join('')}</div>`}
     ${banterHtml()}
-    ${game.panel ? game.panel(s) : ''}
+    ${game.panel ? game.panel(view) : ''}
     ${visit}
-    ${game.hint ? `<div class="hint">${s.winner == null ? esc(game.hint(s, { checkouts: settings.checkouts !== false })) : ''}</div>` : ''}
+    ${game.hint ? `<div class="hint">${view.winner == null ? esc(game.hint(view, { checkouts: settings.checkouts !== false })) : ''}</div>` : ''}
     ${slipHtml()}
     ${banner}${s.winner != null ? earnedLine() : ''}
     ${held ? `<div class="botwait visithold"><span>${t('{who} stay up for {s}s. Score wrong? Undo it now.', {
@@ -992,12 +1070,12 @@ export function renderGame() {
               : nextWarmup
                 ? `<button class="primary" data-act="warmup-next">${t('Next: {name} ›', { name: esc(t(nextWarmup.short)) })}</button>`
                 : `<button class="primary" data-act="rematch">${t('Play again')}</button>`}`
-          : pad ? '' : `<button data-act="miss" ${botUp(s) ? 'disabled' : ''}>${t('Miss')}</button>
-             <button class="${s.turnOver ? 'primary ready ' : ''}end" data-act="next" ${botUp(s) ? 'disabled' : ''}>${t('End turn')}</button>`}
+          : pad ? '' : `<button data-act="miss" ${botUp(s) || view.turnOver ? 'disabled' : ''}>${t('Miss')}</button>
+             <button class="${view.turnOver ? 'primary ready ' : ''}end" data-act="next" ${botUp(s) ? 'disabled' : ''}>${t('End turn')}</button>`}
     </div>
     ${!warming && s.winner == null && !pad ? `<div class="quick-acts${game.bust ? '' : ' solo'}">
-      <button data-act="noscore" ${botUp(s) || s.turn.length || s.turnOver ? 'disabled' : ''}>${t('No score')}</button>${
-      game.bust ? `<button class="bust-btn" data-act="bust" ${botUp(s) || s.turnOver || !game.canBust?.(s) ? 'disabled' : ''}>${t('Bust')}</button>` : ''}
+      <button data-act="noscore" ${botUp(s) || view.turn.length || view.turnOver ? 'disabled' : ''}>${t('No score')}</button>${
+      game.bust ? `<button class="bust-btn" data-act="bust" ${botUp(s) || view.turnOver || !game.canBust?.(view) ? 'disabled' : ''}>${t('Bust')}</button>` : ''}
     </div>` : ''}
     ${tools ? `<div class="tools">${tools}</div>` : ''}
     ${s.winner == null ? `<div class="kbd-hint">${pad
@@ -1023,27 +1101,27 @@ export function renderGame() {
     seen.bigs = now;
   }
   const fresh = grew && match.log.at(-1)?.t === 'dart';
-  Object.assign(seen, { id: match.id, len: match.log.length, turn: s.turn.length, current: s.current });
+  Object.assign(seen, { id: match.id, len: match.log.length, turn: view.turn.length, current: view.current, targetKey: targetKey || null });
   gameBoard.ui.showDarts(shown, 5, botFlight && settings.flight !== false && !pad, fresh && !pad);
-  const target = game.target?.(s) ?? null;
+  const target = game.target?.(view) ?? null;
   const coOn = settings.checkouts !== false && settings.checkoutHighlight !== false;
-  const coTarget = !target && !botUp(s) ? game.checkoutTarget?.(s, { checkouts: coOn }) ?? null : null;
-  let tvCam = tv && !pad && !summary && tvCamOn() ? (game.tvCamera?.(s) ?? (target ? cameraForBed(target) : null)) : null;
+  const coTarget = !target && !botUp(s) ? game.checkoutTarget?.(view, { checkouts: coOn }) ?? null : null;
+  let tvCam = tv && !pad && !summary && tvCamOn() ? (game.tvCamera?.(view) ?? (target ? cameraForBed(target) : null)) : null;
   const autoCamKey = tvCam ? tvCam.viewBox.map(n => Math.round(n)).join(',') : '';
-  if (!tvCam || s.winner != null || arrive || ((grew || shrank) && !s.turn.length) || autoCamKey !== lastAutoCamKey) tvPanned = false;
+  if (!tvCam || view.winner != null || arrive || ((grew || shrank) && !view.turn.length) || autoCamKey !== lastAutoCamKey) tvPanned = false;
   lastAutoCamKey = autoCamKey;
   if (tvPeek && (tvPeek.at !== match.log.length || Date.now() >= tvPeek.until || !tvCam)) {
     tvPeek = null;
     clearTimeout(tvPeekTimer);
   }
-  if (fresh && tvCam && s.winner == null) {
+  if (fresh && tvCam && view.winner == null) {
     const lastDart = match.log.at(-1);
     const seenBox = tvPanned ? (gameBoard.ui.viewBox?.() ?? tvCam.viewBox) : (lastTvCam?.viewBox ?? tvCam.viewBox);
     const bullHit = lastDart?.seg === 25 && tvCam.mode !== 'bull';
     const outOfSeen = lastDart && !dartInView(lastDart, seenBox);
     // If a visit just ended (Dart 3 or Bust) and the camera is about to pan away
     // from where the missed dart went (e.g. missed D16 or Bull), hold briefly to show it.
-    const leavingDart = !s.turn.length && lastDart && !dartInView(lastDart, tvCam.viewBox);
+    const leavingDart = !view.turn.length && lastDart && !dartInView(lastDart, tvCam.viewBox);
     if (lastDart && ((!tvPanned && bullHit) || outOfSeen || leavingDart)) {
       const cam = (bullHit || outOfSeen) ? cameraForDart(lastDart) : (lastTvCam ?? cameraForDart(lastDart));
       tvPeek = { at: match.log.length, cam, until: Date.now() + TV_PEEK_MS };
@@ -1065,13 +1143,13 @@ export function renderGame() {
       : tvPanned ? `<span class="dot"></span><b>${t('Manual view')}</b><span class="muted"> · ${t('Reset')}</span>`
       : `<span class="dot"></span><b>${esc(tvCam.camTag)}</b>${tvCam.subtitle ? `<span class="muted"> · ${esc(tvCam.subtitle)}</span>` : ''}`;
   }
-  const on180 = !pad && !summary && s.winner == null && game.id === 'x01'
-    && ((s.turn.length === 2 && s.turn.every(d => d.seg === 20 && d.mult === 3))
-      || (s.turn.length === 0 && s.lastVisit?.total === 180));
-  const onCheckout = !pad && !summary && s.winner == null && CHECKOUT_GAMES.includes(game.id) && !!tvCam?.finishing && !!tvCam?.target;
+  const on180 = !pad && !summary && view.winner == null && game.id === 'x01'
+    && ((view.turn.length === 2 && view.turn.every(d => d.seg === 20 && d.mult === 3))
+      || ((view.turn.length === 0 || view.turnOver) && view.lastVisit?.total === 180));
+  const onCheckout = !pad && !summary && view.winner == null && !view.turnOver && CHECKOUT_GAMES.includes(game.id) && !!tvCam?.finishing && !!tvCam?.target;
   if (tv && tvCamOn() && tvPipOn() && connected && cameraCount > 0 && (on180 || onCheckout)) {
     const pipBed = on180 ? { seg: 20, mult: 3 } : tvCam.target;
-    const pipTitle = on180 ? (s.lastVisit?.total === 180 ? '180!' : t('On 180 · T20')) : t('Checkout · {tag}', { tag: tvCam.camTag });
+    const pipTitle = on180 ? (view.lastVisit?.total === 180 ? '180!' : t('On 180 · T20')) : t('Checkout · {tag}', { tag: tvCam.camTag });
     syncTvPip(pipBed, pipTitle);
   } else {
     syncTvPip(null, '');
@@ -1082,7 +1160,7 @@ export function renderGame() {
   fit();
   botSoon();
   syncAtmosphere(s);
-  publishLive(buildLiveSnapshot(game, s, { flash, tvCam, warming, w, banner }));
+  publishLive(buildLiveSnapshot(game, view, { flash, tvCam, warming, w, banner }));
 }
 
 export function buildLiveSnapshot(game, s, { flash: fl = null, tvCam = null, warming = false, w = null, banner = '' } = {}) {

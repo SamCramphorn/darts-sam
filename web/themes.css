@@ -85,6 +85,7 @@
 .t-stage .slot.bust { background: var(--b-red); color: #fff; }
 .t-stage .hint:not(:empty) { background: var(--gold); color: #0a0a0c; font: 400 28px/1.2 var(--display); padding: 8px; }
 .t-stage .banner.win { background: var(--gold); color: #0a0a0c; font-family: var(--display); font-weight: 400; }
+.t-stage .banner.target { background: var(--accent); color: #0a0a0c; font-family: var(--display); font-weight: 400; }
 .t-stage .b-mark.last { fill: var(--gold); stroke: #0a0a0c; }
 
 /* ================= Chalk & Oche: the pub chalkboard ================= */
@@ -234,6 +235,7 @@
 .t-chalk .camextra, .t-chalk .camside .camlink { border-top-color: var(--hair); }
 .t-chalk .banner { background: var(--sunk); border: 0; border-radius: var(--wobble); }
 .t-chalk .banner.win { background: none; border: 2px dashed var(--gold); }
+.t-chalk .banner.target { background: none; border: 2px dashed var(--accent); color: var(--accent); }
 .t-chalk :is(.install, .consent) { background: var(--raised); border: 0; border-radius: var(--wobble); }
 
 /* chosen things */
@@ -340,6 +342,7 @@
 .t-arcade .banner { border: 4px solid var(--line); border-radius: 10px; }
 .t-arcade .setgroup { border-width: 2px; box-shadow: var(--led); }
 .t-arcade .banner.win { border-color: var(--gold); font-weight: 400; }
+.t-arcade .banner.target { border-color: var(--accent); color: var(--accent); font-weight: 400; }
 .t-arcade .actions { gap: 16px; padding: 6px 6px 12px; }
 .t-arcade .actions button {
   border-radius: 999px; min-height: 64px; border: 3px solid #050505; color: #1b1300; font-size: 15px;
@@ -412,6 +415,7 @@
   font-size: 24px; text-transform: uppercase; letter-spacing: .08em;
 }
 .t-sheet .banner.win { border-color: var(--warn); }
+.t-sheet .banner.target { border-color: var(--accent); color: var(--accent); }
 .t-sheet table.cricket { border: 2px solid var(--text); border-radius: 0; }
 .t-sheet .chart-tip {
   background: var(--bg); border: 2px solid var(--text); border-radius: 0;

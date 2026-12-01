@@ -1637,6 +1637,7 @@ export default {
   'Checked out {made} of {tried}': '{made} / {tried} 成功',
   '{name} wins {score}.': '{name}の勝利（{score}）。',
   ', now {target}': '、次は{target}',
+  'New target: {target}': '新しい目標: {target}',
   'Makes no difference with {ring}s only: every hit moves you on one number.': '{ring}限定では関係ありません：どのヒットでも次の数字へ進みます。',
   'Only the {ring} of each number counts, from 1 to 20. Any part of the bull finishes.': '1〜20の各数字の{ring}のみ有効です。ブルはどこでも上がりとなります。',
   '{pct}% hit': '命中率 {pct}%',
