@@ -41,13 +41,8 @@ def _get_net():
     return _net
 
 
-def crop_box(mask: np.ndarray, pad: int = 48) -> tuple[int, int, int, int] | None:
-    """Square (x0, y0, x1, y1) around the primary dart cluster in `mask`."""
-    comps = detect._dart_components(mask)
-    if comps is None:
-        return None
-    labels, _areas, _cents, _biggest, keep = comps
-    ys, xs = np.nonzero(np.isin(labels, keep))
+def _box_from_mask(mask: np.ndarray, pad: int = 48) -> tuple[int, int, int, int] | None:
+    ys, xs = np.nonzero(mask)
     if len(xs) == 0:
         return None
     h, w = mask.shape[:2]
@@ -59,6 +54,15 @@ def crop_box(mask: np.ndarray, pad: int = 48) -> tuple[int, int, int, int] | Non
     x0 = max(0, min(w - side, cx - half))
     y0 = max(0, min(h - side, cy - half))
     return x0, y0, min(w, x0 + side), min(h, y0 + side)
+
+
+def crop_box(mask: np.ndarray, pad: int = 48) -> tuple[int, int, int, int] | None:
+    """Square (x0, y0, x1, y1) around the primary dart cluster in `mask`."""
+    comps = detect._dart_components(mask)
+    if comps is None:
+        return None
+    labels, _areas, _cents, _biggest, keep = comps
+    return _box_from_mask(np.isin(labels, keep), pad=pad)
 
 
 def _mask_overlap(mask_dil: np.ndarray, tip_px: np.ndarray, tail_px: np.ndarray) -> float:
@@ -104,7 +108,7 @@ def decode_pose(output: np.ndarray, box: tuple[int, int, int, int],
         return None
     if len(cands) > 32:
         cands = cands[np.argsort(confs[cands])[-32:]]
-    mask_dil = cv2.dilate(mask, np.ones((9, 9), np.uint8))
+    mask_dil = cv2.dilate(mask, np.ones((5, 5), np.uint8))
     best = None
     best_score = -1.0
     for i in cands:
@@ -115,9 +119,9 @@ def decode_pose(output: np.ndarray, box: tuple[int, int, int, int],
         if np.linalg.norm(tail_px - tip_px) < 8.0:
             continue
         ov = _mask_overlap(mask_dil, tip_px, tail_px)
-        if ov < 0.20:
+        if ov < 0.40:
             continue
-        score = conf * (0.25 + ov)
+        score = conf * ov * ov
         if score > best_score:
             best_score = score
             best = (tip_px, tail_px, conf)
@@ -172,10 +176,17 @@ def find_dart(after: np.ndarray, mask: np.ndarray, H,
     """Predict (tip, tail) on the changed crop and return a `detect.DartLine`."""
     if not available():
         return None
-    area = int(cv2.countNonZero(mask))
-    if area < detect.MIN_DART_AREA or detect.changed_fraction(mask) > detect.MAX_DART_FRACTION:
+    if detect.changed_fraction(mask) > detect.MAX_DART_FRACTION:
         return None
-    box = crop_box(mask)
+    comps = detect._dart_components(mask)
+    if comps is None:
+        return None
+    labels, areas, _cents, _biggest, keep = comps
+    area = int(areas[keep].sum())
+    if area < detect.MIN_DART_AREA:
+        return None
+    dart_mask = np.where(np.isin(labels, keep), np.uint8(255), np.uint8(0))
+    box = _box_from_mask(dart_mask)
     if box is None:
         return None
     x0, y0, x1, y1 = box
@@ -184,12 +195,12 @@ def find_dart(after: np.ndarray, mask: np.ndarray, H,
     net = _get_net()
     net.setInput(blob)
     out = net.forward()
-    decoded = decode_pose(out, box, mask=mask)
+    decoded = decode_pose(out, box, mask=dart_mask)
     if decoded is None:
         return None
     tip_px, tail_px, conf = decoded
     view = calib.view(H)
-    tip_px = _refine_tip(mask, tip_px, tail_px, view=view, strength=strength)
+    tip_px = _refine_tip(dart_mask, tip_px, tail_px, view=view, strength=strength)
     ends_straight = view.straighten(np.vstack([tip_px, tail_px]))
     a, b = detect.to_board(view.H, ends_straight)
     direction = b - a
