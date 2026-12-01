@@ -1068,7 +1068,8 @@ test('every page of the site has the same links at its foot, the rules among the
   };
   const first = await foot('faq');
   assert.match(first, /href="rules\.html">Rules</);
-  for (const name of ['rules', 'download', 'releases', 'opensource', 'privacy']) assert.equal(await foot(name), first, `${name}.html's foot`);
+  assert.match(first, /href="about\.html">About</);
+  for (const name of ['about', 'rules', 'download', 'releases', 'opensource', 'privacy', 'compare', 'howto', 'autoscoring', 'obs', 'home']) assert.equal(await foot(name), first, `${name}.html's foot`);
 });
 
 test('no score (forced next) works even straight after a three-dart visit', () => {

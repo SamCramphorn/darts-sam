@@ -27,9 +27,9 @@ const MAIL_LOGO = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="
 // and how it compares. The foot of the page has the questions, the rules, autoscoring, OBS,
 // what is new, open source and what is stored about you.
 // The same lines are written out at the top and bottom of web/howto.html, web/faq.html, web/rules.html, web/download.html,
-// web/releases.html, web/opensource.html, web/privacy.html, web/autoscoring.html, web/obs.html and web/compare.html: change one, change them all.
-const SITE_PLACES = [['./', 'Home'], ['download.html', 'Download'], ['howto.html', 'How to'], ['compare.html', 'Compare']];
-const FOOT_PLACES = [['faq.html', 'FAQ'], ['rules.html', 'Rules'], ['autoscoring.html', 'How autoscoring works'],
+// web/releases.html, web/opensource.html, web/privacy.html, web/autoscoring.html, web/obs.html, web/compare.html and web/about.html: change one, change them all.
+const SITE_PLACES = [['./', 'Home'], ['download.html', 'Download'], ['howto.html', 'How to'], ['compare.html', 'Compare'], ['about.html', 'About']];
+const FOOT_PLACES = [['about.html', 'About'], ['faq.html', 'FAQ'], ['rules.html', 'Rules'], ['autoscoring.html', 'How autoscoring works'],
   ['obs.html', 'OBS overlay'], ['releases.html', "What's new"], ['opensource.html', 'Open source']];
 const BRAND = '<b class="wordmark">Darts S.A.M</b><span class="strap"><b>S</b>coring <b>A</b>ssisted <b>M</b>arker</span>';
 const NAV_ICONS = '<svg class="nav-ico-menu" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 5h14M3 10h14M3 15h14"/></svg><svg class="nav-ico-close" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 5l10 10M15 5 5 15"/></svg>';
