@@ -233,7 +233,7 @@ def main():
 
     # --- picture size, frames a second, standby ---
     r = app.refresh_cameras()
-    assert r["settings"] == {"width": 1280, "height": 720, "fps": 15, "standby": 15}
+    assert r["settings"] == {"width": 1280, "height": 720, "fps": 15, "standby": 15, "detector": "classic"}
     assert [1920, 1080] in [list(x) for x in r["choices"]["sizes"]]
     tapped = [[100, 200], [300, 200], [300, 400], [100, 400]]
     found_board = {"points": tapped, "lens": -0.1, "size": [1280, 720]}
