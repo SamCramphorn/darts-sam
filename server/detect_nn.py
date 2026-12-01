@@ -13,11 +13,11 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import calib, detect
+from . import calib, detect, paths
 
 INPUT_SIZE = 320
 CONF_THRESH = 0.35
-DEFAULT_MODEL = Path(__file__).resolve().parent.parent / "models" / "dart-pose.onnx"
+DEFAULT_MODEL = paths.BUNDLE / "models" / "dart-pose.onnx"
 
 _net = None
 _net_path: Path | None = None
@@ -25,7 +25,10 @@ _net_path: Path | None = None
 
 def model_path() -> Path:
     env = os.environ.get("DARTSSAM_POSE_MODEL", "").strip()
-    return Path(env) if env else DEFAULT_MODEL
+    if env:
+        return Path(env)
+    kept = paths.HOME / "models" / "dart-pose.onnx"
+    return kept if kept.is_file() else DEFAULT_MODEL
 
 
 def available() -> bool:

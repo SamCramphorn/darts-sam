@@ -96,10 +96,12 @@ function camGrid(status, cams) {
   const set = status.settings, ch = status.choices;
   const pick = (label, key, options) => `<label class="pick"><span>${label}</span><select data-camset="${key}">${options}</select></label>`;
   const opt = (value, text, on) => `<option value="${value}" ${on ? 'selected' : ''}>${text}</option>`;
+  const detectorNames = { classic: t('Classic (fixed)'), nn: t('Trained model (Beta)') };
   const settingsRow = !set ? '' : `<div class="picks camset">
       ${pick(t('Picture size'), 'size', ch.sizes.map(([w, h]) => opt(`${w}x${h}`, `${w} × ${h}`, w === set.width && h === set.height)).join(''))}
       ${pick(t('Frames a second'), 'fps', ch.rates.map(r => opt(r, r, r === set.fps)).join(''))}
       ${pick(t('Rest the cameras after'), 'standby', ch.standby.map(m => opt(m, m ? t('{m} minutes unused', { m }) : t('Never'), m === set.standby)).join(''))}
+      ${(ch.detectors?.length ?? 0) > 1 ? pick(t('Dart detection'), 'detector', ch.detectors.map(d => opt(d, detectorNames[d] ?? d, d === set.detector)).join('')) : ''}
     </div>`;
   const lined = cams.filter(c => c.ok && c.points).length;
   return `
@@ -166,7 +168,11 @@ export function placeCamera(place, name) {
 export function cameraSettings() {
   const v = key => document.querySelector(`select[data-camset="${key}"]`)?.value;
   const [width, height] = (v('size') ?? '1280x720').split('x').map(Number);
-  return changeCameras('/cameras/settings', { width, height, fps: +v('fps'), standby: +v('standby') });
+  const detector = v('detector');
+  return changeCameras('/cameras/settings', {
+    width, height, fps: +v('fps'), standby: +v('standby'),
+    ...(detector ? { detector } : {}),
+  });
 }
 
 // What the server calls each picture setting, as the screen says it.

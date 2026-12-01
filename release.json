@@ -1,5 +1,5 @@
 {
-  "version": "1.11",
+  "version": "2.0",
   "unreleased": [],
   "notes": {
     "1.0": [
@@ -145,6 +145,11 @@
       "Play screen and Settings improvements: switching between Matches and Practice remembers your last game in each tab, and Settings › In a game is now grouped into clear sections.",
       "Reworked website home page, streamlined navigation, sticky On this page table of contents for guides, and Chalk theme refinements.",
       "In the Classic theme the sound button's icon now shows when sound is on."
+    ],
+    "2.0": [
+      "New dart detection model (Beta): a trained pose model is now built in for everyone to try. Switch between Classic (fixed) and Trained model (Beta) under Cameras › Dart detection.",
+      "Better accuracy from player reports: retrained the pose model and tightened dart line fitting so board shake, specks and nearby darts do not pull the tip off target.",
+      "121 Checkout and Random Checkout now show a clearer target banner when you move to a new target, telling you how the last one went and what is up next."
     ]
   }
 }
