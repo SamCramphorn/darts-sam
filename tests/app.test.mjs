@@ -230,6 +230,18 @@ test('app: toggling flashHold setting updates settings.flashHold and redraws set
   assert.deepEqual(drawn(), ['renderSettings']);
 });
 
+test('app: toggling Simple mode from settings and in-game updates settings.simple', async () => {
+  await fresh([sam]);
+  assert.notEqual(app.settings.simple, true);
+  tap({ simple: 'on' });
+  assert.equal(app.settings.simple, true);
+  assert.deepEqual(drawn(), ['renderSettings']);
+  calls.length = 0;
+  tap({ act: 'simple' });
+  assert.equal(app.settings.simple, false);
+  assert.deepEqual(drawn(), ['renderGame']);
+});
+
 test('app: fit() on the desktop home grid zooms only overflowing columns, leaving .page unscaled', () => {
   const mk = (clientHeight, scrollHeight) => ({
     style: {}, clientWidth: 500, scrollWidth: 500, clientHeight,

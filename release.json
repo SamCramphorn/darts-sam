@@ -1,5 +1,5 @@
 {
-  "version": "2.0",
+  "version": "2.0.1",
   "unreleased": [],
   "notes": {
     "1.0": [
@@ -150,6 +150,11 @@
       "New dart detection model (Beta): a trained pose model is now built in for everyone to try. Switch between Classic (fixed) and Trained model (Beta) under Cameras › Dart detection.",
       "Better accuracy from player reports: retrained the pose model and tightened dart line fitting so board shake, specks and nearby darts do not pull the tip off target.",
       "121 Checkout and Random Checkout now show a clearer target banner when you move to a new target, telling you how the last one went and what is up next."
+    ],
+    "2.0.1": [
+      "Larger visit score on desktop: when a visit ends, the visit score expands to fill the left side of the screen until you pull your darts out or the timer clears, leaving the dartboard untouched.",
+      "Clearer remaining score in TV view: mid-visit, TV view now shows what you have remaining and your checkout route in the side panel alongside a remaining badge on the zoomed board.",
+      "Simple mode and Detailed mode: switch between Simple mode (just your visit score, remaining score and checkout hints across all games and views) and Detailed mode (full stats and controls) from the game screen or under Settings › In game."
     ]
   }
 }

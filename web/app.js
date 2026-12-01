@@ -864,6 +864,7 @@ $app.addEventListener('click', e => {
   if (d.photos) { settings.photos = d.photos === 'on'; saveSettings(); return renderSettings(); }
   if (d.visitflash) { settings.visitFlash = d.visitflash === 'on'; saveSettings(); return renderSettings(); }
   if (d.flashhold) { settings.flashHold = d.flashhold === 'on'; saveSettings(); return renderSettings(); }
+  if (d.simple) { settings.simple = d.simple === 'on'; saveSettings(); return renderSettings(); }
   if (d.flight) { settings.flight = d.flight === 'on'; saveSettings(); return renderSettings(); }
   if (d.autostart) { settings.autoCal = d.autostart === 'on'; saveSettings(); return drawCameras(camStatus); }
   if (d.botlevel) { setup.bot = botLevel(botAt().level + +d.botlevel).level; setup.botAuto = false; saveSetup(); return renderHome(); }
@@ -986,6 +987,7 @@ $app.addEventListener('click', e => {
     case 'export-csv': return exportStatsCsv();
     case 'sharecard': return shareMatchCard(match);
     case 'tv': settings.view = settings.view === 'tv' ? 'cards' : 'tv'; saveSettings(); return renderGame();
+    case 'simple': settings.simple = settings.simple !== true; saveSettings(); return renderGame();
     case 'tvcam': settings.tvCam = settings.tvCam === false; saveSettings(); return renderGame();
     case 'tvpip-off': settings.tvPip = false; saveSettings(); return renderGame();
     case 'cam-toggle':

@@ -6,15 +6,26 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
 
-const fakeEl = () => ({
-  innerHTML: '', textContent: '', hidden: false,
-  classList: { toggle() {}, add() {}, remove() {} },
-  toggleAttribute() {}, addEventListener() {}, setAttribute() {},
-  querySelector: () => fakeEl(),
-});
+const fakeEl = () => {
+  const classes = new Set();
+  return {
+    innerHTML: '', textContent: '', hidden: false,
+    classes,
+    classList: {
+      toggle(c, on) { if (on === undefined) { classes.has(c) ? classes.delete(c) : classes.add(c); } else if (on) classes.add(c); else classes.delete(c); },
+      add(c) { classes.add(c); },
+      remove(c) { classes.delete(c); },
+      contains(c) { return classes.has(c); },
+    },
+    toggleAttribute() {}, addEventListener() {}, setAttribute() {},
+    querySelector: () => fakeEl(),
+  };
+};
 
+const gameEl = fakeEl();
 const sideEl = fakeEl();
 const tvBarEl = fakeEl();
+const camTagEl = fakeEl();
 const appEl = { innerHTML: '' };
 const state = {
   match: null,
@@ -34,7 +45,7 @@ globalThis.requestAnimationFrame = () => 0;
 globalThis.setInterval = () => 0;
 globalThis.document = {
   addEventListener: () => {},
-  querySelector: sel => (sel === '.side' ? sideEl : sel === '.tvbar' ? tvBarEl : fakeEl()),
+  querySelector: sel => (sel === '.game' ? gameEl : sel === '.side' ? sideEl : sel === '.tvbar' ? tvBarEl : sel === '.tvcam-tag' ? camTagEl : fakeEl()),
   querySelectorAll: () => [],
   getElementById: () => fakeEl(),
 };
@@ -492,5 +503,127 @@ test('121 checkout: clicking Miss on a bounce-out shows a prominent new-target b
   assert.ok(sideEl.innerHTML.includes('New target: 121'));
   assert.ok(sideEl.innerHTML.includes('Scored this visit · New target: 121'));
 
+  appStub.__setCam(false, 0);
+});
+
+test('visit flash sets .flashing on .game with darts and pull prompt until takeout or timeout', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  appStub.__setCam(true, 2);
+  state.autoScore = true;
+  delete state.settings.flashHold;
+  delete state.settings.view;
+
+  setupMatch(['Sam']);
+  game.push({ t: 'dart', seg: 20, mult: 3, src: 'cam' });
+  assert.equal(gameEl.classes.has('flashing'), false);
+  game.push({ t: 'dart', seg: 20, mult: 1, src: 'cam' });
+  assert.equal(gameEl.classes.has('flashing'), false);
+  game.push({ t: 'dart', seg: 5, mult: 1, src: 'cam' });
+  assert.equal(gameEl.classes.has('flashing'), true);
+  assert.ok(sideEl.innerHTML.includes('vflash-darts'));
+  assert.ok(sideEl.innerHTML.includes('T20'));
+  assert.ok(sideEl.innerHTML.includes('Pull darts out to continue'));
+
+  game.onTakeout();
+  assert.equal(gameEl.classes.has('flashing'), false);
+
+  // Manual 3rd dart without camera hold: flashes for FLASH_MS without pull prompt
+  appStub.__setCam(false, 0);
+  game.push({ t: 'dart', seg: 20, mult: 1, src: 'tap' });
+  game.push({ t: 'dart', seg: 20, mult: 1, src: 'tap' });
+  game.push({ t: 'dart', seg: 20, mult: 1, src: 'tap' });
+  assert.equal(gameEl.classes.has('flashing'), true);
+  assert.ok(!sideEl.innerHTML.includes('Pull darts out to continue'));
+  t.mock.timers.tick(game.FLASH_MS);
+  assert.equal(gameEl.classes.has('flashing'), false);
+
+  t.mock.timers.reset();
+});
+
+test('TV mode mid-visit with camera shows remaining score and checkout needed in .side and .tvcam-tag', () => {
+  appStub.__setCam(true, 2);
+  state.autoScore = true;
+  state.settings.view = 'tv';
+  delete state.settings.flashHold;
+
+  setupMatch(['Sam', 'Bot'], [null, 5], 'x01', { start: 141, out: 'double' });
+  game.push({ t: 'dart', seg: 20, mult: 3, src: 'cam' }); // 81 left
+  assert.equal(gameEl.classes.has('flashing'), false);
+  assert.ok(sideEl.innerHTML.includes('class="tvremain"'));
+  assert.ok(sideEl.innerHTML.includes('<div class="big">81</div>'));
+  assert.ok(sideEl.innerHTML.includes('Checkout: T19  D12'));
+  assert.ok(camTagEl.innerHTML.includes('81 left'));
+
+  game.push({ t: 'dart', seg: 19, mult: 3, src: 'cam' }); // 24 left
+  assert.ok(sideEl.innerHTML.includes('<div class="big">24</div>'));
+  assert.ok(sideEl.innerHTML.includes('Checkout: D12'));
+  assert.ok(camTagEl.innerHTML.includes('24 left'));
+
+  // 3rd dart misses double (hits S12 -> 12 left): .vflash shows on .side while .tvbar retains .tv-usual remaining score
+  game.push({ t: 'dart', seg: 12, mult: 1, src: 'cam' });
+  assert.equal(gameEl.classes.has('flashing'), true);
+  assert.ok(sideEl.innerHTML.includes('tv-flash'));
+  assert.ok(sideEl.innerHTML.includes('<div class="big">129</div>'));
+  assert.ok(tvBarEl.innerHTML.includes('<span class="tv-usual">12</span>'));
+
+  game.onTakeout();
+  assert.equal(gameEl.classes.has('flashing'), false);
+
+  delete state.settings.view;
+  appStub.__setCam(false, 0);
+});
+
+test('Simple mode shows only remaining, checkout and visit score across Card and TV modes while Data mode keeps full details', () => {
+  appStub.__setCam(true, 2);
+  state.autoScore = true;
+  state.settings.simple = true;
+  delete state.settings.view;
+
+  // Card view in Simple mode (X01)
+  setupMatch(['Sam', 'Bot'], [null, 5], 'x01', { start: 141, out: 'double' });
+  game.push({ t: 'dart', seg: 20, mult: 3, src: 'cam' }); // 81 left
+  assert.equal(gameEl.classes.has('simple'), true);
+  assert.ok(sideEl.innerHTML.includes('class="simple-board"'));
+  assert.ok(sideEl.innerHTML.includes('<div class="big">81</div>'));
+  assert.ok(sideEl.innerHTML.includes('Checkout: T19  D12'));
+  assert.ok(sideEl.innerHTML.includes('simple-visit-score">60</div>'));
+  assert.ok(sideEl.innerHTML.includes('Detailed mode'));
+  assert.ok(!sideEl.innerHTML.includes('avg '));
+  assert.ok(!sideEl.innerHTML.includes('Last visit'));
+  assert.ok(!sideEl.innerHTML.includes('quick-acts'));
+
+  // TV view in Simple mode simplifies tvbar too and still shows remaining + checkout + visit score
+  state.settings.view = 'tv';
+  game.renderGame();
+  assert.equal(gameEl.classes.has('simple'), true);
+  assert.equal(gameEl.classes.has('tv'), true);
+  assert.ok(sideEl.innerHTML.includes('<div class="big">81</div>'));
+  assert.ok(sideEl.innerHTML.includes('Checkout: T19  D12'));
+  assert.ok(sideEl.innerHTML.includes('simple-visit-score">60</div>'));
+  assert.ok(!tvBarEl.innerHTML.includes('100+'));
+  assert.ok(!tvBarEl.innerHTML.includes('Average'));
+  assert.ok(tvBarEl.innerHTML.includes('81'));
+
+  // Switching back to Data mode restores full stats, last visit, and TV columns
+  state.settings.simple = false;
+  game.renderGame();
+  assert.equal(gameEl.classes.has('simple'), false);
+  assert.ok(!sideEl.innerHTML.includes('class="simple-board"'));
+  assert.ok(sideEl.innerHTML.includes('Simple mode'));
+  assert.ok(tvBarEl.innerHTML.includes('100+'));
+  assert.ok(tvBarEl.innerHTML.includes('Average'));
+
+  // Non-X01 mode (c121) in Simple mode hides the stats table and shows remaining + checkout + visit score
+  state.settings.simple = true;
+  delete state.settings.view;
+  setupMatch(['Sam'], null, 'c121', { start: 121, darts: 6, inc: 1, dec: 1, rounds: 10 });
+  game.push({ t: 'dart', seg: 20, mult: 3, src: 'cam' }); // 61 left
+  assert.ok(sideEl.innerHTML.includes('<div class="big">61</div>'));
+  assert.ok(sideEl.innerHTML.includes('Checkout: T11  D14'));
+  assert.ok(sideEl.innerHTML.includes('simple-visit-score">60</div>'));
+  assert.ok(!sideEl.innerHTML.includes('class="cricket"'));
+
+  delete state.settings.simple;
+  delete state.settings.view;
   appStub.__setCam(false, 0);
 });
