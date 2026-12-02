@@ -1,6 +1,6 @@
 ---
 name: app-store-release-plan
-description: "Plan to release the darts app on the Apple and Android stores before the PDC World Darts Championship on TV (Christmas 2026), and the monetisation leanings so far"
+description: "Plan to release the darts app on Google Play (Apple App Store on hold since 2026-12-02: too expensive) before the PDC World Darts Championship on TV (Christmas 2026), and the monetisation leanings so far"
 metadata:
   node_type: memory
   type: project
@@ -43,3 +43,5 @@ The user plans to improve the app, get it working reliably, then release it on t
 2026-11-24: added Chrissp27@gmail.com; list now 19 (sonicsamshop@gmail.com was already on it).
 
 **2026-11-25 00:15: 12 testers opted in** (Sam's dashboard screenshot: "Publish a closed testing release" and "Have at least 12 testers opted-in" both ticked; "Run your closed test with at least 12 testers, for at least 14 days" still open, "Apply for production" greyed out). The 14-day clock is running; nothing to press. Earliest "Apply for production" is about 2026-12-09, provided the opted-in count stays at 12 or more throughout. Then Google's review of the application (my estimate: up to about a week), then the production release itself.
+
+**2026-12-02: Apple App Store on hold.** Sam: "Im not sure i want to put it on Apple Store, its too expensive for now." Google Play only for the Christmas target; no Apple steps in plans until he raises it again.
