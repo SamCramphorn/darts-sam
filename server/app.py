@@ -80,9 +80,10 @@ async def lifespan(_app):
 
 app = FastAPI(lifespan=lifespan)
 config = dict(DEFAULTS)
+extra_hosts: list[str] = []  # hostnames added with --allow-host
 # No sign-in here, so pages on other websites are kept out (guard.py), and no request may be huge (limits.py).
 app.add_middleware(limits.BodyLimit)
-app.add_middleware(guard.LocalOnly, extra=lambda: config.get("hosts") or ())
+app.add_middleware(guard.LocalOnly, extra=lambda: [*(config.get("hosts") or ()), *extra_hosts])
 cams: dict[int, cameras.Camera] = {}
 sources: list | None = None  # cameras named with --camera; None: config.json, else auto-detect
 found: list[int] = []  # the USB cameras the last search saw, switched off or not
@@ -901,12 +902,12 @@ async def _pair(announce=False):
         global pairing
         pairing = {"code": code, "url": url}
         if announce:
-            print(f"Pairing code: {code} — open {url}")
+            print(f"Pairing code: {code} — open {url}", flush=True)
     try:
         token = await link.pair(site(), show)
     except OSError as e:
         pairing = {"error": f"Couldn't reach the online site at {site()}."}
-        print("link:", e)
+        print("link:", e, flush=True)
         return
     pairing = None
     if token:
@@ -914,7 +915,7 @@ async def _pair(announce=False):
         config["link"] = {"token": token}
         save_config()
         start_link()
-        print("link: paired with an online account")
+        print("link: paired with an online account", flush=True)
 
 
 def stop_link():
@@ -1109,6 +1110,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-cameras", action="store_true")
     ap.add_argument("--port", type=int, default=8000)
+    ap.add_argument("--bind", default="0.0.0.0",
+                    help="network address to listen on (default: 0.0.0.0, all interfaces)")
+    ap.add_argument("--allow-host", action="append", default=[], metavar="HOST",
+                    help="extra hostname allowed to reach this server (e.g. a domain or reverse proxy). Repeat for more.")
     ap.add_argument("--db", help="database file (default: data/dartssam.db)")
     ap.add_argument("--camera", action="append", metavar="SOURCE",
                     help="for development: use only this camera, not those found or added in the app: a stream address such as "
@@ -1127,9 +1132,11 @@ def main():
     print("Darts S.A.M", build.label(), flush=True)
     load_config()
     db.init(args.db)
-    global sources, cameras_on, host_override, pair_at_start, own_address
+    global sources, cameras_on, host_override, pair_at_start, own_address, extra_hosts
+    extra_hosts = list(args.allow_host)
     host_override = args.host and args.host.rstrip("/")
-    own_address = f"{'https' if args.cert else 'http'}://127.0.0.1:{args.port}"
+    local_ip = "127.0.0.1" if args.bind in ("0.0.0.0", "::", "") else args.bind
+    own_address = f"{'https' if args.cert else 'http'}://{local_ip}:{args.port}"
     if args.pair and not site():
         ap.error('--pair needs the hosted site\'s address: add --host URL, or set "host" in config.json')
     pair_at_start = args.pair
@@ -1149,7 +1156,7 @@ def main():
 
     vision_files(app)
     app.mount("/", WebFiles(directory=WEB, html=True), name="web")
-    uvicorn.run(app, host="0.0.0.0", port=args.port, ssl_certfile=args.cert, ssl_keyfile=args.key)
+    uvicorn.run(app, host=args.bind, port=args.port, ssl_certfile=args.cert, ssl_keyfile=args.key)
 
 
 if __name__ == "__main__":

@@ -151,8 +151,60 @@ def _window_app(address: str, browser: bool):
                   menu=[Menu("Data", [MenuAction("Show Data Folder", data_folder)])])
 
 
+def _cli_command(argv: list[str], commands: tuple[str, ...]) -> str | None:
+    """Return the CLI subcommand name if argv invokes server.cli, else None."""
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a in ("-k", "--insecure", "--json"):
+            i += 1
+            continue
+        if a == "--server":
+            i += 2
+            continue
+        if a.startswith("--server="):
+            i += 1
+            continue
+        if a.startswith("-"):
+            return None
+        return a if (a == "cli" or a in commands) else None
+    return None
+
+
+def _prepare_frozen(paths):
+    if not paths.FROZEN:
+        return
+    # The built program's own https looks for the trusted certificate list
+    # where the machine that built it kept one, which no one else's computer
+    # has: without this it cannot reach the hosted site. So it carries a list.
+    import certifi
+    os.environ.setdefault("SSL_CERT_FILE", certifi.where())
+    if sys.platform.startswith("linux"):
+        # The built program points LD_LIBRARY_PATH at its own libraries, which
+        # breaks the browser it opens: give that the user's own setting back.
+        if "LD_LIBRARY_PATH_ORIG" in os.environ:
+            os.environ["LD_LIBRARY_PATH"] = os.environ["LD_LIBRARY_PATH_ORIG"]
+        else:
+            os.environ.pop("LD_LIBRARY_PATH", None)
+
+
 def main():
-    browser = "--no-browser" not in sys.argv
+    from . import cli, paths
+    _prepare_frozen(paths)
+
+    cmd = _cli_command(sys.argv[1:], cli.COMMANDS)
+    if cmd == "cli":
+        idx = sys.argv.index("cli", 1)
+        raise SystemExit(cli.main(sys.argv[1:idx] + sys.argv[idx + 1:]))
+    if cmd is not None and cmd != "serve":
+        raise SystemExit(cli.main(sys.argv[1:]))
+
+    if cmd == "serve":
+        idx = sys.argv.index("serve", 1)
+        sys.argv = [sys.argv[0], *sys.argv[1:idx], *sys.argv[idx + 1:]]
+        browser = False
+    else:
+        browser = "--no-browser" not in sys.argv
     updated = "--updated" in sys.argv
     sys.argv = [a for a in sys.argv if a not in ("--no-browser", "--updated")]
     # Started with --cert the server answers at https only: its page is then opened by hand.
@@ -161,20 +213,6 @@ def main():
         import ctypes
         ctypes.windll.kernel32.SetConsoleTitleW("Darts S.A.M")
 
-    from . import paths
-    if paths.FROZEN:
-        # The built program's own https looks for the trusted certificate list
-        # where the machine that built it kept one, which no one else's computer
-        # has: without this it cannot reach the hosted site. So it carries a list.
-        import certifi
-        os.environ.setdefault("SSL_CERT_FILE", certifi.where())
-        if sys.platform.startswith("linux"):
-            # The built program points LD_LIBRARY_PATH at its own libraries, which
-            # breaks the browser it opens: give that the user's own setting back.
-            if "LD_LIBRARY_PATH_ORIG" in os.environ:
-                os.environ["LD_LIBRARY_PATH"] = os.environ["LD_LIBRARY_PATH_ORIG"]
-            else:
-                os.environ.pop("LD_LIBRARY_PATH", None)
     windowed = paths.FROZEN and sys.platform in ("darwin", "win32")
     if updated:
         for _ in range(40):  # the old version quits a moment after starting this one

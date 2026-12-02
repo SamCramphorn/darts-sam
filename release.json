@@ -166,7 +166,8 @@
     ],
     "2.1": [
       "Darts landing, busts, 180s and wins now play real recorded sounds, with more crowd cheers and coughs.",
-      "The caller now prefers a British voice, and Settings has a Test this voice button."
+      "The caller now prefers a British voice, and Settings has a Test this voice button.",
+      "For tinkerers: a command-line tool (python -m server.cli) to run the server headless, check cameras, take snapshots, calibrate and watch darts, plus --bind and --allow-host options for the server."
     ]
   }
 }
