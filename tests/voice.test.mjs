@@ -70,6 +70,69 @@ test('the most natural-sounding English voice is picked, not the first listed', 
   assert.equal(rank([{ name: 'Samantha', lang: 'en-US' }, { name: 'Daniel', lang: 'en_GB' }])[0].name, 'Daniel');
 });
 
+test('any British English voice ranks above every American one, natural-sounding or not', () => {
+  const voices = [
+    { name: 'Microsoft Aria Online (Natural) - English (United States)', lang: 'en-US', default: true },
+    { name: 'Google US English', lang: 'en-US' },
+    { name: 'Samantha (Premium)', lang: 'en-US' },
+    { name: 'Daniel', lang: 'en-GB' },
+    { name: 'eSpeak English (Great Britain)', lang: 'en-GB' },
+  ];
+  const names = rank(voices, 'en').map(v => v.name);
+  assert.deepEqual(names.slice(0, 2), ['Daniel', 'eSpeak English (Great Britain)']);
+  assert.ok(names.slice(2).every(n => voices.find(v => v.name === n).lang === 'en-US'));
+});
+
+test('an opponent speaks in a voice of his country\'s language, his region first, else English', () => {
+  const voices = [
+    { name: 'Daniel', lang: 'en-GB' }, { name: 'Oliver', lang: 'en-GB' }, { name: 'Samantha', lang: 'en-US' },
+    { name: 'Anna', lang: 'de-DE' }, { name: 'Ellen', lang: 'nl-BE' }, { name: 'Xander', lang: 'nl-NL' },
+    { name: 'Kyoko', lang: 'ja-JP' },
+  ];
+  const spoken = (country, proId = 'p01', list = voices) => {
+    const f = fakes({ voices: list });
+    createVoice(f).sayBanter('Game on, mate.', { proId, country });
+    return { voice: f.spoken[0].voice.name, lang: f.spoken[0].lang, text: f.spoken[0].text };
+  };
+  assert.deepEqual(spoken('DE'), { voice: 'Anna', lang: 'de-DE', text: 'Game on, mate.' });  // the English line, German voice
+  assert.equal(spoken('AT').voice, 'Anna');      // no de-AT voice: German from Germany
+  assert.equal(spoken('NL').voice, 'Xander');    // his own region before another Dutch one
+  assert.equal(spoken('BE').voice, 'Ellen');
+  assert.equal(spoken('JP').voice, 'Kyoko');
+  assert.equal(spoken('US').voice, 'Samantha');
+  assert.equal(spoken('GB-ENG').voice, 'Oliver'); // never the caller's (Daniel) while another is there
+  for (const c of ['FR', 'PL', 'SE', 'ES', '']) assert.equal(spoken(c).voice, 'Oliver');  // none on the device: English
+  assert.equal(spoken('DE', 'p01', [{ name: 'Daniel', lang: 'en-GB' }]).voice, 'Daniel');  // only the caller's: shared, pitched down
+  assert.deepEqual(spoken('DE', 'p07'), spoken('DE', 'p07'));
+});
+
+test('in another language the translated line is spoken in that language, whatever the pro\'s country', () => {
+  const voices = [{ name: 'Daniel', lang: 'en-GB' }, { name: 'Anna', lang: 'de-DE' }, { name: 'Markus', lang: 'de-AT' },
+    { name: 'Kyoko', lang: 'ja-JP' }];
+  const spoken = country => {
+    const f = fakes({ voices });
+    createVoice(f).sayBanter('Na, wer zahlt die Runde?', { proId: 'p01', country });
+    return f.spoken[0]?.voice?.name ?? null;
+  };
+  setLang('de', { persist: false });
+  try {
+    assert.ok(['Anna', 'Markus'].includes(spoken('JP')));  // a German voice, not Kyoko
+    assert.ok(['Anna', 'Markus'].includes(spoken('GB-ENG')));
+    assert.equal(spoken('AT'), 'Markus');                  // his own region when it is the chosen language
+    setLang('it', { persist: false });
+    assert.equal(spoken('DE'), null);                       // no Italian voice: the device's own for it-IT, never German
+  } finally { setLang('en', { persist: false }); }
+});
+
+test('the chosen voice is kept for the caller whatever the opponent speaks', () => {
+  const f = fakes({ voices: [{ name: 'Daniel', lang: 'en-GB' }, { name: 'Anna', lang: 'de-DE' }, { name: 'Karen', lang: 'en-AU' }] });
+  const voice = createVoice({ ...f, chosen: 'Karen' });
+  voice.sayBanter('Nice darts.', { proId: 'p02', country: 'DE' });
+  f.spoken[0].onend();
+  voice.say('Bust');
+  assert.deepEqual(f.spoken.map(u => u.voice.name), ['Anna', 'Karen']);
+});
+
 test('calls are spoken with the best voice, or the one chosen', async () => {
   const voices = [{ name: 'Albert', lang: 'en-US' }, { name: 'Daniel', lang: 'en-GB' }, { name: 'Karen', lang: 'en-AU' }];
   const f = fakes({ voices });
@@ -120,6 +183,120 @@ test('sayBanter speaks opponent back-chat aloud, strips stage directions, and qu
   assert.equal(f.spoken[1].text, 'Sorry mate, dry pint.');
   assert.equal(f.spoken[1].voice.name, 'Oliver');
   assert.ok(f.spoken[1].rate > 1.0);
+});
+
+// A stand-in for the pre-made banter clips: ready() resolves when the test says,
+// play() records the call, keeps its onEnd and says the clip lasts 2 s.
+function fakeClips({ length = 2 } = {}) {
+  const played = [];
+  const waiting = [];
+  return {
+    played, waiting,
+    ready: url => new Promise(res => waiting.push({ url, res })),
+    play: (url, opts, onEnd) => { played.push({ url, opts, onEnd }); return length; },
+  };
+}
+const tick = () => new Promise(r => setImmediate(r));
+const twoVoices = () => fakes({ voices: [{ name: 'Daniel', lang: 'en-GB' }, { name: 'Oliver', lang: 'en-GB' }] });
+
+test('a banter clip asked while the caller speaks waits for the call to end', async () => {
+  const f = twoVoices(), clips = fakeClips();
+  const voice = createVoice({ ...f, clips });
+  voice.say('One hundred');
+  voice.sayBanter('Lucky', { clipUrl: 'a.mp3' });
+  clips.waiting[0].res(true);
+  await tick();
+  assert.equal(clips.played.length, 0);
+  f.spoken[0].onend();
+  assert.equal(clips.played.length, 1);
+  assert.equal(clips.played[0].url, 'a.mp3');
+  clips.played[0].onEnd();
+});
+
+test('a call made while a clip plays waits for its end, and only the latest is spoken', async () => {
+  const f = twoVoices(), clips = fakeClips();
+  const voice = createVoice({ ...f, clips });
+  voice.sayBanter('Lucky', { clipUrl: 'a.mp3' });
+  clips.waiting[0].res(true);
+  await tick();
+  assert.equal(clips.played.length, 1);
+  voice.say('Sixty');
+  voice.say('Eighty');
+  assert.equal(f.spoken.length, 0);
+  clips.played[0].onEnd();
+  assert.equal(f.spoken.length, 1);
+  assert.equal(f.spoken[0].text, 'Eighty');
+});
+
+test('a waiting clip is dropped by a new call, and when older than 6 s', async () => {
+  let t = 0;
+  const f = twoVoices(), clips = fakeClips();
+  const voice = createVoice({ ...f, clips, now: () => t });
+  // A new call before the clip starts drops it.
+  voice.say('One hundred');
+  voice.sayBanter('Lucky', { clipUrl: 'a.mp3' });
+  clips.waiting[0].res(true);
+  await tick();
+  voice.say('Twenty');
+  f.spoken[1].onend();
+  assert.equal(clips.played.length, 0);
+  // One still waiting after 6 s is dropped.
+  voice.say('Forty');
+  voice.sayBanter('Lucky', { clipUrl: 'b.mp3' });
+  clips.waiting[1].res(true);
+  await tick();
+  t = 6001;
+  f.spoken[2].onend();
+  assert.equal(clips.played.length, 0);
+});
+
+test('a clip that finishes loading while the caller speaks still waits for the call to end', async () => {
+  const f = twoVoices(), clips = fakeClips();
+  const voice = createVoice({ ...f, clips });
+  voice.sayBanter('Lucky', { clipUrl: 'a.mp3' });
+  voice.say('One hundred');  // the call drops banter not yet started...
+  voice.sayBanter('Lucky again', { clipUrl: 'b.mp3' });  // ...so ask again while it speaks
+  clips.waiting[1].res(true);
+  await tick();
+  assert.equal(clips.played.length, 0);
+  f.spoken[0].onend();
+  assert.deepEqual(clips.played.map(p => p.url), ['b.mp3']);
+  clips.played[0].onEnd();
+});
+
+test('a clip that will not load is said by the device voice', async () => {
+  const f = twoVoices(), clips = fakeClips();
+  const voice = createVoice({ ...f, clips });
+  voice.sayBanter('*COUGH!* Lucky', { clipUrl: 'a.mp3', proId: 'p01' });
+  clips.waiting[0].res(false);
+  await tick();
+  assert.equal(clips.played.length, 0);
+  assert.equal(f.spoken.length, 1);
+  assert.equal(f.spoken[0].text, 'Lucky');
+});
+
+test('a clip plays on a device with no voice of its own', async () => {
+  const f = fakes(), clips = fakeClips();
+  const voice = createVoice({ ...f, clips });
+  voice.sayBanter('Lucky', { clipUrl: 'a.mp3', gain: 0.95, rate: 1.04 });
+  clips.waiting[0].res(true);
+  await tick();
+  assert.equal(clips.played.length, 1);
+  assert.deepEqual(clips.played[0].opts, { gain: 0.95, rate: 1.04 });
+  clips.played[0].onEnd();
+});
+
+test('speech-to-score is paused while a clip plays and resumed after', async () => {
+  const f = twoVoices(), clips = fakeClips();
+  const busy = [];
+  const voice = createVoice({ ...f, clips, onSpeaking: b => busy.push(b) });
+  voice.sayBanter('Lucky', { clipUrl: 'a.mp3' });
+  clips.waiting[0].res(true);
+  await tick();
+  assert.deepEqual(busy, [true]);
+  clips.played[0].onEnd();
+  clips.played[0].onEnd();  // ends once only
+  assert.deepEqual(busy, [true, false]);
 });
 
 test('rank prefers matching natural voices for de, it, nl, and ja over English', () => {

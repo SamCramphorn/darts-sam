@@ -20,7 +20,7 @@ import { GAMES } from '../web/games/index.js';
 import { gameById, timeSpent } from '../web/engine.js';
 import { ACHIEVEMENTS, byId as achById } from '../web/achievements.js';
 import { TIERS, cupRoundName } from '../web/career.js';
-import { ATMOSPHERE } from '../web/banter.js';
+import { ATMOSPHERE, BANTER_BANK } from '../web/banter.js';
 import { X01_TILES } from '../web/stats.js';
 import { dartLabel, label, spoken } from '../web/board.js';
 import { boardName, boardState } from '../web/boards.js';
@@ -117,6 +117,8 @@ test('all four locale dictionaries cover every web/ translation key, game rules 
   }
   for (const tier of TIERS) { keys.add(tier.name); keys.add(tier.cupName); keys.add(tier.blurb); }
   for (const atm of ATMOSPHERE) { keys.add(atm.venue); keys.add(atm.vibe); keys.add(atm.blurb); }
+  // Banter lines are shown and spoken through t(variable), which the literal scan misses (C0007).
+  for (const tiers of Object.values(BANTER_BANK)) for (const pool of tiers) for (const line of pool) keys.add(line);
   for (const xt of X01_TILES) { keys.add(xt.label); if (xt.group) keys.add(xt.group); if (xt.note) keys.add(xt.note); }
 
   const varsOf = s => [...String(s).matchAll(/\{([a-zA-Z0-9_]+)\}/g)].map(m => m[1]).sort();

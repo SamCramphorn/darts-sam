@@ -381,16 +381,11 @@ select.plain { min-height: 48px; padding: 10px 36px 10px 14px; }  /* no label in
 .fixture.lost { border-left-color: var(--warn); }
 .cup-grid { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 6px; }
 .cup-col { flex: 1 0 180px; display: flex; flex-direction: column; gap: 8px; }
-.cup-col h4 { margin: 0; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.cup-col h4 { margin: 0; font-size: 13px; color: var(--muted); }
 .cup-slot { background: var(--panel); border: 1px solid var(--line); border-radius: var(--round); padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
 .cup-slot.mine { border-color: var(--accent); }
 .cup-slot > div { display: flex; justify-content: space-between; gap: 8px; }
 .cup-slot > div.win { color: var(--gold); font-weight: 700; }
-.trophy-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
-.trophy-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--round); padding: 12px; text-align: center; display: flex; flex-direction: column; gap: 4px; }
-.trophy-card.won { border-color: var(--gold); }
-.trophy-card.locked { opacity: .45; filter: grayscale(1); }
-.trophy-icon { font-size: 28px; }
 .career-rank td.num, .career-rank th.num { text-align: right; }
 .inprogress-bar > h2 { margin-top: 4px; color: var(--gold); text-transform: uppercase; letter-spacing: .05em; font-size: 13px; }
 .inprogress { display: grid; gap: 10px; }

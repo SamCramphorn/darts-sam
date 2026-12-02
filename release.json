@@ -1,5 +1,5 @@
 {
-  "version": "2.0.2",
+  "version": "2.1",
   "unreleased": [],
   "notes": {
     "1.0": [
@@ -163,6 +163,10 @@
       "On the website you can start a game straight away as 'Guest', without typing your name; sign in any time to keep your games.",
       "The tournament bracket now fits on a phone screen, winner included: whole rounds show, never one cut in half.",
       "Camera scoring ignores the board or camera shaking, and finds darts more reliably with high-resolution or high-frame-rate webcams."
+    ],
+    "2.1": [
+      "Darts landing, busts, 180s and wins now play real recorded sounds, with more crowd cheers and coughs.",
+      "The caller now prefers a British voice, and Settings has a Test this voice button."
     ]
   }
 }

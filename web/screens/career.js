@@ -7,8 +7,8 @@
 
 import { compute, newMatch } from '../engine.js';
 import {
-  PROS, TIERS, canPromote, careerMatchSummary, cupRoundName, newCareer, nextCareerMatch, orderOfMerit,
-  proById, recommendedTier, recordCareerResult, seasonComplete, seasonReview, startNextSeason, tierByIndex
+  PROS, TIERS, canPromote, careerMatchSummary, careerUndoKeep, cupRoundName, moveCareers, newCareer, nextCareerMatch,
+  orderOfMerit, proById, recommendedTier, recordCareerResult, seasonComplete, seasonReview, startNextSeason, tierByIndex
 } from '../career.js';
 import { x01Stats } from '../stats.js';
 import { accentFor, banterClipUrl, careerIntensity, pickBanter, tierAtmosphere } from '../banter.js';
@@ -30,33 +30,35 @@ export const careerView = {
   resetArmed: false,
 };
 
-let recordedMatchId = null;
-let undoSnapshot = null;  // { matchId, playerId, prev }
+// The career before the last recorded match, kept in the store so an undo still works after a reload.
+// (made when asked: app.js, where the store is, imports this file before it has made it)
+const undoKeep = () => careerUndoKeep(store);
 
 export function careerOf(playerId) {
   return playerId != null ? settings.careers?.[playerId] ?? null : null;
 }
 
+// Saved with the time it was saved (career.saved), so the newest copy wins when devices meet (sync.js);
+// a reset (career null) is noted in settings.careerResets so an older copy elsewhere is not brought back.
+// Gives back the career as saved.
 function saveCareer(playerId, career) {
   const next = { ...(settings.careers ?? {}) };
-  if (career) next[playerId] = career; else delete next[playerId];
+  const now = Date.now();
+  if (career) next[playerId] = career = { ...career, saved: now };
+  else {
+    delete next[playerId];
+    settings.careerResets = { ...(settings.careerResets ?? {}), [playerId]: now };
+  }
   settings.careers = next;
   saveSettings();
+  return career;
 }
 
 export function careerRemapped(remapped) {
-  if (!remapped.length || !settings.careers) return;
-  let changed = false;
-  const next = { ...settings.careers };
-  for (const [old, id] of remapped) {
-    if (careerView.player === old) careerView.player = id;
-    if (next[old]) {
-      next[id] = { ...next[old], playerId: id };
-      delete next[old];
-      changed = true;
-    }
-  }
-  if (changed) { settings.careers = next; saveSettings(); }
+  if (!remapped.length) return;
+  for (const [old, id] of remapped) if (careerView.player === old) careerView.player = id;
+  const next = moveCareers(settings.careers, remapped);
+  if (next !== settings.careers) { settings.careers = next; saveSettings(); }
 }
 
 export function openCareer(playerId = careerView.player) {
@@ -68,7 +70,7 @@ export function openCareer(playerId = careerView.player) {
 
 export function onCareerWon(m) {
   const info = m?.opts?.career;
-  if (!info || recordedMatchId === m.id) return;
+  if (!info || undoKeep().find(m.id)) return;  // already recorded (and not undone since)
   const cur = careerOf(info.playerId);
   if (!cur) return;
   const s = compute(m);
@@ -76,27 +78,27 @@ export function onCareerWon(m) {
   const won = s.winner === 0;
   const legs = (m.opts.sets ?? 1) > 1 ? [s.sets[0], s.sets[1]] : [s.legs[0], s.legs[1]];
   const avg = s.thrown[0] ? s.points[0] / s.thrown[0] * 3 : 0;
-  undoSnapshot = { matchId: m.id, playerId: info.playerId, prev: structuredClone(cur) };
-  recordedMatchId = m.id;
-  saveCareer(info.playerId, recordCareerResult(cur, { won, legs, avg }));
+  const prev = structuredClone(cur);
+  const after = saveCareer(info.playerId, recordCareerResult(cur, { won, legs, avg }));
+  undoKeep().record(m.id, info.playerId, prev, after);
 }
 
 export function onCareerUndone(m) {
   const info = m?.opts?.career;
-  if (!info || !undoSnapshot || undoSnapshot.matchId !== m.id) return;
-  saveCareer(undoSnapshot.playerId, undoSnapshot.prev);
-  recordedMatchId = null;
-  undoSnapshot = null;
+  if (!info) return;
+  const prev = undoKeep().take(m.id, careerOf(info.playerId));
+  if (prev) saveCareer(info.playerId, prev);
 }
 
 // What a finished career match did to the career, for the game's end screen. Measured against the
-// career before the match while that is still kept (until undone or the app is reloaded); after a
-// reload only the points of the last recorded match are known, so no promotion line.
+// career before the match while that is still kept (until undone, the next career match, or the career
+// moved on elsewhere); otherwise only the points of the last recorded match are known, so no promotion line.
 export function careerResultHtml(m) {
   const cur = careerOf(m?.opts?.career?.playerId);
   if (!cur) return '';
   let sum;
-  if (undoSnapshot && undoSnapshot.matchId === m.id) sum = careerMatchSummary(undoSnapshot.prev, cur);
+  const snap = undoKeep().find(m.id);
+  if (snap && snap.after?.saved === cur.saved) sum = careerMatchSummary(snap.prev, cur);
   else if (cur.history[0]) sum = { ptsEarned: cur.history[0].ptsEarned, points: cur.points, promotedTo: null, cupWon: false, seasonOver: false };
   else return '';
   const lines = [tp(sum.ptsEarned, '+{n} ranking point · {total} in all', '+{n} ranking points · {total} in all', { total: sum.points })];
@@ -106,7 +108,19 @@ export function careerResultHtml(m) {
   return `<div class="earned career-result">${lines.join('<br>')}</div>`;
 }
 
-function playCareerMatch() {
+// Signed in, the server is asked first (up to 3 s, so offline play starts at once): another device may
+// have played this career on since this one last heard, and the copy saved last wins (sync.js), so
+// playing on an old copy here would drop that match.
+let starting = false;
+async function playCareerMatch() {
+  if (starting) return;
+  if (account.account) {
+    starting = true;
+    const was = screen;  // (left while waiting: no game)
+    try { await Promise.race([data.sync(true).catch(() => {}), new Promise(done => setTimeout(done, 3000))]); }
+    finally { starting = false; }
+    if (screen !== was) return;
+  }
   const pid = careerView.player;
   const cur = careerOf(pid);
   const up = nextCareerMatch(cur);
@@ -132,8 +146,7 @@ function playCareerMatch() {
       slotIdx: up.slotIdx ?? null,
     },
   };
-  recordedMatchId = null;
-  undoSnapshot = null;
+  undoKeep().clear();
   setMatch({
     ...newMatch('x01', [nameOf(pid), proDisplay], opts),
     id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
@@ -189,17 +202,17 @@ export function careerAct(act, d) {
       if (next && sfxOn()) {
         if (key === 'coughing') sfx.cough(2);
         else if (key === 'crowdCheers') sfx.cheer('small', 2);
-        else if (key === 'banterVoice') sayBanter("Pint's on the loser then, mate?", {
-          intensity: 0, proId: 'p01', clipUrl: banterClipUrl('uk_north', 'intro', 0, 0),
+        else if (key === 'banterVoice') sayBanter(tr("Pint's on the loser then, mate?"), {
+          intensity: 0, proId: 'p01', clipUrl: banterClipUrl('english', 'intro', 0, 0),
         });
       }
       if (!next && key === 'pubNoise') sfx.ambienceStop();
       return renderCareer();
     }
     case 'career-preview': {
-      const accent = d.accent || 'uk_north';
+      const accent = d.accent || 'english';
       const url = banterClipUrl(accent, 'intro', 0, 0);
-      sayBanter("Pint's on the loser then, mate?", { intensity: 0, proId: accent, clipUrl: url });
+      sayBanter(tr("Pint's on the loser then, mate?"), { intensity: 0, proId: accent, clipUrl: url });
       return;
     }
     case 'career-reset':
@@ -236,20 +249,20 @@ function setupHtml(pid) {
   const avg = avgByPlayer.get(pid) ?? null;
   const rec = recommendedTier(avg ?? 0);
   return `<div class="career-setup">
-    <h2>${tr("Start {name}'s Pro Career", { name })}</h2>
+    <h2>${tr("Start {name}'s pro career", { name })}</h2>
     <p class="muted">${tr('Climb 5 tiers from the Pub League to the World Championship against 30 named AI pros. Earn Order of Merit points and trophies in league fixtures and knockout cups.')}</p>
     <h3>${tr('Choose your starting tier')}</h3>
     ${avg != null ? `<p class="muted small">${tr('Suggested from your X01 average of {avg}', { avg: avg.toFixed(1) })}</p>` : ''}
     <div class="tier-list">${TIERS.map(t => {
       const atm = tierAtmosphere(t.index);
       return `<button class="tier-card ${careerView.pickTier === t.index ? 'on' : ''}" data-act="career-picktier" data-tier="${t.index}">
-      <div class="tier-head"><span><b>${t.icon} ${esc(tr(t.name))}</b>${t.index === rec ? ` <small class="badge">${tr('Suggested')}</small>` : ''}</span>
+      <div class="tier-head"><span><b>${esc(tr(t.name))}</b>${t.index === rec ? ` <small class="badge">${tr('Suggested')}</small>` : ''}</span>
         <span class="muted small">${tr('Levels {lo}–{hi}', { lo: t.levels[0], hi: t.levels[1] })}</span></div>
       <div class="muted small">${esc(tr(t.blurb))}</div>
-      <div class="career-atm small"><span>${atm.heat} ${esc(tr(atm.vibe))}</span> · <span class="muted">${esc(tr(atm.venue))}</span></div>
+      <div class="career-atm small"><span>${esc(tr(atm.vibe))}</span> · <span class="muted">${esc(tr(atm.venue))}</span></div>
     </button>`;
     }).join('')}</div>
-    <div class="row"><button class="primary" data-act="career-start">${tr('Start Career')}</button></div>
+    <div class="row"><button class="primary" data-act="career-start">${tr('Start career')}</button></div>
   </div>`;
 }
 
@@ -288,11 +301,11 @@ function tourPane(career, playerName, playerFlag) {
     const lvl = careerIntensity({ tier: career.tier, proLevel: up.pro.level, isFinal });
     const atm = tierAtmosphere(lvl);
     const seed = (up.pro.level * 17 + career.season * 7 + (up.fixtureIdx ?? up.slotIdx ?? 0) * 3) % 100 / 100;
-    const taunt = pickBanter('intro', lvl, { random: () => seed });
+    const taunt = tr(pickBanter('intro', lvl, { random: () => seed }));
     actionCard = `<div class="career-next">
       <div class="career-next-top">
         <span class="muted small">${esc(up.label)} · ${esc(formatOpts(up.opts))}</span>
-        <span class="career-atm small">${atm.heat} ${esc(tr(atm.vibe))} · ${esc(tr(atm.venue))}</span>
+        <span class="career-atm small">${esc(tr(atm.vibe))} · ${esc(tr(atm.venue))}</span>
       </div>
       <div class="career-vs">
         <span class="flag">${up.pro.flag}</span>
@@ -309,21 +322,21 @@ function tourPane(career, playerName, playerFlag) {
     const cupLine = rev.cupWon ? tr('Cup: champion.')
       : rev.outRound ? tr('Cup: out in the {round} to {pro}.', { round: esc(rev.outRound), pro: esc(proById(rev.outTo).name) }) : '';
     const nextLine = rev.promoteTo != null
-      ? tr('Next: promotion to {tier}, Season {n}.', { tier: esc(tr(tierByIndex(rev.promoteTo).name)), n: rev.nextSeason })
-      : tr('Next: Season {n} again at {tier}.', { n: rev.nextSeason, tier: esc(tr(tier.name)) });
+      ? tr('Next: promotion to {tier}, season {n}.', { tier: esc(tr(tierByIndex(rev.promoteTo).name)), n: rev.nextSeason })
+      : tr('Next: season {n} again at {tier}.', { n: rev.nextSeason, tier: esc(tr(tier.name)) });
     actionCard = `<div class="career-next ${wonCup ? 'won' : ''}">
-      <div class="career-banner">${wonCup ? `${tier.icon} ${tr('Champion! You won the {cup}!', { cup: esc(tr(tier.cupName)) })}` : tr('{cup} complete — won by {winner}', { cup: esc(tr(tier.cupName)), winner: esc(cupWinner) })}</div>
+      <div class="career-banner">${wonCup ? tr('Champion! You won the {cup}!', { cup: esc(tr(tier.cupName)) }) : tr('{cup} complete — won by {winner}', { cup: esc(tr(tier.cupName)), winner: esc(cupWinner) })}</div>
       <p class="small">${tr('League: {won}–{lost}.', { won: rev.won, lost: rev.lost })}${cupLine ? ` ${cupLine}` : ''}<br><span class="muted">${nextLine}</span></p>
       <div class="row">
         ${promote && nextTier ? `<button class="primary" data-act="career-promote" data-tier="${nextTier.index}">${tr('Promote to {tier} ›', { tier: esc(tr(nextTier.name)) })}</button>` : ''}
-        <button class="${promote && nextTier ? '' : 'primary'}" data-act="career-nextseason">${tr('Start Season {season} ({tier})', { season: career.season + 1, tier: esc(tr(tier.name)) })}</button>
+        <button class="${promote && nextTier ? '' : 'primary'}" data-act="career-nextseason">${tr('Start season {season} ({tier})', { season: career.season + 1, tier: esc(tr(tier.name)) })}</button>
       </div>
     </div>`;
   }
 
   const schedule = career.stage === 'cup' && career.cup
-    ? `<h3>${tier.icon} ${esc(tr(career.cup.name))}</h3>${cupBracketHtml(career.cup, playerName, playerFlag)}`
-    : `<h3>${tr('{tier} Fixtures', { tier: esc(tr(tier.name)) })}</h3><div class="fixture-list">${career.fixtures.map((f, i) => {
+    ? `<h3>${esc(tr(career.cup.name))}</h3>${cupBracketHtml(career.cup, playerName, playerFlag)}`
+    : `<h3>${tr('{tier} fixtures', { tier: esc(tr(tier.name)) })}</h3><div class="fixture-list">${career.fixtures.map((f, i) => {
       const p = proById(f.proId);
       const cls = f.played ? (f.won ? 'won' : 'lost') : (up?.fixtureIdx === i ? 'next' : '');
       const status = f.played ? `<b>${f.won ? tr('W') : tr('L')} ${f.score[0]}–${f.score[1]}</b>` : (up?.fixtureIdx === i ? `<span class="muted">${tr('Up next')}</span>` : `<span class="muted">${tr('Pending')}</span>`);
@@ -355,13 +368,10 @@ function rankingsPane(career, playerName, playerFlag) {
 function trophiesPane(career) {
   const earnedByTier = new Map();
   for (const t of career.trophies) earnedByTier.set(t.tier, (earnedByTier.get(t.tier) ?? 0) + 1);
-  const cabinet = `<div class="trophy-grid">${TIERS.map(t => {
+  const cabinet = `<div class="tiles">${TIERS.map(t => {
     const count = earnedByTier.get(t.index) ?? 0;
-    return `<div class="trophy-card ${count ? 'won' : 'locked'}">
-      <div class="trophy-icon">${t.icon}</div>
-      <b>${esc(tr(t.cupName))}</b>
-      <small class="muted">${count ? tr('Won ×{n}', { n: count }) : tr('Locked')}</small>
-    </div>`;
+    const label = [tr(t.cupName), ...(t.name !== t.cupName ? [tr(t.name)] : []), ...(t.index > career.unlockedTier ? [tr('Locked')] : [])];
+    return `<div class="tile"><b>${count}</b><span>${esc(label.join(' · '))}</span></div>`;
   }).join('')}</div>`;
   const hist = career.history.length
     ? `<h3>${tr('Recent career matches')}</h3><table class="plain"><tr><th>${tr('Event')}</th><th>${tr('Opponent')}</th><th>${tr('Score')}</th><th class="num">${tr('Avg')}</th><th class="num">${tr('Pts')}</th></tr>
@@ -373,7 +383,7 @@ function trophiesPane(career) {
         <td class="num">+${h.ptsEarned}</td>
       </tr>`).join('')}</table>`
     : `<p class="muted">${tr('No career matches played yet.')}</p>`;
-  return `<h3>${tr('Trophy Cabinet')}</h3>${cabinet}${hist}`;
+  return `<h3>${tr('Trophy cabinet')}</h3>${cabinet}${hist}`;
 }
 
 function settingsPane() {
@@ -382,7 +392,7 @@ function settingsPane() {
   const banter = careerOpt('banter');
   const banterVoice = careerOpt('banterVoice');
   const coughing = careerOpt('coughing');
-  return `<h3>${tr('Career Atmosphere & Audio')}</h3>
+  return `<h3>${tr('Career atmosphere and audio')}</h3>
     <div class="settings"><div class="rows">
       ${switchRow(tr('Pub & crowd background noise'), pubNoise, 'data-act="career-opt" data-key="pubNoise"', tr('Background pub murmur, clinking pint glasses, and arena hum that builds with each tier.'))}
       ${switchRow(tr('Crowd cheering & groans'), crowdCheers, 'data-act="career-opt" data-key="crowdCheers"', tr('Cheers on trebles, bulls, tons and checkouts; groans on busts and misses.'))}
@@ -392,13 +402,13 @@ function settingsPane() {
     </div></div>
     ${banter && banterVoice ? `<div class="row" style="flex-wrap:wrap;gap:6px">
       <span class="muted small" style="width:100%">${tr('Preview accent voices:')}</span>
-      <button class="ghost" data-act="career-preview" data-accent="uk_north">🏴󠁧󠁢󠁥󠁮󠁧󠁿 ${tr('Northern UK')}</button>
-      <button class="ghost" data-act="career-preview" data-accent="scot">🏴󠁧󠁢󠁳󠁣󠁴󠁿 ${tr('Scottish')}</button>
-      <button class="ghost" data-act="career-preview" data-accent="uk_south">🇬🇧 ${tr('British')}</button>
-      <button class="ghost" data-act="career-preview" data-accent="euro">🇪🇺 ${tr('European')}</button>
-      <button class="ghost" data-act="career-preview" data-accent="es">🇪🇸 ${tr('Spanish')}</button>
-      <button class="ghost" data-act="career-preview" data-accent="us">🇺🇸 ${tr('American')}</button>
-      <button class="ghost" data-act="career-preview" data-accent="asia">🇯🇵 ${tr('Asian')}</button>
+      <button class="ghost" data-act="career-preview" data-accent="english">${tr('English')}</button>
+      <button class="ghost" data-act="career-preview" data-accent="american">${tr('American')}</button>
+      <button class="ghost" data-act="career-preview" data-accent="french">${tr('French')}</button>
+      <button class="ghost" data-act="career-preview" data-accent="spanish">${tr('Spanish')}</button>
+      <button class="ghost" data-act="career-preview" data-accent="central_european">${tr('Central European')}</button>
+      <button class="ghost" data-act="career-preview" data-accent="eastern_european">${tr('Eastern European')}</button>
+      <button class="ghost" data-act="career-preview" data-accent="japanese">${tr('Japanese')}</button>
     </div>` : ''}
     ${!sfxOn() ? `<p class="muted small">${tr('Sound effects are currently muted — unmute them in game or in Settings to hear career audio.')}</p>` : ''}
     ${careerView.resetArmed ? `<p class="warn small">${tp(careerOf(careerView.player)?.trophies.length ?? 0,
@@ -432,10 +442,10 @@ export function renderCareer() {
     const tier = tierByIndex(career.tier);
     const rank = orderOfMerit(career, pName, pFlag).find(r => r.isYou)?.rank ?? 31;
     const summary = `<div class="tiles career-tiles">
-      <div class="tile"><b>${tier.icon} ${esc(tr(tier.name))}</b><span>${tr('Season {season}', { season: career.season })}</span></div>
+      <div class="tile"><b>${esc(tr(tier.name))}</b><span>${tr('Season {season}', { season: career.season })}</span></div>
       <div class="tile"><b>#${rank}</b><span>${tr('Order of Merit')}</span></div>
       <div class="tile"><b>${career.points}</b><span>${tr('Ranking points')}</span></div>
-      <div class="tile"><b>${career.stats.won}–${career.stats.lost}</b><span>${tr('Record ({count} 🏆)', { count: career.trophies.length })}</span></div>
+      <div class="tile"><b>${career.stats.won}–${career.stats.lost}</b><span>${tp(career.trophies.length, 'Record ({n} trophy)', 'Record ({n} trophies)')}</span></div>
     </div>`;
     const tabs = `<div class="row tabs">
       <button class="${careerView.tab === 'tour' ? 'on' : ''}" data-act="career-tab" data-ctab="tour">${tr('Tour')}</button>
@@ -452,7 +462,7 @@ export function renderCareer() {
 
   $app.innerHTML = `<div class="page">
     ${pageHead('home')}
-    <div class="row under"><button class="ghost" data-act="home">${tr('‹ Menu')}</button><h1 class="sub">${tr('Career Mode')}</h1></div>
+    <div class="row under"><button class="ghost" data-act="home">${tr('‹ Menu')}</button><h1 class="sub">${tr('Career mode')}</h1></div>
     ${playerPick}
     <div class="fill career-wrap">${body}</div>
     ${pageFoot('home')}

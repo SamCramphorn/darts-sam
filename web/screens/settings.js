@@ -65,7 +65,7 @@ function voicePicker() {
   const chosen = store.get('voiceName', '');
   return `<div class="setfield"><div class="picks"><label class="pick"><span>${t('Voice')}</span><select data-voicename>
       <option value="" ${chosen ? '' : 'selected'}>${t('Best available ({name})', { name: esc(names[0]) })}</option>
-      ${names.map(n => `<option value="${esc(n)}" ${n === chosen ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label></div>
+      ${names.map(n => `<option value="${esc(n)}" ${n === chosen ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label><button data-act="voicetest">${t('Test this voice')}</button></div>
     <p class="muted small">${t('Missing a voice? Natural-sounding ones can be added in your device\'s speech settings.')}</p></div>`;
 }
 

@@ -34,7 +34,8 @@ const FILES = [
   'fonts/rokkitt-500-800.woff2', 'fonts/russo-one-400.woff2', 'fonts/source-sans-3-200-900.woff2', 'fonts/special-elite-400.woff2',
   'fonts/vt323-400.woff2',
   'audio/pub.mp3', 'audio/pub-cafe.mp3', 'audio/pub-lively.mp3', 'audio/pub-crowd.mp3',
-  'audio/cheer.mp3', 'audio/cheer-2.mp3', 'audio/cough.mp3',
+  'audio/cheer.mp3', 'audio/cheer-2.mp3', 'audio/cheer-3.mp3', 'audio/cough.mp3', 'audio/cough-2.mp3', 'audio/cough-3.mp3',
+  'audio/dart-1.mp3', 'audio/dart-2.mp3', 'audio/dart-3.mp3', 'audio/bust.mp3', 'audio/ton180.mp3', 'audio/win.mp3',
 ];
 const save = (cache, url) => cache.add(new Request(url, { cache: 'reload' })).catch(() => {});
 

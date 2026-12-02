@@ -21,30 +21,52 @@ Additional terms under section 7 of the licence:
 
 Third-party public-domain audio (web/audio/):
   pub.mp3, pub-cafe.mp3, pub-lively.mp3, pub-crowd.mp3, cheer.mp3, cheer-2.mp3,
-  and cough.mp3 are trimmed from Public Domain recordings hosted on Wikimedia
-  Commons (PDSounds.org: Restaurant_ambience.ogg, Drunk_german_neighbors_party_02.ogg,
-  Slow_starting_applause.ogg, Applause_ii.ogg, Cough_1.ogg; and Cafe_ambiance.ogg).
-  Added 2026-11-26. Licence: Public Domain (no conditions). Source:
+  cough.mp3 and cough-3.mp3 are trimmed from Public Domain recordings hosted on
+  Wikimedia Commons (PDSounds.org: Restaurant_ambience.ogg,
+  Drunk_german_neighbors_party_02.ogg, Slow_starting_applause.ogg, Applause_ii.ogg,
+  Cough_1.ogg, Short_coughs.ogg; and Cafe_ambiance.ogg).
+  Added 2026-11-26; cheer-2.mp3 and cough.mp3 re-cut and cough-3.mp3 added
+  2026-12-02. Licence: Public Domain (no conditions). Source:
   https://commons.wikimedia.org (the file names above).
 
+Third-party CC0 audio (web/audio/), trimmed and level-matched; fetched 2026-12-02.
+Licence: CC0 1.0 (public domain dedication, no conditions).
+  dart-1.mp3, dart-2.mp3, dart-3.mp3: https://freesound.org/s/792080/ by Ultra-Edward
+  bust.mp3: https://freesound.org/s/870630/ ("Group Groan 1") by CHallSmith
+  ton180.mp3: https://freesound.org/s/130568/ ("RoaringCrowd") by benfree
+  win.mp3: https://freesound.org/s/397434/ ("Crowd Cheer") by FoolBoyMedia
+  cheer-3.mp3: https://freesound.org/s/267249/ ("Crowd Cheer 1") by BerlinGameScene
+  cough-2.mp3: https://commons.wikimedia.org/wiki/File:Woman_coughing_three_times.wav
+    by Ashe Kirk
+
 Generated speech (web/audio/banter/), made with tools/gen_banter_audio.py.
-Licences checked 2026-12-02.
+Licences checked 2026-12-02. One voice per accent pack (web/audio/banter/<pack>/);
+each line is turned into phonemes by espeak-ng (in the program that runs the
+voice) and lightly respelt for the accent.
+  english: voice bm_george, Kokoro-82M. Licence: Apache-2.0.
+  american: voice am_michael, Kokoro-82M. Licence: Apache-2.0.
+  french: voice ff_siwis, Kokoro-82M. Licence: Apache-2.0; the voice comes from
+    the SIWIS French speech corpus, licence CC BY 4.0.
+  spanish: voice em_alex, Kokoro-82M. Licence: Apache-2.0.
+  japanese: voice jm_kumo, Kokoro-82M. Licence: Apache-2.0; the voice is CC BY
+    3.0, attributed to the "kumonoito" text from the Koniwa project.
+  central_european: Piper voice de_DE thorsten (medium). Licence: CC0, from its
+    dataset Thorsten-Voice by Thorsten Müller.
+    https://github.com/thorstenMueller/Thorsten-Voice
+    https://huggingface.co/rhasspy/piper-voices (de/de_DE/thorsten/medium/MODEL_CARD)
+  eastern_european: Piper voice pl_PL gosia (medium). Licence: CC0, from its
+    dataset https://github.com/OHF-Voice/voice-datasets. It is fine-tuned from
+    a voice trained on Hi-Fi TTS reader 92 (Cori Samuel), licence CC BY 4.0:
+    Bakhturina, Lavrukhin, Ginsburg and Zhang, "Hi-Fi Multi-Speaker English TTS
+    Dataset", 2021, https://www.openslr.org/109/
+    https://huggingface.co/rhasspy/piper-voices (pl/pl_PL/gosia/medium/MODEL_CARD)
   Kokoro-82M by hexgrad, the speech model. Licence: Apache-2.0.
     https://huggingface.co/hexgrad/Kokoro-82M
+    https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md
     Its training data includes two Creative Commons Attribution sets:
-    Koniwa "tnc" (CC BY 3.0) and SIWIS (CC BY 4.0). The voice jm_kumo (our
-    "asia" accent) is CC BY, attributed to the "kumonoito" text from the
-    Koniwa project. https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md
-    Voices used: bm_george, bm_lewis, bm_daniel, im_nicola, em_alex, am_fenrir,
-    jm_kumo.
-  kokoro-onnx by thewh1teagle, the program that runs the model. Licence: MIT.
+    Koniwa "tnc" (CC BY 3.0) and SIWIS (CC BY 4.0).
+  kokoro-onnx by thewh1teagle, the program that runs Kokoro. Licence: MIT.
     https://github.com/thewh1teagle/kokoro-onnx
-  Piper voice en_GB alba (medium), the only Piper voice the generator may use.
-    Licence: CC BY 4.0, from its dataset Hi-Fi TTS reader 92.
-    https://huggingface.co/rhasspy/piper-voices (en/en_GB/alba/medium/MODEL_CARD)
-    https://datashare.ed.ac.uk/handle/10283/3270
-  The tier-4 clips (files named *-4-*.mp3) of the uk_north, scot, uk_south and
-  us accents may have been made with Piper voices we no longer use
-  (northern_english_male, CC BY-SA 4.0; alba; alan, not licensed for commercial
-  use; ryan, CC BY-NC-SA 4.0). They are being replaced with clips made only
-  from the sources above.
+  Piper (piper-tts), the program that runs the Piper voices. Licence:
+    GPL-3.0-or-later; it only makes the clips and is not part of the app. The
+    voices carry their datasets' licences above. https://github.com/OHF-Voice/piper1-gpl

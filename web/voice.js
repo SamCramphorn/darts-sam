@@ -10,6 +10,8 @@ import { getLang, localeFor, t } from './i18n.js';
 
 // The device's voice broke, rather than being cut off or not yet allowed to speak.
 const BROKEN = ['synthesis-unavailable', 'synthesis-failed', 'voice-unavailable', 'language-unavailable'];
+// Banter still waiting after this long is about an old throw: it is dropped, not said late.
+const STALE_MS = 6000;
 
 // Voices that sound like a robot (eSpeak, old Mac voices) or are a joke (Zarvox,
 // Bubbles). A browser often lists one of these first, and left to itself uses it.
@@ -26,12 +28,24 @@ const KNOWN_NATURAL = {
   ja: /\b(kyoko|otoya|hattori|o-ren|nanami|keita|aoi|haruka|ayumi|ichiro|mizuki|takumi)\b/i,
 };
 const REGION_BONUS = {
-  en: { 'en-gb': 10, 'en-ie': 6, 'en-au': 6, 'en-nz': 6, 'en-us': 4 },
+  // British English first: any en-GB voice, natural-sounding or not, above every
+  // other English one (the top a US voice can reach is 60 + 4 + 1).
+  en: { 'en-gb': 120, 'en-ie': 6, 'en-au': 6, 'en-nz': 6, 'en-us': 4 },  // en-gb was 10
   de: { 'de-de': 10, 'de-at': 6, 'de-ch': 6 },
   it: { 'it-it': 10, 'it-ch': 6 },
   nl: { 'nl-nl': 10, 'nl-be': 8 },
   ja: { 'ja-jp': 10 },
 };
+
+// The language a Career pro's country speaks (countries as in banter.js
+// COUNTRY_ACCENT): his back-chat is read, still in English, by a device voice in
+// that language, so it carries his accent. Unknown countries get English.
+export const COUNTRY_LOCALE = {
+  'GB-ENG': 'en-GB', 'GB-WLS': 'en-GB', 'GB-SCT': 'en-GB', 'GB-NIR': 'en-GB', IE: 'en-IE', AU: 'en-AU',
+  US: 'en-US', CA: 'en-CA', PH: 'en-PH',
+  FR: 'fr-FR', ES: 'es-ES', DE: 'de-DE', AT: 'de-AT', NL: 'nl-NL', BE: 'nl-BE', SE: 'sv-SE', PL: 'pl-PL', JP: 'ja-JP',
+};
+export const localeForCountry = country => COUNTRY_LOCALE[String(country || '').toUpperCase()] ?? 'en-GB';
 
 // How good a voice sounds for calling darts; below zero is not worth using.
 export function score(v, targetLang = getLang()) {
@@ -70,10 +84,14 @@ export function createVoice({
   chosen = '',          // the name of the device voice picked in the settings; '' for the best one
   lang = null,          // fixed language override, or null to follow getLang()
   onSpeaking = () => {}, // notified (true/false) so speech-to-score pauses while the caller speaks
+  clips = null,         // pre-made banter clips: { ready(url) -> Promise<bool>, play(url, {gain, rate}, onEnd) -> seconds (0 = not played) }
+  now = () => Date.now(),
 } = {}) {
   const activeLang = () => lang || getLang();
   let uttering = null;  // what the device is saying now; also keeps it from being dropped half-way
   let pendingBanter = null;  // queued opponent banter waiting for the caller to finish
+  let clipPlaying = false;  // a banter clip is playing; calls wait for it
+  let queuedCall = null;    // the latest call made while a clip played, spoken at its end
   let broken = false;   // the device has voices but couldn't speak with them
   const failed = new Set();  // device voices that couldn't speak (an online one, offline)
   synth?.getVoices();   // some browsers only start listing their voices once asked
@@ -87,13 +105,21 @@ export function createVoice({
     return rank(voices, cur)[0] ?? null;
   }
 
-  // Pick a distinct voice for a Career Mode opponent when available, consistent per proId.
-  function pickOpponent(proId = '') {
-    const ranked = rank(all(), activeLang());
+  // A Career opponent's voice, the same one each time for a proId: one in his
+  // country's language where the device has it (his own region first), else an
+  // English one; never the caller's voice while there is another to use.
+  function pickOpponent(proId = '', country = '') {
+    const voices = all(), caller = pick();
+    // In another language than English the line is translated, so it is spoken in that language.
+    const cur = activeLang(), own = cur === 'en' ? localeForCountry(country) : localeFor(cur);
+    let locale = own.toLowerCase(), base = locale.split('-')[0];
+    if (cur !== 'en' && base === localeForCountry(country).toLowerCase().split('-')[0]) locale = localeForCountry(country).toLowerCase();
+    let ranked = rank(voices, base).filter(v => v.lang);  // a voice with no language can't be told apart
+    if (!ranked.length && cur === 'en') { locale = 'en-gb'; base = 'en'; ranked = rank(voices, base); }  // British English, as the caller
+    const region = v => String(v.lang || '').replace('_', '-').toLowerCase() === locale;
     if (!ranked.length) return null;
-    const caller = pick();
-    const others = ranked.filter(v => v !== caller && score(v, activeLang()) >= 0);
-    const pool = others.length ? others : ranked;
+    const good = ranked.filter(v => v !== caller && score(v, base) >= 0);
+    const pool = good.filter(region).length ? good.filter(region) : good.length ? good : ranked;
     let h = 0;
     for (let i = 0; i < proId.length; i++) h = (h * 31 + proId.charCodeAt(i)) >>> 0;
     return pool[h % pool.length];
@@ -103,16 +129,61 @@ export function createVoice({
   // "Oche" is said "ock-key"; speech voices read it as "osh", so it is spelt as it sounds.
   const spokenBanter = text => String(text || '').replace(/\*[^*]+\*/g, '').replace(/\boche\b/gi, 'ockey').replace(/\s+/g, ' ').trim();
 
+  // Start the waiting banter, if it is ready and not stale. True if something now speaks.
+  function deliverBanter() {
+    const next = pendingBanter;
+    if (!next || (next.clip && !next.ready)) return false;  // a clip still loading starts when it is ready
+    pendingBanter = null;
+    if (now() - next.at > STALE_MS) return false;  // a line about an old throw is dropped
+    if (next.clip) { startClip(next); return true; }
+    speakBanterNow(next.text, next.opts);
+    return !!uttering;
+  }
+
   function finishUtterance(u) {
     if (uttering !== u) return;
     uttering = null;
-    if (pendingBanter) {
-      const next = pendingBanter;
-      pendingBanter = null;
-      speakBanterNow(next.text, next.opts);
+    if (deliverBanter()) return;
+    onSpeaking(false);
+  }
+
+  // Play a banter clip. It ends on the clip's own end or a safety timer, whichever is first;
+  // then the call that waited for it is spoken, or the banter that did.
+  function startClip(entry) {
+    const { clipUrl, gain = 0.95, rate = 1 } = entry.opts;
+    let done = false, timer = null;
+    const end = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      clipPlaying = false;
+      if (queuedCall != null) { const call = queuedCall; queuedCall = null; device(call); return; }
+      if (!uttering && deliverBanter()) return;
+      onSpeaking(false);
+    };
+    clipPlaying = true;
+    const secs = clips.play(clipUrl, { gain, rate }, end);
+    if (!secs) {
+      // Not played after all: the device voice says it, if there is one.
+      done = true;
+      clipPlaying = false;
+      if (hasOwn()) speakBanterNow(entry.text, entry.opts);
+      if (!uttering) onSpeaking(false);
       return;
     }
-    onSpeaking(false);
+    if (!done) onSpeaking(true);
+    timer = setTimeout(end, secs * 1000 + 500);
+  }
+
+  // Opponent banter in the device's voice, waiting while the caller or a clip speaks.
+  function deviceBanter(text, opts, at = now()) {
+    if (!hasOwn()) return;
+    if (uttering || clipPlaying) {
+      // Let the score caller finish, then deliver the latest back-chat.
+      pendingBanter = { text, opts, at };
+    } else {
+      speakBanterNow(text, opts);
+    }
   }
 
   function device(text) {
@@ -133,11 +204,11 @@ export function createVoice({
     synth.speak(u);
   }
 
-  function speakBanterNow(text, { intensity = 0, proId = '' } = {}) {
+  function speakBanterNow(text, { intensity = 0, proId = '', country = '' } = {}) {
     const clean = spokenBanter(text);
     if (!clean || !hasOwn()) return;
     const u = uttering = new Utterance(clean);
-    const v = pickOpponent(proId);
+    const v = pickOpponent(proId, country);
     const caller = pick();
     if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = localeFor(activeLang()); }
     const lvl = Math.min(4, Math.max(0, intensity | 0));
@@ -155,18 +226,37 @@ export function createVoice({
   }
 
   return {
-    say(text) { if (hasOwn()) device(String(text)); },
+    say(text) {
+      if (!hasOwn()) return;
+      if (clipPlaying) {
+        // Never over a banter clip: the latest call is spoken when it ends.
+        pendingBanter = null;
+        queuedCall = String(text);
+        return;
+      }
+      device(String(text));
+    },
     sayBanter(text, opts = {}) {
       const clean = spokenBanter(text);
-      if (!clean || !hasOwn()) return;
-      if (uttering) {
-        // Let the score caller finish, then deliver the latest back-chat.
-        pendingBanter = { text: clean, opts };
-      } else {
-        speakBanterNow(clean, opts);
+      if (!clean) return;
+      if (opts.clipUrl && clips) {
+        // A pre-made clip: it plays once it has loaded and nobody is speaking.
+        // It needs no device voice; one that won't load falls back to the device voice.
+        const entry = pendingBanter = { text: clean, opts, clip: true, at: now(), ready: false };
+        const loaded = ok => {
+          if (pendingBanter !== entry) return;  // dropped or replaced meanwhile
+          if (!ok) { pendingBanter = null; deviceBanter(clean, opts, entry.at); return; }
+          if (uttering || clipPlaying) { entry.ready = true; return; }
+          pendingBanter = null;
+          if (now() - entry.at > STALE_MS) return;
+          startClip(entry);
+        };
+        Promise.resolve(clips.ready(opts.clipUrl)).then(loaded, () => loaded(false));
+        return;
       }
+      deviceBanter(clean, opts);
     },
-    stopBanter() { pendingBanter = null; },
+    stopBanter() { pendingBanter = null; queuedCall = null; },
     // Browsers only let a page speak once it has made a sound in answer to a
     // tap. A dart the cameras saw is not a tap, so the first tap anywhere says
     // nothing, aloud.
