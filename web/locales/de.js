@@ -931,6 +931,7 @@ export default {
   'Sign in, then press Connect.': 'Melde dich an und drücke Verbinden.',
   'Sign in to connect your cameras.': 'Melde dich an, um deine Kameras zu verbinden.',
   'Sign in': 'Anmelden',
+  'Guest': 'Gast',
   'Waiting for your cameras…': 'Warte auf deine Kameras…',
   'Connect your cameras': 'Kameras verbinden',
   'The cameras plug into a computer by your board. Darts S.A.M runs on it and sends each dart here.': 'Die Kameras sind an einem Computer am Board angeschlossen. Darts S.A.M läuft dort und sendet jeden Dart hierher.',

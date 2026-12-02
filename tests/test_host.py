@@ -469,6 +469,69 @@ def main():
     print("OK")
 
 
+def guests():
+    """A game finished on the website by someone not signed in: three numbers, counted with
+    everyone's, and nothing of who sent it."""
+    import sqlite3
+    with tempfile.TemporaryDirectory() as tmp:
+        settings = {"google_client_id": "client-123", "admins": ["bob@example.com"], "dev": True}
+        app = host.create(Path(tmp), settings, check_google=check)
+        nobody, bob = TestClient(app, client=("198.51.100.9", 5000)), TestClient(app)
+        assert nobody.post("/api/guest/game", json={"game": "x01", "legs": 2, "darts": 40}).json() == {"ok": True}
+        for bad in ({"game": "x01", "legs": 1, "darts": 9, "name": "Ann"}, {"game": "x01", "legs": 1, "darts": 9, "device": "a1"},
+                    {"game": "X 01", "legs": 1, "darts": 9}, {"game": "x" * 33, "legs": 1, "darts": 9},
+                    {"game": "x01", "legs": 0, "darts": 9}, {"game": "x01", "legs": 100, "darts": 9},
+                    {"game": "x01", "legs": 1, "darts": 5001}, {"game": "x01", "legs": 1}):
+            assert nobody.post("/api/guest/game", json=bad).status_code == 422, bad
+        with sqlite3.connect(Path(tmp) / "host.db") as c:
+            assert [r[1] for r in c.execute("PRAGMA table_info(guest_games)")] == ["id", "ts", "game", "legs", "darts"]
+            assert c.execute("SELECT game, legs, darts FROM guest_games").fetchall() == [("x01", 2, 40)]
+        kept = b"".join(p.read_bytes() for p in Path(tmp).glob("host.db*"))
+        assert b"198.51.100.9" not in kept and b"testclient" not in kept
+        # in the welcome page's totals
+        assert nobody.get("/api/tally").json() == {"darts": 40, "games": 1, "users": 0}
+
+        # the admin's "Games played": guests' counts and the signed in's own games, today, this week and ever
+        bob.post("/auth/google", json={"credential": "tok-bob"})
+        now = int(time.time() * 1000)
+        day = 86_400_000
+        pid = bob.get("/api/players").json()[0]["id"]
+        game = {"seq": 1, "game_id": "x01", "game_name": "X01", "opts": {}, "log": [], "started": 1, "players": [pid],
+                "winner": 0, "duration": 5, "throws": [
+                    {"player": 0, "round": 1, "seg": 20, "mult": 1, "src": "tap", "ts": now},
+                    {"player": 0, "round": 1, "seg": 20, "mult": 1, "src": "tap", "ts": now - 3 * day},
+                    {"player": 0, "round": 1, "seg": 20, "mult": 1, "src": "tap", "ts": now - 30 * day},
+                    {"player": 0, "round": 1, "seg": 20, "mult": 1, "src": "tap"},          # no time: ever only
+                    {"player": 0, "round": 2, "seg": 60, "mult": 1, "src": "visit", "ts": now}]}  # typed: not darts
+        assert bob.put("/api/matches/m1", json=game).json()["saved"] is True
+        assert bob.put("/api/matches/m2", json={**game, "throws": []}).json()["saved"] is True
+        assert bob.put("/api/matches/m3", json={**game, "winner": None, "throws": []}).json()["saved"] is True  # not finished
+        acc = bob.get("/api/me").json()["account"]["id"]
+        with sqlite3.connect(Path(tmp) / "accounts" / acc / "darts.db") as c:
+            c.execute("UPDATE matches SET finished = ? WHERE id = 'm2'", (now - 10 * day,))
+        with sqlite3.connect(Path(tmp) / "host.db") as c:
+            c.executemany("INSERT INTO guest_games (ts, game, legs, darts) VALUES (?, 'cricket', 1, ?)",
+                          [(now - 2 * day, 7), (now - 20 * day, 100)])
+        played = app.state.store.played(now)
+        assert played["signed_in"] == {"today": (1, 1), "week": (1, 2), "all": (2, 4)}, played
+        assert played["guests"] == {"today": (1, 40), "week": (2, 47), "all": (3, 147)}, played
+        home = bob.get("/admin").text
+        assert "Games played" in home
+        signed = home.split("<td>Signed in</td>")[1].split("</tr>")[0]
+        assert [int(n) for n in signed.replace("<td class=n>", " ").replace("</td>", " ").split()] == [1, 1, 1, 2, 2, 4]
+        guest = home.split("<td>Guests</td>")[1].split("</tr>")[0]
+        assert [int(n) for n in guest.replace("<td class=n>", " ").replace("</td>", " ").split()] == [1, 40, 2, 47, 3, 147]
+        app.state.tally = None
+        assert nobody.get("/api/tally").json() == {"darts": 147 + 4, "games": 3 + 3, "users": 1}  # begun games, as ever
+
+        # no more than 60 a minute from everyone together, whoever sends them
+        for i in range(59):
+            assert TestClient(app, client=(f"203.0.113.{i}", 5000)).post(
+                "/api/guest/game", json={"game": "x01", "legs": 1, "darts": 0}).status_code == 200, i
+        assert TestClient(app, client=("192.0.2.1", 5000)).post(
+            "/api/guest/game", json={"game": "x01", "legs": 1, "darts": 0}).status_code == 429
+
+
 def reviewers():
     """App store reviewers: one address signs in with a fixed code, and is sent nothing."""
     post = []
@@ -543,3 +606,4 @@ def analytics():
 if __name__ == "__main__":
     main()
     android_links()
+    guests()

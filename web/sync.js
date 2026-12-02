@@ -172,6 +172,16 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
     queue({ op: 'rename', id, name });
     return { id, name };
   }
+  // A new name for a player the server has not been told of yet: the queued 'add' carries it
+  // instead, so the server only ever hears the new one. False if that 'add' has already gone up.
+  function renameUnsent(id, name) {
+    const ops = get('ops', []);
+    if (!ops.some(o => o.op === 'add' && o.id === id)) return false;
+    name = checkName(name, id);
+    set('ops', ops.map(o => o.op === 'add' && o.id === id ? { ...o, name } : o));
+    set('players', byName(get('players', []).map(p => p.id === id ? { ...p, name } : p)));
+    return true;
+  }
   function removePlayer(id) {
     set('players', get('players', []).filter(p => p.id !== id));
     queue({ op: 'remove', id });
@@ -566,5 +576,5 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
     return running;
   }
 
-  return { addPlayer, renamePlayer, removePlayer, addDarts, changeDarts, addBoard, changeBoard, removeBoard, putUp, playedBefore, wallBoard, saveTournament, tournaments, tournament, saveSetting, saveMatch, quitMatch, waiting, waitingGames, waitingSheets, recent, sheet, sync };
+  return { addPlayer, renamePlayer, renameUnsent, removePlayer, addDarts, changeDarts, addBoard, changeBoard, removeBoard, putUp, playedBefore, wallBoard, saveTournament, tournaments, tournament, saveSetting, saveMatch, quitMatch, waiting, waitingGames, waitingSheets, recent, sheet, sync };
 }

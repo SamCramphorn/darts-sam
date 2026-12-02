@@ -400,7 +400,8 @@ do not exist. Admins also get a link at the bottom of **Settings → Account**.
 
 - **People:** each account's set-up, how far along the trial's path it is,
   games, and how accurate the cameras were: camera darts kept, corrected by
-  hand, and missed.
+  hand, and missed. Above them, **Games played**: games finished and darts
+  thrown today (UTC), in the last 7 days and ever, by the signed in and by guests.
 - **Reports:** problem reports sent up by people's helpers, with the cameras'
   pictures and what the person said should have happened. "Download
   everything" gives a zip to unpack into `data/reports/` on your own machine

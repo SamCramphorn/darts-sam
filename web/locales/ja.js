@@ -930,6 +930,7 @@ export default {
   'Sign in, then press Connect.': 'サインインして「接続」を押してください。',
   'Sign in to connect your cameras.': 'カメラを接続するにはサインインしてください。',
   'Sign in': 'サインイン',
+  'Guest': 'ゲスト',
   'Waiting for your cameras…': 'カメラの接続を待機中…',
   'Connect your cameras': 'カメラを接続',
   'The cameras plug into a computer by your board. Darts S.A.M runs on it and sends each dart here.': 'ボード横のコンピューターでDarts S.A.Mを起動すると、判定結果がここに届きます。',

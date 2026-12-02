@@ -126,6 +126,7 @@ function advance(game, s) {
     s.current = s.newLeg.starter;
     s.round++;
     s.newLeg = null;
+    s.legsEnded++;
   } else {
     const next = nextPlayer(game, s);
     if (next <= s.current) s.round++;  // back round to the top of the order
@@ -195,6 +196,7 @@ export function compute(match) {
     lastVisit: null,
     newLeg: null,  // set by the game when a leg is won: {starter, set}
     legWon: null,  // {player, set} while winning a leg is still the last thing that happened
+    legsEnded: 0,  // legs won (or drawn) that did not end the match: the one being played is legsEnded + 1
     ...game.init(match.players.length, match.opts),
   };
   game.turnStart?.(s);

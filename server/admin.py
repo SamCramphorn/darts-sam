@@ -266,7 +266,17 @@ def make_router(store, relay, account) -> APIRouter:
                   "in; counted from the release after 1.8.2. Times are UTC.</p>")
         cams = (f"<h2>Accuracy by set-up</h2><table style='width:auto'><tr><th>Set-up</th><th class=n>People</th>"
                 f"<th class=n>Accuracy</th><th class=n>Camera darts</th></tr>{split}</table>") if split else ""
-        return page("People", f'<div class="tiles">{tiles}</div>{form}{table}{legend}{cams}')
+        # Games finished and darts thrown, by everyone: the signed in from their own games, guests from
+        # the one count each finished game sends (hoststore.played). Not filtered: it is the whole site.
+        played = store.played(int(time.time() * 1000))
+        spans = (("today", "Today"), ("week", "Last 7 days"), ("all", "All time"))
+        played = ("<h2>Games played</h2><table style='width:auto'><tr><th></th>"
+                  + "".join(f"<th class=n>{name}: games</th><th class=n>darts</th>" for _, name in spans) + "</tr>"
+                  + "".join(f"<tr><td>{who}</td>" + "".join(f"<td class=n>{played[key][k][0]}</td><td class=n>{played[key][k][1]}</td>"
+                                                           for k, _ in spans) + "</tr>"
+                            for key, who in (("signed_in", "Signed in"), ("guests", "Guests")))
+                  + "</table><p class=\"muted\">Games: finished games. Today: since midnight UTC.</p>")
+        return page("People", f'<div class="tiles">{tiles}</div>{played}{form}{table}{legend}{cams}')
 
     @router.get("/admin/feedback")
     def feedback(request: Request):

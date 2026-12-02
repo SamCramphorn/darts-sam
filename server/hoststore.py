@@ -118,6 +118,14 @@ CREATE TABLE IF NOT EXISTS reports (
   summary    TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (account_id, id)
 );
+-- A game finished on the website by someone not signed in. Only these: nothing of who, or where from.
+CREATE TABLE IF NOT EXISTS guest_games (
+  id         INTEGER PRIMARY KEY,
+  ts         INTEGER NOT NULL,
+  game       TEXT NOT NULL,              -- the game's id in the app ("x01")
+  legs       INTEGER NOT NULL,
+  darts      INTEGER NOT NULL
+);
 """
 
 
@@ -227,7 +235,7 @@ class Store:
 
     def tally(self) -> dict:
         """What everyone here has played between them: darts thrown, games begun and accounts made.
-        Three totals and nothing about anyone: the welcome page shows them."""
+        Three totals and nothing about anyone: the welcome page shows them. Guests' games count too."""
         darts = games = 0
         for path in (self.folder / "accounts").glob("*/darts.db"):
             try:
@@ -239,7 +247,33 @@ class Store:
                 continue  # an account being deleted as it is counted
         with self.connect() as c:
             users = c.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]
-        return {"darts": darts, "games": games, "users": users}
+            guests, thrown = c.execute("SELECT COUNT(*), COALESCE(SUM(darts), 0) FROM guest_games").fetchone()
+        return {"darts": darts + thrown, "games": games + guests, "users": users}
+
+    def add_guest_game(self, game: str, legs: int, darts: int):
+        with self.connect() as c:
+            c.execute("INSERT INTO guest_games (ts, game, legs, darts) VALUES (?,?,?,?)", (db.now_ms(), game, legs, darts))
+
+    def played(self, now_ms: int) -> dict:
+        """Games finished and darts thrown, by the signed in and by guests, today (UTC), in the
+        last 7 days and ever: {"signed_in"|"guests": {"today"|"week"|"all": (games, darts)}}.
+        Darts are counted as in tally(); a dart with no time on it counts only in "all"."""
+        since = {"today": now_ms - now_ms % 86_400_000, "week": now_ms - 7 * 86_400_000, "all": 0}
+        signed = {k: [0, 0] for k in since}
+        for path in (self.folder / "accounts").glob("*/darts.db"):
+            try:
+                with db.at(path), db.connect() as c:
+                    for k, t in since.items():
+                        signed[k][0] += c.execute("SELECT COUNT(*) FROM matches WHERE finished >= ?", (t,)).fetchone()[0]
+                        signed[k][1] += c.execute(
+                            "SELECT COUNT(*) FROM throws WHERE COALESCE(src, '') NOT IN ('visit', 'bot')"
+                            + (" AND ts >= ?" if t else ""), (t,) if t else ()).fetchone()[0]
+            except sqlite3.Error:
+                continue  # an account being deleted as it is counted
+        with self.connect() as c:
+            guests = {k: tuple(c.execute("SELECT COUNT(*), COALESCE(SUM(darts), 0) FROM guest_games WHERE ts >= ?",
+                                         (t,)).fetchone()) for k, t in since.items()}
+        return {"signed_in": {k: tuple(v) for k, v in signed.items()}, "guests": guests}
 
     def accounts(self) -> list[dict]:
         with self.connect() as c:
