@@ -95,4 +95,12 @@ Long gates go through `tools/run.sh` with a raised timeout, never a poll loop.
 - `docs/retired/` — everything moved out of the load order
 
 ## Living docs <!-- roles: claude expert planner curator -->
-- (none yet: `doc`: what it answers; when to update it)
+- `docs/architecture.md`: how the code is laid out (server/, web/screens, hosted vs home); update in the same change as a module move or a new screen
+- `CONTRIBUTING.md`: running from the code, the tests, how code is written, adding a game; update when setup, test commands or conventions change
+- `docs/releasing.md`: how a version is released and the notes in `release.json`; update when the release steps change
+- `docs/hosting.md`: running the hosted site (settings keys, backups, updating, admin pages); update with any `host.json` key or server step
+- `docs/setup.md`, `docs/using.md`: the player-facing setup and use guides; update when a screen, setting or setup step a player sees changes
+- `docs/detection.md`, `docs/calibration.md`: how a dart is found and how cameras find the board; update with any change to detection or calibration
+- `docs/android.md`: the Play app (TWA build, assetlinks, Console answers); update with any Android build or listing change
+- `docs/search.md`: SEO and Sam's search-engine jobs; update when the site's SEO or those jobs change
+- `docs/roadmap.csv`: candidate features (DartCounter requests) with priority and status; update a row when its feature ships or is dropped
