@@ -1,12 +1,4 @@
----
-name: hosted-trial-go-live
-description: dartssam.co.uk hosted trial — live on a Google Cloud VM since 2026-11-16; how to reach the server and what is still open
-metadata:
-  node_type: memory
-  type: project
-  originSessionId: 1f3384ea-e1fa-4d15-b85c-c33a0cf1776a
-  modified: 2026-11-19T12:47:18.891Z
----
+# Hosted site: the server, where things are, how Sam runs server steps
 
 **Live since 2026-11-16:** `https://dartssam.co.uk` serves the hosted site (`python -m server.host`) from Google Cloud VM `dartssam` (`e2-micro`, `us-east1-c`, Ubuntu 26.04 LTS, 30 GB standard disk) in project `dartssamgame` (Sam's personal Google account). Static IP `34.73.148.36` (`dartssam-ip`). DNS is at Cloudflare, A records for `@` and `www`, DNS only. Code at `/opt/dartssam` (cloned with a read-only GitHub deploy key in `/etc/dartssam/ssh`), settings `/etc/dartssam/host.json`, data `/var/lib/dartssam`, service `dartssam-host`, Caddy in front. `docs/hosting.md` steps 1–4 are corrected to what was actually run.
 

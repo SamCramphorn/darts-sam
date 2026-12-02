@@ -32,3 +32,13 @@ M9 | The real gate, not the proxy | method, gates | active | seed-2.0
 M10 | Determinism and pinning at every boundary | determinism, pinning | active | seed-2.0
 M11 | Provenance on every imported datum | provenance | active | seed-2.0
 M12 | Preserve the raw record | archive, raw-record | active | seed-2.0
+
+L1 | A paired desktop app keeps games and stats in the site account | memory | active | gen3.2 memory desktop-uses-account.md
+
+L2 | Ask before publishing any board picture beyond the approved ones | memory | active | gen3.2 memory real-board-pictures.md
+
+L3 | The app and site look genuine, not AI-made; one lettering scale | memory | active | gen3.2 memory ui-genuine-not-ai.md
+
+L4 | No dart shop links or brand partners until players' data supports it | memory | active | gen3.2 memory no-dart-upsell-yet.md
+
+L5 | The app is free and open source: no paid unlock, no adverts | product, licence | active | gen3.2 memory app-store-release-plan.md
