@@ -28,7 +28,7 @@ const MAIL_LOGO = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="
 // what is new, open source and what is stored about you.
 // The same lines are written out at the top and bottom of web/howto.html, web/faq.html, web/rules.html, web/download.html,
 // web/releases.html, web/opensource.html, web/privacy.html, web/autoscoring.html, web/obs.html, web/compare.html and web/about.html: change one, change them all.
-const SITE_PLACES = [['./', 'Home'], ['download.html', 'Download'], ['howto.html', 'How to'], ['compare.html', 'Compare'], ['about.html', 'About']];
+const SITE_PLACES = [['./', 'Home'], ['download.html', 'Download'], ['howto.html', 'How to'], ['compare.html', 'Compare']];
 const FOOT_PLACES = [['about.html', 'About'], ['faq.html', 'FAQ'], ['rules.html', 'Rules'], ['autoscoring.html', 'How autoscoring works'],
   ['obs.html', 'OBS overlay'], ['releases.html', "What's new"], ['opensource.html', 'Open source']];
 const BRAND = '<b class="wordmark">Darts S.A.M</b><span class="strap"><b>S</b>coring <b>A</b>ssisted <b>M</b>arker</span>';
@@ -57,6 +57,8 @@ function showTally() {
     by,
   });
   el.hidden = false;
+  const hero = document.getElementById('tally-hero');
+  if (hero) { hero.textContent = ' ' + t('{darts} darts thrown so far.', { darts: n(tally.darts) }); hero.hidden = false; }
 }
 const askTally = () => tally ? showTally() : fetch('api/tally').then(r => r.ok ? r.json() : null)
   .then(t => { tally = t; showTally(); }, () => {});  // no answer: the page does without
@@ -152,12 +154,14 @@ export function renderLanding() {
   // The home page at an address of its own (account.front) has no signing in: it sends people to the app's.
   document.documentElement.toggleAttribute('data-front', account.front);  // no "Install" bar there either (style.css)
   if (account.front && location.hash === '#signin') return location.replace(account.app + '/#signin');
-  const card = account.front ? `<div class="acts" id="signin">
+  // The top of the page, as on web/home.html. On the app's own address the sign-in card follows it: signing in happens there.
+  const hero = `<div class="acts"${account.front ? ' id="signin"' : ''}>
         <button class="primary" data-act="land-top">${t('Open the app')}</button>
-        <a href="autoscoring.html">${t('How autoscoring works')}</a>
+        <a href="download.html">${t('Download for webcam scoring')}</a>
       </div>
-      <p class="muted small">${t('Free to use, no adverts, open source under AGPL-3.0.')}
-        <a href="privacy.html" target="_blank" rel="noopener">${t('What is stored about you')}</a>.</p>`
+      <p class="muted small">${t('Free, no adverts, open source. Open the app and sign in with Google, Apple or an email code to play in your browser.')}
+        <a href="privacy.html">${t('What is stored about you')}</a>.<span id="tally-hero" hidden></span></p>`;
+  const card = account.front ? ''
     : `<div class="signin-box" id="signin">
       <h2>${t('Sign in to play. It\'s free.')}</h2>
       <div class="signin">
@@ -200,11 +204,12 @@ export function renderLanding() {
       <div>
         <h1>${t('A free darts autoscorer using ordinary webcams')}</h1>
         <p class="lead">${t('Point two or three ordinary webcams at the board and Darts S.A.M sees where each dart lands. No cameras? Tap the board or type your score on any phone, tablet or laptop.')}</p>
+        ${hero}
         ${card}
       </div>
       <figure class="shot">
         ${pic('live-mac.webp', esc(t('Darts S.A.M desktop app on a Mac scoring a 105 visit with two cameras, showing the Ton achievement and the 8-second undo countdown before Bot 3 throws')), 1280, 858, false, 'hero-shot')}
-        <figcaption>${t('<b>Chalk &amp; Oche · live with two cameras.</b> A real 501 leg on Mac with auto-scoring, a Ton achievement popup, and an 8-second window to undo a dart before the bot throws. Tap any picture to enlarge.')}</figcaption>
+        <figcaption>${t('<b>Chalk &amp; Oche · live with two cameras.</b> A real 501 leg on Mac with auto-scoring, a Ton achievement popup, and an 8-second window to undo a dart before the bot throws.')}</figcaption>
       </figure>
     </div>
 
@@ -223,6 +228,7 @@ export function renderLanding() {
       <p><button class="primary" data-act="download">${t('Download for Mac, Windows and Linux')}</button></p>
       <figure class="shot">${pic('cameras.webp', esc(t("Two webcams' pictures of a dartboard from either side, each with the wires it found drawn in green")), 1600, 468)}
         <figcaption>${t('Two webcams, one each side of the board, with the wires each one found drawn in green.')}</figcaption></figure>
+      <p>${t('Scoring real darts works, but wires, shadows and flights still fool it now and then, so expect to tune it for your own board.')}</p>
       <h3>${t('Setting up the cameras')}</h3>
       <ol>
         <li>${t('Open <b>Cameras</b> with two or three webcams plugged in.')}</li>
@@ -230,6 +236,7 @@ export function renderLanding() {
         <li>${t('Press <b>Find the board</b> for each camera.')}</li>
         <li>${t('Tap anywhere in the <b>20</b> so Darts S.A.M fits every wire.')}</li>
       </ol>
+      <p><a href="download.html">${t('Download')}</a></p>
     </section>
 
     <section id="live">
@@ -261,7 +268,7 @@ export function renderLanding() {
     </section>
 
     <section id="games">
-      <h2>${t('{n} games ready to play', { n: gamesNumCap })}</h2>
+      <h2><a href="rules.html">${t('{n} games ready to play', { n: gamesNumCap })}</a></h2>
       <div class="site-glist">
         <div>
           <h3>${t('Matches')}</h3>

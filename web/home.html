@@ -24,7 +24,7 @@
   <header class="site-head"><a class="brand" href="./"><b class="wordmark">Darts S.A.M</b><span class="strap"><b>S</b>coring <b>A</b>ssisted <b>M</b>arker</span></a>
     <div class="site-head-actions"><a href="play" class="go">Sign in</a>
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav" aria-label="Menu"><svg class="nav-ico-menu" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 5h14M3 10h14M3 15h14"/></svg><svg class="nav-ico-close" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 5l10 10M15 5 5 15"/></svg></button></div>
-    <nav class="site-nav" id="site-nav" aria-label="Darts S.A.M"><a href="./" aria-current="page">Home</a><a href="download.html">Download</a><a href="howto.html">How to</a><a href="compare.html">Compare</a><a href="about.html">About</a></nav></header>
+    <nav class="site-nav" id="site-nav" aria-label="Darts S.A.M"><a href="./" aria-current="page">Home</a><a href="download.html">Download</a><a href="howto.html">How to</a><a href="compare.html">Compare</a></nav></header>
   <main>
   <div class="intro">
     <div>
@@ -32,11 +32,11 @@
       <p class="lead">Point two or three ordinary webcams at the board and Darts S.A.M sees where each dart lands.
         No cameras? Tap the board or type your score on any phone, tablet or laptop.</p>
       <div class="acts" id="signin"><a href="play" class="btn primary">Open the app</a><a href="download.html">Download for webcam scoring</a></div>
-      <p class="muted small">Free, no adverts, open source. Open the app and sign in with Google, Apple or an email code to play in your browser. <a href="privacy.html">What is stored about you</a>.</p>
+      <p class="muted small">Free, no adverts, open source. Open the app and sign in with Google, Apple or an email code to play in your browser. <a href="privacy.html">What is stored about you</a>.<span id="tally-hero" hidden></span></p>
     </div>
     <figure class="shot">
       <img src="shots/live-mac.webp" alt="Darts S.A.M desktop app on a Mac scoring a 105 visit with two cameras, showing the Ton achievement and the 8-second undo countdown before Bot 3 throws" width="1280" height="858">
-      <figcaption><b>Chalk &amp; Oche · live with two cameras.</b> A real 501 leg on Mac with auto-scoring, a Ton achievement popup, and an 8-second window to undo a dart before the bot throws. Tap any picture to enlarge.</figcaption>
+      <figcaption><b>Chalk &amp; Oche · live with two cameras.</b> A real 501 leg on Mac with auto-scoring, a Ton achievement popup, and an 8-second window to undo a dart before the bot throws.</figcaption>
     </figure>
   </div>
 
@@ -56,6 +56,7 @@
       <img src="shots/cameras.webp" alt="Two webcams' pictures of a dartboard from either side, each with the wires it found drawn in green" width="1600" height="468" loading="lazy">
       <figcaption>Two webcams, one each side of the board, with the wires each one found drawn in green.</figcaption>
     </figure>
+    <p>Scoring real darts works, but wires, shadows and flights still fool it now and then, so expect to tune it for your own board.</p>
     <h3>Setting up the cameras</h3>
     <ol>
       <li>Open <b>Cameras</b> with two or three webcams plugged in.</li>
@@ -63,6 +64,7 @@
       <li>Press <b>Find the board</b> for each camera.</li>
       <li>Tap anywhere in the <b>20</b> so Darts S.A.M fits every wire.</li>
     </ol>
+    <p><a href="download.html">Download</a></p>
     <p><a href="autoscoring.html">How autoscoring works</a>.</p>
   </section>
 
@@ -89,7 +91,7 @@
   </section>
 
   <section id="games">
-    <h2>Sixteen games ready to play</h2>
+    <h2><a href="rules.html">Sixteen games ready to play</a></h2>
     <div class="site-glist">
       <div>
         <h3>Matches</h3>
@@ -123,6 +125,8 @@ fetch('api/tally').then(r => r.ok ? r.json() : null).then(t => {
   const n = v => v.toLocaleString();
   el.innerHTML = `<b>${n(t.darts)} darts</b> thrown across ${n(t.games)} ${t.games === 1 ? 'game' : 'games'}${t.users ? ` by ${n(t.users)} players` : ''} so far. See how it works.`;
   el.hidden = false;
+  const hero = document.getElementById('tally-hero');
+  if (hero) { hero.textContent = ` ${n(t.darts)} darts thrown so far.`; hero.hidden = false; }
 }, () => {});
 </script>
 </body>
