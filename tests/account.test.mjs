@@ -191,3 +191,91 @@ test('at the home page\'s own address it is always the welcome page, and the app
   assert.equal(app.home, 'https://darts.example');
   assert.equal(mem.get('front'), null);
 });
+
+// ---------- playing without an account ----------
+const SPLIT = { hosted: true, google_client_id: 'c', home: 'https://darts.example', app: 'https://app.darts.example', account: null };
+function device(me, origin, start = {}) {
+  const mem = new Map(Object.entries(start));
+  const store = { get: (k, d) => mem.get(k) ?? d, set: (k, v) => mem.set(k, v) };
+  let changes = 0;
+  const routes = { 'GET /api/me': me, 'POST /auth/google': { account: { id: 'a1', nickname: 'Ann', admin: false } }, 'POST /auth/signout': { ok: true } };
+  const request = async (path, method = 'GET') => { const r = routes[`${method} ${path}`]; if (r instanceof Error) throw r; return r; };
+  return { mem, store, changes: () => changes, account: createAccount({ request, store, origin, onChange() { changes++; } }) };
+}
+test('with the home page at an address of its own, the app\'s address opens for someone not signed in', async () => {
+  const { account, mem } = device(SPLIT, 'https://app.darts.example');
+  await account.load();
+  assert.equal(account.locked, false);  // the app, not the sign-in page
+  assert.equal(account.guest, true);
+  assert.equal(mem.get('guest') ?? null, null);  // nothing to remember: the address says it
+  // the home page's own address is the welcome page still, and nobody is a guest there
+  const front = device(SPLIT, 'https://darts.example');
+  await front.account.load();
+  assert.equal(front.account.locked, true);
+  assert.equal(front.account.guest, false);
+});
+test('a guest gets the sign-in page when they ask for it, and can go back', async () => {
+  const d = device(SPLIT, 'https://app.darts.example');
+  await d.account.load();
+  const before = d.changes();
+  d.account.ask();
+  assert.equal(d.account.locked, true);   // the sign-in page
+  assert.equal(d.account.guest, true);    // still who they are
+  assert.equal(d.changes(), before + 1);  // the app is told, to draw it
+  d.account.play();
+  assert.equal(d.account.locked, false);
+  assert.equal(d.account.guest, true);
+  d.account.ask();
+  await d.account.signIn('google', { credential: 'tok' });
+  assert.equal(d.account.locked, false);
+  assert.equal(d.account.guest, false);
+  d.account.expired();                    // their session runs out: a guest again, not sent to the sign-in page
+  assert.equal(d.account.locked, false);
+  assert.equal(d.account.guest, true);
+});
+test('where the home page and the app share an address, the welcome page comes first until they choose to play', async () => {
+  const d = device({ hosted: true, google_client_id: 'c', account: null }, 'https://darts.example');
+  await d.account.load();
+  assert.equal(d.account.locked, true);
+  assert.equal(d.account.guest, false);
+  d.account.play();
+  assert.equal(d.account.locked, false);
+  assert.equal(d.account.guest, true);
+  assert.equal(d.mem.get('guest'), true);
+  // opened again, before the server has answered and after: straight to the app
+  const again = createAccount({ request: async () => { throw new Error('offline'); }, store: d.store, origin: 'https://darts.example' });
+  assert.equal(again.undecided, false);
+  assert.equal(again.locked, false);
+  assert.equal(again.guest, true);
+});
+test('what a guest made on this device is still there when they sign in, and gone for the next person when they sign out', async () => {
+  const d = device(SPLIT, 'https://app.darts.example', { players: [{ id: -1, name: 'Ann' }], pending: { m1: {} }, theme: 'dark' });
+  await d.account.load();
+  assert.equal(d.account.guest, true);
+  await d.account.signIn('google', { credential: 'tok' });
+  assert.equal(d.mem.get('players').length, 1);        // theirs: it goes to the account (sync.js sends it)
+  assert.ok(d.mem.get('pending').m1);
+  assert.equal(d.mem.get('owner'), 'a1');
+  await d.account.signOut();
+  for (const k of DEVICE_KEYS) assert.ok(empty(d.mem.get(k)), k);
+  assert.equal(d.mem.get('guest'), null);
+  assert.equal(d.mem.get('theme'), 'dark');
+  assert.equal(d.account.guest, true);                 // (at the app's own address the next person can play too)
+});
+test('a guest plays on with no network; the server at home has no guests', async () => {
+  const d = device(SPLIT, 'https://app.darts.example');
+  assert.equal(d.account.signedOut, false);  // never been here: nothing is known, and nothing is queued
+  await d.account.load();
+  assert.equal(d.account.signedOut, true);
+  const offline = createAccount({ request: async () => { throw new Error('offline'); }, store: d.store, origin: 'https://app.darts.example' });
+  assert.equal(offline.signedOut, true);     // opened again: known from last time, before the server answers
+  assert.equal(offline.locked, false);
+  assert.equal(offline.guest, true);
+  await offline.load();
+  assert.equal(offline.guest, true);
+  const home = device(Object.assign(new Error('Not Found'), { status: 404 }), 'http://192.168.1.20:8000');
+  await home.account.load();
+  assert.equal(home.account.signedOut, false);
+  assert.equal(home.account.guest, false);
+  assert.equal(home.account.locked, false);
+});

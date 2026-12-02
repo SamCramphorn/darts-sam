@@ -7,6 +7,7 @@
 // Theme and In game are drawn here; the other sections have modules of their own.
 
 import { share, sharePanel } from './sharing.js';
+import { guestWall } from './guest.js';
 import { accountPanel, feedbackBox } from './accountpanel.js';
 import { renderLanding } from './landing.js';
 import { playersPanel } from './playerspanel.js';
@@ -95,6 +96,7 @@ const canFeedBack = () => account.hosted ? !!account.account : !!share?.on;
 // jump: open the section asked for, for someone sent to it from elsewhere.
 export function renderSettings(jump) {
   if (account.locked) return renderLanding();
+  if (account.guest) return guestWall('settings');
   if (jump) { settingsView.open = true; settingsView.fromList = false; }
   const was = screen === 'settings' ? document.querySelector('.setbody') : null;
   setScreen('settings');

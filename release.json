@@ -1,6 +1,10 @@
 {
   "version": "2.0.1",
-  "unreleased": [],
+  "unreleased": [
+    "The name box on the first screen has room to type in again.",
+    "Scoring with a phone's own camera (Beta) sees darts again: since 2.0 it missed every one.",
+    "On the website you can now play without signing in: your games stay on your device, and are saved to your account when you do sign in."
+  ],
   "notes": {
     "1.0": [
       "First release."

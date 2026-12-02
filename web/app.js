@@ -86,8 +86,9 @@ export const call = (url, method, body, timeout) => request((u, o) => fetch(u, o
   .catch(e => { if (e.signedOut) account.expired(); throw e; });
 export async function api(path, method = 'GET', body, timeout = 10000) {
   // Hosted and not signed in: there is no account to send to yet. Fail the way
-  // an unreachable server does, so everything waits on this device.
-  if (account.hosted && !account.account) throw Object.assign(new Error('Sign in first.'), { signedOut: true });
+  // an unreachable server does, so everything waits on this device. (Until the server has said
+  // who is signed in this time, it goes by last time: see account.signedOut.)
+  if (account.signedOut || (account.hosted && !account.account)) throw Object.assign(new Error('Sign in first.'), { signedOut: true });
   return call('/api' + path, method, body, timeout);
 }
 // The hosted version only (see account.js): who is signed in.
@@ -425,6 +426,9 @@ export const SOURCE = 'https://github.com/SonicSamShop/darts-sam';
 export let liveLine = null;
 function connect() {
   if (!location.host) return;
+  // The hosted version with nobody signed in: the server has nothing to send them. Look again
+  // in a while (they may have signed in), without knocking on its door every three seconds.
+  if (account.signedOut || (account.hosted && !account.account)) return void setTimeout(connect, 3000);
   const ws = liveLine = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
   let ping;
   ws.onopen = () => { connected = true; ping = setInterval(() => ws.send('ping'), 20000); refreshStatus(); data.sync(true); };
@@ -478,16 +482,17 @@ export function refreshStatus() {
       : paused ? t('Auto-scoring paused · {source}', { source: cams ? tp(cameraCount, '{n} cam', '{n} cams') : t('Phone camera') })
       : cams ? t('Auto-scoring · {source}', { source: tp(cameraCount, '{n} cam', '{n} cams') })
       : phone.on() ? phone.statusText()
+      : account.guest ? t('Not signed in · scoring by hand')
       : !connected ? t('Offline · manual scoring')
       : account.hosted ? (helperLinked ? t('Cameras linked · not calibrated') : t('Signed in · scoring by hand'))
       : t('No camera lined up · scoring by hand'))
-      + (!owed ? '' : connected ? t(' · syncing') : t(' · {n} to sync', { n: owed }))
+      + (!owed || account.guest ? '' : connected ? t(' · syncing') : t(' · {n} to sync', { n: owed }))
       + (unsaved.size ? t(" · this device's storage is full") : '');
     // The game's top bar is short of room: it gets fewer words (the full ones are the tooltip).
     const brief = n.classList.contains('brief') && !auto;
     n.title = full;
     if (n.tagName === 'BUTTON') n.setAttribute('aria-pressed', String(active));
-    n.innerHTML = `<span class="dot ${active ? 'ok' : paused ? 'warn' : ''}"></span>${brief ? (phone.on() ? t('Phone cam') : !connected ? t('Offline') : t('Manual')) : paused ? t('Paused') : full}`;
+    n.innerHTML = `<span class="dot ${active ? 'ok' : paused ? 'warn' : ''}"></span>${brief ? (phone.on() ? t('Phone cam') : account.guest ? t('Manual') : !connected ? t('Offline') : t('Manual')) : paused ? t('Paused') : full}`;
   });
   fit();  // the new wording can wrap onto another line
 }
@@ -668,6 +673,12 @@ addEventListener('popstate', e => {
 // have a camera (see "the first time the desktop app is opened"). Someone who
 // has just signed up on the hosted site is asked about the camera too.
 export function begin() {
+  // "Sign in" on the site's pages arrives as #signin: the sign-in page, for someone who would
+  // otherwise be let straight in to play without an account.
+  if (location.hash === '#signin' && account.guest) {
+    try { history.replaceState(null, '', location.pathname + location.search); } catch { /* left as it is */ }
+    return account.ask();
+  }
   if (account.locked) return renderLanding();
   if (welcomeDue() || nameDue()) return renderWelcome();
   if (history.state?.screen) { depth = history.state.depth ?? 0; return show(history.state); }
@@ -744,7 +755,9 @@ export function applyLang(nextId, { persist = true, render = true } = {}) {
 const nav = (on, where) => `<nav class="nav ${where}" aria-label="Darts S.A.M">${PLACES.map(([id, name, short, pic]) =>
   `<button class="${id === on ? 'on' : ''}" data-nav="${id}"${id === on ? ' aria-current="page"' : ''}>${pic}<span class="long">${t(name)}</span><span class="short">${t(short)}</span></button>`).join('')}</nav>`;
 // The top and the bottom of a screen: `on` is the place it belongs to.
-export const pageHead = on => `<div class="row head"><h1>Darts S.A.M</h1><span class="spacer"></span><span class="conn muted"></span>${langPickerHtml()}${nav(on, 'top')}</div>`;
+// (Someone playing without an account has "Sign in" there as well: see account.js.)
+export const pageHead = on => `<div class="row head"><h1>Darts S.A.M</h1><span class="spacer"></span><span class="conn muted"></span>${langPickerHtml()}${nav(on, 'top')}${
+  account.guest ? `<button class="primary guest-in" data-act="guest-signin">${t('Sign in')}</button>` : ''}</div>`;
 export const pageFoot = on => nav(on, 'foot');
 // One place to another. Only the first step away from the menu, or from deep
 // in the stats, is a new step for Back: between the places themselves each
@@ -1045,6 +1058,8 @@ $app.addEventListener('click', e => {
     case 'feedback': return sendFeedback();
     case 'apple': return appleSignIn();
     case 'download': return location.assign('download.html');
+    case 'guest-play': return account.play();    // "Play without signing in", or back from the sign-in page
+    case 'guest-signin': return account.ask();   // a guest wants to sign in: the sign-in page
     case 'land-home': return scrollTo({ top: 0, behavior: 'smooth' });
     case 'land-top': if (account.front) return location.assign(account.app);  // signing in is at the app's address
       return document.getElementById('signin').scrollIntoView({ behavior: 'smooth', block: 'center' });

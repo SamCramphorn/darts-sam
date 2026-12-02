@@ -75,6 +75,9 @@ its likeliest beds, such as `"odds": [{"seg": 20, "mult": 3, "p": 0.71},
 phone scoring with its own camera (Beta) asks the player when that is under 80%
 (`web/ask.js`). The spreads are the constants at the top of `bed_odds`, to be
 tuned from what players choose.
+A phone scoring with its own camera uses this classic finder only: it is sent
+only the files in `VISION_FILES` (`server/version.py`), so it has neither the
+pose model nor `detect_nn`.
 
 The tracker then says what happened, and the server passes it to every open
 app over a WebSocket (`/ws`):

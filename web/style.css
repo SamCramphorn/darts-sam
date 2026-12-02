@@ -75,6 +75,14 @@ button:disabled { opacity: .4; }
 .page .nav.top button:hover { color: var(--text); }
 .page .nav.top button.on { color: var(--text); box-shadow: inset 0 -2px var(--accent); }
 .nav svg, .nav .short, .nav.foot { display: none; }
+/* Someone playing without an account (account.js): "Sign in" beside the places, a line on the
+   menu saying where their games are kept, the places that need an account, and the way back
+   from the sign-in page. */
+.head .guest-in { min-height: 36px; padding: 4px 14px; margin-left: 8px; }
+.guestnote { margin: 0 0 12px; }
+.guestwall { max-width: 34em; }
+.signin-box .guest-go { margin: 12px 0 0; }
+.signin-box .guest-go button { width: 100%; }
 @media (max-width: 1000px) {  /* the top line is short of room: fewer words */
   .nav .long { display: none; }
   .nav .short { display: inline; }
@@ -1640,7 +1648,10 @@ html.obs-overlay, html.obs-overlay body { background: transparent !important; ba
 @keyframes seek { 50% { opacity: .2; } }
 @media (prefers-reduced-motion: reduce) { .camseek .dot { animation: none; } }
 .camadd { flex-wrap: nowrap; margin-top: 16px; }
-.camadd input { flex: 1; width: auto; min-width: 0; }
+.camadd input { flex: 1 1 8em; width: auto; min-width: 7em; }
+/* (the country beside the name on the first screen: it takes what it needs and no more, or the name has nowhere to be typed) */
+.camadd select { flex: 0 1 12em; width: auto; min-width: 0; }
+@media (max-width: 560px) { .camadd { flex-wrap: wrap; } .camadd input { flex-basis: 100%; } .camadd select { flex: 1 1 8em; } }
 .camskip { margin-top: 16px; }
 @media (max-width: 560px) { .camkinds { grid-template-columns: 1fr; } }
 @media (orientation: portrait), (max-width: 800px) {

@@ -110,8 +110,10 @@ def start(calibration: dict) -> None:
     empty board."""
     global _tracker, _calibration
     anchor = _anchor(calibration)
+    # use_nn=False: the phone gets only VISION_FILES (server/version.py), so it
+    # has neither detect_nn nor the pose model; it finds darts the classic way.
     _tracker = tracker.Tracker({CAMERA: calib.view(calibration)}, steady=True,
-                               anchors={} if anchor is None else {CAMERA: anchor})
+                               anchors={} if anchor is None else {CAMERA: anchor}, use_nn=False)
     _calibration = {k: v for k, v in calibration.items() if k != "anchor"}  # as reports carry it
 
 

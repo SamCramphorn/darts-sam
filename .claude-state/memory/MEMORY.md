@@ -1,3 +1,0 @@
-- [app-store-release-plan](app-store-release-plan.md) — Google Play release before the PDC Worlds (Apple App Store on hold, too expensive, 2026-12-02), and the monetisation leanings so far
-- [guest-play](guest-play.md) — Playing on the website without signing in: built 2026-11-30 on branch guest-play (not on main), how it works, what Sam decided, and what is left before it can come in
-- [Generation 3.2 memories](gen3.2.md) — 23 entries

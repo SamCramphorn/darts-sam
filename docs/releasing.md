@@ -7,7 +7,7 @@ the `"unreleased"` lines into `"notes"` under `"1.1"`, empty `"unreleased"`, and
 add a section for it at the top of `web/releases.html` (the release notes
 page: each note word for word, with "Latest" moved up from the version below;
 the tests fail if a note is missing), and
-push to `main`. GitHub builds the apps (named with the version, such as
+push (below). GitHub builds the apps (named with the version, such as
 `DartsSAM-windows-1.1`), the server puts them on the download page
 (`tools/fetch_apps.py`), and each desktop app that starts after that offers the
 new version: it downloads it, checks it is genuine and puts it in place of
@@ -26,6 +26,22 @@ isn't new. GitHub keeps each build for 14 days.
 
 Putting the builds on a site's download page is in
 [hosting.md](hosting.md#the-apps-to-download).
+
+## Pushing to GitHub
+
+GitHub gets a code-only copy: branch `public`, which is `main` without the
+project's working notes. Push with these two lines, from the project folder:
+
+```sh
+.venv/bin/python tools/public_export.py
+git push origin
+```
+
+The first prints `Now: git push origin` (or `nothing new` when there is
+nothing to send). Never push `main` itself: the folder's git settings refuse
+it. Moving to a new computer means copying the whole folder (its git settings
+come with it), not cloning; `.venv/bin/python tools/public_export.py --setup`
+puts those settings back if they are lost.
 
 ## Signed updates
 

@@ -8,11 +8,18 @@ phone's picture: find the board, score a dart, notice the phone was knocked.
   python -m tests.test_phonevision
 """
 import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
 
 import cv2
 import numpy as np
 
 from server import board, phonevision
+from server.version import VISION_FILES
 from tests.test_calib import K, camera, render
 from tests.test_vision import H, W, dart_at, project
 
@@ -253,6 +260,55 @@ def test_still_matches():
     phonevision.stop()
 
 
+ROOT = Path(__file__).resolve().parent.parent
+
+# The phone's own Python: only the files the server sends it, as a package.
+ON_THE_PHONE = """
+import json, pathlib, sys
+here = pathlib.Path(sys.argv[1])
+sys.path.insert(0, str(here))
+from server import phonevision
+assert pathlib.Path(phonevision.__file__).parent == here / "server", phonevision.__file__
+w, h = int(sys.argv[2]), int(sys.argv[3])
+phonevision.start(json.loads((here / "cal.json").read_text()))
+events = []
+for name in ["empty"] * 5 + ["dart"] * 5:
+    events += phonevision.feed((here / name).read_bytes(), w, h)
+print(json.dumps(events))
+"""
+
+
+def test_scores_a_dart_with_only_the_files_a_phone_gets():
+    """A phone runs only VISION_FILES (web/vision-worker.js fetches them into
+    Pyodide), so anything else they import is missing there. Since 2.0 detect
+    imported the dart pose model's code, which the phone never gets, and the
+    phone scored nothing (the test above has the whole server to hand)."""
+    with tempfile.TemporaryDirectory(dir=ROOT / "tests", prefix=".phone-") as tmp:
+        here = Path(tmp)
+        (here / "server").mkdir()
+        (here / "server" / "__init__.py").write_text("")
+        for name in VISION_FILES:
+            shutil.copy(ROOT / "server" / f"{name}.py", here / "server")
+        (here / "cal.json").write_text(json.dumps(calibrated()))
+        (here / "empty").write_bytes(picture())
+        (here / "dart").write_bytes(picture([dart_at(0, 60)]))
+        (here / "phone.py").write_text(ON_THE_PHONE)
+        done = subprocess.run([sys.executable, "-I", str(here / "phone.py"), str(here), str(W), str(H)],
+                              cwd=here, capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr
+    darts = [e for e in json.loads(done.stdout) if e["type"] == "dart"]
+    assert len(darts) == 1 and darts[0]["seg"] == 20, darts
+
+
+def test_the_phone_is_sent_the_files_it_fetches():
+    """The worker's list and the server's must match: a file only one of them
+    names is never fetched, or never served."""
+    worker = (ROOT / "web" / "vision-worker.js").read_text(encoding="utf-8")
+    files = re.search(r"^const FILES = \[(.*?)\];", worker, re.M)
+    assert files, "web/vision-worker.js has no FILES list"
+    assert re.findall(r"'(\w+)'", files.group(1)) == list(VISION_FILES), files.group(0)
+
+
 def main():
     test_calibrate()
     test_calibrate_fails_with_a_reason()
@@ -267,6 +323,8 @@ def main():
     test_outline_sits_on_the_board()
     test_report_replays()
     test_still_matches()
+    test_the_phone_is_sent_the_files_it_fetches()
+    test_scores_a_dart_with_only_the_files_a_phone_gets()
     print("OK")
 
 

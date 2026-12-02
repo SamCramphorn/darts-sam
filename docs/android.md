@@ -142,8 +142,9 @@ Category: **Utility, Productivity, Communication or Other**. No to everything
 sharing location, no purchases). Expect **PEGI 3 / Everyone**.
 
 ### Target audience
-Ages **13–15, 16–17 and 18 and over**. Not under 13 (the privacy page says so;
-choosing under 13 brings in Google's Families rules).
+Ages **16 and over** (tick 16–17 and 18 and over; this is what the Console has
+held since 2026-11-23). Never under 13 (the privacy page says so; choosing
+under 13 brings in Google's Families rules).
 
 ### Data safety
 - Does the app collect or share user data? **Yes.**
@@ -224,11 +225,72 @@ A personal developer account has to run a closed test before it may publish:
    presses "Become a tester", then installs from Google Play. They must stay
    opted in for the 14 days; using it now and then helps.
 3. Do step 3 above (Google's fingerprint) straight after the first upload.
-4. Keep notes as the test goes: what testers said and what you changed.
-   **Apply for production** (on the dashboard, after the 14 days) asks for
-   exactly that.
-5. Once production access is granted: **Production → Create new release**,
-   the same `.aab`, roll out. Review usually takes from one day to a week.
+4. **Apply for production** (Dashboard, after the 14 days; earliest about
+   2026-12-09, as 12 were opted in from 2026-11-25 00:15). **At least 12
+   testers must still be opted in when you press Apply**, opted in for the 14
+   days in a row before it; anyone who left and rejoined restarts their 14
+   days. Check the opted-in count on the dashboard first. The form has three
+   sections; Google does not show the answers publicly. Leaving the form
+   before Next or Apply loses what you typed. Answers to paste (lines
+   starting `Sam:` are yours to fill in; delete the `Sam:` itself):
+
+   **About your closed test**
+   - *How easy was it to recruit testers:*
+     `Sam:` your rating.
+   - *Tester engagement:*
+     > The closed test started on 23 November 2026. 19 people were invited
+     > and 12 had opted in by 25 November, and at least 12 stayed opted in
+     > from then on. Testers are darts players using the app at their own
+     > boards; some also score with cameras, as their problem reports
+     > show. The Android app is the same app as the website (about 150
+     > people use it), so testers used the same screens and features as
+     > everyone else, which is what we expect in production.
+   - *Feedback and how it was collected:*
+     > Feedback came through the closed test's feedback address, the
+     > Feedback button in the app (it reaches the app's admin pages), and
+     > problem reports that players send from the app with pictures of
+     > their board. One tester sent 10 camera problem reports on
+     > 25 November, where darts on a wire were given the wrong score.
+     `Sam:` add what Play testers told you (counts and themes, from the
+     feedback address and the admin Feedback page).
+
+   **About your app**
+   - *Target audience:*
+     > Darts players aged 16 and over, from people playing at home to
+     > league players, who want their scores and stats kept for them.
+   - *Value proposition:*
+     > Darts S.A.M keeps score for darts so nobody does sums at the oche:
+     > tap the board where each dart landed, or let the phone's camera
+     > (Beta) or cameras on a computer score the darts by themselves. It
+     > has 501, Cricket and other games, practice games, a computer
+     > opponent, a voice caller and stats, the same on every device you
+     > sign in on. It is completely free, with no adverts and nothing to
+     > buy, and it is open source.
+   - *Estimated installs in the first year:*
+     `Sam:` pick the range.
+
+   **About your production readiness**
+   - *Changes made from the closed test:*
+     > From the tester's camera reports we changed how a dart on a wire is
+     > scored: when the cameras disagree, the score the cameras agree on
+     > wins (released 26 November), and we retrained the dart model on
+     > player reports (2.0). During the test we also released new
+     > versions with a Bullseye practice game, five languages (English,
+     > German, Italian, Dutch, Japanese), a larger visit score, and Simple
+     > and Detailed modes. The next update fixes the name box on the first
+     > screen and phone camera scoring, and lets people play on the
+     > website without signing in.
+   - *How you decided it was ready:*
+     > The testers and the website's players used the same app through
+     > the whole test. Each camera problem report can be replayed exactly
+     > on our computer, so a fix is checked against the very darts that
+     > went wrong, and every release passes the app's automatic tests
+     > first. The fixes from the reports sent during the test are released.
+5. Google reviews the application: "usually seven days or less, but can
+   occasionally take longer", and emails when done. If it is not approved,
+   Google asks you to keep running the closed test (for example when fewer
+   than 12 were opted in). Once production access is granted:
+   **Production → Create new release**, the same `.aab`, roll out.
 
 ## A new version of the Android app
 

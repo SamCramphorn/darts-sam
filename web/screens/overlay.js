@@ -43,7 +43,9 @@ export function publishLive(snap) {
   lastSent = said;
   try { store.set('liveSnapshot', payload); } catch { /* storage full */ }
   try { channel?.postMessage(payload); } catch { /* ignore */ }
-  if (typeof location !== 'undefined' && location.host && !account.hosted) {
+  // (the server at home only: the hosted one has no such address, and what someone playing
+  // there without an account does is not sent anywhere)
+  if (typeof location !== 'undefined' && location.host && !account.hosted && !account.signedOut) {
     fetch('/api/live', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -76,7 +78,7 @@ export async function renderOverlay() {
     loadedInitial = true;
     const cached = store.get('liveSnapshot', null);
     if (cached?.active) liveState = cached;
-    if (typeof location !== 'undefined' && location.host && !account.hosted) {
+    if (typeof location !== 'undefined' && location.host && !account.hosted && !account.signedOut) {
       call('/api/live', 'GET', undefined, 3000).then(s => {
         if (s && screen === 'overlay') onLiveSnapshot(s);
       }).catch(() => {});

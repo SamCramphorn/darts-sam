@@ -12,7 +12,7 @@ import { renderWelcome } from './welcome.js';
 import { getLang, langPickerHtml, localeFor, t, tp } from '../i18n.js';
 
 // ---------- the welcome page ----------
-// The hosted version with nobody signed in (account.locked): what the app is,
+// The hosted version's welcome page (account.locked: see account.js for when): what the app is,
 // and the buttons to sign in with. There is no sign-up form: the first sign-in
 // makes the account, called by the person's first name, with a player of that name.
 // Kept in step with web/home.html: change one, change the other.
@@ -159,11 +159,11 @@ export function renderLanding() {
         <button class="primary" data-act="land-top">${t('Open the app')}</button>
         <a href="download.html">${t('Download for webcam scoring')}</a>
       </div>
-      <p class="muted small">${t('Free, no adverts, open source. Open the app and sign in with Google, Apple or an email code to play in your browser.')}
+      <p class="muted small">${t('Free, no adverts, open source. Open the app and play straight away; sign in with Google, Apple or an email code to keep your games and stats.')}
         <a href="privacy.html">${t('What is stored about you')}</a>.<span id="tally-hero" hidden></span></p>`;
   const card = account.front ? ''
     : `<div class="signin-box" id="signin">
-      <h2>${t('Sign in to play. It\'s free.')}</h2>
+      <h2>${t('Sign in to keep your games and stats. It\'s free.')}</h2>
       <div class="signin">
         <div id="gbtn"></div>
         ${account.appleId ? `<button class="apple" data-act="apple">${APPLE_LOGO}<span>${t('Continue with Apple')}</span></button>` : ''}
@@ -178,7 +178,8 @@ export function renderLanding() {
           : `<button class="mail" data-act="mail">${MAIL_LOGO}<span>${t('Continue with email')}</span></button>`}
       </div>
       ${landing.note ? `<p class="warn">${esc(landing.note)}</p>` : ''}
-      <p class="muted small">${t('No forms to fill in. Your games and stats, and any problem reports you choose to send, are stored for this trial.')} <a href="privacy.html" target="_blank" rel="noopener">${t('What is stored about you')}</a></p>
+      <p class="guest-go"><button class="ghost" data-act="guest-play">${account.guest && (store.get('players', []).length || store.get('match', null)) ? t('Carry on without signing in') : t('Play without signing in')}</button></p>
+      <p class="muted small">${t('No forms to fill in. Your games and stats, and any problem reports you choose to send, are stored for this trial. Without signing in, your games stay on this device.')} <a href="privacy.html" target="_blank" rel="noopener">${t('What is stored about you')}</a></p>
     </div>`;
   // The app's own address, when the home page is elsewhere: signing in and nothing else.
   if (account.home && !account.front) {
