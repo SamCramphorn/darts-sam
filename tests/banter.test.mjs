@@ -4,7 +4,9 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ATMOSPHERE, accentFor, banterClipUrl, careerIntensity, coughPlan, pickBanter, pickBanterEntry, tierAtmosphere } from '../web/banter.js';
+import { existsSync, readFileSync } from 'node:fs';
+import { ACCENT_PACKS, ATMOSPHERE, COUNTRY_ACCENT, accentFor, banterClipUrl, careerIntensity, coughPlan, pickBanter, pickBanterEntry, tierAtmosphere } from '../web/banter.js';
+import { PROS } from '../web/career.js';
 import { createSfx } from '../web/sfx.js';
 
 const seeded = (seed = 1) => () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
@@ -70,18 +72,65 @@ test('sfx: ambience, cough, cheer and groan fail silently when Web Audio is unav
   assert.equal(sfx.ambienceActive(), false);
 });
 
+test('sfx: every audio clip sfx.js plays exists on disk and is precached by sw.js', () => {
+  const web = new URL('../web/', import.meta.url);
+  const src = readFileSync(new URL('sfx.js', web), 'utf8');
+  const sw = readFileSync(new URL('sw.js', web), 'utf8');
+  const clips = [...new Set(src.match(/audio\/[\w.-]+\.mp3/g))];
+  assert.ok(clips.length >= 16, `expected the effect clips, found ${clips.length}`);
+  for (const clip of clips) {
+    assert.ok(existsSync(new URL(clip, web)), `${clip} missing from web/`);
+    assert.ok(sw.includes(`'${clip}'`), `${clip} missing from sw.js FILES`);
+  }
+});
+
 test('banter: accentFor maps countries to regional packs and banterClipUrl formats clip paths', () => {
-  assert.equal(accentFor('GB-SCT', 'p03'), 'scot');
-  assert.equal(accentFor('US', 'p16'), 'us');
-  assert.equal(accentFor('CA', 'p11'), 'us');
-  assert.equal(accentFor('DE', 'p07'), 'euro');
-  assert.equal(accentFor('NL', 'p05'), 'euro');
-  assert.equal(accentFor('ES', 'p23'), 'es');
-  assert.equal(accentFor('JP', 'p19'), 'asia');
-  assert.equal(accentFor('GB-ENG', 'p01'), 'uk_north');
-  assert.equal(accentFor('GB-ENG', 'p06'), 'uk_south');
+  for (const p of PROS) assert.ok(p.country in COUNTRY_ACCENT, `${p.id} ${p.country} has no accent pack`);
+  for (const pack of ACCENT_PACKS) assert.ok(PROS.some(p => accentFor(p.country) === pack), `no pro uses ${pack}`);
+  assert.equal(accentFor('GB-SCT'), 'english');
+  assert.equal(accentFor('PH'), 'american');
+  assert.equal(accentFor('FR'), 'french');
+  assert.equal(accentFor('AT'), 'central_european');
+  assert.equal(accentFor('PL'), 'eastern_european');
+  assert.equal(accentFor('JP'), 'japanese');
+  assert.equal(accentFor('XX'), 'english');
   const entry = pickBanterEntry('intro', 0, { random: () => 0 });
   assert.equal(entry.idx, 0);
   assert.ok(entry.text.length > 0);
-  assert.equal(banterClipUrl('scot', 'intro', 0, entry.idx), 'audio/banter/scot/intro-0-0.mp3');
+  assert.equal(banterClipUrl('english', 'intro', 0, entry.idx), 'audio/banter/english/intro-0-0.mp3');
+});
+
+test('banter: web/audio/banter holds one folder per accent pack, and nothing else', async () => {
+  const { readdirSync } = await import('node:fs');
+  const dir = new URL('../web/audio/banter/', import.meta.url);
+  const folders = readdirSync(dir, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name);
+  assert.deepEqual(folders.sort(), [...ACCENT_PACKS].sort());
+});
+
+test('banter: every clip a career pro can need exists (same derivation as tools/gen_banter_audio.py --tiers auto)', async () => {
+  const { TIERS } = await import('../web/career.js');
+  const { BANTER_BANK } = await import('../web/banter.js');
+  const web = new URL('../web/', import.meta.url);
+  const need = new Map(ACCENT_PACKS.map(p => [p, new Set()]));
+  for (const p of PROS) {
+    const lv = need.get(accentFor(p.country));
+    for (const t of TIERS) {
+      if (p.level < t.levels[0] || p.level > t.levels[1]) continue;
+      lv.add(careerIntensity({ tier: t.index }));
+      lv.add(careerIntensity({ tier: t.index, isFinal: true }));
+    }
+    lv.add(careerIntensity({ proLevel: p.level }));
+  }
+  const missing = [];
+  for (const [pack, levels] of need) {
+    for (const [kind, tiers] of Object.entries(BANTER_BANK)) {
+      for (const lvl of new Set([...levels, ...(kind === 'intro' ? [0] : [])])) {
+        (tiers[lvl] ?? []).forEach((line, idx) => {
+          const url = banterClipUrl(pack, kind, lvl, idx);
+          if (line.replace(/\*[^*]+\*/g, '').trim() && !existsSync(new URL(url, web))) missing.push(url);
+        });
+      }
+    }
+  }
+  assert.deepEqual(missing.slice(0, 10), [], `${missing.length} clips missing`);
 });

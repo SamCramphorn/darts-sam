@@ -384,19 +384,23 @@ export function pickBanter(kind, intensity = 0, opts = {}) {
   return pickBanterEntry(kind, intensity, opts).text;
 }
 
-// Map a pro's country code to one of our bundled neural-TTS regional accent packs.
-export function accentFor(country = '', proId = '') {
-  const c = String(country || '').toUpperCase();
-  if (c === 'GB-SCT') return 'scot';
-  if (c === 'US' || c === 'CA') return 'us';
-  if (c === 'ES') return 'es';
-  if (c === 'JP' || c === 'PH') return 'asia';
-  if (['DE', 'NL', 'BE', 'AT', 'PL', 'SE'].includes(c)) return 'euro';
-  if (c === 'GB-ENG' || c === 'GB-WLS' || c === 'GB-NIR') {
-    const n = parseInt(String(proId).replace(/\D/g, ''), 10) || 0;
-    return n % 3 === 0 ? 'uk_south' : 'uk_north';
-  }
-  return 'uk_south';
+// Bundled neural-TTS regional accent packs (web/audio/banter/<pack>/).
+export const ACCENT_PACKS = ['english', 'american', 'french', 'spanish', 'central_european', 'eastern_european', 'japanese'];
+
+// Every career pro's country code -> its accent pack.
+export const COUNTRY_ACCENT = {
+  'GB-ENG': 'english', 'GB-WLS': 'english', 'GB-SCT': 'english', 'GB-NIR': 'english', IE: 'english', AU: 'english',
+  US: 'american', CA: 'american', PH: 'american',
+  FR: 'french',
+  ES: 'spanish',
+  DE: 'central_european', AT: 'central_european', NL: 'central_european', BE: 'central_european', SE: 'central_european',
+  PL: 'eastern_european',
+  JP: 'japanese',
+};
+
+// Map a pro's country code to one of our accent packs; unknown countries get 'english'.
+export function accentFor(country = '') {
+  return COUNTRY_ACCENT[String(country || '').toUpperCase()] ?? 'english';
 }
 
 export function banterClipUrl(accent, kind, intensity, idx) {

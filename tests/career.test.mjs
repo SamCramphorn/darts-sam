@@ -5,8 +5,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  PROS, TIERS, canPromote, careerMatchSummary, newCareer, nextCareerMatch, orderOfMerit, recommendedTier,
-  recordCareerResult, seasonComplete, seasonReview, startNextSeason
+  PROS, TIERS, canPromote, careerMatchSummary, careerUndoKeep, mergeCareers, moveCareers, newCareer, nextCareerMatch,
+  orderOfMerit, recommendedTier, recordCareerResult, seasonComplete, seasonReview, startNextSeason
 } from '../web/career.js';
 
 const seeded = (seed = 1) => () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
@@ -195,4 +195,35 @@ test('career: a record saved mid-league before this rule still plays into a cup 
   const met = seasonPros(c);
   assert.equal(new Set(met).size, 11);
   assert.ok(nextCareerMatch(c).kind === 'cup');
+});
+
+test('career: the undo of a recorded match survives a reload, and only while the career has not moved on', () => {
+  const kept = new Map();
+  const store = { get: (k, d) => kept.has(k) ? JSON.parse(kept.get(k)) ?? d : d, set: (k, v) => kept.set(k, JSON.stringify(v)) };
+  const before = { ...newCareer(1, { startTier: 0, random: seeded(3) }), saved: 100 };
+  const after = { ...recordCareerResult(before, { won: true, legs: [2, 0], avg: 50, now: 1, random: seeded(4) }), saved: 200 };
+  careerUndoKeep(store).record('m1', 1, before, after);
+  const reloaded = careerUndoKeep(store);  // a fresh page over the same saved data
+  assert.equal(reloaded.find('m2'), null);
+  assert.equal(reloaded.take('m1', { ...after, saved: 300 }), null);  // played on since (here or on another device)
+  assert.deepEqual(reloaded.take('m1', after), before);
+  assert.equal(careerUndoKeep(store).take('m1', after), null);  // once taken it is gone
+});
+
+test('career: two copies of the careers meet: newest wins, a tie keeps mine, a reset stays, unnumbered ignored', () => {
+  const c = (pid, saved) => ({ playerId: pid, saved });
+  const m = mergeCareers(
+    { careers: { 1: c(1, 50), 2: c(2, 10), 3: c(3, 7), 4: c(4, 5) }, careerResets: {} },
+    { careers: { 1: c(1, 40), 2: c(2, 20), 3: { ...c(3, 7), theirs: true }, 5: c(5, 30), '-1': c(-1, 99) },
+      careerResets: { 4: 6, '-2': 1 } });
+  assert.deepEqual(m.careers, { 1: c(1, 50), 2: c(2, 20), 3: c(3, 7), 5: c(5, 30) });
+  assert.deepEqual(m.careerResets, { 4: 6 });
+  // a career started after the reset is kept; one of mine waiting for a number is mine to keep
+  assert.deepEqual(mergeCareers({ careers: { 4: c(4, 8), '-1': c(-1, 1) } }, { careerResets: { 4: 6 } }).careers,
+    { 4: c(4, 8), '-1': c(-1, 1) });
+  // a career moved to the account's number counts as saved never: the account's own wins
+  const moved = moveCareers({ '-1': c(-1, 90) }, [[-1, 7]]);
+  assert.deepEqual(moved, { 7: c(7, 0) });
+  assert.deepEqual(mergeCareers({ careers: moved }, { careers: { 7: c(7, 3) } }).careers, { 7: c(7, 3) });
+  assert.deepEqual(mergeCareers({ careers: moved }, {}).careers, { 7: c(7, 0) });
 });

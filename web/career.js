@@ -11,7 +11,7 @@ import { t } from './i18n.js';
 
 export const TIERS = [
   {
-    id: 'pub', index: 0, name: 'Pub League', icon: '🍺', cupName: 'Pub League Cup',
+    id: 'pub', index: 0, name: 'Pub League', cupName: 'Pub League Cup',
     levels: [1, 4], startPts: 0, promotePts: 25,
     leagueCount: 3, cupSize: 4,
     matchOpts: { start: 501, legs: 2, sets: 1, out: 'double' },
@@ -20,7 +20,7 @@ export const TIERS = [
     blurb: 'Local pub nights against friendly regulars (avg 18–38).',
   },
   {
-    id: 'county', index: 1, name: 'County Circuit', icon: '🏅', cupName: 'County Open Shield',
+    id: 'county', index: 1, name: 'County Circuit', cupName: 'County Open Shield',
     levels: [4, 7], startPts: 30, promotePts: 95,
     leagueCount: 4, cupSize: 8,
     matchOpts: { start: 501, legs: 3, sets: 1, out: 'double' },
@@ -29,7 +29,7 @@ export const TIERS = [
     blurb: 'County-level competition with sharper scoring (avg 38–57).',
   },
   {
-    id: 'challenge', index: 2, name: 'Challenge Tour', icon: '🏆', cupName: 'Challenge Masters',
+    id: 'challenge', index: 2, name: 'Challenge Tour', cupName: 'Challenge Masters',
     levels: [7, 10], startPts: 100, promotePts: 210,
     leagueCount: 4, cupSize: 8,
     matchOpts: { start: 501, legs: 3, sets: 1, out: 'double' },
@@ -38,7 +38,7 @@ export const TIERS = [
     blurb: 'Semi-pro circuit chasing a Tour Card (avg 57–77).',
   },
   {
-    id: 'pro', index: 3, name: 'Pro Tour', icon: '🥇', cupName: 'Pro Tour Classic',
+    id: 'pro', index: 3, name: 'Pro Tour', cupName: 'Pro Tour Classic',
     levels: [10, 13], startPts: 220, promotePts: 380,
     leagueCount: 4, cupSize: 8,
     matchOpts: { start: 501, legs: 4, sets: 1, out: 'double' },
@@ -47,7 +47,7 @@ export const TIERS = [
     blurb: 'Ranked televised floor events against top pros (avg 77–97).',
   },
   {
-    id: 'world', index: 4, name: 'World Championship', icon: '👑', cupName: 'World Championship',
+    id: 'world', index: 4, name: 'World Championship', cupName: 'World Championship',
     levels: [12, 15], startPts: 400, promotePts: null,
     leagueCount: 3, cupSize: 8,
     matchOpts: { start: 501, legs: 3, sets: 2, out: 'double' },
@@ -85,7 +85,7 @@ export const PROS = [
   ['p24', 'Rory', 'The Viper', 'GB-SCT', '🏴󠁧󠁢󠁳󠁣󠁴󠁿', 12, 348],
   ['p25', 'Paolo', 'Maestro', 'PH', '🇵🇭', 13, 385],
   ['p26', 'Jack', 'The Governor', 'GB-ENG', '🏴󠁧󠁢󠁥󠁮󠁧󠁿', 13, 425],
-  ['p27', 'Sander', 'Clockwork', 'NL', '🇳🇱', 14, 470],
+  ['p27', 'Thibault', 'Clockwork', 'FR', '🇫🇷', 14, 470],
   ['p28', 'Owen', 'The Hurricane', 'GB-WLS', '🏴󠁧󠁢󠁷󠁬󠁳󠁿', 14, 520],
   ['p29', 'Viktor', 'Ice Cold', 'DE', '🇩🇪', 15, 580],
   ['p30', 'Arthur', 'The Crown', 'GB-ENG', '🏴󠁧󠁢󠁥󠁮󠁧󠁿', 15, 650],
@@ -245,7 +245,7 @@ export function nextCareerMatch(career) {
     const pro = proById(career.fixtures[idx].proId);
     return {
       kind: 'league',
-      label: t('{tier} · Match {a} of {b}', { tier: t(tier.name), a: idx + 1, b: career.fixtures.length }),
+      label: t('{tier} · match {a} of {b}', { tier: t(tier.name), a: idx + 1, b: career.fixtures.length }),
       pro,
       opts: { ...tier.matchOpts },
       fixtureIdx: idx,
@@ -374,7 +374,6 @@ export function recordCareerResult(career, { won, legs = [0, 0], avg = 0, now = 
           id: `${tier.id}-s${next.season}`,
           tier: tier.index,
           name: tier.cupName,
-          icon: tier.icon,
           season: next.season,
           date: now,
           opponent: `${up.pro.name} "${up.pro.nick}"`,
@@ -444,4 +443,71 @@ export function orderOfMerit(career, playerName = 'You', playerFlag = '') {
   });
   rows.sort((a, b) => b.points - a.points || (b.isYou ? 1 : 0) - (a.isYou ? 1 : 0));
   return rows.map((r, i) => ({ ...r, rank: i + 1 }));
+}
+
+// ---------- keeping a career across reloads, devices and signing in ----------
+// A career carries `saved`: when it was last saved (Date.now(), stamped by the Career screen).
+// A reset leaves no career to stamp, so it is noted in settings.careerResets {playerId: when}.
+
+// The career before the last recorded match, kept in the store ('careerUndo') so that undoing the
+// winning dart still puts it back after a reload. Kept as {matchId, playerId, prev, after}: after is
+// the career as saved with that match, and it is only put back while the career is still that one
+// (not moved on since, on another device for one).
+export function careerUndoKeep(store) {
+  const KEY = 'careerUndo';
+  const find = matchId => {
+    const snap = store.get(KEY, null);
+    return snap && snap.matchId === matchId ? snap : null;
+  };
+  return {
+    record(matchId, playerId, prev, after) { store.set(KEY, { matchId, playerId, prev, after }); },
+    find,
+    // The career to put back, or null; once taken it is gone.
+    take(matchId, current) {
+      const snap = find(matchId);
+      if (!snap || !current || current.saved !== snap.after?.saved) return null;
+      store.set(KEY, null);
+      return snap.prev;
+    },
+    clear() { store.set(KEY, null); },
+  };
+}
+
+// The careers of two copies of the settings (this device's and the server's) put together: for each
+// player the one saved last (a career from before `saved` counts as never; a tie keeps mine), resets
+// kept by their latest time, and a career saved before (or as) its player's reset is gone.
+// (Players not numbered yet, id < 0, are this device's alone: the server's copy never has a say on them.)
+export function mergeCareers(mine, theirs) {
+  const careerResets = numbered(theirs?.careerResets);
+  for (const [pid, at] of Object.entries(mine?.careerResets ?? {})) careerResets[pid] = Math.max(at, careerResets[pid] ?? 0);
+  const careers = {};
+  const a = mine?.careers ?? {}, b = numbered(theirs?.careers);
+  for (const pid of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    const x = a[pid], y = b[pid];
+    const pick = !y ? x : !x ? y : (y.saved ?? 0) > (x.saved ?? 0) ? y : x;
+    if (pick && (pick.saved ?? 0) > (careerResets[pid] ?? -1)) careers[pid] = pick;
+  }
+  return { careers, careerResets };
+}
+
+// The entries of a careers or careerResets map for players the server has numbered (no id below 0), and
+// the rest: those of players still waiting for a number, which are never sent (sync.js).
+export const numbered = map => Object.fromEntries(Object.entries(map ?? {}).filter(([pid]) => +pid >= 0));
+export const unnumbered = map => Object.fromEntries(Object.entries(map ?? {}).filter(([pid]) => +pid < 0));
+
+// Players the server has now numbered (remapped: [[old id, new id]]): their careers go to the new
+// number. Where the account already has a career at that number it is kept, and the old one (a
+// guest's, say) is dropped. A moved career counts as saved never (saved 0), so a career the account
+// has on the server wins over it when they meet (mergeCareers); with none there it carries over.
+// Gives back the same map when nothing moved.
+export function moveCareers(careers, remapped) {
+  if (!careers) return careers;
+  let next = careers;
+  for (const [old, id] of remapped) {
+    if (!next[old]) continue;
+    if (next === careers) next = { ...careers };
+    if (!next[id]) next[id] = { ...next[old], playerId: id, saved: 0 };
+    delete next[old];
+  }
+  return next;
 }

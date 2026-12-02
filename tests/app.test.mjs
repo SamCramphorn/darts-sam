@@ -49,8 +49,8 @@ const { server, calls, asked, tourView } = S;
 const { data, store } = app;
 
 // ---------- a pretend server ----------
-// players and tournaments as it has them; hold: a request whose address starts with this waits until let go.
-const srv = { players: [], tournaments: [], nextId: 1, hold: null, letGo: null };
+// players, tournaments and saved settings as it has them; hold: a request whose address starts with this waits until let go.
+const srv = { players: [], tournaments: [], saved: {}, nextId: 1, hold: null, letGo: null };
 server.answer = async (path, method, body) => {
   if (srv.hold && path.startsWith(srv.hold)) await new Promise(done => { srv.letGo = done; });
   if (path === '/players' && method === 'GET') return srv.players.map(p => ({ ...p }));
@@ -61,7 +61,7 @@ server.answer = async (path, method, body) => {
     if (!(srv.tournaments[at]?.seq >= body.seq)) srv.tournaments.splice(at < 0 ? srv.tournaments.length : at, at < 0 ? 0 : 1, { id, ...structuredClone(body) });
     return { ok: true };
   }
-  if (path === '/settings') return {};
+  if (path === '/settings') return structuredClone(srv.saved);
   if (method === 'GET') return [];  // darts, boards, finished games
   return { ok: true };
 };
@@ -71,7 +71,7 @@ const settle = async () => { for (let i = 0; i < 30; i++) await new Promise(done
 async function fresh(people = []) {
   await settle();
   for (const k of ['players', 'ops', 'pending', 'tournaments', 'tournamentsq', 'tourSeen', 'match']) store.set(k, null);
-  Object.assign(srv, { players: people.map(p => ({ ...p })), tournaments: [], nextId: 50, hold: null, letGo: null });
+  Object.assign(srv, { players: people.map(p => ({ ...p })), tournaments: [], saved: {}, nextId: 50, hold: null, letGo: null });
   app.setMatch(null);
   Object.assign(tourView, { id: null, past: false });
   app.setScreen('home');
@@ -136,6 +136,27 @@ test('app: and the menu, for its line about the tournament going; the other scre
     assert.equal(data.tournament('T1').name, `Test ${seq}`);
     assert.deepEqual(drawn(), [], `${at}: nothing of a tournament is on it`);
   }
+});
+
+test('app: the Career screen is drawn again when a pull brings its career or its players', async () => {
+  await fresh([]);
+  app.setScreen('career');
+  // Drawn before the first pull ("Add a player first"): the account's player arrives.
+  srv.players.push({ ...sam });
+  tell('visibilitychange');
+  await settle();
+  assert.deepEqual(drawn(), ['renderCareer']);
+  // A match won on another device: the career it brings is shown, not the one drawn before.
+  calls.length = 0;
+  srv.saved = { settings: { ...app.settings, careers: { 1: { playerId: 1, points: 16, saved: 2 } } } };
+  tell('visibilitychange');
+  await settle();
+  assert.equal(app.settings.careers[1].points, 16);
+  assert.deepEqual(drawn(), ['renderCareer']);
+  calls.length = 0;
+  await data.sync(true);
+  await settle();
+  assert.deepEqual(drawn(), [], 'nothing new: nothing drawn again');
 });
 
 test('app: the game in progress goes by a player\'s new number the moment the server gives it, not when the sync is over', async () => {

@@ -360,6 +360,7 @@ function synced({ remapped, pulled, sent, tournaments }) {
   if (screen === 'tournament') redraw(renderTournament);
   if (!moved) return;  // a tournament alone is on no other screen
   if (screen === 'players') redraw(renderPlayers);
+  if (screen === 'career') redraw(renderCareer);  // a career played on another device, or the players it needs
   if (screen === 'settings' && (sectShown('players') || listShown())) redraw(renderSettings);
 }
 // Redraw without losing what is being typed.
@@ -512,8 +513,14 @@ export const speech = createSpeech({
   onResult: alts => handleVoice(alts),
   onState: st => micState(st),
 });
-export const voice = createVoice({ chosen: store.get('voiceName', ''), onSpeaking: busy => speech.setMuted(busy) });
 export const sfx = createSfx();
+// Banter clips play through the voice's queue, so they never talk over the caller;
+// the crowd is turned down while anyone speaks.
+export const voice = createVoice({
+  chosen: store.get('voiceName', ''),
+  onSpeaking: busy => { speech.setMuted(busy); sfx.duck(busy); },
+  clips: { ready: u => sfx.clipReady(u), play: (u, o, e) => sfx.playLoaded(u, o, e) },
+});
 export const sfxOn = () => settings.sfx !== false;
 export const atmosphereOn = () => settings.atmosphere !== false;
 export const careerOpt = key => atmosphereOn() && settings.careerOpts?.[key] !== false;
@@ -522,11 +529,10 @@ export function say(text) {
 }
 export function sayBanter(text, opts = {}) {
   if (!sfxOn() || !careerOpt('banter') || !careerOpt('banterVoice')) return;
-  if (opts.clipUrl && typeof sfx?.playClip === 'function') {
+  if (opts.clipUrl) {
+    // The voice plays the clip when nobody is speaking, or says it itself if the clip won't load.
     const rate = 1.0 + Math.min(4, Math.max(0, opts.intensity | 0)) * 0.02;
-    sfx.playClip(opts.clipUrl, { gain: 0.95, rate }).then(played => {
-      if (!played) voice?.sayBanter?.(text, opts);
-    });
+    voice?.sayBanter?.(text, { ...opts, gain: 0.95, rate });
     return;
   }
   voice?.sayBanter?.(text, opts);
@@ -891,6 +897,7 @@ $app.addEventListener('click', e => {
   if (d.autostart) { settings.autoCal = d.autostart === 'on'; saveSettings(); return drawCameras(camStatus); }
   if (d.botlevel) { setup.bot = botLevel(botAt().level + +d.botlevel).level; setup.botAuto = false; saveSetup(); return renderHome(); }
   if (d.act === 'botsuggest') { setup.botAuto = true; followSuggestion(); saveSetup(); return renderHome(); }
+  if (d.act === 'voicetest') return voice.say(t('One hundred and eighty'));  // the chosen voice, Sound on or off
   if (d.voice) {
     settings.voice = d.voice === 'on';
     saveSettings();

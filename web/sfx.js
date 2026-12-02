@@ -3,10 +3,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Web Audio sound effects & Career Mode pub/crowd atmosphere:
-// crisp synthesized dart thuds, treble chimes, bust buzzes, and big-score
-// fanfares, paired with Public Domain recordings (web/audio/*.mp3) for real
-// pub background chatter, crowd cheering, and mid-throw coughing. Fails
-// silently where Web Audio is unavailable.
+// recorded dart landings, bust groan, 180 roar and win cheer, plus real
+// pub background chatter, crowd cheering, and mid-throw coughing, all from
+// CC0 / Public Domain recordings (web/audio/*.mp3, credited in NOTICE).
+// Synthesized thuds, chimes and fanfares play only when a clip fails to load
+// (e.g. offline before caching). Fails silently where Web Audio is unavailable.
 
 const PUB_CLIPS = [
   'audio/pub.mp3',
@@ -17,12 +18,35 @@ const PUB_CLIPS = [
 const CHEER_CLIPS = [
   'audio/cheer.mp3',
   'audio/cheer-2.mp3',
+  'audio/cheer-3.mp3',
+];
+const COUGH_CLIPS = [
+  'audio/cough.mp3',
+  'audio/cough-2.mp3',
+  'audio/cough-3.mp3',
+];
+const DART_CLIPS = [
+  'audio/dart-1.mp3',
+  'audio/dart-2.mp3',
+  'audio/dart-3.mp3',
 ];
 const CLIPS = {
   pub: PUB_CLIPS[0],
   cheer: CHEER_CLIPS[0],
-  cough: 'audio/cough.mp3',
+  cough: COUGH_CLIPS[0],
+  bust: 'audio/bust.mp3',
+  ton180: 'audio/ton180.mp3',
+  win: 'audio/win.mp3',
 };
+// Every short effect clip, preloaded on unlock / ambience start so the first play has no fetch lag.
+const EFFECT_CLIPS = [...DART_CLIPS, CLIPS.bust, CLIPS.ton180, CLIPS.win, ...CHEER_CLIPS, ...COUGH_CLIPS];
+
+// Random index into a list of `len` clips, never `last` again when there is a choice.
+function pickNoRepeat(len, last) {
+  return len > 1 && last >= 0
+    ? (last + 1 + Math.floor(Math.random() * (len - 1))) % len
+    : Math.floor(Math.random() * len);
+}
 
 export function createSfx() {
   let ctx = null;
@@ -31,9 +55,12 @@ export function createSfx() {
   let ambWant = null;   // { intensity, url } while ambience is requested (even while loading)
   let lastPubUrl = '';
   let lastCheerIdx = -1;
+  let lastCoughIdx = -1;
   const matchPub = new Map();  // matchKey -> chosen pub URL for that match
   const buffers = new Map();   // key -> AudioBuffer
   const loading = new Map();   // key -> Promise<AudioBuffer|null>
+  let crowd = null;     // gain all crowd sounds go through, turned down while someone speaks
+  let ducked = false;
 
   function pickPubUrl(intensity, matchKey) {
     if (matchKey && matchPub.has(matchKey)) return matchPub.get(matchKey);
@@ -63,6 +90,16 @@ export function createSfx() {
     try { ctx = new AC(); } catch { return null; }
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     return ctx;
+  }
+
+  // The crowd's gain node, made on first use.
+  function crowdOut(c) {
+    if (!crowd) {
+      crowd = c.createGain();
+      crowd.gain.value = ducked ? 0.4 : 1.0;
+      crowd.connect(c.destination);
+    }
+    return crowd;
   }
 
   // Fetch & decode a bundled MP3 clip once, caching the AudioBuffer.
@@ -108,7 +145,7 @@ export function createSfx() {
     return buf;
   }
 
-  function tone(c, { freq, to, type = 'sine', start = 0, dur = 0.12, gain = 0.16 }) {
+  function tone(c, { freq, to, type = 'sine', start = 0, dur = 0.12, gain = 0.16 }, out = c.destination) {
     const t0 = c.currentTime + start;
     const osc = c.createOscillator();
     const g = c.createGain();
@@ -119,7 +156,7 @@ export function createSfx() {
     g.gain.linearRampToValueAtTime(gain, t0 + 0.01);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     osc.connect(g);
-    g.connect(c.destination);
+    g.connect(out);
     osc.start(t0);
     osc.stop(t0 + dur + 0.02);
   }
@@ -127,7 +164,7 @@ export function createSfx() {
   function noiseBurst(c, {
     start = 0, dur = 0.5, freq = 600, toFreq = null, q = 1.1,
     attack = 0.06, gain = 0.3, filterType = 'bandpass',
-  }) {
+  }, out = c.destination) {
     const t0 = c.currentTime + start;
     const src = c.createBufferSource();
     src.buffer = noise(c);
@@ -143,12 +180,12 @@ export function createSfx() {
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     src.connect(filt);
     filt.connect(g);
-    g.connect(c.destination);
+    g.connect(out);
     src.start(t0, Math.random() * 1.5);
     src.stop(t0 + dur + 0.04);
   }
 
-  function playBuffer(c, buf, { gain = 0.7, rate = 1, dur = null, fadeOut = 0.25 } = {}) {
+  function playBuffer(c, buf, { gain = 0.7, rate = 1, dur = null, fadeOut = 0.25, attack = 0.03 } = {}, out = c.destination) {
     const now = c.currentTime;
     const src = c.createBufferSource();
     src.buffer = buf;
@@ -156,15 +193,20 @@ export function createSfx() {
     const g = c.createGain();
     const playDur = dur ? Math.min(dur, buf.duration / rate) : buf.duration / rate;
     g.gain.setValueAtTime(0.0001, now);
-    g.gain.linearRampToValueAtTime(gain, now + 0.03);
+    g.gain.linearRampToValueAtTime(gain, now + attack);
     if (fadeOut > 0 && playDur > fadeOut) {
       g.gain.setValueAtTime(gain, now + playDur - fadeOut);
       g.gain.exponentialRampToValueAtTime(0.0001, now + playDur);
     }
     src.connect(g);
-    g.connect(c.destination);
+    g.connect(out);
     src.start(now);
     src.stop(now + playDur + 0.05);
+    return src;
+  }
+
+  function preloadEffects(c) {
+    EFFECT_CLIPS.forEach(u => loadClip(c, u, u));
   }
 
   function thud(c, freq = 145, gain = 0.22) {
@@ -206,9 +248,8 @@ export function createSfx() {
       if (c.state === 'suspended') c.resume().catch(() => {});
       return;
     }
-    // Preload cheer & cough clips quietly too so they fire with zero latency.
-    CHEER_CLIPS.forEach(u => loadClip(c, u, u));
-    loadClip(c, 'cough');
+    // Preload the effect, cheer & cough clips quietly too so they fire with zero latency.
+    preloadEffects(c);
     loadClip(c, url, url).then(buf => {
       if (!buf || !ambWant || ambWant.url !== url || amb) return;
       try {
@@ -223,7 +264,7 @@ export function createSfx() {
         master.gain.setValueAtTime(0.0001, now);
         master.gain.linearRampToValueAtTime(vol, now + 0.8);
         src.connect(master);
-        master.connect(c.destination);
+        master.connect(crowdOut(c));
         src.start(now);
         amb = { ctx: c, src, master, intensity: ambWant.intensity, url };
       } catch {
@@ -233,67 +274,103 @@ export function createSfx() {
   }
 
   return {
-    unlock() { audio(); },
-    // A single dart landing: dull tap on miss, sisal thud on single, bright pop on double/treble/bull.
+    unlock() {
+      const c = audio();
+      if (c) preloadEffects(c);
+    },
+    // A single dart landing: recorded thud (random of 3, small pitch jitter), quiet on a miss,
+    // a touch louder & brighter on double/treble/bull. Synthesized thud & chimes if the clip won't load.
     dart(d) {
       const c = audio();
       if (!c) return;
-      if (!d || !d.mult) return thud(c, 95, 0.14);
-      thud(c, 155, 0.22);
-      if (d.seg === 25 && d.mult === 2) {
-        tone(c, { freq: 587.3, type: 'triangle', start: 0.02, dur: 0.16, gain: 0.14 });
-        tone(c, { freq: 880, type: 'sine', start: 0.05, dur: 0.2, gain: 0.12 });
-      } else if (d.mult === 3) {
-        tone(c, { freq: 659.3, type: 'triangle', start: 0.015, dur: 0.14, gain: 0.12 });
-      } else if (d.mult === 2 || d.seg === 25) {
-        tone(c, { freq: 523.3, type: 'sine', start: 0.015, dur: 0.11, gain: 0.09 });
-      }
+      const url = DART_CLIPS[Math.floor(Math.random() * DART_CLIPS.length)];
+      loadClip(c, url, url).then(buf => {
+        if (buf) {
+          const hit = !!(d && d.mult);
+          const special = hit && (d.mult >= 2 || d.seg === 25);
+          playBuffer(c, buf, {
+            gain: !hit ? 0.45 : special ? 0.9 : 0.75,
+            rate: (special ? 1.05 : 1) * (0.96 + Math.random() * 0.08),
+            fadeOut: 0.05,
+            attack: 0.002,
+          });
+          return;
+        }
+        if (!d || !d.mult) return thud(c, 95, 0.14);
+        thud(c, 155, 0.22);
+        if (d.seg === 25 && d.mult === 2) {
+          tone(c, { freq: 587.3, type: 'triangle', start: 0.02, dur: 0.16, gain: 0.14 });
+          tone(c, { freq: 880, type: 'sine', start: 0.05, dur: 0.2, gain: 0.12 });
+        } else if (d.mult === 3) {
+          tone(c, { freq: 659.3, type: 'triangle', start: 0.015, dur: 0.14, gain: 0.12 });
+        } else if (d.mult === 2 || d.seg === 25) {
+          tone(c, { freq: 523.3, type: 'sine', start: 0.015, dur: 0.11, gain: 0.09 });
+        }
+      });
     },
-    // Big visit celebration: 100+, 140+, and 180 Maximum.
+    // Big visit celebration: 100+ and 140+ keep their tones; 180 Maximum plays a recorded crowd roar.
     ton(score) {
       const c = audio();
       if (!c) return;
-      const notes = score >= 180 ? [523.3, 659.3, 784, 1046.5]
-        : score >= 140 ? [440, 554.4, 659.3]
-        : [440, 554.4];
-      notes.forEach((freq, i) => tone(c, {
-        freq, type: score >= 180 ? 'triangle' : 'sine',
-        start: i * 0.065, dur: i === notes.length - 1 ? 0.34 : 0.14, gain: score >= 180 ? 0.16 : 0.12,
-      }));
+      const fanfare = () => {
+        const notes = score >= 180 ? [523.3, 659.3, 784, 1046.5]
+          : score >= 140 ? [440, 554.4, 659.3]
+          : [440, 554.4];
+        notes.forEach((freq, i) => tone(c, {
+          freq, type: score >= 180 ? 'triangle' : 'sine',
+          start: i * 0.065, dur: i === notes.length - 1 ? 0.34 : 0.14, gain: score >= 180 ? 0.16 : 0.12,
+        }));
+      };
+      if (score < 180) return fanfare();
+      loadClip(c, CLIPS.ton180, CLIPS.ton180).then(buf => {
+        if (buf) playBuffer(c, buf, { gain: 0.6, fadeOut: 0.3 });
+        else fanfare();
+      });
     },
+    // Recorded crowd groan on a bust; descending buzz if the clip won't load.
     bust() {
       const c = audio();
       if (!c) return;
-      tone(c, { freq: 210, to: 150, type: 'sawtooth', start: 0, dur: 0.16, gain: 0.09 });
-      tone(c, { freq: 150, to: 105, type: 'sawtooth', start: 0.14, dur: 0.24, gain: 0.09 });
+      loadClip(c, CLIPS.bust, CLIPS.bust).then(buf => {
+        if (buf) return playBuffer(c, buf, { gain: 0.6, fadeOut: 0.3 });
+        tone(c, { freq: 210, to: 150, type: 'sawtooth', start: 0, dur: 0.16, gain: 0.09 });
+        tone(c, { freq: 150, to: 105, type: 'sawtooth', start: 0.14, dur: 0.24, gain: 0.09 });
+      });
     },
+    // Recorded crowd cheer on a leg / match win; rising fanfare if the clip won't load.
     win() {
       const c = audio();
       if (!c) return;
-      [523.3, 659.3, 784, 1046.5].forEach((freq, i) => tone(c, {
-        freq, type: 'triangle', start: i * 0.08, dur: i === 3 ? 0.45 : 0.16, gain: 0.16,
-      }));
+      loadClip(c, CLIPS.win, CLIPS.win).then(buf => {
+        if (buf) return playBuffer(c, buf, { gain: 0.7, fadeOut: 0.4 });
+        [523.3, 659.3, 784, 1046.5].forEach((freq, i) => tone(c, {
+          freq, type: 'triangle', start: i * 0.08, dur: i === 3 ? 0.45 : 0.16, gain: 0.16,
+        }));
+      });
     },
     // Real public-domain pub / crowd background chatter for Career Mode (intensity 0..4, randomized per match).
     ambienceStart(intensity = 0, matchKey = '') { startAmbience(intensity, matchKey); },
     ambienceStop() { stopAmbience(); },
     ambienceActive: () => !!(amb || ambWant),
-    // Real human cough clip to put the thrower off mid-visit.
+    // Real human cough clip (one of 3, never the same twice running) to put the thrower off mid-visit.
     cough(intensity = 0) {
       const c = audio();
       if (!c) return;
       const lvl = Math.min(4, Math.max(0, intensity | 0));
-      loadClip(c, 'cough').then(buf => {
+      const idx = pickNoRepeat(COUGH_CLIPS.length, lastCoughIdx);
+      lastCoughIdx = idx;
+      const url = COUGH_CLIPS[idx];
+      loadClip(c, url, url).then(buf => {
         if (buf) {
           playBuffer(c, buf, {
             gain: 0.55 + lvl * 0.09,
             rate: 0.94 + Math.random() * 0.12,
             fadeOut: 0.08,
-          });
+          }, crowdOut(c));
         } else {
           // Synthesized fallback if offline and clip wasn't cached yet
-          tone(c, { freq: 155, to: 82, type: 'triangle', start: 0, dur: 0.1, gain: 0.25 });
-          noiseBurst(c, { start: 0, dur: 0.14, freq: 580, toFreq: 380, q: 1.6, attack: 0.015, gain: 0.5 });
+          tone(c, { freq: 155, to: 82, type: 'triangle', start: 0, dur: 0.1, gain: 0.25 }, crowdOut(c));
+          noiseBurst(c, { start: 0, dur: 0.14, freq: 580, toFreq: 380, q: 1.6, attack: 0.015, gain: 0.5 }, crowdOut(c));
         }
       });
     },
@@ -303,18 +380,16 @@ export function createSfx() {
       if (!c) return;
       const lvl = Math.min(4, Math.max(0, intensity | 0));
       const scale = 0.78 + lvl * 0.08;
-      const idx = CHEER_CLIPS.length > 1 && lastCheerIdx >= 0
-        ? (lastCheerIdx + 1 + Math.floor(Math.random() * (CHEER_CLIPS.length - 1))) % CHEER_CLIPS.length
-        : Math.floor(Math.random() * CHEER_CLIPS.length);
+      const idx = pickNoRepeat(CHEER_CLIPS.length, lastCheerIdx);
       lastCheerIdx = idx;
       const url = CHEER_CLIPS[idx];
       loadClip(c, url, url).then(buf => {
         if (buf) {
-          if (size === 'small') playBuffer(c, buf, { gain: 0.36 * scale, dur: 1.2, fadeOut: 0.45, rate: 1.04 });
-          else if (size === 'big') playBuffer(c, buf, { gain: 0.8 * scale, dur: 3.8, fadeOut: 0.9, rate: 0.98 });
-          else playBuffer(c, buf, { gain: 0.56 * scale, dur: 2.3, fadeOut: 0.7, rate: 1.0 });
+          if (size === 'small') playBuffer(c, buf, { gain: 0.36 * scale, dur: 1.2, fadeOut: 0.45, rate: 1.04 }, crowdOut(c));
+          else if (size === 'big') playBuffer(c, buf, { gain: 0.8 * scale, dur: 3.8, fadeOut: 0.9, rate: 0.98 }, crowdOut(c));
+          else playBuffer(c, buf, { gain: 0.56 * scale, dur: 2.3, fadeOut: 0.7, rate: 1.0 }, crowdOut(c));
         } else {
-          noiseBurst(c, { start: 0.02, dur: size === 'big' ? 1.8 : 0.9, freq: 640, toFreq: 980, q: 1.1, attack: 0.1, gain: 0.4 * scale });
+          noiseBurst(c, { start: 0.02, dur: size === 'big' ? 1.8 : 0.9, freq: 640, toFreq: 980, q: 1.1, attack: 0.1, gain: 0.4 * scale }, crowdOut(c));
         }
       });
     },
@@ -327,14 +402,39 @@ export function createSfx() {
       playBuffer(c, buf, { gain, rate, fadeOut: 0.04 });
       return true;
     },
+    // Whether a clip can be played: loads it once. False without Web Audio or when it won't load.
+    clipReady(url) {
+      const c = audio();
+      if (!c || !url) return Promise.resolve(false);
+      return loadClip(c, url, url).then(buf => !!buf);
+    },
+    // Play a clip already loaded (clipReady), at once. onEnd is called when it ends.
+    // Returns its length in seconds, or 0 if it wasn't played.
+    playLoaded(url, { gain = 0.92, rate = 1 } = {}, onEnd = () => {}) {
+      const buf = buffers.get(url);
+      const c = buf ? audio() : null;
+      if (!c) return 0;
+      const src = playBuffer(c, buf, { gain, rate, fadeOut: 0.04 });
+      src.onended = () => onEnd();
+      return buf.duration / rate;
+    },
+    // Turn the crowd down while someone speaks, back up after.
+    duck(on) {
+      ducked = !!on;
+      if (!ctx || !crowd) return;
+      const now = ctx.currentTime, g = crowd.gain;
+      g.cancelScheduledValues(now);
+      g.setValueAtTime(g.value, now);
+      g.linearRampToValueAtTime(ducked ? 0.4 : 1.0, now + 0.15);
+    },
     // Sympathetic / mocking crowd "oooh..." groan on bust, miss, or 26.
     groan(intensity = 1) {
       const c = audio();
       if (!c) return;
       const lvl = Math.min(4, Math.max(0, intensity | 0));
       const scale = 0.78 + lvl * 0.11;
-      noiseBurst(c, { start: 0.04, dur: 0.8, freq: 620, toFreq: 300, q: 1.8, attack: 0.09, gain: 0.42 * scale });
-      tone(c, { freq: 260, to: 170, type: 'sine', start: 0.05, dur: 0.6, gain: 0.12 * scale });
+      noiseBurst(c, { start: 0.04, dur: 0.8, freq: 620, toFreq: 300, q: 1.8, attack: 0.09, gain: 0.42 * scale }, crowdOut(c));
+      tone(c, { freq: 260, to: 170, type: 'sine', start: 0.05, dur: 0.6, gain: 0.12 * scale }, crowdOut(c));
     },
   };
 }

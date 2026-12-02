@@ -34,6 +34,7 @@
 //   pending   {matchId: {seq, m: match} | {seq, quit: true}}  matches to send
 //   recent    finished games as the server last listed them
 import { gameById, compute, elapsed } from './engine.js';
+import { mergeCareers, numbered, unnumbered } from './career.js';
 import { remapIds } from './tournament.js';
 
 export const cleanName = name => String(name).trim().split(/\s+/).join(' ');
@@ -466,6 +467,21 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
     }
   }
 
+  // The settings as sent: without the careers (and resets) of players still waiting for a number (a
+  // guest's, say), which mean nothing to the server. This device keeps them until they are moved to
+  // the player's number (screens/career.js, careerRemapped), and a copy from the server keeps them too.
+  const sendable = s => {
+    if (!s || !(s.careers || s.careerResets)) return s;
+    const out = { ...s };
+    for (const k of ['careers', 'careerResets']) if (s[k]) out[k] = numbered(s[k]);
+    return out;
+  };
+  const withUnsent = (s, local) => {
+    const careers = unnumbered(local?.careers), careerResets = unnumbered(local?.careerResets);
+    if (!Object.keys(careers).length && !Object.keys(careerResets).length) return s;
+    return { ...s, careers: { ...s.careers, ...careers }, careerResets: { ...s.careerResets, ...careerResets } };
+  };
+
   async function pushSettings() {
     for (const key of Object.keys(get('dirty', {}))) {
       const flag = on => {
@@ -474,7 +490,21 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
         set('dirty', dirty);
       };
       flag(false);  // a change made while this is being sent sets it again
-      try { await api(`/settings/${key}`, 'PUT', { value: get(key, null) }); } catch (e) {
+      try {
+        // Careers are not ours to overwrite whole: another device may have played on since this one
+        // last heard (career.js, mergeCareers). The rest of the settings are this device's, as sent.
+        if (key === 'settings') {
+          let theirs = null;
+          try { theirs = (await api('/settings'))?.settings ?? null; } catch (e) { if (!refused(e)) throw e; }
+          const local = get(key, null);
+          if (theirs && local) {
+            const merged = mergeCareers(local, theirs);
+            for (const k of Object.keys(merged)) if (!Object.keys(merged[k]).length && !(k in local)) delete merged[k];
+            set(key, { ...local, ...merged });
+          }
+        }
+        await api(`/settings/${key}`, 'PUT', { value: key === 'settings' ? sendable(get(key, null)) : get(key, null) });
+      } catch (e) {
         if (!refused(e)) { flag(true); throw e; }
       }
     }
@@ -541,7 +571,9 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
       set('tournaments', now);
     }
     const dirty = get('dirty', {});
-    for (const key of ['settings', 'setup']) if (saved[key] && !dirty[key]) set(key, saved[key]);
+    for (const key of ['settings', 'setup']) if (saved[key] && !dirty[key]) {
+      set(key, key === 'settings' ? withUnsent(saved[key], get(key, null)) : saved[key]);
+    }
     set('recent', games);
     return cupsChanged;
   }

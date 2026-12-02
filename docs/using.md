@@ -93,7 +93,8 @@ account has a database of its own instead.
 
 ## Career
 
-Career mode is still being finished, so it is not on the menu yet.
+Open **Career** from the **Modes** tab on the menu. It plays X01 against
+computer pros, one career for each player.
 
 - **Tiers:** five, from Pub League to the World Championship. Each has its
   own pros, nearest your level, and you pick where to start.
@@ -107,6 +108,17 @@ Career mode is still being finished, so it is not on the menu yet.
   your points become the higher of what you had and that tier's starting
   points, so nobody loses what they earned. You can also stay and play another
   season in the tier you are in.
+- **The career screen:** **Tour** shows your next match, the cup draw and your
+  progress towards promotion; **Rankings** is the Order of Merit; **Trophies** holds your
+  trophy cabinet and your last matches; **Settings** turns the pub or arena
+  noise, the crowd, the opponents' back-chat (and whether it is spoken
+  aloud) and their coughing on and off, and plays a sample of each accent.
+- **In a match:** **Undo** takes back a winning dart and the career result
+  with it. Quitting asks first; a quit match is not counted in the career.
+  At the end, **Back to Career** returns to the tour.
+- **Starting again:** **Reset career** on the career screen (tap it twice)
+  wipes that player's career. Signed in, a career is kept with your account
+  and follows you to your other devices.
 
 ## Scoring with your phone's camera (Beta)
 
@@ -150,7 +162,9 @@ And about the rest:
 - X01 is double out; its checkout hints follow the standard published chart.
 - With **Sound** on (Settings › In a game; off to begin with), scores are called
   in the device's own voice: each visit's total, and each dart as well if **Call
-  each dart** is on. A device with no voice (most Linux PCs) stays quiet.
+  each dart** is on. A device with no voice (most Linux PCs) stays quiet. Pick
+  the voice under **Voice** (British English ones come first when the app is in
+  English) and tap **Test this voice** to hear it.
 
 ## Backing up
 

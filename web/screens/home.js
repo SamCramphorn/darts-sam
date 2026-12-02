@@ -24,9 +24,9 @@ import {
 
 // Whether "Tournament" is on the menu (a computer's line and a phone's). On since 1.8.
 const TOURNAMENT_ON_MENU = true;
-// Feature flag for Career Mode while we build out its pub/stage theatre & atmosphere.
-// Off in production; enable on localhost with ?career=1 or localStorage.setItem('dartssam.career', '1').
-const CAREER_ON_MENU = false;
+// Whether Career Mode is on the menu for everyone. Held off (2026-12-02): Sam heard the opponents'
+// recorded voices and wants them redone first; localhost turns it on with ?career=1 or localStorage.
+const CAREER_ON_MENU = false; // was true (T11); on again once the voices are redone
 const isLocalDev = () => typeof location !== 'undefined'
   && /^(localhost|127\.0\.0\.1|\[::1\]|192\.168\.|10\.)/.test(location.hostname);
 export const careerEnabled = () => CAREER_ON_MENU

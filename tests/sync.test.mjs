@@ -94,7 +94,7 @@ function rig(more = {}) {
     throw new Error('unexpected ' + path);
   }
   const reports = [];
-  return { store, srv, reports, data: createSync({ store, api, changed: r => reports.push(r), ...more }) };
+  return { store, srv, reports, api, data: createSync({ store, api, changed: r => reports.push(r), ...more }) };
 }
 const D = (seg, mult = 1, ts = 1000) => ({ t: 'dart', seg, mult, ts });
 function game(id, playerIds, names, log) {
@@ -220,6 +220,37 @@ test('settings changed here are not overwritten by the server before they are se
   srv.settings.settings = { voice: true, theme: 'sheet' };
   await data.sync(true);
   assert.deepEqual(store.get('settings'), { voice: true, theme: 'sheet' });
+});
+
+test('two devices playing career matches: after both sync, both hold every player\'s newest career', async () => {
+  const a = rig();
+  const b = { store: rig().store };
+  b.data = createSync({ store: b.store, api: a.api });  // the same server
+  a.srv.up = true;
+  a.srv.players = [{ id: 1, name: 'Sam' }, { id: 2, name: 'Alex' }];
+  a.srv.settings = { settings: { voice: true } };
+  await a.data.sync(true);
+  await b.data.sync(true);
+  const c = (pid, saved) => ({ playerId: pid, saved });
+  const play = (dev, pid, saved) => {
+    const s = dev.store.get('settings');
+    dev.data.saveSetting('settings', { ...s, careers: { ...s.careers, [pid]: c(pid, saved) } });
+  };
+  // different players, one on each device
+  play(a, 1, 100);
+  play(b, 2, 110);
+  await a.data.sync(true);
+  await b.data.sync(true);
+  await a.data.sync(true);
+  for (const dev of [a, b]) assert.deepEqual(dev.store.get('settings').careers, { 1: c(1, 100), 2: c(2, 110) });
+  // the same player on both: the one played last wins, whichever sends first
+  play(a, 1, 300);
+  play(b, 1, 200);
+  await a.data.sync(true);
+  await b.data.sync(true);
+  await a.data.sync(true);
+  for (const dev of [a, b]) assert.deepEqual(dev.store.get('settings').careers, { 1: c(1, 300), 2: c(2, 110) });
+  assert.deepEqual(a.srv.settings.settings, { voice: true, careers: { 1: c(1, 300), 2: c(2, 110) } });
 });
 
 test('a game quit offline is forgotten by the server; a change made during a sync is sent after it', async () => {

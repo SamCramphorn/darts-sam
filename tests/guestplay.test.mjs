@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { adopt, countGuestGame, gameCount, seatGuest } from '../web/guestplay.js';
 import { createSync } from '../web/sync.js';
 import { compute, newMatch } from '../web/engine.js';
+import { moveCareers } from '../web/career.js';
 
 function rig() {
   const kept = new Map();
@@ -74,6 +75,40 @@ test('signing in: "Guest" goes up under the account\'s name, unless the guest re
   data.addPlayer('ann');
   assert.equal(adopt({ account: { account: { nickname: 'Ann' } }, store, data }), false);
   assert.deepEqual(people(store).map(o => o.name).sort(), ['Guest', 'ann']);
+});
+
+test('signing in: a guest\'s career moves to the account\'s player, unless the account has one already', async () => {
+  const c = (pid, saved) => ({ playerId: pid, saved });
+  for (const has of [null, c(7, 3)]) {
+    const kept = new Map();
+    const store = { get: (k, d) => kept.has(k) ? JSON.parse(kept.get(k)) ?? d : d, set: (k, v) => kept.set(k, JSON.stringify(v)) };
+    // the server: the account's player Ann (7), and her career if she has one
+    const srv = { players: [{ id: 7, name: 'Ann' }], settings: { settings: has ? { careers: { 7: has } } : {} }, sent: [] };
+    const api = async (path, method = 'GET', body) => {
+      if (path === '/players' && method === 'POST') throw Object.assign(new Error('there is already a player called Ann'), { status: 400 });
+      if (path === '/players') return srv.players;
+      if (path === '/settings') return structuredClone(srv.settings);
+      if (path.startsWith('/settings/')) { srv.sent.push(body.value); srv.settings[path.split('/')[2]] = body.value; return { ok: true }; }
+      if (path.startsWith('/matches?')) return [];
+      return [];
+    };
+    const reports = [];
+    const data = createSync({ store, api, changed: r => reports.push(r) });
+    const p = seatGuest({ account: guest, players: [], setup: { players: [] }, data, store, name: 'Guest' });
+    data.saveSetting('settings', { careers: { [p.id]: c(p.id, 50) } });  // the guest's career
+    assert.equal(adopt({ account: { account: { nickname: 'Ann' } }, store, data }), true);
+    await data.sync(true);
+    assert.deepEqual(reports[0].remapped, [[p.id, 7]]);
+    assert.ok(srv.sent.every(s => Object.keys(s.careers ?? {}).every(id => +id > 0)));  // never sent under its old number
+    assert.deepEqual(store.get('settings').careers[p.id], c(p.id, 50));  // kept here through the server's copy
+    // what screens/career.js (careerRemapped) does after the sync, then the next sync
+    const s = store.get('settings');
+    data.saveSetting('settings', { ...s, careers: moveCareers(s.careers, reports[0].remapped) });
+    await data.sync(true);
+    const want = { 7: has ?? { ...c(7, 50), saved: 0 } };
+    assert.deepEqual(store.get('settings').careers, want);
+    assert.deepEqual(srv.settings.settings.careers, want);
+  }
 });
 
 test('a finished guest game sends which game, how many legs and how many darts: nothing else, once', () => {

@@ -315,18 +315,20 @@ function setBanter(kind, intensity, m = match, { delayMs = 0 } = {}) {
   banter = { matchId: m.id, text, kind, intensity, seq: (banter?.seq ?? 0) + 1 };
   const c = m.opts.career || {};
   const proId = c.proId || '';
-  const accent = accentFor(c.proCountry, proId);
+  const accent = accentFor(c.proCountry);
   const clipUrl = banterClipUrl(accent, kind, intensity, idx);
+  // The English accent clip plays when there is one; without it the device speaks the line in the chosen language.
+  const said = t(text);
   clearTimeout(banterSpeakTimer);
   if (delayMs > 0) {
     const mid = m.id;
     banterSpeakTimer = setTimeout(() => {
       if (screen === 'game' && match?.id === mid && careerActive(match)) {
-        sayBanter(text, { intensity, proId, clipUrl });
+        sayBanter(said, { intensity, proId, country: c.proCountry, clipUrl });
       }
     }, delayMs);
   } else {
-    sayBanter(text, { intensity, proId, clipUrl });
+    sayBanter(said, { intensity, proId, country: c.proCountry, clipUrl });
   }
 }
 
@@ -378,8 +380,8 @@ function banterHtml() {
   const cls = banter.kind === 'cough' ? ' cough' : banter.intensity >= 3 ? ' hot' : '';
   return `<div class="banter${cls}" data-seq="${banter.seq}" role="status">
     <div class="banter-head"><span>${c.proFlag ? `<span class="flag">${c.proFlag}</span>` : ''}<b>${esc(c.proName)}</b></span>
-      <span class="banter-heat" title="${esc(atm.venue)}">${atm.heat} ${esc(atm.vibe)}</span></div>
-    <div class="banter-text">“${esc(banter.text)}”</div>
+      <span class="banter-heat" title="${esc(t(atm.venue))}">${atm.heat} ${esc(t(atm.vibe))}</span></div>
+    <div class="banter-text">“${esc(t(banter.text))}”</div>
   </div>`;
 }
 
