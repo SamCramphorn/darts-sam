@@ -1300,7 +1300,7 @@ html:has(.site) { overflow-x: clip; }
   display: block; width: 100%; height: auto; border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
   border-radius: 6px; background: #0a0a0c; cursor: zoom-in;
 }
-.shot figcaption { margin-top: 8px; color: var(--muted); font-size: 14px; line-height: 1.45; }
+.shot figcaption { margin-top: 8px; color: var(--muted); font-size: 15px; line-height: 1.45; }  /* was 14px */
 .shot figcaption b { color: var(--text); }
 /* lightbox for clicking any screenshot to inspect it full-size */
 .shot-zoom {
