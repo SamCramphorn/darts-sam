@@ -8,7 +8,7 @@ metadata:
   modified: 2026-11-25T00:16:07.013Z
 ---
 
-The user plans to improve the app, get it working reliably, then release it on the Apple App Store and Google Play. Target: just before the "Xmas Darts comp" (stated 2026-11-11). Clarified 2026-11-24: this is the PDC World Darts Championship on TV (runs mid-December to early January), not a competition Sam runs himself; it matters as the season when people take up darts and search for apps.
+The user plans to improve the app, get it working reliably, then release it on Google Play (Apple App Store on hold since 2026-12-02, see the end). Target: just before the "Xmas Darts comp" (stated 2026-11-11). Clarified 2026-11-24: this is the PDC World Darts Championship on TV (runs mid-December to early January), not a competition Sam runs himself; it matters as the season when people take up darts and search for apps.
 
 **Decided 2026-11-19: the app will be completely free** (no paid unlock, no ads). Superseded monetisation notes from 2026-11-11:
 - Freemium with a one-off paid unlock. The user proposed £1.99; I recommended £7.99–£9.99 for a camera-link unlock or £4.99 for stats only.
@@ -21,7 +21,7 @@ The user plans to improve the app, get it working reliably, then release it on t
 
 **2026-11-23, later:** Play account verification pending (can't create the app yet). Commit accec98 (not pushed when noted): privacy page made Play-ready, host serves /.well-known/assetlinks.json from host.json "android" {package uk.co.dartssam.app, fingerprints}, docs/android.md (PWABuilder build, server step, all Play Console answers, listing text), docs/play (feature graphic, 4 phone screenshots 1080x2160). The auto-mode classifier refused downloading a JDK for Bubblewrap, so Sam builds the .aab himself via PWABuilder. Google sign-in inside the TWA is untested.
 
-**How to apply:** weigh work against the pre-Christmas deadline. Store lead times matter: Google requires new personal accounts to run a 14-day closed test with 12 testers, and Apple review takes days. The repo name "dartsomni" clashes with Target's "Omni" auto-scoring product, so a new name is needed before publishing (my recommendation, not yet confirmed by the user).
+**How to apply:** weigh work against the pre-Christmas deadline. Store lead times matter (Apple on hold, so only Google applies for now): Google requires new personal accounts to run a 14-day closed test with 12 testers, and Apple review takes days. The repo name "dartsomni" clashes with Target's "Omni" auto-scoring product, so a new name is needed before publishing (my recommendation, not yet confirmed by the user).
 
 **2026-11-23, build done:** PWABuilder package built (uk.co.dartssam.app, 1.0.0, code 1, notifications off, key country GB, key alias my-key-alias). Unzipped to ~/Downloads/DartsSAM-android-1.0.0 (.aab, .apk, signing.keystore, signing-key-info.txt). Upload-key SHA-256: A4:96:C1:D3:81:09:F4:03:B6:5E:00:22:E5:A2:E6:08:F7:CC:79:83:0A:CF:8B:0D:9A:DA:23:7B:4F:DD:D3:FD. Play Console still blocked: "Google is verifying your identity" + phone verification pending, so Create app not possible yet. Sam has 15 testers lined up.
 
