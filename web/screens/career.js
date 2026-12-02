@@ -7,18 +7,19 @@
 
 import { compute, newMatch } from '../engine.js';
 import {
-  PROS, TIERS, canPromote, cupRoundName, newCareer, nextCareerMatch, orderOfMerit,
-  proById, recommendedTier, recordCareerResult, seasonComplete, startNextSeason, tierByIndex
+  PROS, TIERS, canPromote, careerMatchSummary, cupRoundName, newCareer, nextCareerMatch, orderOfMerit,
+  proById, recommendedTier, recordCareerResult, seasonComplete, seasonReview, startNextSeason, tierByIndex
 } from '../career.js';
+import { x01Stats } from '../stats.js';
 import { accentFor, banterClipUrl, careerIntensity, pickBanter, tierAtmosphere } from '../banter.js';
 import { starterCall } from '../voice.js';
 import { renderLanding } from './landing.js';
 import { confirmNewGame, renderGame } from './game.js';
 import { switchRow } from './settings.js';
 import {
-  $app, account, atmosphereOn, botPlayer, careerOpt, dartsFor, data, esc, flagHtml, flagOf, mark, match, nameOf,
+  $app, account, atmosphereOn, botPlayer, careerOpt, connected, dartsFor, data, esc, flagHtml, flagOf, loadStats, mark, match, nameOf,
   pageFoot, pageHead, players, refreshStatus, saveSettings, say, sayBanter, screen, setMatch, setScreen,
-  settings, sfx, sfxOn, store
+  settings, sfx, sfxOn, statsPath, store
 } from '../app.js';
 import { t as tr, tp } from '../i18n.js';
 
@@ -86,6 +87,23 @@ export function onCareerUndone(m) {
   saveCareer(undoSnapshot.playerId, undoSnapshot.prev);
   recordedMatchId = null;
   undoSnapshot = null;
+}
+
+// What a finished career match did to the career, for the game's end screen. Measured against the
+// career before the match while that is still kept (until undone or the app is reloaded); after a
+// reload only the points of the last recorded match are known, so no promotion line.
+export function careerResultHtml(m) {
+  const cur = careerOf(m?.opts?.career?.playerId);
+  if (!cur) return '';
+  let sum;
+  if (undoSnapshot && undoSnapshot.matchId === m.id) sum = careerMatchSummary(undoSnapshot.prev, cur);
+  else if (cur.history[0]) sum = { ptsEarned: cur.history[0].ptsEarned, points: cur.points, promotedTo: null, cupWon: false, seasonOver: false };
+  else return '';
+  const lines = [tp(sum.ptsEarned, '+{n} ranking point · {total} in all', '+{n} ranking points · {total} in all', { total: sum.points })];
+  if (sum.cupWon) lines.push(tr('Champion! You won the {cup}!', { cup: esc(tr(tierByIndex(cur.tier).cupName)) }));
+  if (sum.promotedTo != null) lines.push(tr('Promotion unlocked: {tier}', { tier: esc(tr(tierByIndex(sum.promotedTo).name)) }));
+  if (sum.seasonOver) lines.push(tr('The season is over. Open Career to see what comes next.'));
+  return `<div class="earned career-result">${lines.join('<br>')}</div>`;
 }
 
 function playCareerMatch() {
@@ -199,13 +217,29 @@ function formatOpts(opts) {
   return `${opts.start} · ${tr('Best of {n} legs', { n: opts.legs * 2 - 1 })}`;
 }
 
+// Each player's X01 average, asked for once while the app is open (null: none, or no answer).
+const avgByPlayer = new Map();
+function loadAvg(pid) {
+  if (avgByPlayer.has(pid) || !(pid > 0)) return;
+  avgByPlayer.set(pid, null);
+  loadStats(statsPath(pid, 'x01'), connected ? 10000 : 2500)
+    .then(st => x01Stats(st.matches ?? [])?.average ?? null, () => null)
+    .then(avg => {
+      avgByPlayer.set(pid, avg);
+      if (avg != null && screen === 'career' && careerView.player === pid) renderCareer();
+    });
+}
+
 function setupHtml(pid) {
   const name = esc(nameOf(pid));
-  const rec = recommendedTier(0);
+  loadAvg(pid);
+  const avg = avgByPlayer.get(pid) ?? null;
+  const rec = recommendedTier(avg ?? 0);
   return `<div class="career-setup">
     <h2>${tr("Start {name}'s Pro Career", { name })}</h2>
     <p class="muted">${tr('Climb 5 tiers from the Pub League to the World Championship against 30 named AI pros. Earn Order of Merit points and trophies in league fixtures and knockout cups.')}</p>
     <h3>${tr('Choose your starting tier')}</h3>
+    ${avg != null ? `<p class="muted small">${tr('Suggested from your X01 average of {avg}', { avg: avg.toFixed(1) })}</p>` : ''}
     <div class="tier-list">${TIERS.map(t => {
       const atm = tierAtmosphere(t.index);
       return `<button class="tier-card ${careerView.pickTier === t.index ? 'on' : ''}" data-act="career-picktier" data-tier="${t.index}">
@@ -271,9 +305,15 @@ function tourPane(career, playerName, playerFlag) {
   } else if (done) {
     const wonCup = career.cup?.winner === 'YOU';
     const cupWinner = wonCup ? playerName : proById(career.cup.winner).name;
+    const rev = seasonReview(career);
+    const cupLine = rev.cupWon ? tr('Cup: champion.')
+      : rev.outRound ? tr('Cup: out in the {round} to {pro}.', { round: esc(rev.outRound), pro: esc(proById(rev.outTo).name) }) : '';
+    const nextLine = rev.promoteTo != null
+      ? tr('Next: promotion to {tier}, Season {n}.', { tier: esc(tr(tierByIndex(rev.promoteTo).name)), n: rev.nextSeason })
+      : tr('Next: Season {n} again at {tier}.', { n: rev.nextSeason, tier: esc(tr(tier.name)) });
     actionCard = `<div class="career-next ${wonCup ? 'won' : ''}">
       <div class="career-banner">${wonCup ? `${tier.icon} ${tr('Champion! You won the {cup}!', { cup: esc(tr(tier.cupName)) })}` : tr('{cup} complete — won by {winner}', { cup: esc(tr(tier.cupName)), winner: esc(cupWinner) })}</div>
-      <p class="muted small">${promote && nextTier ? tr('You have qualified for the {tier}!', { tier: esc(tr(nextTier.name)) }) : tr('Ready for the next season.')}</p>
+      <p class="small">${tr('League: {won}–{lost}.', { won: rev.won, lost: rev.lost })}${cupLine ? ` ${cupLine}` : ''}<br><span class="muted">${nextLine}</span></p>
       <div class="row">
         ${promote && nextTier ? `<button class="primary" data-act="career-promote" data-tier="${nextTier.index}">${tr('Promote to {tier} ›', { tier: esc(tr(nextTier.name)) })}</button>` : ''}
         <button class="${promote && nextTier ? '' : 'primary'}" data-act="career-nextseason">${tr('Start Season {season} ({tier})', { season: career.season + 1, tier: esc(tr(tier.name)) })}</button>
@@ -290,7 +330,9 @@ function tourPane(career, playerName, playerFlag) {
       return `<div class="fixture ${cls}"><span><span class="flag">${p.flag}</span><b>${esc(p.name)}</b> <small class="muted">"${esc(p.nick)}" · ${tr('L{n}', { n: p.level })}</small></span><span>${status}</span></div>`;
     }).join('')}</div>`;
 
-  return `${tier.promotePts ? `<div class="career-prog">
+  const earned = promote && nextTier && !done
+    ? `<p class="career-earned"><b>${tr('Promotion to {tier} earned. Finish the season to move up.', { tier: esc(tr(nextTier.name)) })}</b></p>` : '';
+  return `${earned}${tier.promotePts ? `<div class="career-prog">
       <div class="row"><span>${tr('Promotion to {tier}', { tier: esc(tr(nextTier.name)) })}</span><b>${tr('{have} / {need} pts', { have: career.points, need: tier.promotePts })}</b></div>
       <div class="h2h-bar"><i style="width:${pct}%"></i></div>
     </div>` : ''}
@@ -359,6 +401,9 @@ function settingsPane() {
       <button class="ghost" data-act="career-preview" data-accent="asia">🇯🇵 ${tr('Asian')}</button>
     </div>` : ''}
     ${!sfxOn() ? `<p class="muted small">${tr('Sound effects are currently muted — unmute them in game or in Settings to hear career audio.')}</p>` : ''}
+    ${careerView.resetArmed ? `<p class="warn small">${tp(careerOf(careerView.player)?.trophies.length ?? 0,
+      'Resetting deletes this career for good: its {n} trophy and its match history.',
+      'Resetting deletes this career for good: its {n} trophies and its match history.')}</p>` : ''}
     <div class="who-end"><button class="ghost danger" data-act="career-reset">${careerView.resetArmed ? tr('Tap again to reset career') : tr('Reset career')}</button></div>`;
 }
 

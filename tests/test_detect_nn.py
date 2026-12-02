@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 from fastapi.testclient import TestClient
 
-from server import app as srv, detect_nn
+from server import app as srv, detect, detect_nn
 from server.tracker import STABLE_FRAMES, Tracker
 from tools import export_crops
 
@@ -152,10 +152,58 @@ def test_camera_settings_detector_switch():
             srv.tracker.use_nn = old_use_nn
 
 
+def test_nn_falls_back_to_classic():
+    if not detect_nn.available():
+        return
+    frame0 = np.zeros((180, 320, 3), dtype=np.uint8)
+    frame1 = frame0.copy()
+    frame1[60:110, 150:160] = 255
+    mask = detect.diff_mask(frame0, frame1)
+    assert detect.find_dart(mask, np.eye(3), after=None) is not None
+    orig = detect_nn.find_dart
+    detect_nn.find_dart = lambda *args, **kwargs: None
+    try:
+        assert detect.find_dart(mask, np.eye(3), after=frame1) is not None
+    finally:
+        detect_nn.find_dart = orig
+
+
+def test_nn_takeout_without_classic_fallback():
+    if not detect_nn.available():
+        return
+    orig = detect_nn.find_dart
+    # Simulate NN rejecting the empty "after" frame on takeout while finding the dart on throw.
+    fake_line = detect.DartLine(
+        point=np.array([155.0, 105.0]),
+        direction=np.array([0.0, 1.0]),
+        tip=np.array([155.0, 105.0]),
+        area=500,
+    )
+    frame0 = np.zeros((180, 320, 3), dtype=np.uint8)
+    frame1 = frame0.copy()
+    frame1[60:110, 150:160] = 255
+    detect_nn.find_dart = lambda after, *args, **kwargs: fake_line if int(after.sum()) > 0 else None
+    try:
+        t = Tracker({0: np.eye(3)}, use_nn=True)
+        t.update({0: frame0})
+        evs = []
+        for _ in range(STABLE_FRAMES + 2):
+            evs.extend(t.update({0: frame1}))
+        assert [e["type"] for e in evs] == ["dart"]
+        evs = []
+        for _ in range(STABLE_FRAMES + 2):
+            evs.extend(t.update({0: frame0}))
+        assert [e["type"] for e in evs] == ["takeout"]
+    finally:
+        detect_nn.find_dart = orig
+
+
 if __name__ == "__main__":
     test_crop_box_and_decode_roundtrip()
     test_crop_box_ignores_distant_specks()
     test_decode_pose_prefers_new_dart_on_mask()
     test_tracker_use_nn_switch()
     test_camera_settings_detector_switch()
+    test_nn_falls_back_to_classic()
+    test_nn_takeout_without_classic_fallback()
     print("OK")

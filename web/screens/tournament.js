@@ -285,7 +285,9 @@ function setupHtml(st) {
     <div class="opt"><span>${tr('Players')}</span><div class="row">${chips}</div></div>
     ${botRows}
     <p class="muted small">${tp(n, '{n} player', '{n} players')}${byes ? `: ${tp(byes, '{n} bye in the first round', '{n} byes in the first round')}` : ''}.
-      ${tr('Two bots drawn against each other play their match out by themselves. New players are added in Settings.')}</p>
+      ${account.signedOut
+        ? tr('Two bots drawn against each other play their match out by themselves. New players are added on the Play screen.')
+        : tr('Two bots drawn against each other play their match out by themselves. New players are added in Settings.')}</p>
     <h3 class="group">${tr('Game')}</h3>
     <div class="opt"><span>${tr('Start')}</span>${choices('start', x01().options.find(o => o.key === 'start').choices)}</div>
     <div class="opt"><span>${tr('Out')}</span>${choices('out', [['double', tr('Double out')], ['straight', tr('Straight out')]])}</div>

@@ -194,6 +194,10 @@ export function sizeBracket(box, svg, { fill }) {
   let k = box.clientWidth / w;
   if (fill) k = Math.min(k, box.clientHeight / h);
   k = Math.max(k, fine / NAME);
+  // Scrolling (a phone), the box's edge is put where a column starts, not through its boxes: whole rounds
+  // show, with the lines out to the next, and scrolled to the end the Final and the Winner's box are whole.
+  const e = box.clientWidth / k - 2, c = Math.floor(e / (BW + GAP));
+  if (w * k > box.clientWidth + 1 && c > 0 && e - c * (BW + GAP) < BW) k = box.clientWidth / (c * (BW + GAP));
   svg.style.width = `${Math.floor(w * k)}px`;
   svg.style.height = `${Math.floor(h * k)}px`;
 }

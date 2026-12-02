@@ -7,6 +7,7 @@
 Pure logic, no camera or network code, so it can be tested with synthetic
 frames (see tests/test_vision.py).
 """
+import math
 import time
 from collections import deque
 
@@ -50,10 +51,11 @@ def _small(frame):
 
 class Tracker:
     def __init__(self, homographies: dict, steady: bool = False, anchors: dict | None = None,
-                 use_nn: bool = True):
+                 use_nn: bool = True, stable_frames: int = STABLE_FRAMES):
         self.H = homographies  # cam id -> calib.View (or a bare 3x3 image->board matrix)
         self.steady = steady   # line pictures up before comparing them (a phone's camera)
         self.use_nn = use_nn   # prefer ONNX pose detector when installed, else classical only
+        self.stable_frames = max(1, int(stable_frames))
         # cam id -> the picture its calibration was made from (small_grey): what
         # pictures are lined up with, so they are where the calibration says the
         # board is. Without one, the first still picture stands in.
@@ -109,7 +111,7 @@ class Tracker:
 
     def _dart_region(self, c, shape):
         """Where a change can be a dart: the board, and as far round it as a
-        flight sticks out (STEADY_FLIGHT), still clear of the picture's edges."""
+        flight sticks out (STEADY_FLIGHT), clear of warp borders when steady."""
         key = ("darts", c)
         if key not in self.regions:
             h, w = shape[:2]
@@ -119,9 +121,10 @@ class Tracker:
             grown = np.zeros((h, w), np.uint8)
             cv2.fillPoly(grown, [outline], 255)
             cv2.polylines(grown, [outline], True, 255, 2 * reach)  # a thick pen round it: quick on a phone
-            m = int(np.ceil(STEADY_MOST * max(h, w)))
-            grown[:m] = grown[-m:] = 0
-            grown[:, :m] = grown[:, -m:] = 0
+            if self.steady:
+                m = int(np.ceil(STEADY_MOST * max(h, w)))
+                grown[:m] = grown[-m:] = 0
+                grown[:, :m] = grown[:, -m:] = 0
             self.regions[key] = grown
         return self.regions[key]
 
@@ -177,7 +180,7 @@ class Tracker:
 
     def _diff(self, c, before, after):
         mask = detect.diff_mask(before, after)
-        if self.steady and c in self.H and self.warps.get(c) is not None:
+        if c in self.H and (not self.steady or self.warps.get(c) is not None):
             mask = cv2.bitwise_and(mask, self._dart_region(c, mask.shape))
         return mask
 
@@ -188,8 +191,27 @@ class Tracker:
 
     def _looks_empty(self, frames) -> bool:
         """No camera sees anything dart-shaped against the empty board."""
-        return not any(detect.find_dart(self._diff(c, self.empty[c], f), self.H[c]) is not None
+        return not any(detect.find_dart(self._diff(c, self.empty[c], f), self.H[c],
+                                        after=f if self.use_nn else None) is not None
                        for c, f in frames.items() if c in self.empty and c in self.H)
+
+    def _unshaken(self, c, before, after, sighting):
+        """When one fixed camera shifts slightly (e.g. a laptop on a desk),
+        align `after` to `before` and re-check so 1-px edge outlines aren't
+        mistaken for a dart."""
+        h, w = after.shape[:2]
+        ga = np.float32(cv2.cvtColor(before, cv2.COLOR_BGR2GRAY))
+        gb = np.float32(cv2.cvtColor(after, cv2.COLOR_BGR2GRAY))
+        (dx, dy), resp = cv2.phaseCorrelate(ga, gb)
+        shift = math.hypot(dx, dy)
+        if resp < 0.25 or shift < 0.25 or shift > STEADY_MOST * max(h, w):
+            return sighting
+        M = np.float32([[1, 0, -dx], [0, 1, -dy]])
+        aligned = cv2.warpAffine(after, M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        m2 = self._diff(c, before, aligned)
+        if cv2.countNonZero(m2) < detect.min_dart_area(m2.shape):
+            return None
+        return detect.find_dart(m2, self.H[c], after=aligned if self.use_nn else None)
 
     def _moving(self, frames) -> bool:
         small = {c: _small(f) for c, f in frames.items()}
@@ -220,7 +242,7 @@ class Tracker:
             self.warps = {}
             return []
         self.stable += 1
-        if self.stable < STABLE_FRAMES:
+        if self.stable < self.stable_frames:
             return []
         if self.steady:
             if self.stable % STEADY_AGAIN == 0:
@@ -247,24 +269,33 @@ class Tracker:
             return []
 
         # A phone has one camera, so the tip is all it has: follow the thin point.
-        sightings = {c: detect.find_dart(m, self.H[c], detect.diff_strength(self.ref[c], frames[c]) if self.steady else None,
-                                         after=frames[c] if self.use_nn else None)
+        sightings = {c: (detect.find_dart(m, self.H[c], detect.diff_strength(self.ref[c], frames[c]) if self.steady else None,
+                                          after=frames[c] if self.use_nn else None)
+                         if cv2.countNonZero(m) >= detect.min_dart_area(m.shape) else None)
                      for c, m in masks.items() if c in self.H}
+        if not self.steady and len(masks) == 1:
+            for c, s in list(sightings.items()):
+                if s is not None:
+                    sightings[c] = self._unshaken(c, self.ref[c], frames[c], s)
         lines = [s for s in sightings.values() if s is not None]
-        if not lines:
+        # Check removal even when no dart is found (e.g. NN mode after all darts
+        # are pulled out, where the "after" frame is the empty board).
+        changed = any(cv2.countNonZero(m) >= detect.min_dart_area(m.shape) for m in masks.values())
+        area = self._area(self.empty, frames) if (lines or (self.darts > 0 and changed)) else None
+        removing = self.darts > 0 and area is not None and area < 0.85 * self.area_vs_empty
+        if not lines and not removing:
             if any(cv2.countNonZero(m) >= detect.MIN_PART_AREA for m in masks.values()):
                 self._unseen(frames, masks, "nothing dart-shaped")
             # Follow slow light drift. But if something was taken into ref
             # without being scored (see below), the board may not be empty:
             # check once per still spell before calling this picture "empty",
             # or a takeout would never be seen again.
-            if self.darts == 0 and (self.clean or (self.stable == STABLE_FRAMES and self._looks_empty(frames))):
+            if self.darts == 0 and (self.clean or (self.stable == self.stable_frames and self._looks_empty(frames))):
                 self.ref = self.empty = dict(frames)
                 self.clean = True
             return []
 
         # Something changed and is now still. Dart added, or dart(s) removed?
-        area = self._area(self.empty, frames)
         prev_area, self.area_vs_empty = self.area_vs_empty, area
         look = self._look(frames, masks, sightings)
         look.update(area=area, prev_area=prev_area)
@@ -272,8 +303,9 @@ class Tracker:
         self.stable = 0
         self.clean = False
 
-        if self.darts > 0 and area < 0.85 * prev_area:
-            nothing = detect.MIN_DART_AREA * len(frames)
+        unit = min(detect.min_dart_area(m.shape) for m in masks.values())
+        if removing:
+            nothing = unit * len(frames)
             # The empty picture can be wrong (taken with a dart in the board),
             # and then pulling the darts never looks empty. But the board being
             # exactly as it was after the last pull-out, with darts thrown in
@@ -302,7 +334,7 @@ class Tracker:
             return []
         # A new dart adds to what differs from the empty board. A dart sagging,
         # or wires glinting, changes the pictures without adding anything.
-        if area - prev_area < detect.MIN_DART_AREA * len(lines):
+        if area - prev_area < unit * len(lines):
             look["outcome"] = "nothing new"
             return []
         found = detect.locate(lines)

@@ -5,8 +5,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  PROS, TIERS, canPromote, newCareer, nextCareerMatch, orderOfMerit, recommendedTier,
-  recordCareerResult, seasonComplete, startNextSeason
+  PROS, TIERS, canPromote, careerMatchSummary, newCareer, nextCareerMatch, orderOfMerit, recommendedTier,
+  recordCareerResult, seasonComplete, seasonReview, startNextSeason
 } from '../web/career.js';
 
 const seeded = (seed = 1) => () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
@@ -75,6 +75,59 @@ test('career: losing in the cup simulates the rest of the bracket and completes 
   assert.equal(c.trophies.length, 0);
 });
 
+test('career: careerMatchSummary reports points, promotion, cup win and season end of one match', () => {
+  const rand = seeded(42);
+  let c = newCareer(1, { startTier: 0, random: rand });
+  let prev = c;
+  c = recordCareerResult(c, { won: true, legs: [2, 0], avg: 50, now: 1, random: rand });
+  let sum = careerMatchSummary(prev, c);
+  assert.deepEqual(sum, { ptsEarned: TIERS[0].pts.leagueWin, points: c.points, promotedTo: null, cupWon: false, seasonOver: false });
+  assert.equal(sum.ptsEarned, c.history[0].ptsEarned);
+  for (let i = 0; i < 2; i++) c = recordCareerResult(c, { won: true, legs: [2, 0], avg: 50, now: 2 + i, random: rand });
+  prev = c;
+  c = recordCareerResult(c, { won: true, legs: [2, 1], avg: 50, now: 10, random: rand });  // semi-final: 24 + 6 >= 25
+  sum = careerMatchSummary(prev, c);
+  assert.equal(sum.promotedTo, 1);
+  assert.equal(sum.cupWon, false);
+  assert.equal(sum.seasonOver, false);
+  assert.equal(sum.ptsEarned, c.history[0].ptsEarned);
+  prev = c;
+  c = recordCareerResult(c, { won: true, legs: [3, 1], avg: 50, now: 11, random: rand });  // final
+  sum = careerMatchSummary(prev, c);
+  assert.equal(sum.promotedTo, null);
+  assert.equal(sum.cupWon, true);
+  assert.equal(sum.seasonOver, true);
+  assert.equal(sum.ptsEarned, TIERS[0].pts.cupRound + TIERS[0].pts.cupWin);
+  assert.equal(sum.points, c.points);
+});
+
+test('career: seasonReview tells a won season and a lost one apart', () => {
+  let rand = seeded(42);
+  let c = newCareer(1, { startTier: 0, random: rand });
+  for (let i = 0; i < 2; i++) c = recordCareerResult(c, { won: true, legs: [2, 0], avg: 50, now: i, random: rand });
+  c = recordCareerResult(c, { won: false, legs: [1, 2], avg: 50, now: 3, random: rand });
+  for (let i = 0; i < 2; i++) c = recordCareerResult(c, { won: true, legs: [2, 0], avg: 50, now: 10 + i, random: rand });
+  assert.deepEqual(seasonReview(c), {
+    won: 2, lost: 1, cupWon: true, outRound: null, outTo: null, cupWinner: 'YOU', promoteTo: 1, nextSeason: 2,
+  });
+
+  rand = seeded(99);
+  c = newCareer(1, { startTier: 0, random: rand });
+  for (let i = 0; i < 3; i++) c = recordCareerResult(c, { won: false, legs: [0, 2], avg: 30, now: i, random: rand });
+  const semi = nextCareerMatch(c);
+  c = recordCareerResult(c, { won: false, legs: [0, 2], avg: 28, now: 10, random: rand });
+  const r = seasonReview(c);
+  assert.equal(r.won, 0);
+  assert.equal(r.lost, 3);
+  assert.equal(r.cupWon, false);
+  assert.equal(r.outRound, 'Semi-final');
+  assert.equal(r.outTo, semi.pro.id);
+  assert.equal(r.cupWinner, c.cup.winner);
+  assert.notEqual(r.cupWinner, 'YOU');
+  assert.equal(r.promoteTo, null);
+  assert.equal(r.nextSeason, 2);
+});
+
 test('career: orderOfMerit ranks all 30 pros plus the player by points', () => {
   const c = newCareer(1, { startTier: 2, random: seeded(7) });
   const table = orderOfMerit(c, 'Sam', '🏴󠁧󠁢󠁥󠁮󠁧󠁿');
@@ -86,4 +139,60 @@ test('career: orderOfMerit ranks all 30 pros plus the player by points', () => {
   assert.equal(me.name, 'Sam');
   assert.equal(me.points, TIERS[2].startPts);
   for (let i = 1; i < table.length; i++) assert.ok(table[i - 1].points >= table[i].points);
+});
+
+test('career: promotion lifts points to the new tier start; staying or a high total keeps them', () => {
+  const base = { ...newCareer(1, { startTier: 0, random: seeded(3) }), stage: 'cup', cup: { finished: true } };
+  // Promoted early by a cup win with fewer points than County's start: lifted to 30.
+  const low = startNextSeason({ ...base, points: 20, unlockedTier: 1 }, { tierIndex: 1, random: seeded(4) });
+  assert.equal(low.tier, 1);
+  assert.equal(low.points, TIERS[1].startPts);
+  // Promoted with more than the start: kept.
+  const high = startNextSeason({ ...base, points: 41, unlockedTier: 1 }, { tierIndex: 1, random: seeded(4) });
+  assert.equal(high.points, 41);
+  // Another season in the same tier: points as they were.
+  const stay = startNextSeason({ ...base, points: 20, unlockedTier: 1 }, { tierIndex: 0, random: seeded(4) });
+  assert.equal(stay.tier, 0);
+  assert.equal(stay.points, 20);
+});
+
+// Every pro the player could meet in a season: the league fixtures and every cup entrant.
+const seasonPros = c => [...c.fixtures.map(f => f.proId), ...c.cup.slots.filter(s => s.round === 0).flatMap(s => [s.a, s.b]).filter(id => id !== 'YOU')];
+
+test('career: never the same pro twice in a season, at every tier, opponents near the tier', () => {
+  for (const tier of TIERS) {
+    for (let seed = 1; seed <= 200; seed++) {
+      const rand = seeded(seed);
+      let c = newCareer(1, { startTier: tier.index, random: rand });
+      for (let season = 0; season < 2; season++) {
+        while (c.stage === 'league') c = recordCareerResult(c, { won: rand() < 0.5, legs: [1, 0], avg: 40, random: rand });
+        const met = seasonPros(c);
+        assert.equal(met.length, tier.leagueCount + tier.cupSize - 1);
+        assert.equal(new Set(met).size, met.length, `${tier.id} seed ${seed}: ${met}`);
+        for (const id of met) {
+          const lvl = PROS.find(p => p.id === id).level;
+          assert.ok(lvl >= tier.levels[0] - 1 && lvl <= tier.levels[1] + 1, `${tier.id}: ${id} level ${lvl}`);
+        }
+        c = startNextSeason(c, { tierIndex: tier.index, random: rand });
+      }
+    }
+  }
+});
+
+test('career: a record saved mid-league before this rule still plays into a cup with no repeats', () => {
+  // The shape saved by earlier versions: County, three of four fixtures played, no cup yet.
+  const old = JSON.parse(JSON.stringify({
+    playerId: 1, season: 3, tier: 1, unlockedTier: 1, points: 61,
+    proPoints: Object.fromEntries(PROS.map(p => [p.id, p.basePts])), trophies: [], history: [],
+    stage: 'league',
+    fixtures: ['p07', 'p09', 'p11', 'p14'].map((proId, i) => ({ id: `f${i + 1}`, proId, played: i < 3, won: i < 3 ? true : null, score: i < 3 ? [3, 1] : null, avg: i < 3 ? 45 : null })),
+    cup: null, stats: { played: 3, won: 3, lost: 0, bestAvg: 45, cupsWon: 0 },
+  }));
+  assert.equal(nextCareerMatch(old).pro.id, 'p14');
+  const c = recordCareerResult(old, { won: true, legs: [3, 2], avg: 48, random: seeded(5) });
+  assert.equal(c.stage, 'cup');
+  assert.equal(c.points, 61 + TIERS[1].pts.leagueWin);
+  const met = seasonPros(c);
+  assert.equal(new Set(met).size, 11);
+  assert.ok(nextCareerMatch(c).kind === 'cup');
 });
