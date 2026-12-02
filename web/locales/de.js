@@ -1266,7 +1266,6 @@ export default {
   'Type your name first.': 'Gib zuerst deinen Namen ein.',
   'Pick your country.': 'Wähle dein Land.',
   'Could not reach the site. Try again.': 'Website nicht erreichbar. Erneut versuchen.',
-  'Download': 'Download',
   'How to': 'Anleitung',
   'Compare': 'Vergleich',
   'FAQ': 'FAQ',
