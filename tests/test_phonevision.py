@@ -309,29 +309,6 @@ def test_the_phone_is_sent_the_files_it_fetches():
     assert re.findall(r"'(\w+)'", files.group(1)) == list(VISION_FILES), files.group(0)
 
 
-def main():
-    test_calibrate()
-    test_calibrate_fails_with_a_reason()
-    test_takes_a_browser_array()
-    test_nothing_before_start()
-    test_scores_a_dart()
-    test_scores_a_dart_when_the_phone_has_shifted()
-    test_tipped_phone_finds_the_point()
-    test_an_old_calibration_still_scores()
-    test_restart_forgets_the_board()
-    test_says_when_the_picture_is_still()
-    test_outline_sits_on_the_board()
-    test_report_replays()
-    test_still_matches()
-    test_the_phone_is_sent_the_files_it_fetches()
-    test_scores_a_dart_with_only_the_files_a_phone_gets()
-    print("OK")
-
-
-if __name__ == "__main__":
-    main()
-
-
 # ---------- the setup check after the board is found ----------
 GOOD = camera(angle=30, radius=250, height=420)  # 31° round from straight on, the board filling the picture
 
@@ -366,3 +343,30 @@ def test_a_phone_far_round_the_side_is_too_steep():
 def test_a_far_away_board_is_too_small():
     kinds, _ = found_with(P)  # the drawn phone: 70° round and the board small
     assert "small" in kinds, kinds
+
+
+def main():
+    test_calibrate()
+    test_calibrate_fails_with_a_reason()
+    test_takes_a_browser_array()
+    test_nothing_before_start()
+    test_scores_a_dart()
+    test_scores_a_dart_when_the_phone_has_shifted()
+    test_tipped_phone_finds_the_point()
+    test_an_old_calibration_still_scores()
+    test_restart_forgets_the_board()
+    test_says_when_the_picture_is_still()
+    test_outline_sits_on_the_board()
+    test_report_replays()
+    test_still_matches()
+    test_the_phone_is_sent_the_files_it_fetches()
+    test_scores_a_dart_with_only_the_files_a_phone_gets()
+    test_a_good_setup_passes_the_checks()
+    test_a_dark_board_is_too_dark()
+    test_a_phone_far_round_the_side_is_too_steep()
+    test_a_far_away_board_is_too_small()
+    print("OK")
+
+
+if __name__ == "__main__":
+    main()

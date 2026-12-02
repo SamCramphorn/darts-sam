@@ -37,7 +37,7 @@ from pydantic import BaseModel
 from . import autocalib, board, build, cameras, camlist, data_api, db, detect_nn, guard, limits, link, paths, release, report, reportsync, share
 from .awake import keep_awake
 from . import calib
-from .tracker import Tracker
+from .tracker import STABLE_FRAMES, Tracker
 from .version import WebFiles, vision_files, web_version
 
 WEB = paths.BUNDLE / "web"
@@ -48,7 +48,7 @@ CONFIG_PATH = paths.HOME / "config.json"
 # cameras' names in the order they are shown. "width", "height", "fps": what
 # USB cameras are asked for (Cameras screen, one of SIZES and RATES);
 # "standby": minutes unused before the cameras rest, 0 never (STANDBY).
-# "detector": "nn" (trained ONNX pose model with classical fallback) or "classic"
+# "detector": "nn" (trained ONNX pose model) or "classic"
 # (fixed classical detector).
 # "host": the hosted site's address; "link": {"token"} once paired with an
 # account there (see link.py). "share": whether its owner agreed to send what
@@ -101,10 +101,15 @@ def _detector() -> str:
     return d if d in DETECTORS and (d == "classic" or detect_nn.available()) else "classic"
 
 
+def _stable_frames() -> int:
+    return max(STABLE_FRAMES, round(config["fps"] * 0.2))
+
+
 def load_config():
     if CONFIG_PATH.exists():
         config.update(json.loads(CONFIG_PATH.read_text()))
     tracker.use_nn = _detector() == "nn"
+    tracker.stable_frames = _stable_frames()
 
 
 def save_config():
@@ -115,6 +120,7 @@ def rebuild_tracker():
     with lock:
         tracker.H = {int(i): calib.view(p) for i, p in calibration_by_id().items()}
         tracker.use_nn = _detector() == "nn"
+        tracker.stable_frames = _stable_frames()
         tracker.reset()
     if the_link:
         the_link.say_hello()  # the hosted site shows how many cameras score
@@ -213,11 +219,17 @@ async def broadcast(event: dict):
 
 def vision_loop():
     global wanted
+    last_seq: dict[int, int] = {}
     while True:
         start = time.time()
         period = 1.0 / config["fps"]
-        frames = {c.id: c.frame for c in cams.values()
-                  if c.ok and c.frame is not None and c.id in tracker.H}
+        active = [c for c in cams.values() if c.ok and c.frame is not None and c.id in tracker.H]
+        seqs = {c.id: getattr(c, "seq", None) for c in active}
+        if active and all(s is not None for s in seqs.values()) and seqs == last_seq:
+            time.sleep(max(0.0, period - (time.time() - start)))
+            continue
+        last_seq = seqs
+        frames = {c.id: c.frame for c in active}
         with lock:
             events = tracker.update(frames) if frames else []
         if events:

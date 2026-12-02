@@ -1,11 +1,6 @@
 {
-  "version": "2.0.1",
-  "unreleased": [
-    "The name box on the first screen has room to type in again.",
-    "Scoring with a phone's own camera (Beta) sees darts again: since 2.0 it missed every one.",
-    "On the website you can now play without signing in: your games stay on your device, and are saved to your account when you do sign in.",
-    "On the website you can start a game straight away as 'Guest', without typing your name; sign in any time to keep your games."
-  ],
+  "version": "2.0.2",
+  "unreleased": [],
   "notes": {
     "1.0": [
       "First release."
@@ -160,6 +155,14 @@
       "Larger visit score on desktop: when a visit ends, the visit score expands to fill the left side of the screen until you pull your darts out or the timer clears, leaving the dartboard untouched.",
       "Clearer remaining score in TV view: mid-visit, TV view now shows what you have remaining and your checkout route in the side panel alongside a remaining badge on the zoomed board.",
       "Simple mode and Detailed mode: switch between Simple mode (just your visit score, remaining score and checkout hints across all games and views) and Detailed mode (full stats and controls) from the game screen or under Settings › In game."
+    ],
+    "2.0.2": [
+      "The name box on the first screen has room to type in again.",
+      "Scoring with a phone's own camera (Beta) sees darts again: since 2.0 it missed every one.",
+      "On the website you can now play without signing in: your games stay on your device, and are saved to your account when you do sign in.",
+      "On the website you can start a game straight away as 'Guest', without typing your name; sign in any time to keep your games.",
+      "The tournament bracket now fits on a phone screen, winner included: whole rounds show, never one cut in half.",
+      "Camera scoring ignores the board or camera shaking, and finds darts more reliably with high-resolution or high-frame-rate webcams."
     ]
   }
 }

@@ -186,7 +186,7 @@ def find_dart(after: np.ndarray, mask: np.ndarray, H,
         return None
     labels, areas, _cents, _biggest, keep = comps
     area = int(areas[keep].sum())
-    if area < detect.MIN_DART_AREA:
+    if area < detect.min_dart_area(mask.shape):
         return None
     dart_mask = np.where(np.isin(labels, keep), np.uint8(255), np.uint8(0))
     box = _box_from_mask(dart_mask)

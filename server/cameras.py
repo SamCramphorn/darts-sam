@@ -174,6 +174,7 @@ class Camera:
         self.id = cam_id
         self.device = device
         self.frame = None
+        self.seq = 0
         self.ok = False
         self.levels = levels  # brightness, contrast and gain before any was set here (read_levels)
         self.refused: list[str] = []  # the settings the camera would not take, the last time it was set
@@ -256,6 +257,7 @@ class Camera:
                     # picture is the size its calibration is saved at.
                     frame = cv2.resize(frame, (w, h))
                 self.frame, self.ok = apply_crop(frame, controls), True
+                self.seq += 1
                 self._shown = self._set
             else:
                 self.ok = False

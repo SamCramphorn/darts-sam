@@ -100,7 +100,8 @@ export function createVoice({
   }
 
   // Strip *stage directions* like "*COUGH!*" so TTS speaks only the actual words after the SFX.
-  const spokenBanter = text => String(text || '').replace(/\*[^*]+\*/g, '').replace(/\s+/g, ' ').trim();
+  // "Oche" is said "ock-key"; speech voices read it as "osh", so it is spelt as it sounds.
+  const spokenBanter = text => String(text || '').replace(/\*[^*]+\*/g, '').replace(/\boche\b/gi, 'ockey').replace(/\s+/g, ' ').trim();
 
   function finishUtterance(u) {
     if (uttering !== u) return;

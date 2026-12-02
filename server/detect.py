@@ -19,7 +19,9 @@ import numpy as np
 
 from . import board, calib
 
-MIN_DART_AREA = 150      # px of changed pixels; smaller is noise
+MIN_DART_AREA = 150      # px of changed pixels at 720p; smaller is noise
+MIN_DART_SHARE = 0.30    # fraction of changed pixels that must belong to the dart (rejects whole-frame shake)
+# was 0.40: dropped real darts at 0.34/0.37 share, 2026-12-02 replay
 MAX_DART_FRACTION = 0.12  # more of the frame than this changing is a hand/body
 MIN_PART_AREA = 30        # px; a piece of the dart smaller than this is speckle
 MAX_OFF_AXIS = 14         # px; a piece further than this from the dart's line isn't part of it
@@ -75,6 +77,12 @@ def _follow_point(strength: np.ndarray, view, tip: np.ndarray, out: np.ndarray) 
             if gap > POINT_GAP:
                 break
     return tip + out * last
+
+
+def min_dart_area(shape) -> int:
+    """Minimum changed pixels for a dart at `shape` (scaled from 720p, never below MIN_DART_AREA)."""
+    h, w = shape[:2]
+    return max(MIN_DART_AREA, round(MIN_DART_AREA * (h * w) / (1280 * 720)))
 
 
 def changed_fraction(mask: np.ndarray) -> float:
@@ -208,7 +216,9 @@ def find_dart(mask: np.ndarray, H, strength: np.ndarray | None = None,
     calib.View, or a bare image px -> board mm homography. With `strength`
     (diff_strength of the same two pictures), the thin point is followed
     past the end of the blob. When `after` is given and an ONNX pose model
-    is installed, `detect_nn.find_dart` runs first with classical fallback."""
+    is installed, `detect_nn.find_dart` runs first with classical fallback;
+    the fallback keeps the shake (MIN_DART_SHARE) and size (min_dart_area)
+    checks below, so non-dart blobs still come back None."""
     if after is not None:
         from . import detect_nn
         nn = detect_nn.find_dart(after, mask, H, strength=strength)
@@ -242,7 +252,10 @@ def find_dart(mask: np.ndarray, H, strength: np.ndarray | None = None,
         keep = on_line
     pts = np.vstack([pts_by_id[i] for i in keep])
     total = int(areas[keep].sum())
-    if total < MIN_DART_AREA:
+    if total < min_dart_area(mask.shape):
+        return None
+    mask_px = int(cv2.countNonZero(mask))
+    if mask_px > 0 and total / mask_px < MIN_DART_SHARE:
         return None
 
     t = (pts - o) @ d

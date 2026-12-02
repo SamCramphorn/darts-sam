@@ -17,7 +17,7 @@ import { renderLanding } from './landing.js';
 import { menu, renderHome } from './home.js';
 import { summaryHtml } from './stats.js';
 import { onMatchQuit, onMatchUndone, onMatchWon, openTournament, quitTerms } from './tournament.js';
-import { onCareerUndone, onCareerWon, openCareer } from './career.js';
+import { careerResultHtml, onCareerUndone, onCareerWon, openCareer } from './career.js';
 import { publishLive } from './overlay.js';
 import { accentFor, banterClipUrl, careerIntensity, coughPlan, pickBanterEntry, tierAtmosphere } from '../banter.js';
 import { WARMUP_STEPS, recordPracticeDay, warmupDart, warmupNext, warmupUndo } from '../routine.js';
@@ -605,6 +605,7 @@ export function askQuit(onDone = null) {
   quitNext = onDone;
   const replacing = !!onDone;
   const terms = match.opts?.tournament ? quitTerms(match) : null;
+  const careerNote = match.opts?.career ? `<p class="muted small">${t('Quit now and this career match will not count in your career.')}</p>` : '';
   quitAsk = document.body.appendChild(document.createElement('div'));
   quitAsk.className = 'report shareask quitask';
   quitAsk.innerHTML = `<div class="report-in">${terms ? forfeitHtml(terms, replacing) : replacing ? `
@@ -612,12 +613,14 @@ export function askQuit(onDone = null) {
     <p class="muted">${t(thrown(match) ? 'Do you want to quit and save your stats?' : 'Do you want to quit it and start a new game?')}</p>
     ${thrown(match) ? `<label class="tick"><input type="checkbox" checked> ${t('Save your stats')}</label>
       <p class="muted small">${t('Saved, the darts thrown in this game count in your stats. Unticked, the game is thrown away, darts and all.')}</p>` : ''}
+    ${careerNote}
     <div class="row"><button class="danger" data-quit="yes">${t('Quit & start new game')}</button>
       <button class="primary" data-quit="no">${t('Cancel')}</button></div>` : `
     <h1>${t('Are you sure?')}</h1>
     <p class="muted">${t('This game ends here and can\'t be picked up again.')}</p>
     ${thrown(match) ? `<label class="tick"><input type="checkbox" checked> ${t('Save your results?')}</label>
       <p class="muted small">${t('Saved, the darts thrown in this game count in your stats. Unticked, the game is thrown away, darts and all.')}</p>` : ''}
+    ${careerNote}
     <div class="row"><button class="danger" data-quit="yes">${t('Quit game')}</button>
       <button class="primary" data-quit="no">${t('Keep playing')}</button></div>`}</div>`;
   quitAsk.querySelector('.primary').focus();
@@ -1119,7 +1122,7 @@ export function renderGame() {
     ${simple ? '' : visit}
     ${!simple && game.hint && !showTvRemain ? `<div class="hint">${esc(hintText)}</div>` : ''}
     ${slipHtml()}
-    ${banner}${s.winner != null ? earnedLine() : ''}
+    ${banner}${s.winner != null && match.opts?.career ? careerResultHtml(match) : ''}${s.winner != null ? earnedLine() : ''}
     ${held ? `<div class="botwait visithold"><span>${t('{who} stay up for {s}s. Score wrong? Undo it now.', {
       who: s.players.length > 1 ? t("{name}'s darts", { name: esc(s.players[held.player]) }) : t('Your darts'),
       s: `<b>${heldLeft()}</b>`,

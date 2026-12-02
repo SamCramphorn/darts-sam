@@ -24,3 +24,27 @@ Third-party public-domain audio (web/audio/):
   and cough.mp3 are trimmed from Public Domain recordings hosted on Wikimedia
   Commons (PDSounds.org: Restaurant_ambience.ogg, Drunk_german_neighbors_party_02.ogg,
   Slow_starting_applause.ogg, Applause_ii.ogg, Cough_1.ogg; and Cafe_ambiance.ogg).
+  Added 2026-11-26. Licence: Public Domain (no conditions). Source:
+  https://commons.wikimedia.org (the file names above).
+
+Generated speech (web/audio/banter/), made with tools/gen_banter_audio.py.
+Licences checked 2026-12-02.
+  Kokoro-82M by hexgrad, the speech model. Licence: Apache-2.0.
+    https://huggingface.co/hexgrad/Kokoro-82M
+    Its training data includes two Creative Commons Attribution sets:
+    Koniwa "tnc" (CC BY 3.0) and SIWIS (CC BY 4.0). The voice jm_kumo (our
+    "asia" accent) is CC BY, attributed to the "kumonoito" text from the
+    Koniwa project. https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md
+    Voices used: bm_george, bm_lewis, bm_daniel, im_nicola, em_alex, am_fenrir,
+    jm_kumo.
+  kokoro-onnx by thewh1teagle, the program that runs the model. Licence: MIT.
+    https://github.com/thewh1teagle/kokoro-onnx
+  Piper voice en_GB alba (medium), the only Piper voice the generator may use.
+    Licence: CC BY 4.0, from its dataset Hi-Fi TTS reader 92.
+    https://huggingface.co/rhasspy/piper-voices (en/en_GB/alba/medium/MODEL_CARD)
+    https://datashare.ed.ac.uk/handle/10283/3270
+  The tier-4 clips (files named *-4-*.mp3) of the uk_north, scot, uk_south and
+  us accents may have been made with Piper voices we no longer use
+  (northern_english_male, CC BY-SA 4.0; alba; alan, not licensed for commercial
+  use; ryan, CC BY-NC-SA 4.0). They are being replaced with clips made only
+  from the sources above.

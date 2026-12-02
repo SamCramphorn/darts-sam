@@ -91,6 +91,23 @@ account has a database of its own instead.
   player's stats adds up every game they threw in, a game quit part-way and
   kept counting up to its last dart.
 
+## Career
+
+Career mode is still being finished, so it is not on the menu yet.
+
+- **Tiers:** five, from Pub League to the World Championship. Each has its
+  own pros, nearest your level, and you pick where to start.
+- **A season:** a short league against different pros, then a knockout cup.
+  You never meet the same pro twice in one season: the cup is drawn from pros
+  you did not play in the league.
+- **Points:** every league and cup match earns points, more for a win and a
+  cup final win the most. They count towards the Order of Merit.
+- **Promotion:** win your tier's cup, or reach its promotion points, and the
+  next tier opens; you choose to step up when the season ends. When you do,
+  your points become the higher of what you had and that tier's starting
+  points, so nobody loses what they earned. You can also stay and play another
+  season in the tier you are in.
+
 ## Scoring with your phone's camera (Beta)
 
 On the hosted site a phone can score by itself with its own camera, with no

@@ -214,6 +214,28 @@ def test_single_camera_odds():
     assert "odds" not in three.events[0], three.events[0]
 
 
+def test_single_camera_shake_and_surround_noise_not_a_dart():
+    """With one camera, a 1-px frame shake or changes far outside the board
+    must not trigger phantom darts in either Classic or NN mode."""
+    assert detect.min_dart_area((720, 1280)) == detect.MIN_DART_AREA
+    assert detect.min_dart_area((1080, 1920)) > detect.MIN_DART_AREA
+    for use_nn in (False, True):
+        rig = Rig(8, angles=(30,))
+        rig.tracker.use_nn = use_nn
+        rig.settle([])
+        # 1-px whole-frame shake (laptop/desk vibration)
+        events = []
+        for _ in range(STABLE_FRAMES + 2):
+            f = render(rig.cams[0], [], rig.rng)
+            events += rig.tracker.update({0: np.roll(f, 1, axis=1)})
+        assert events == [], f"1-px shake scored phantom dart (use_nn={use_nn}): {events}"
+        # Wall/edge change outside _dart_region
+        assert rig.settle([], paint=lambda _c, f: cv2.rectangle(f, (10, 10), (90, 120), (240, 240, 240), -1)) == []
+        # A real dart still scores and takes out cleanly afterwards
+        assert rig.settle([dart_at(0, 60)]) == ["dart"]
+        assert rig.settle([]) == ["takeout"]
+
+
 def test_empty_picture_heals():
     """If the "empty board" picture was taken with a dart in the board, pulling
     the darts never looks empty. The board coming back to exactly how it was
@@ -437,6 +459,7 @@ def test_wire_vote_leaves_a_clear_dart_alone():
 
 def main(trials=120, seed=7):
     test_single_camera_odds()
+    test_single_camera_shake_and_surround_noise_not_a_dart()
     test_wire_dart_goes_with_the_cameras_tips()
     test_wire_vote_needs_two_tips()
     test_wire_vote_ignores_far_tips()

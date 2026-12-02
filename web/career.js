@@ -118,14 +118,18 @@ function shuffle(list, random = Math.random) {
 }
 
 // Pick `count` pros suited to tier `t` (ordered from lower to higher level for a nice ramp).
-function pickPros(tier, count, random = Math.random) {
+// Pros inside the tier's levels come first; when too few are free, the pool widens one level
+// at a time on both sides (distance 1, then 2, ...), so opponents stay as near the tier as possible.
+// `exclude` holds pro ids already met this season (the league's, when the cup is drawn).
+function pickPros(tier, count, random = Math.random, exclude = []) {
   const [lo, hi] = tier.levels;
-  const pool = PROS.filter(p => p.level >= lo && p.level <= hi);
-  const picked = shuffle(pool, random).slice(0, count);
-  while (picked.length < count) {
-    const extra = PROS.find(p => !picked.includes(p) && Math.abs(p.level - lo) <= 2);
-    if (!extra) break;
-    picked.push(extra);
+  const skip = new Set(exclude);
+  const free = PROS.filter(p => !skip.has(p.id));
+  const distance = p => Math.max(0, lo - p.level, p.level - hi);
+  const picked = [];
+  for (let d = 0; picked.length < count && d < 15; d++) {
+    const ring = free.filter(p => distance(p) === d);
+    if (ring.length) picked.push(...shuffle(ring, random).slice(0, count - picked.length));
   }
   return picked.sort((a, b) => a.level - b.level);
 }
@@ -136,10 +140,11 @@ function makeFixtures(tier, random = Math.random) {
   }));
 }
 
-// Build a 4- or 8-player knockout cup bracket with the player ('YOU') and `cupSize - 1` pros.
-function makeCup(tier, random = Math.random) {
+// Build a 4- or 8-player knockout cup bracket with the player ('YOU') and `cupSize - 1` pros,
+// none of them a pro the player already met in this season's league (`exclude`).
+function makeCup(tier, random = Math.random, exclude = []) {
   const size = tier.cupSize;
-  const opponents = pickPros(tier, size - 1, random);
+  const opponents = pickPros(tier, size - 1, random, exclude);
   // Seed the player in slot 0 against the lowest-ranked opponent in the draw, top pros on the far side.
   const entries = ['YOU', opponents[0].id, ...shuffle(opponents.slice(1).map(p => p.id), random)];
   const rounds = Math.log2(size);
@@ -274,11 +279,47 @@ export function canPromote(career) {
   return career.unlockedTier > career.tier || (tier.promotePts != null && career.points >= tier.promotePts);
 }
 
+// What one recorded career match changed, from the career before it to the career after it
+// (for the game's end screen).
+export function careerMatchSummary(before, after) {
+  return {
+    ptsEarned: after.points - before.points,
+    points: after.points,
+    promotedTo: after.unlockedTier > before.unlockedTier ? after.unlockedTier : null,
+    cupWon: after.cup?.winner === 'YOU' && before.cup?.winner !== 'YOU',
+    seasonOver: seasonComplete(after) && !seasonComplete(before),
+  };
+}
+
+// What happened in a finished season and what comes next (for the season-end card).
+export function seasonReview(career) {
+  const played = career.fixtures.filter(f => f.played);
+  const won = played.filter(f => f.won).length;
+  const cup = career.cup;
+  const cupWon = cup?.winner === 'YOU';
+  const out = cupWon || !cup ? null
+    : cup.slots.find(s => (s.a === 'YOU' || s.b === 'YOU') && s.winner && s.winner !== 'YOU') ?? null;
+  return {
+    won,
+    lost: played.length - won,
+    cupWon,
+    outRound: out ? cupRoundName(cup, out.round) : null,
+    outTo: out ? out.winner : null,
+    cupWinner: cup?.winner ?? null,
+    promoteTo: canPromote(career) ? career.tier + 1 : null,
+    nextSeason: career.season + 1,
+  };
+}
+
 // Start the next season (either in a newly unlocked tier or defending/retrying the current tier).
+// On promotion the player's points become the higher of what they had and the new tier's
+// starting points (Sam, phase 1.5 approval): nobody loses what they earned, and a player
+// promoted early by a cup win never starts below a new career at that tier.
 export function startNextSeason(career, { tierIndex = career.tier, random = Math.random } = {}) {
   const next = structuredClone(career);
   const allowed = Math.min(next.unlockedTier, Math.max(0, tierIndex));
   const tier = tierByIndex(allowed);
+  if (tier.index > career.tier) next.points = Math.max(next.points, tier.startPts);
   next.season += 1;
   next.tier = tier.index;
   next.stage = 'league';
@@ -310,7 +351,7 @@ export function recordCareerResult(career, { won, legs = [0, 0], avg = 0, now = 
     // If all league fixtures are done, open the tier's Knockout Cup!
     if (next.fixtures.every(x => x.played)) {
       next.stage = 'cup';
-      next.cup = makeCup(tier, random);
+      next.cup = makeCup(tier, random, next.fixtures.map(x => x.proId));
       simulateAiCupMatches(next.cup, tier, next.proPoints, random);
     }
   } else if (up.kind === 'cup' && next.cup) {
