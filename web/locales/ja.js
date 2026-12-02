@@ -1265,7 +1265,6 @@ export default {
   'Type your name first.': '最初に名前を入力してください。',
   'Pick your country.': '国・地域を選択してください。',
   'Could not reach the site. Try again.': 'サイトに接続できませんでした。再試行してください。',
-  'Download': 'ダウンロード',
   'How to': '使い方',
   'Compare': '比較',
   'FAQ': 'FAQ',

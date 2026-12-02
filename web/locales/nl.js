@@ -1265,7 +1265,6 @@ export default {
   'Type your name first.': 'Typ eerst je naam.',
   'Pick your country.': 'Kies je land.',
   'Could not reach the site. Try again.': 'Site niet bereikbaar. Probeer opnieuw.',
-  'Download': 'Download',
   'How to': 'Uitleg',
   'Compare': 'Vergelijken',
   'FAQ': 'FAQ',

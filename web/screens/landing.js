@@ -154,7 +154,7 @@ export function renderLanding() {
   // The home page at an address of its own (account.front) has no signing in: it sends people to the app's.
   document.documentElement.toggleAttribute('data-front', account.front);  // no "Install" bar there either (style.css)
   if (account.front && location.hash === '#signin') return location.replace(account.app + '/#signin');
-  // The top of the page, as on web/home.html. On the app's own address the sign-in card follows it: signing in happens there.
+  // The top of the page, as on web/home.html. On the app's own address only the sign-in card shows: signing in happens there.
   const hero = `<div class="acts"${account.front ? ' id="signin"' : ''}>
         <button class="primary" data-act="land-top">${t('Open the app')}</button>
         <a href="download.html">${t('Download for webcam scoring')}</a>
@@ -204,7 +204,7 @@ export function renderLanding() {
       <div>
         <h1>${t('A free darts autoscorer using ordinary webcams')}</h1>
         <p class="lead">${t('Point two or three ordinary webcams at the board and Darts S.A.M sees where each dart lands. No cameras? Tap the board or type your score on any phone, tablet or laptop.')}</p>
-        ${hero}
+        ${account.front ? hero : ''}
         ${card}
       </div>
       <figure class="shot">
@@ -227,8 +227,7 @@ export function renderLanding() {
       </table>
       <p><button class="primary" data-act="download">${t('Download for Mac, Windows and Linux')}</button></p>
       <figure class="shot">${pic('cameras.webp', esc(t("Two webcams' pictures of a dartboard from either side, each with the wires it found drawn in green")), 1600, 468)}
-        <figcaption>${t('Two webcams, one each side of the board, with the wires each one found drawn in green.')}</figcaption></figure>
-      <p>${t('Scoring real darts works, but wires, shadows and flights still fool it now and then, so expect to tune it for your own board.')}</p>
+        <figcaption>${t('Two webcams, one each side of the board, with the wires each one found drawn in green.')} ${t('Scoring real darts works, but wires, shadows and flights still fool it now and then, so expect to tune it for your own board.')}</figcaption></figure>
       <h3>${t('Setting up the cameras')}</h3>
       <ol>
         <li>${t('Open <b>Cameras</b> with two or three webcams plugged in.')}</li>
@@ -236,7 +235,7 @@ export function renderLanding() {
         <li>${t('Press <b>Find the board</b> for each camera.')}</li>
         <li>${t('Tap anywhere in the <b>20</b> so Darts S.A.M fits every wire.')}</li>
       </ol>
-      <p><a href="download.html">${t('Download')}</a></p>
+      <p><a href="download.html">${t('Download for Mac, Windows and Linux')}</a> · <a href="autoscoring.html">${t('How autoscoring works')}</a></p>
     </section>
 
     <section id="live">
@@ -268,7 +267,7 @@ export function renderLanding() {
     </section>
 
     <section id="games">
-      <h2><a href="rules.html">${t('{n} games ready to play', { n: gamesNumCap })}</a></h2>
+      <h2>${t('{n} games ready to play', { n: gamesNumCap })}</h2>
       <div class="site-glist">
         <div>
           <h3>${t('Matches')}</h3>
