@@ -1,0 +1,25 @@
+- [App store release plan](app-store-release-plan.md) — release on both stores before the PDC World Championship on TV (Christmas 2026; not Sam's own comp); completely free (decided 2026-11-19), no ads; personal Play account made 2026-11-23; .aab built, Play account verified 2026-11-23, app created; closed test APPROVED + live 2026-11-23 ~23:10, 19 on the tester list; 12 opted in 2026-11-25 00:15, 14-day clock running, earliest Apply for production ~2026-12-09
+- [Hosted trial go-live](hosted-trial-go-live.md) — dartssam.co.uk (home page) and app.dartssam.co.uk (the app, since 2026-11-17) live on a Google Cloud VM; server pulls from the public SonicSamShop/darts-sam repo since 2026-11-19: where things are, how Sam runs server steps, what is still open
+- [Release notes upkeep](release-notes-upkeep.md) — manual desktop releases; add player-facing lines to release.json "unreleased" as work goes in
+- [Desktop uses the account](desktop-uses-account.md) — paired desktop app should keep games/stats in the site account (decided 2026-11-19, not built)
+- [Real board pictures](real-board-pictures.md) — the 2026-11-16 reports in data/reports are Sam's own board; one frame and the Cameras-screen shot (cameras.webp) approved for the public site, ask before publishing others
+- [UI genuine, not AI-looking](ui-genuine-not-ai.md) — Sam asked 2026-11-20 for the app and site to look genuine, not "AI slop", and for consistent lettering; the conventions the UI was moved to (plain site pages, ledger stats, Classic in board colours, Chalk in one hand on a fixed scale of sizes)
+- [Screenshots recipe](screenshots-recipe.md) — how web/shots was retaken, how to view the app headlessly on throwaway data, and two traps (silent font fallback, saved test games)
+- [Phone camera scoring](phone-camera-scoring.md) — one-phone browser auto-scoring (Beta) built on main 2026-11-21; not yet tried on a real phone or deployed (needs fetch_pyodide on the server)
+- [Concurrent sessions share the index](concurrent-sessions-share-index.md) — other sessions commit to main in this folder at the same time, and can sweep up your half-done edits; commit from a private git index
+- [Achievements](achievements.md) — built on main 2026-11-22 (worked out from games, never stored; board picture kept beside the database); Sam's decisions and what is still untried on real hardware
+- [app.js split](app-js-split.md) — merged into main 2026-11-22 (app.js 3,370 -> 806 lines, 15 web/screens modules); conventions (state objects, setters) and how it was checked
+- [No dart upsell yet](no-dart-upsell-yet.md) — brand partner/affiliate idea parked 2026-11-22 until evidence; My darts built (d21fd0b), admin page counts players comparing sets
+- [Boards](boards.md) — several boards, one on the wall, each game on one, Stats by board: built on main 2026-11-22; not yet tried on the real Pi/hosted data
+- [Google Analytics](google-analytics.md) — GA with consent bar, own IP skipped server-side (ef48f2b, 2026-11-22); live, bar on other addresses not yet seen
+- [Search engines](search-engines.md) — SEO built 2026-11-23 (seo.py, home.html, compare/autoscoring pages, docs/search.md); goal: rank for "darts autoscorer" vs Autodarts/DartCounter; deferred minors
+- [Camera setup screen](camera-setup-screen.md) — 2026-11-23 Windows hub fix (1.7.1), side-by-side Cameras screen, place/size/standby, tap any number; camera numbers move on replug
+- [Pi dropped](pi-dropped.md) — Pi out of scope 2026-11-25; wording removed (fe17dbd), home machine is 'the computer'; Linux code kept
+- [Tournament mode](tournament-mode.md) — knockout bracket, released in 1.8 on 2026-11-25 (menu flag on, 749df2d); untried on a real TV/phone; what is left for Sam to decide
+- [Lean process preferred](lean-process-preferred.md) — Sam found the agent-per-task build with review rounds far too slow (2026-11-25); build lean, give him a copy to try early
+- [Accuracy test](accuracy-test.md) — admin #/accuracy screen (2a113fe, 2026-11-25): hand-placed darts marked right/wrong, tallied by tag; untried on real cameras
+- [Match stats](match-stats.md) — post-match summary built 2026-11-25 (board's place at game end, heads every scoresheet); my default choices Sam may change
+- [Bruno's reports: wire darts](bruno-reports-wire-darts.md) — 2026-11-25 analysis + replay: tip-vote near wires 18→22/26, no change on Sam's set; released in 1.8.4
+- [Desktop self-update](desktop-self-update.md) — installs itself, starts next open or restarts between games (412c482, 2026-11-26); unpushed, untried on real builds
+- [Gemini via Antigravity](gemini-via-antigravity.md) — put questions to Gemini with `agy -p` read-only (the `gemini` command is retired); Sam's Antigravity session edits web/ at the same time
+- [Guest play](guest-play.md) — play on the website without signing in: built 2026-11-30 on branch guest-play (0340f53), not merged; waits on the translation work; also holds a fix for the 8px name field on the first-run screen

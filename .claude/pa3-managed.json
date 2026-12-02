@@ -1,0 +1,345 @@
+{
+  "files": {
+    ".claude/agents/auditor.md": {
+      "base": "3.32.8",
+      "sha": "c70d1066ad807729bdd7a6311ef83680c21e72f0535798f30765694fd49153b8",
+      "user": null
+    },
+    ".claude/agents/memory-curator.md": {
+      "base": "3.32.12",
+      "sha": "1c8093b4b19180b757b32bd1a698aa370679b17c2c9bceca50781da4534126df",
+      "user": null
+    },
+    ".claude/agents/pa-claude.md": {
+      "base": "3.33.24",
+      "sha": "2754a68d5f561bde96f9b6240550c91a02305f78d57bcf810778c9a969e29827",
+      "user": null
+    },
+    ".claude/agents/pa-coder.md": {
+      "base": "3.33.8",
+      "sha": "a198b8539ced62527982a5101067093ed416dd030e9fe094f0b4fb7f3444c60b",
+      "user": null
+    },
+    ".claude/agents/pa-expert.md": {
+      "base": "3.33.9",
+      "sha": "58f702442aab67d57224123a46fd145cad53c0f13e0b06d79de0a5e8440caa44",
+      "user": null
+    },
+    ".claude/agents/pa-planner.md": {
+      "base": "3.32.8",
+      "sha": "52119841ea7a7ca5c556573f8f379c47539b31ccad29261d096a5e9976b1c48b",
+      "user": null
+    },
+    ".claude/agents/pa-thinker.md": {
+      "base": "3.25.0",
+      "sha": "740c1e0644814d70a1b6f915dc9ecc49c088a8f411a917b75d59e3f044190067",
+      "user": null
+    },
+    ".claude/agents/retriever-code.md": {
+      "base": "3.27.5",
+      "sha": "91bc899be73bcc7370d5f70fe387e99f67efa0b554d9fb25e2065ba5c516a80b",
+      "user": null
+    },
+    ".claude/agents/retriever-digest.md": {
+      "base": "3.32.6",
+      "sha": "7c8e1c5609a429d025d8c3976208e853146ff3b31c925728da3ac9d926ad8512",
+      "user": null
+    },
+    ".claude/agents/retriever-web.md": {
+      "base": "3.27.5",
+      "sha": "198b6ff481f06aef97b6e98de2bdb00742879dc386bcd15dd90603a4ef0fc626",
+      "user": null
+    },
+    ".claude/commands/bench.md": {
+      "base": null,
+      "sha": "e318bea8532c800a384fe3c1fec9a1888c5ab2c329f27664c262629f04ec7703",
+      "user": null
+    },
+    ".claude/commands/pa-bugreport.md": {
+      "base": null,
+      "sha": "8408754df9347744276a5b41474d40c239b90a2f36436a13aec63ad009d44a2a",
+      "user": null
+    },
+    ".claude/skills/pa-external-agents/SKILL.md": {
+      "base": null,
+      "sha": "5bb07a777bf2ca16610bf2837a9623dc3d96577aeea5de87ad6d5a60bc6dceee",
+      "user": null
+    },
+    ".claude/skills/pa-planning/SKILL.md": {
+      "base": null,
+      "sha": "6063f7f0248fb65e6df1684a9b5fb9045f8d797df276b0238db6adedfabfd0a6",
+      "user": null
+    },
+    ".claude/skills/project-architect/SKILL.md": {
+      "base": null,
+      "sha": "98901cfa104a6a88463ef74c316ef9044918ecc789960e926113f1b7f4bc036f",
+      "user": null
+    },
+    "docs/project-architect.md": {
+      "base": null,
+      "sha": "eb14b255e9990c820d6b3faba3cdd8ab9751e964780e1c099ec180332123e9e0",
+      "user": null
+    },
+    "templates/CLAUDE.template.md": {
+      "base": null,
+      "sha": "480cb180447529133aa7b8da54cbd40a034fd77f9eb8e6541ea2aa17369d9fc6",
+      "user": null
+    },
+    "templates/GENERATION_PLAN.template.md": {
+      "base": null,
+      "sha": "0e6ad8e031af61fe6f800f2caf2c023481f95c5deaf7c6ae39b0580aee52d956",
+      "user": null
+    },
+    "templates/GenerationEnd.template.md": {
+      "base": null,
+      "sha": "eef0480b6d83493daebaa0baf85b8c94caa1b27d5eb45c79717fcdc4138583af",
+      "user": null
+    },
+    "templates/HISTORY.json": {
+      "base": null,
+      "sha": "fca6dbf7e1bbae15239eb1ef59c3cb9dabd4005c4686ecbfdc340250da2efaed",
+      "user": null
+    },
+    "templates/HOW_WE_WORK.template.md": {
+      "base": null,
+      "sha": "f74c4d8a158541640193f6f2f292cea4c011d286398b111b1fd90ad47e639364",
+      "user": null
+    },
+    "templates/INBOX.template.md": {
+      "base": null,
+      "sha": "45600caef4d16f649c0706b544cd7fe1a1585f7ea9bc43c6d05d7c2f04e7d1b3",
+      "user": null
+    },
+    "templates/INDEX.cookbook.md": {
+      "base": null,
+      "sha": "195604d51b656ee1f070be9dc4bb0810b2d67b87b6a8fa4953e3dd21542b0c0c",
+      "user": null
+    },
+    "templates/INDEX.research.md": {
+      "base": null,
+      "sha": "525f94ed6a7f63d11664ad06873dc1dea2aafffa70d722a3beca8caf1603ddaa",
+      "user": null
+    },
+    "templates/INDEX.rules.md": {
+      "base": null,
+      "sha": "ddaab916e3b7d94566dd4d25d187c2c925db445359b33f737e57e597ba2e4502",
+      "user": null
+    },
+    "templates/INDEX.tasks.md": {
+      "base": null,
+      "sha": "dce33e01803fe54684edd315b001b5ab82f5ec64e92350994494b57eb981b6f9",
+      "user": null
+    },
+    "templates/MEMORY.stub.md": {
+      "base": null,
+      "sha": "47be17bc8143b4f57b687964c1ec284f62e1ab58c9f6a68e964d78f98afea500",
+      "user": null
+    },
+    "templates/PHASE_PLAN.template.md": {
+      "base": null,
+      "sha": "62a1d58e8bd63cfe0a164be45a4d8805cea0b940838629284a8f29a753e74613",
+      "user": null
+    },
+    "templates/PROJECT_CONTEXT.skeleton.md": {
+      "base": null,
+      "sha": "786d189d043c5bf9ff56aad23f3233e11ae38c363a82947f5653f2cc057b39c8",
+      "user": null
+    },
+    "templates/PhaseEnd.template.md": {
+      "base": null,
+      "sha": "38db6a459ffe52977519eae27a2b428f49bc9702178d8b80d1e7eae63fadb854",
+      "user": null
+    },
+    "templates/REPLAN.template.md": {
+      "base": null,
+      "sha": "3cf7555e2303aa745ae6c1e3078e39b64eb1fbbff5ba77c37a84cbcfe2b2ff3b",
+      "user": null
+    },
+    "templates/REVIEW.template.md": {
+      "base": null,
+      "sha": "243c63931a37c9c433367cd5c3fc5fa543d69323ef505dcd2677d8dd0b2a4f93",
+      "user": null
+    },
+    "templates/TASK_PROGRESS.template.md": {
+      "base": null,
+      "sha": "7cab5e70fd65b1ab732102f724e2574eb01d83d17d3fe8cdddc13a2854d3c786",
+      "user": null
+    },
+    "templates/log.template.md": {
+      "base": null,
+      "sha": "7209380123395327818e0fcde798ce59d8beebee72f818506500941e45013cf5",
+      "user": null
+    },
+    "templates/pa.json.template": {
+      "base": null,
+      "sha": "2bd9cbc2495cc3317af6d0440733adfb5195d5a7e48769f2e170e1c9f7fd7c5f",
+      "user": null
+    },
+    "templates/phase-ends-README.md": {
+      "base": null,
+      "sha": "7d06958700bc31720293fc1007a8ae69881cc1b88ffb6eecb76bf32cf8e1f8d6",
+      "user": null
+    },
+    "templates/research.template.md": {
+      "base": null,
+      "sha": "f1360b877650f08a046813cb05068273c42f294ed764ddcfc63d231a17518545",
+      "user": null
+    },
+    "templates/task.template.md": {
+      "base": null,
+      "sha": "4cea0dbd5601fb5afe8739dab107089a459be2473695b2e29f1f81669a95f37f",
+      "user": null
+    },
+    "tools/_bench_grade.py": {
+      "base": null,
+      "sha": "74f0716adaeec53285efbc297e07e5e4529e938105b1a241bf57e6794cf4e534",
+      "user": null
+    },
+    "tools/_credit.py": {
+      "base": null,
+      "sha": "086265ec8571afab94ed80f459ea93732e88bedd69627f38dddcb509c1603aee",
+      "user": null
+    },
+    "tools/_genplan.py": {
+      "base": null,
+      "sha": "5558a4805476aed0ffb605008ca6752b440d3468713a4f07d9825417a05c78a5",
+      "user": null
+    },
+    "tools/bench.py": {
+      "base": null,
+      "sha": "6159ea51265ce013b34480d41f14a072863bb871bdd99b1ef0b68e5827e50533",
+      "user": null
+    },
+    "tools/card.py": {
+      "base": null,
+      "sha": "fa8246d1ed1c521f27ff20f8d0ad601e46aa69a3e7b0fd4945202c01d663205d",
+      "user": null
+    },
+    "tools/commit_task.sh": {
+      "base": null,
+      "sha": "f50eb4112c2cfff4c0580ff8e62f3af5c009ff1907a0690bb2ebf939a02c923a",
+      "user": null
+    },
+    "tools/cookbook_add.sh": {
+      "base": null,
+      "sha": "f07cee11c41065a1f19889932774e7351615d8c60ffa55074bca41eb1fe929db",
+      "user": null
+    },
+    "tools/curate.py": {
+      "base": null,
+      "sha": "d4023f696ad8c1183acfb5f02957c8bb9b70da8592fb4e6c2d7bafe5997970ee",
+      "user": null
+    },
+    "tools/discussion.py": {
+      "base": null,
+      "sha": "3d572c8bfb653cfba8486c7aa2304475d54c1bc300cd3f8fd582f116446c337b",
+      "user": null
+    },
+    "tools/genend_index.py": {
+      "base": null,
+      "sha": "aea4c1291c60f2a22e47e7d8df40944dd622109693faa0ad0dbbb69775f4d023",
+      "user": null
+    },
+    "tools/history.py": {
+      "base": null,
+      "sha": "b600371cdb958f7c5d62eb184f63420dbb9e59b2ed8203eb437010324368d8ef",
+      "user": null
+    },
+    "tools/journal_rollup.py": {
+      "base": null,
+      "sha": "5ad62ec7c1a0a10897f3f2f6c1c4521d8e2f5858041cfbbf46f86f0f40180e80",
+      "user": null
+    },
+    "tools/launch.py": {
+      "base": null,
+      "sha": "f674252e335fc6e4cdae606d1e624130415ef2d009377d57a4504fcccce14521",
+      "user": null
+    },
+    "tools/managed.py": {
+      "base": null,
+      "sha": "a038146e1368716154988188db9d359c7a68054a8eac013f13850488dda132f0",
+      "user": null
+    },
+    "tools/outline.py": {
+      "base": null,
+      "sha": "3950e1c3e54eadf638af21d12ff6cb8289fe5ad6e928a1da5a509d4e17b70671",
+      "user": null
+    },
+    "tools/pa3_update.py": {
+      "base": null,
+      "sha": "2fc4d4fb1eaedd82f3f0c16c45d32e03c41dd1abb22e37bdd3ffde84053cf648",
+      "user": null
+    },
+    "tools/pa_bugreport.py": {
+      "base": null,
+      "sha": "8e25bb8663581e302f019e5d5a58b03631eadda5ff9f129a50d77c34daba52e2",
+      "user": null
+    },
+    "tools/pa_ext.py": {
+      "base": null,
+      "sha": "5a83e90c9f3ef4814ddf938c5f1ec3b162a7e0f855c5f07309c161fe06737af7",
+      "user": null
+    },
+    "tools/phaseend_index.py": {
+      "base": null,
+      "sha": "3de4121b2ce0b669367c23be0a8da82f48e0d5e3cabadc7a84f303e47b997285",
+      "user": null
+    },
+    "tools/plan_edit.py": {
+      "base": null,
+      "sha": "72096b2a2bde9a79641e94e3ccdaec378191937a36445fc387f232ec9c8406aa",
+      "user": null
+    },
+    "tools/records.py": {
+      "base": null,
+      "sha": "cde36512d636b59809a2198b5f43bc3f2fa1ac4a25e4793f5ab88852b2c1f0a9",
+      "user": null
+    },
+    "tools/research_add.py": {
+      "base": null,
+      "sha": "e3ff6d6831866f4337b5684b7cc68f3596a31b9bc413ce3ca591bdc84520a655",
+      "user": null
+    },
+    "tools/rules_add.py": {
+      "base": null,
+      "sha": "1653138df558fcd23e9b179ddbab80b9de30d9bed87694456e27c653c424525f",
+      "user": null
+    },
+    "tools/run.ps1": {
+      "base": null,
+      "sha": "7de4cc2f3e870fe5abf3151faf94b5d7210945da923a090f0e0e7585fc38085d",
+      "user": null
+    },
+    "tools/run.sh": {
+      "base": null,
+      "sha": "32ca4bd3d65a42129151185b3b6f21cb51515d197b7b57bf0521bd0230d93142",
+      "user": null
+    },
+    "tools/run_cleanup.py": {
+      "base": null,
+      "sha": "56e5c42a1d63ed99bb8dd7943e1c8980e81b821247b3fc2db18406adea77545d",
+      "user": null
+    },
+    "tools/skill_add.py": {
+      "base": null,
+      "sha": "eca5db29d104738aa957e91d8e7c73291500c782053a701d8d55a754257b06d4",
+      "user": null
+    },
+    "tools/status.py": {
+      "base": null,
+      "sha": "a77e8e84fdeb9af37cb6b22add145f359bbcc66341f2db2c3ed306659636e49c",
+      "user": null
+    },
+    "tools/task_log.py": {
+      "base": null,
+      "sha": "dc9250b23686915a798f35d7834c46bcafb1609ab79c7e7b7b7b78e38679a9aa",
+      "user": null
+    }
+  },
+  "format": 1,
+  "git": "6076d8a",
+  "installed": "2026-12-02T08:17:58Z",
+  "package": null,
+  "phase": "3.33.5",
+  "upstream_version": "3.33.5"
+}
