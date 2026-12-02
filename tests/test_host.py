@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import time
+from contextlib import closing
 from pathlib import Path
 
 sys.modules["cv2"] = None    # the host must not need OpenCV…
@@ -483,7 +484,7 @@ def guests():
                     {"game": "x01", "legs": 0, "darts": 9}, {"game": "x01", "legs": 100, "darts": 9},
                     {"game": "x01", "legs": 1, "darts": 5001}, {"game": "x01", "legs": 1}):
             assert nobody.post("/api/guest/game", json=bad).status_code == 422, bad
-        with sqlite3.connect(Path(tmp) / "host.db") as c:
+        with closing(sqlite3.connect(Path(tmp) / "host.db")) as c, c:
             assert [r[1] for r in c.execute("PRAGMA table_info(guest_games)")] == ["id", "ts", "game", "legs", "darts"]
             assert c.execute("SELECT game, legs, darts FROM guest_games").fetchall() == [("x01", 2, 40)]
         kept = b"".join(p.read_bytes() for p in Path(tmp).glob("host.db*"))
@@ -507,9 +508,9 @@ def guests():
         assert bob.put("/api/matches/m2", json={**game, "throws": []}).json()["saved"] is True
         assert bob.put("/api/matches/m3", json={**game, "winner": None, "throws": []}).json()["saved"] is True  # not finished
         acc = bob.get("/api/me").json()["account"]["id"]
-        with sqlite3.connect(Path(tmp) / "accounts" / acc / "darts.db") as c:
+        with closing(sqlite3.connect(Path(tmp) / "accounts" / acc / "darts.db")) as c, c:
             c.execute("UPDATE matches SET finished = ? WHERE id = 'm2'", (now - 10 * day,))
-        with sqlite3.connect(Path(tmp) / "host.db") as c:
+        with closing(sqlite3.connect(Path(tmp) / "host.db")) as c, c:
             c.executemany("INSERT INTO guest_games (ts, game, legs, darts) VALUES (?, 'cricket', 1, ?)",
                           [(now - 2 * day, 7), (now - 20 * day, 100)])
         played = app.state.store.played(now)
