@@ -41,3 +41,18 @@ docs/roadmap.csv
 .run/
 __pycache__/
 .claude-state/journal/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/
+
+# Project Architect 3.0 markdown: kept locally, not in git
+/CLAUDE.md
+/HOW_WE_WORK.md
+/.claude/agents/*.md
+/.claude/commands/*.md
+/.claude/skills/**/*.md
+/.claude-state/**/*.md
+/rules/**/*.md
+/templates/**/*.md
+/cookbook/**/*.md
+/phase-ends/**/*.md
+/docs/PRE_PA3_INDEX.md
+/docs/project-architect.md
+/docs/retired/HOW_WE_WORK.inputs.md
