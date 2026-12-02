@@ -8,6 +8,7 @@ import { createSync } from './sync.js';
 import { createUpdater } from './update.js';
 import { request } from './api.js';
 import { createAccount } from './account.js';
+import { adopt, countGuestGame, seatGuest } from './guestplay.js';
 import { createTracker } from './track.js';
 import { createVoice } from './voice.js';
 import { createSpeech } from './speech.js';
@@ -94,6 +95,8 @@ export async function api(path, method = 'GET', body, timeout = 10000) {
 // The hosted version only (see account.js): who is signed in.
 // Signed out there, the welcome page takes over; signed in from it, the app opens.
 export const account = createAccount({ request: call, store, onChange: () => {
+  // Signed in where they played as a guest: their "Guest" takes the account's name before anything is sent.
+  if (account.account && adopt({ account, store, data })) loadPlayers();
   if (account.locked) redraw(renderLanding); else if (screen === 'landing') begin();
   refreshStatus();
 } });
@@ -298,6 +301,10 @@ export function setPlayerFlag(id, code) {
 }
 export function saveSettings() { data.saveSetting('settings', settings); data.sync(); }
 // Every change to a match is queued as a full copy of the match.
+// A guest's game has been won: the site is told which game, how many legs and how many darts (guestplay.js).
+export function guestGameWon(s) {
+  countGuestGame({ account, store, match, s, send: body => call('/api/guest/game', 'POST', body).catch(() => {}) });
+}
 export function queueSync() {
   if (!match?.id) return;
   match.seq = (match.seq || 0) + 1;
@@ -680,6 +687,8 @@ export function begin() {
     return account.ask();
   }
   if (account.locked) return renderLanding();
+  // A guest with nobody on the list: "Guest" is there and picked, so the first game is one tap away.
+  if (seatGuest({ account, players, setup, data, store, name: t('Guest') })) { loadPlayers(); saveSetup(); }
   if (welcomeDue() || nameDue()) return renderWelcome();
   if (history.state?.screen) { depth = history.state.depth ?? 0; return show(history.state); }
   const want = fromHash();

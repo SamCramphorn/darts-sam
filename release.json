@@ -3,7 +3,8 @@
   "unreleased": [
     "The name box on the first screen has room to type in again.",
     "Scoring with a phone's own camera (Beta) sees darts again: since 2.0 it missed every one.",
-    "On the website you can now play without signing in: your games stay on your device, and are saved to your account when you do sign in."
+    "On the website you can now play without signing in: your games stay on your device, and are saved to your account when you do sign in.",
+    "On the website you can start a game straight away as 'Guest', without typing your name; sign in any time to keep your games."
   ],
   "notes": {
     "1.0": [

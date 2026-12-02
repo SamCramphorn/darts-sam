@@ -25,7 +25,7 @@ from urllib.parse import urlsplit
 import uvicorn
 from fastapi import FastAPI, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 from . import admin, auth, build, data_api, db, hoststore, limits, mail, reportsync, seo
 from .relay import FORGOTTEN, NoHelper, Relay, TimedOut
@@ -75,6 +75,14 @@ class Collect(BaseModel):
 
 class Events(BaseModel):
     events: list
+
+
+class GuestGame(BaseModel):
+    """A game finished on the website by someone not signed in: these three numbers and nothing else."""
+    model_config = ConfigDict(extra="forbid")
+    game: str = Field(pattern=r"^[a-z0-9-]{1,32}$")
+    legs: int = Field(ge=1, le=99)
+    darts: int = Field(ge=0, le=5000)
 
 
 class Feedback(BaseModel):
@@ -139,6 +147,7 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
     app.state.store, app.state.relay = store, relay
     store.expire_reports(REPORTS_KEPT_MS)
     code_tries, pairings, emails, installs = Tries(5), Tries(20), Tries(30), Tries(10)
+    guest_games = Tries(60)  # everyone's together: nothing is kept of who sent one, not even for a minute
     send_email = send_email or mail.sender(settings)
     review = settings.get("review") or {}
     review_sub = hoststore.email_sub(hoststore.clean_email(str(review["email"]))) if review.get("email") else None
@@ -579,6 +588,15 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
         if app.state.tally is None or time.time() - app.state.tally[0] > TALLY_KEPT:
             app.state.tally = (time.time(), store.tally())
         return app.state.tally[1]
+
+    @app.post("/api/guest/game")
+    def guest_game(body: GuestGame):
+        """A guest's finished game, counted in the totals above. Who sent it (their address
+        included) is not kept, not even to slow one sender down: the limit is everyone's."""
+        if not guest_games.another():
+            raise HTTPException(429, "Too many just now. Try again later.")
+        store.add_guest_game(body.game, body.legs, body.darts)
+        return {"ok": True}
 
     # ---------- the apps to download (no signing in needed) ----------
     @app.get("/api/downloads")

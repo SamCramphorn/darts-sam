@@ -26,7 +26,7 @@ import {
   loadBases, photoAsk, photosOn, slipHtml
 } from './earned.js';
 import {
-  $app, account, atmosphereOn, autoScoreOn, cameraCount, careerOpt, connected, dartsName, data, esc, fit, flagHtml, flagOf, goHome, icon, mark, match, phone, queueSync,
+  $app, account, atmosphereOn, autoScoreOn, cameraCount, careerOpt, connected, dartsName, data, esc, fit, flagHtml, flagOf, goHome, guestGameWon, icon, mark, match, phone, queueSync,
   refreshStatus, say, sayBanter, screen, setMatch, setScreen, setsOf, settings, sfx, sfxOn, speech, store, tracker
 } from '../app.js';
 
@@ -430,6 +430,7 @@ export function push(ev) {
     recordPracticeDay(store);
     const winId = match.playerIds?.[after.winner];
     if (winId != null && !match.bots?.[after.winner]) store.set('lastPlayer', winId);
+    guestGameWon(after);
   }
   store.set('match', match);
   queueSync();

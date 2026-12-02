@@ -931,6 +931,7 @@ export default {
   'Sign in, then press Connect.': 'Accedi e premi Connetti.',
   'Sign in to connect your cameras.': 'Accedi per collegare le fotocamere.',
   'Sign in': 'Accedi',
+  'Guest': 'Ospite',
   'Waiting for your cameras…': 'In attesa delle fotocamere…',
   'Connect your cameras': 'Collega le fotocamere',
   'The cameras plug into a computer by your board. Darts S.A.M runs on it and sends each dart here.': 'Le fotocamere si collegano a un computer vicino al bersaglio che invia qui ogni lancio.',

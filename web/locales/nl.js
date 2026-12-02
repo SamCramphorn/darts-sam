@@ -930,6 +930,7 @@ export default {
   'Sign in, then press Connect.': 'Log in en druk op Verbinden.',
   'Sign in to connect your cameras.': "Log in om je camera's te verbinden.",
   'Sign in': 'Inloggen',
+  'Guest': 'Gast',
   'Waiting for your cameras…': "Wachten op je camera's…",
   'Connect your cameras': "Koppel je camera's",
   'The cameras plug into a computer by your board. Darts S.A.M runs on it and sends each dart here.': "De camera's zitten in een computer bij het bord. Darts S.A.M stuurt elke worp hierheen.",
