@@ -33,14 +33,14 @@ The user plans to improve the app, get it working reliably, then release it on G
 
 **2026-11-23, ~22:45: closed test SENT FOR REVIEW** (15 changes: release 1 (1.0.0) full rollout on "Closed testing - Alpha", all countries, store listing, app content, category Sports). Target audience in Play is 16+ (not 13+ as docs/android.md says). Tester list "Darts S.A.M testers" = 13 addresses (two non-Gmail: yahoo.fr, icloud.com — must be Google accounts); Sam will add more. The .aab was uploaded by copying it into the session scratchpad (Chrome file_upload refuses ~/Downloads). Next: when Google approves, copy the opt-in link from the track's Testers tab for Sam to send; the 14 days count from when 12+ are opted in; then Apply for production on the dashboard (needs notes on tester feedback).
 
-**2026-11-23 ~23:10: closed test APPROVED and published** (Google approved within ~20 min). Opt-in link (web): https://play.google.com/apps/testing/uk.co.dartssam.app ; Play link: https://play.google.com/store/apps/details?id=uk.co.dartssam.app . Tester list now 14 (Mattntfc@gmail.com added). Next: Sam sends the link; 14 days with 12+ opted in; then Apply for production. Sam may have touched the (unneeded) internal testing track.
+**2026-11-23 ~23:10: closed test APPROVED and published** (Google approved within ~20 min). Opt-in link (web): https://play.google.com/apps/testing/uk.co.dartssam.app ; Play link: https://play.google.com/store/apps/details?id=uk.co.dartssam.app . Tester list now 14 (a tester added). Next: Sam sends the link; 14 days with 12+ opted in; then Apply for production. Sam may have touched the (unneeded) internal testing track.
 
 **2026-11-24 08:13:** Play dashboard shows 4 testers opted in (needs 12; 14-day clock not running yet). One person got in whose address Sam didn't knowingly add (likely a second Google account on their phone, or a Google Group). Earliest production apply if 12 reached 2026-11-24 is ~2026-12-08, then Google's production review.
-2026-11-24: added D.logga77@gmail.com via Play Console (Closed testing - Alpha > Testers > edit list > Save changes > Save); "Darts S.A.M testers" list now 15.
-2026-11-24: added gallagts@tcd.ie (non-Gmail, must be a Google account to work); list now 16. Play shows only opted-in COUNT, never names.
-2026-11-24: added hofiudo@googlemail.com (googlemail = Gmail, fine); list now 17.
-2026-11-24: added jlwiggy95@gmail.com; list now 18.
-2026-11-24: added Chrissp27@gmail.com; list now 19 (sonicsamshop@gmail.com was already on it).
+2026-11-24: added a tester via Play Console (Closed testing - Alpha > Testers > edit list > Save changes > Save); "Darts S.A.M testers" list now 15.
+2026-11-24: added a tester (non-Gmail address, must be a Google account to work); list now 16. Play shows only opted-in COUNT, never names.
+2026-11-24: added a tester (googlemail = Gmail, fine); list now 17.
+2026-11-24: added a tester; list now 18.
+2026-11-24: added a tester; list now 19.
 
 **2026-11-25 00:15: 12 testers opted in** (Sam's dashboard screenshot: "Publish a closed testing release" and "Have at least 12 testers opted-in" both ticked; "Run your closed test with at least 12 testers, for at least 14 days" still open, "Apply for production" greyed out). The 14-day clock is running; nothing to press. Earliest "Apply for production" is about 2026-12-09, provided the opted-in count stays at 12 or more throughout. Then Google's review of the application (my estimate: up to about a week), then the production release itself.
 
