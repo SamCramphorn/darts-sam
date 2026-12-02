@@ -151,6 +151,8 @@ export function renderHome() {
   const hasDetails = settings.warmupDarts || setup.players.some(id => setsOf(id).length > 1);
   $app.innerHTML = `<div class="page">
     ${pageHead('home')}
+    ${account.guest ? `<p class="guestnote muted small">${t('Your games are kept on this device only. {signin} to keep them and see your stats.',
+      { signin: `<button class="link" data-act="guest-signin">${t('Sign in')}</button>` })}</p>` : ''}
     <div class="home-body ${activeTab === 'modes' ? 'modes-active' : ''}">
     ${going ? `<div class="inprogress-bar"><h2>${t('In progress')}</h2><div class="inprogress">${going}</div></div>` : ''}
     <div class="home-tabs" role="tablist" aria-label="${esc(t('Play modes'))}">

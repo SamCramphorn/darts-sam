@@ -6,8 +6,10 @@
 //
 // The server at home has no accounts and no /api/me address; finding one is
 // how the app knows it is the hosted version (hosted). There each person signs
-// in with Google, Apple or a code sent by email and has their own players, games and stats, and
-// nobody plays without signing in (locked): they get the welcome page instead.
+// in with Google, Apple or a code sent by email and has their own players, games and stats.
+// Someone who has not signed in can play all the same (guest): what they do stays on this
+// device until they sign in. The welcome page (locked) is for the home page's own address,
+// for someone who has not chosen yet, and for a guest who has asked to sign in.
 //
 // The site can keep its home page at one address and the app at another (home,
 // app: "home" and "site" in the server's host.json). At the home page's address
@@ -34,8 +36,18 @@ export function createAccount({ request, store, onChange = () => {}, origin = gl
   const before = store.get('hosted', null);  // null: this device has never been told
   const sure = is => { hosted = is; known = true; store.set('hosted', is); };
   const clear = () => { for (const k of DEVICE_KEYS) store.set(k, null); };
+  // Playing without an account (the hosted version, nobody signed in). The app opens all the
+  // same: everything is kept on this device as it always is (sync.js), nothing is sent, and it
+  // all goes to the account of whoever signs in here next. Where the home page has an address
+  // of its own, opening the app's is already asking to play. Where they share an address the
+  // welcome page comes first, until "Play without signing in" is pressed there (play): 'guest'
+  // on the device remembers that it was.
+  let asking = false;  // a guest has asked for the sign-in page (ask); play() goes back to the game
+  const out = () => !front && (known ? hosted && !account : before === true && !store.get('owner', null));
+  const entered = () => !!home || !!store.get('guest', null);
   function now(acc) {
     account = acc;
+    if (acc) asking = false;
     onChange();
   }
 
@@ -50,9 +62,21 @@ export function createAccount({ request, store, onChange = () => {}, origin = gl
     get front() { return front; },      // this is the home page's address: the welcome page, whoever they are
     // Nothing to go by yet, from the server or from last time: wait for load() before drawing anything.
     get undecided() { return !known && before === null; },
-    // Nobody is signed in on the hosted version: the welcome page, and nothing else.
-    // With no network, whoever was last signed in on this device plays on.
-    get locked() { return front || (known ? hosted && !account : before === true && !store.get('owner', null)); },
+    // The welcome page, and nothing else: always at the home page's own address; and, with nobody
+    // signed in on the hosted version, until they choose to play without an account or while they
+    // are signing in. With no network, whoever was last signed in on this device plays on.
+    get locked() { return front || (out() && (asking || !entered())); },
+    // The hosted version with nobody signed in, as far as is known: by the server's word this
+    // time, and until it has answered by how things stood here last time. Nothing is sent to
+    // the server meanwhile (app.js): what a guest has made is not offered to it.
+    get signedOut() { return out(); },
+    // Nobody is signed in on the hosted version, and they are playing all the same (see above).
+    // True on the sign-in page too, for a guest who asked for it: it is who they are, not where.
+    get guest() { return out() && entered(); },
+    // "Play without signing in", or back from the sign-in page: the app, on this device alone.
+    play() { asking = false; store.set('guest', true); onChange(); },
+    // A guest asks to sign in: the sign-in page, until they have or they go back (play).
+    ask() { asking = true; onChange(); },
     // The computer the person's cameras are plugged into, once paired:
     // {connected, cameras, platform}. null: none paired, or signed out.
     get helper() { return account ? helper : null; },
@@ -117,6 +141,7 @@ export function createAccount({ request, store, onChange = () => {}, origin = gl
       await request('/auth/signout', 'POST');
       clear();
       store.set('owner', null);
+      store.set('guest', null);  // the next person here chooses for themselves
       now(null);
     },
     // Delete the account and everything saved in it.
@@ -124,6 +149,7 @@ export function createAccount({ request, store, onChange = () => {}, origin = gl
       await request('/api/me', 'DELETE');
       clear();
       store.set('owner', null);
+      store.set('guest', null);
       now(null);
     },
   };

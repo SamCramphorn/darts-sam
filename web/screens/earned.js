@@ -118,6 +118,7 @@ async function boardPicture() {
 }
 // Never in the way of the game: if the camera or the server doesn't answer, there is no picture.
 async function keepPicture(forSlips, id, visit, at) {
+  if (account.signedOut) return;  // a guest's games stay on the device (privacy.html)
   try {
     const blob = await boardPicture();
     if (!blob || match?.id !== id || match.log.length < at) return;  // (undone meanwhile)

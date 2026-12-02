@@ -12,6 +12,7 @@ import {
 import { switchRow } from './settings.js';
 import { renderLanding } from './landing.js';
 import { t, tp } from '../i18n.js';
+import { guestWall } from './guest.js';
 
 // ---------- cameras & calibration ----------
 // A screen of its own. First every camera side by side, each picture with its
@@ -42,6 +43,7 @@ export let camStatus = null;  // what the server last said about its cameras
 let camAddress = '';  // an address typed into "Add a phone", kept while it is refused
 export async function renderCameras() {
   if (account.locked) return renderLanding();
+  if (account.guest) return guestWall('cameras');
   setScreen('cameras');
   if (!document.querySelector('.camstage, .camsetup')) drawCameras(undefined);  // something to look at meanwhile
   if (account.hosted && account.account) await account.refresh().catch(() => {});  // are their cameras connected?

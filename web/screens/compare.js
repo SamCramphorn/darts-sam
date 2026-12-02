@@ -13,11 +13,11 @@ import { t as tr } from '../i18n.js';
 
 // [what, Darts S.A.M, Autodarts, DartCounter]
 const ROWS = [
-  ['What it costs', 'Free. No paid plan, no adverts', 'Free, or Plus at £5.99 a month', 'Free, or Ultimate, a subscription'],
+  ['What it costs', 'Free. No paid plan, no adverts', 'Free, or Plus at £5.99 a month', 'Free, or the Ultimate membership'],
   ['Camera scoring', 'As much as you like, with two or three webcams', 'Five phone-camera matches a month free, as many as you like on Plus', 'Only with a Target Omni'],
-  ['Killer and 121 Checkout', 'Free', 'On Plus', ''],
+  ['Killer and 121 Checkout', 'Free', 'On Plus', 'Both listed; Killer has three free games, unlimited on Ultimate'],
   ['Playing strangers online', 'Not yet: Darts S.A.M is for the people round your board', 'Yes, with matchmaking and tournaments', 'Yes, the biggest of the three: three matches a week free'],
-  ['Open source', 'Yes, all of it', 'No', 'No'],
+  ['Open source', 'Yes, all of it', '', ''],
 ];
 
 // Each cell says whose it is, for a phone, where the table becomes a list (style.css .vs)
@@ -28,4 +28,4 @@ export const compareTable = () => `<table class="ways vs">
       `<td data-who="${WHO[i]}">${cell ? tr(cell) : `<span class="muted">${tr('Not on their site')}</span>`}</td>`).join('')}</tr>`).join('')}</tbody>
   </table>`;
 
-export const COMPARE_CHECKED = '23 November 2026';
+export const COMPARE_CHECKED = '2 December 2026';

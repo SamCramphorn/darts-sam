@@ -6,6 +6,7 @@
 // what it was counted from, and one game's scoresheet.
 
 import { GAMES } from '../games/index.js';
+import { guestWall } from './guest.js';
 import { clock, gameById, timeSpent } from '../engine.js';
 import { buildBoard, label } from '../board.js';
 import { ENOUGH, X01_TILES, boardsSideBySide, dartTable, headToHead, matchSummary, setsSideBySide, statsCsv, visitsOf, visitsWith, x01Brackets, x01Legs, x01Stats, x01Tile, x01Trend, x01Daily } from '../stats.js';
@@ -82,6 +83,7 @@ export function exportStatsCsv() {
 }
 export async function renderPlayers(id = statsView.player) {
   if (account.locked) return renderLanding();
+  if (account.guest) return guestWall('players');
   setScreen('players');
   const last = store.get('lastPlayer', null);
   const fallback = [last, ...(setup.order ?? [])].find(pid => players.some(p => p.id === pid)) ?? players[0]?.id ?? null;

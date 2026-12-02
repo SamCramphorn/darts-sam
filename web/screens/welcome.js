@@ -7,7 +7,7 @@
 
 import { shareAsk } from './sharing.js';
 import { camScreen } from './cameras.js';
-import { $app, THEMES, account, applyTheme, begin, countriesFor, data, esc, fit, loadPlayers, open, saveSetup, setPlayerFlag, setScreen, setup, store } from '../app.js';
+import { $app, THEMES, account, applyTheme, begin, countriesFor, data, esc, fit, loadPlayers, open, players, saveSetup, setPlayerFlag, setScreen, setup, store } from '../app.js';
 import { langPickerHtml, t } from '../i18n.js';
 
 // Visual swatch colours for the live theme picker on the welcome screen.
@@ -97,11 +97,24 @@ export function welcomeNamed() {
 // Hosted, signed up by email: the account and its player take the name given.
 async function nameAccount() {
   document.querySelector('[data-act="welcome-name"]').disabled = true;
+  const was = account.account.nickname, called = name => p => p.name.toLowerCase() === name.toLowerCase();
   try {
     await account.rename(welcomeForm.name, true);
   } catch (e) {
-    welcomeForm.note = e.status ? e.message : t('Could not reach the site. Try again.');
-    return renderWelcome();
+    // The name is taken, by a player of their own: they played here before signing in, as
+    // themselves. That player is theirs already, so the account takes the name by itself, and
+    // the nameless player that came with the account a moment ago, never used, goes.
+    const theirs = e.status === 400 && players.find(called(welcomeForm.name));
+    let failed = theirs ? null : e;
+    if (theirs) try {
+      await account.rename(welcomeForm.name, false);
+      const spare = players.find(p => p.id !== theirs.id && called(was)(p));
+      if (spare) { data.removePlayer(spare.id); loadPlayers(); }
+    } catch (again) { failed = again; }
+    if (failed) {
+      welcomeForm.note = failed.status ? failed.message : t('Could not reach the site. Try again.');
+      return renderWelcome();
+    }
   }
   store.set('unnamed', null);
   welcomeForm.name = '';
