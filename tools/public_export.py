@@ -25,7 +25,7 @@ PA3_FILES = ('HOW_WE_WORK.md', 'GENERATION_PLAN.md', 'CLAUDE.md', 'PROJECT_CONTE
 PA3_PREFIXES = ('docs/PRE_PA3_',)
 MANAGED = '.claude/pa3-managed.json'  # PA3's own file list (agents, skills, tools, templates)
 # The pre-push hook refuses a push to GitHub whose tip still holds any of these.
-SENTINELS = ('phase-ends', '.claude-state', 'HOW_WE_WORK.md', 'CLAUDE.md', 'rules', 'cookbook')
+SENTINELS = ('phase-ends', '.claude-state', '.claude', 'HOW_WE_WORK.md', 'CLAUDE.md', 'rules', 'cookbook')
 
 HOOK = """#!/bin/sh
 # Installed by tools/public_export.py --setup. GitHub gets the code-only copy
