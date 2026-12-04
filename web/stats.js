@@ -14,7 +14,7 @@
 // what the stats screen shows when the figure is tapped, so the two can never
 // disagree. Plain data in, plain data out: nothing here touches the page.
 import { value, label } from './board.js';
-import { compute } from './engine.js';
+import { compute, gameById } from './engine.js';
 import { doubleAttempt } from './games/x01.js';
 import { localeFor, t, tp } from './i18n.js';
 
@@ -526,11 +526,15 @@ const csvCell = v => {
   const s = v == null ? '' : String(v);
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
+// Whether a scoresheet represents a finished game: either a player won, or it is a co-op
+// run whose finished timestamp is set (winner stays null for team games).
+export const isFinished = sheet => sheet.winner != null || (!!gameById(sheet.game)?.coop && sheet.finished != null);
+
 export function statsCsv(matches) {
   const header = ['Date', 'Match ID', 'Game', 'Players', 'Result', 'Leg', 'Round', 'Score', 'Bust', 'Darts Thrown', 'Darts', 'Left Before', 'Left After', 'Checkout'];
   const lines = [header.join(',')];
   for (const m of matches ?? []) {
-    const result = m.winner == null ? 'Unfinished' : m.players.length === 1 ? 'Finished' : m.winner === m.me ? 'Won' : 'Lost';
+    const result = !isFinished(m) ? 'Unfinished' : m.winner == null || m.players.length === 1 ? 'Finished' : m.winner === m.me ? 'Won' : 'Lost';
     const players = m.players.join(' vs ');
     if (m.game === 'x01') {
       for (const leg of x01Legs(m)) {

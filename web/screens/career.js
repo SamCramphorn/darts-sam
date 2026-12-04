@@ -17,7 +17,7 @@ import { renderLanding } from './landing.js';
 import { confirmNewGame, renderGame } from './game.js';
 import { switchRow } from './settings.js';
 import {
-  $app, account, atmosphereOn, botPlayer, careerOpt, connected, dartsFor, data, esc, flagHtml, flagOf, loadStats, mark, match, nameOf,
+  $app, account, atmosphereOn, botPlayer, careerOpt, connected, dartsFor, data, esc, flagHtml, flagOf, gameEvent, loadStats, mark, match, nameOf,
   pageFoot, pageHead, players, refreshStatus, saveSettings, say, sayBanter, screen, setMatch, setScreen,
   settings, sfx, sfxOn, statsPath, store
 } from '../app.js';
@@ -157,6 +157,7 @@ async function playCareerMatch() {
     seq: 0,
   });
   store.set('match', match);
+  gameEvent('game_start');
   say(starterCall(match.players, 0));
   renderGame();
   mark(true);

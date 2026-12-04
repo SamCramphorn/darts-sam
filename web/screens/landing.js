@@ -5,7 +5,7 @@
 // The welcome page: the hosted version with nobody signed in, and signing in
 // (Google, Apple, or a code sent by email).
 
-import { GAMES } from '../games/index.js';
+import { LISTED_GAMES } from '../games/index.js';
 import { camScreen, pairing } from './cameras.js';
 import { $app, SOURCE, THEMES, account, data, esc, liveLine, screen, setScreen, store, tracker } from '../app.js';
 import { renderWelcome } from './welcome.js';
@@ -193,11 +193,11 @@ export function renderLanding() {
     appleReady();
     return;
   }
-  const matchesList = GAMES.filter(g => g.kind === 'match').map(g => g.id === 'x01' ? 'X01 (301 / 501 / 701)' : t(g.name)).join(' · ');
-  const practiceList = GAMES.filter(g => g.kind !== 'match').map(g => t(g.name)).join(' · ');
+  const matchesList = LISTED_GAMES.filter(g => g.kind === 'match').map(g => g.id === 'x01' ? 'X01 (301 / 501 / 701)' : t(g.name)).join(' · ');
+  const practiceList = LISTED_GAMES.filter(g => g.kind === 'training').map(g => t(g.name)).join(' · ');
   const themesNum = getLang() === 'en' ? capsWords(THEMES.length) : THEMES.length;
-  const gamesNumCap = getLang() === 'en' ? capsWords(GAMES.length) : GAMES.length;
-  const gamesNumLow = getLang() === 'en' ? inWords(GAMES.length) : GAMES.length;
+  const gamesNumCap = getLang() === 'en' ? capsWords(LISTED_GAMES.length) : LISTED_GAMES.length;
+  const gamesNumLow = getLang() === 'en' ? inWords(LISTED_GAMES.length) : LISTED_GAMES.length;
   $app.innerHTML = `<div class="site">
     ${siteHead()}
     <main>

@@ -15,6 +15,8 @@
 // The site's pages are counted by their own address. The app is one page
 // (index.html) with many screens: it says which screen is showing through
 // window.dartsCount (see counted() in app.js), and each new one is counted.
+// window.dartsEvent sends a named event (a game starting or ending, see gameEvent() in
+// app.js) with a few plain facts about it, and sends nothing unless it was allowed.
 // The privacy page's "Change your answer" button asks again.
 (() => {
   const id = document.currentScript?.dataset.ga;
@@ -74,6 +76,7 @@
   }
 
   window.dartsCount = path => { shown = path; count(); };
+  window.dartsEvent = (name, params) => { if (on) gtag('event', name, params); };
 
   function ask() {
     document.querySelector('.consent')?.remove();

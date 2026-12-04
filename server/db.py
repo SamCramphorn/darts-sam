@@ -595,6 +595,7 @@ def save_match(match_id: str, m: dict) -> bool:
         winner_id = finished = duration = None
         if m["winner"] is not None:
             winner_id = ids[m["winner"]]
+        if m["winner"] is not None or m.get("finished"):
             if m.get("duration") is not None:
                 duration = max(0, int(m["duration"]))
             finished = (old and old["finished"]) or now_ms()
@@ -658,7 +659,8 @@ def export_match(match_id: str) -> dict | None:
             "seq": m["seq"], "game_id": m["game_id"], "game_name": m["game_name"], "opts": json.loads(m["opts"]),
             "log": json.loads(m["log"]), "started": m["started"], "players": ids,
             "darts": [r["darts"] for r in seats], "board": m["board"],
-            "winner": ids.index(m["winner_id"]) if m["winner_id"] in ids else None, "duration": m["duration"],
+            "winner": ids.index(m["winner_id"]) if m["winner_id"] in ids else None,
+            "finished": bool(m["finished"]), "duration": m["duration"],
             "throws": [{"player": ids.index(t["player_id"]), "round": t["round"], "seg": t["seg"], "mult": t["mult"],
                         "x": t["x"], "y": t["y"], "src": t["src"], "bust": bool(t["bust"]), "ts": t["ts"]}
                        for t in throws if t["player_id"] in ids],
@@ -1301,7 +1303,7 @@ def _gear(db, player_id: int, game_id: str | None, board: str | None = None) -> 
     args = (player_id, *([game_id] if game_id else []), *([board] if board else []))
     used = {r["id"]: dict(r) for r in db.execute(
         "SELECT mp.darts AS id, COUNT(*) AS games, "
-        "SUM(m.winner_id = mp.player_id AND (SELECT COUNT(*) FROM match_players o WHERE o.match_id = m.id) > 1) AS won, "
+        "COALESCE(SUM(m.winner_id = mp.player_id AND (SELECT COUNT(*) FROM match_players o WHERE o.match_id = m.id) > 1), 0) AS won, "
         "MIN(m.started) AS first, MAX(COALESCE(m.finished, m.started)) AS last "
         "FROM match_players mp JOIN matches m ON m.id = mp.match_id "
         "WHERE mp.player_id = ?" + game + " GROUP BY mp.darts", args)}
@@ -1329,7 +1331,7 @@ def _board_use(db, player_id: int, game_id: str | None, darts: str | None) -> li
     args = (player_id, *([game_id] if game_id else []), *([darts] if darts else []))
     used = {r["id"]: dict(r) for r in db.execute(
         "SELECT m.board AS id, COUNT(*) AS games, "
-        "SUM(m.winner_id = mp.player_id AND (SELECT COUNT(*) FROM match_players o WHERE o.match_id = m.id) > 1) AS won, "
+        "COALESCE(SUM(m.winner_id = mp.player_id AND (SELECT COUNT(*) FROM match_players o WHERE o.match_id = m.id) > 1), 0) AS won, "
         "MIN(m.started) AS first, MAX(COALESCE(m.finished, m.started)) AS last "
         "FROM match_players mp JOIN matches m ON m.id = mp.match_id "
         "WHERE mp.player_id = ?" + where + " GROUP BY m.board", args)}
@@ -1384,8 +1386,8 @@ def stats(player_id: int, game_id: str | None = None, darts: str | None = None, 
             "WHERE player_id = ? AND COALESCE(src, '') <> 'visit'" + scope, args).fetchone()
         games = db.execute(
             "SELECT m.game_name AS game, COUNT(*) AS played, "
-            "SUM(m.winner_id = mp.player_id AND "
-            "    (SELECT COUNT(*) FROM match_players o WHERE o.match_id = m.id) > 1) AS won, "
+            "COALESCE(SUM(m.winner_id = mp.player_id AND "
+            "    (SELECT COUNT(*) FROM match_players o WHERE o.match_id = m.id) > 1), 0) AS won, "
             # Time per game type; games from before the timer have no duration and are left out.
             "CAST(AVG(m.duration) AS INTEGER) AS avg_ms, MIN(m.duration) AS best_ms, "
             f"SUM({PLAYED_MS}) AS total_ms "

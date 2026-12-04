@@ -16,7 +16,7 @@ import de from '../web/locales/de.js';
 import it from '../web/locales/it.js';
 import nl from '../web/locales/nl.js';
 import ja from '../web/locales/ja.js';
-import { GAMES } from '../web/games/index.js';
+import { LISTED_GAMES } from '../web/games/index.js';
 import { gameById, timeSpent } from '../web/engine.js';
 import { ACHIEVEMENTS, byId as achById } from '../web/achievements.js';
 import { TIERS, cupRoundName } from '../web/career.js';
@@ -90,7 +90,7 @@ test('all four locale dictionaries cover every web/ translation key, game rules 
       keys.add(unquote(m[2]));
     }
   }
-  for (const g of GAMES) {
+  for (const g of LISTED_GAMES) {
     if (g.name) keys.add(g.name);
     if (g.blurb) keys.add(g.blurb);
     for (const o of (g.options || [])) {
@@ -128,7 +128,7 @@ test('all four locale dictionaries cover every web/ translation key, game rules 
     const missing = validKeys.filter(k => !(k in dict));
     assert.deepEqual(missing, [], `${lang} is missing keys`);
 
-    const missingRules = GAMES.map(g => g.id).filter(id => !dict.__rules?.[id]);
+    const missingRules = LISTED_GAMES.map(g => g.id).filter(id => !dict.__rules?.[id]);
     assert.deepEqual(missingRules, [], `${lang} is missing __rules for games`);
 
     const badVars = validKeys.filter(k => JSON.stringify(varsOf(k)) !== JSON.stringify(varsOf(dict[k])));
@@ -161,10 +161,10 @@ test('t, tp, achievements, rulesHtml, board, games, and helpers translate into d
       // Achievements stay untranslated in raw data but translate via helpers
       assert.equal(firstX01.name, 'First game of X01');
       assert.notEqual(tAchGroup(firstX01.group), firstX01.group);
-      assert.notEqual(tAchName(firstX01, GAMES), firstX01.name);
-      assert.notEqual(tAchHow(firstX01, GAMES), firstX01.how);
-      assert.ok(tAchName(max10, GAMES).includes('×10'));
-      assert.ok(tAchHow(topbot, GAMES, 15).includes('15'));
+      assert.notEqual(tAchName(firstX01, LISTED_GAMES), firstX01.name);
+      assert.notEqual(tAchHow(firstX01, LISTED_GAMES), firstX01.how);
+      assert.ok(tAchName(max10, LISTED_GAMES).includes('×10'));
+      assert.ok(tAchHow(topbot, LISTED_GAMES, 15).includes('15'));
 
       // Board CSV label() stays 'Miss' while display dartLabel() & spoken() localize
       assert.equal(label({ seg: 0, mult: 0 }), 'Miss');

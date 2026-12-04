@@ -450,6 +450,26 @@ def main():
         with db.at(None):
             assert db.list_players() == before
         assert db.list_players() == before
+
+        # co-op finished match with winner=None, finished=True: stored as finished, 0 wins (never NULL), round-trips export
+        coop_db = Path(tmp) / "coop" / "darts.db"
+        db.prepare(coop_db)
+        with db.at(coop_db):
+            p1 = db.add_player("Sam")
+            p2 = db.add_player("Alex")
+            cm = {
+                **match(1, [p1["id"], p2["id"]], [throw(0, 1, 20, 1), throw(1, 1, 19, 1)], game="zombies", duration=45000),
+                "game_name": "Zombie Siege",
+                "finished": True,
+            }
+            assert db.save_match("coop1", cm)
+            rec = db.recent_matches()
+            assert len(rec) == 1 and rec[0]["id"] == "coop1" and rec[0]["winner"] is None and rec[0]["duration"] == 45000
+            exp = db.export_match("coop1")
+            assert exp["winner"] is None and exp["finished"] is True
+            st = db.stats(p1["id"])
+            assert st["games"] == [{"game": "Zombie Siege", "played": 1, "won": 0, "avg_ms": 45000, "best_ms": 45000, "total_ms": 45000}]
+            assert st["gear"][0]["won"] == 0
     print("OK")
 
 

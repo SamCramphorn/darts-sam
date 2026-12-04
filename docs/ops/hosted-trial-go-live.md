@@ -131,7 +131,7 @@ Answer:
 
 ### 6. RELEASE_SIGNING_KEY (desktop updates)
 
-Check on GitHub: **SonicSamShop/darts-sam → Settings → Secrets and variables → Actions**. **Repository secrets** lists `RELEASE_SIGNING_KEY` (the value is hidden). On the server:
+Check on GitHub: **SamCramphorn/darts-sam → Settings → Secrets and variables → Actions**. **Repository secrets** lists `RELEASE_SIGNING_KEY` (the value is hidden). On the server:
 
 ```bash
 sudo -i

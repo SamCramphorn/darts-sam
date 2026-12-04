@@ -47,6 +47,128 @@ export const COUNTRY_LOCALE = {
 };
 export const localeForCountry = country => COUNTRY_LOCALE[String(country || '').toUpperCase()] ?? 'en-GB';
 
+// Built-in neural score caller packs (web/audio/caller/<id>/).
+export const CALLER_PACKS = [
+  { id: 'british', name: 'Master Caller (British)', lang: 'en' },
+];
+export const CALLER_PREFIX = 'caller:';
+
+// Normalize a player or Career pro display name ('Davey "The Pint"' -> 'davey') to a clip slug.
+export function slugName(raw) {
+  const noNick = String(raw || '').replace(/"[^"]*"/g, '').trim();
+  const base = noNick.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  return base.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+// Resolve a spoken English call (e.g. "100. Sam, you require 40") into ordered caller clip paths.
+// Returns null if any part is missing from `available` (a Set of relative clip names like 'score-180.mp3'),
+// so the caller never mixes recorded clips and browser TTS inside the same utterance.
+export function resolveCallerClips(text, { pack = 'british', available = null } = {}) {
+  if (!available || !available.size) return null;
+  const raw = String(text ?? '').trim();
+  if (!raw) return null;
+  const parts = raw.split(/\.\s+/).map(s => s.replace(/[.!?]+$/g, '').trim()).filter(Boolean);
+  if (!parts.length) return null;
+
+  const has = f => available.has(f);
+  const pickReq = n => (has(`req-${n}.mp3`) ? [`req-${n}.mp3`]
+    : (has('phrase-yourequire.mp3') && has(`score-${n}.mp3`)) ? ['phrase-yourequire.mp3', `score-${n}.mp3`] : null);
+  const pickName = (who, role = 'lead') => {
+    const slug = slugName(who);
+    if (!slug) return null;
+    const primary = `names/${slug}-${role}.mp3`;
+    const alt = `names/${slug}-${role === 'lead' ? 'tail' : 'lead'}.mp3`;
+    return has(primary) ? primary : has(alt) ? alt : null;
+  };
+
+  const files = [];
+  for (const part of parts) {
+    const low = part.toLowerCase();
+    let m;
+    if (low === 'one hundred and eighty') {
+      if (!has('score-180.mp3')) return null;
+      files.push('score-180.mp3');
+    } else if (/^\d{1,3}$/.test(low) && +low <= 180) {
+      const f = `score-${+low}.mp3`;
+      if (!has(f)) return null;
+      files.push(f);
+    } else if (low === 'no score') {
+      if (!has('phrase-noscore.mp3')) return null;
+      files.push('phrase-noscore.mp3');
+    } else if (low === 'bust') {
+      if (!has('phrase-bust.mp3')) return null;
+      files.push('phrase-bust.mp3');
+    } else if (low === "can't check out") {
+      if (!has('phrase-noout.mp3')) return null;
+      files.push('phrase-noout.mp3');
+    } else if (low === 'game on') {
+      if (!has('phrase-gameon.mp3')) return null;
+      files.push('phrase-gameon.mp3');
+    } else if (low === 'game shot') {
+      if (!has('phrase-gameshot.mp3')) return null;
+      files.push('phrase-gameshot.mp3');
+    } else if (low === 'next leg') {
+      if (!has('phrase-nextleg.mp3')) return null;
+      files.push('phrase-nextleg.mp3');
+    } else if (low === 'next set') {
+      if (!has('phrase-nextset.mp3')) return null;
+      files.push('phrase-nextset.mp3');
+    } else if (low === 'miss') {
+      if (!has('bed-0-0.mp3')) return null;
+      files.push('bed-0-0.mp3');
+    } else if (low === 'bull' || low === 'bullseye') {
+      if (!has('bed-25-2.mp3')) return null;
+      files.push('bed-25-2.mp3');
+    } else if (low === 'outer bull') {
+      if (!has('bed-25-1.mp3')) return null;
+      files.push('bed-25-1.mp3');
+    } else if ((m = low.match(/^(treble|triple|double|single)\s+(\d{1,2})$/))) {
+      const mult = m[1] === 'double' ? 2 : m[1] === 'single' ? 1 : 3;
+      const seg = +m[2];
+      const f = `bed-${seg}-${mult}.mp3`;
+      if (seg < 1 || seg > 20 || !has(f)) return null;
+      files.push(f);
+    } else if ((m = part.match(/^you require (\d{1,3})$/i))) {
+      const req = pickReq(+m[1]);
+      if (!req) return null;
+      files.push(...req);
+    } else if ((m = part.match(/^(.+?),\s*you require (\d{1,3})$/i))) {
+      const nf = pickName(m[1], 'lead');
+      const req = pickReq(+m[2]);
+      if (!nf || !req) return null;
+      files.push(nf, ...req);
+    } else if ((m = part.match(/^game shot,\s*and the (leg|set),\s*(.+)$/i))) {
+      const lead = m[1].toLowerCase() === 'set' ? 'phrase-gameshot-set.mp3' : 'phrase-gameshot-leg.mp3';
+      const nf = pickName(m[2], 'tail');
+      if (!has(lead) || !nf) return null;
+      files.push(lead, nf);
+    } else if ((m = part.match(/^game shot,\s*and the (leg|set)$/i))) {
+      const lead = m[1].toLowerCase() === 'set' ? 'phrase-gameshot-set.mp3' : 'phrase-gameshot-leg.mp3';
+      if (!has(lead)) return null;
+      files.push(lead);
+    } else if ((m = part.match(/^(.+?)\s+wins$/i))) {
+      const nf = pickName(m[1], 'lead');
+      if (!nf || !has('phrase-wins.mp3')) return null;
+      files.push(nf, 'phrase-wins.mp3');
+    } else if ((m = part.match(/^(next (?:leg|set)),\s*(.+?)\s+to throw first$/i))) {
+      const head = m[1].toLowerCase().includes('set') ? 'phrase-nextset.mp3' : 'phrase-nextleg.mp3';
+      const nf = pickName(m[2], 'lead');
+      if (!has(head) || !nf || !has('phrase-tothrowfirst.mp3')) return null;
+      files.push(head, nf, 'phrase-tothrowfirst.mp3');
+    } else if ((m = part.match(/^(.+?)\s+to throw first$/i))) {
+      const nf = pickName(m[1], 'lead');
+      if (!nf || !has('phrase-tothrowfirst.mp3')) return null;
+      files.push(nf, 'phrase-tothrowfirst.mp3');
+    } else {
+      const nf = pickName(part, 'lead');
+      if (!nf) return null;
+      files.push(nf);
+    }
+  }
+  const prefix = `audio/caller/${pack}/`;
+  return files.map(f => prefix + f);
+}
+
 // How good a voice sounds for calling darts; below zero is not worth using.
 export function score(v, targetLang = getLang()) {
   const lang = String(v.lang || '').replace('_', '-').toLowerCase();
@@ -81,22 +203,41 @@ export function starterCall(players, starter, { aim = '', leg = false, set = fal
 export function createVoice({
   synth = globalThis.speechSynthesis,
   Utterance = globalThis.SpeechSynthesisUtterance,
-  chosen = '',          // the name of the device voice picked in the settings; '' for the best one
+  chosen = '',          // the name of the device voice picked in the settings; '' for the best one (or 'caller:british')
   lang = null,          // fixed language override, or null to follow getLang()
   onSpeaking = () => {}, // notified (true/false) so speech-to-score pauses while the caller speaks
   clips = null,         // pre-made banter clips: { ready(url) -> Promise<bool>, play(url, {gain, rate}, onEnd) -> seconds (0 = not played) }
+  caller = null,        // pre-made neural caller packs: { manifest(pack) -> Set|null, ready(urls) -> Promise<bool>, play(urls, opts, onEnd) -> {secs, stop}|null }
   now = () => Date.now(),
 } = {}) {
   const activeLang = () => lang || getLang();
   let uttering = null;  // what the device is saying now; also keeps it from being dropped half-way
+  let callerPlay = null; // active caller clip playback handle { stop, timer }
+  let callerSeq = 0;    // guards against stale async clip loads cutting in late
   let pendingBanter = null;  // queued opponent banter waiting for the caller to finish
   let clipPlaying = false;  // a banter clip is playing; calls wait for it
-  let queuedCall = null;    // the latest call made while a clip played, spoken at its end
+  let queuedCall = null;    // { text, opts } waiting for a banter clip to end
   let broken = false;   // the device has voices but couldn't speak with them
   const failed = new Set();  // device voices that couldn't speak (an online one, offline)
   synth?.getVoices();   // some browsers only start listing their voices once asked
   const all = () => (synth && Utterance && !broken ? synth.getVoices() : []).filter(v => !failed.has(v.name));
+  const activeCallerPack = () => {
+    if (!caller) return null;
+    const base = String(activeLang() || 'en').toLowerCase().split('-')[0];
+    if (chosen.startsWith(CALLER_PREFIX)) {
+      const id = chosen.slice(CALLER_PREFIX.length);
+      const p = CALLER_PACKS.find(x => x.id === id);
+      return p && caller.manifest(p.id)?.size ? p : null;
+    }
+    if (!chosen) {
+      const p = CALLER_PACKS.find(x => x.lang === base && caller.manifest(x.id)?.size);
+      return p ?? null;
+    }
+    return null;
+  };
   const hasOwn = () => all().length > 0;
+  const hasAny = () => hasOwn() || !!activeCallerPack();
+  const speaking = () => !!uttering || !!callerPlay || clipPlaying;
   // The voice to speak with: the one picked (if it matches the active language), else the best-sounding.
   function pick() {
     const voices = all(), cur = activeLang();
@@ -147,6 +288,22 @@ export function createVoice({
     onSpeaking(false);
   }
 
+  function stopCallerPlay() {
+    if (!callerPlay) return;
+    const cur = callerPlay;
+    callerPlay = null;
+    clearTimeout(cur.timer);
+    cur.stop?.();
+  }
+
+  function finishCaller(handle) {
+    if (callerPlay !== handle) return;
+    callerPlay = null;
+    clearTimeout(handle.timer);
+    if (deliverBanter()) return;
+    onSpeaking(false);
+  }
+
   // Play a banter clip. It ends on the clip's own end or a safety timer, whichever is first;
   // then the call that waited for it is spoken, or the banter that did.
   function startClip(entry) {
@@ -157,8 +314,8 @@ export function createVoice({
       done = true;
       clearTimeout(timer);
       clipPlaying = false;
-      if (queuedCall != null) { const call = queuedCall; queuedCall = null; device(call); return; }
-      if (!uttering && deliverBanter()) return;
+      if (queuedCall != null) { const call = queuedCall; queuedCall = null; speakCall(call.text, call.opts); return; }
+      if (!uttering && !callerPlay && deliverBanter()) return;
       onSpeaking(false);
     };
     clipPlaying = true;
@@ -178,7 +335,7 @@ export function createVoice({
   // Opponent banter in the device's voice, waiting while the caller or a clip speaks.
   function deviceBanter(text, opts, at = now()) {
     if (!hasOwn()) return;
-    if (uttering || clipPlaying) {
+    if (speaking()) {
       // Let the score caller finish, then deliver the latest back-chat.
       pendingBanter = { text, opts, at };
     } else {
@@ -186,8 +343,41 @@ export function createVoice({
     }
   }
 
+  function speakCall(text, opts = {}) {
+    pendingBanter = null;
+    callerSeq++;
+    const pack = activeCallerPack();
+    const urls = pack ? resolveCallerClips(text, { pack: pack.id, available: caller.manifest(pack.id) }) : null;
+    if (urls) {
+      const seq = callerSeq;
+      if (uttering) { uttering = null; synth.cancel(); }
+      stopCallerPlay();
+      Promise.resolve(caller.ready(urls)).then(ok => {
+        if (seq !== callerSeq) return;
+        if (!ok || clipPlaying) {
+          if (!ok && hasOwn()) device(text);
+          return;
+        }
+        const handle = { stop: null, timer: null };
+        callerPlay = handle;
+        const played = caller.play(urls, { gain: 0.96, gapMs: 80, venue: opts.venue ?? 0 }, () => finishCaller(handle));
+        if (!played) {
+          callerPlay = null;
+          if (hasOwn()) device(text);
+          return;
+        }
+        handle.stop = played.stop;
+        if (callerPlay === handle) onSpeaking(true);
+        handle.timer = setTimeout(() => finishCaller(handle), played.secs * 1000 + 500);
+      }, () => { if (seq === callerSeq && hasOwn()) device(text); });
+      return;
+    }
+    if (hasOwn()) device(text);
+  }
+
   function device(text) {
     pendingBanter = null;
+    stopCallerPlay();
     // Cut off a call still being spoken. Not done when nothing is: some browsers
     // lose a call made straight after a cancel.
     if (uttering) synth.cancel();
@@ -226,15 +416,15 @@ export function createVoice({
   }
 
   return {
-    say(text) {
-      if (!hasOwn()) return;
+    say(text, opts = {}) {
+      if (!hasAny()) return;
       if (clipPlaying) {
         // Never over a banter clip: the latest call is spoken when it ends.
         pendingBanter = null;
-        queuedCall = String(text);
+        queuedCall = { text: String(text), opts };
         return;
       }
-      device(String(text));
+      speakCall(String(text), opts);
     },
     sayBanter(text, opts = {}) {
       const clean = spokenBanter(text);
@@ -246,7 +436,7 @@ export function createVoice({
         const loaded = ok => {
           if (pendingBanter !== entry) return;  // dropped or replaced meanwhile
           if (!ok) { pendingBanter = null; deviceBanter(clean, opts, entry.at); return; }
-          if (uttering || clipPlaying) { entry.ready = true; return; }
+          if (speaking()) { entry.ready = true; return; }
           pendingBanter = null;
           if (now() - entry.at > STALE_MS) return;
           startClip(entry);
@@ -266,9 +456,14 @@ export function createVoice({
       quiet.volume = 0;
       synth.speak(quiet);
     },
-    none: () => !hasOwn(),  // the device has no voice to call scores with
+    none: () => !hasAny(),  // the device has no voice and no caller pack to call scores with
+    callerPacks: () => {
+      if (!caller) return [];
+      const base = String(activeLang() || 'en').toLowerCase().split('-')[0];
+      return CALLER_PACKS.filter(p => p.lang === base && caller.manifest(p.id)?.size);
+    },
     voices: () => rank(all(), activeLang()).map(v => v.name),  // the device's voices for active language, best first
-    voice: () => pick()?.name ?? '',             // the one the next call would use
+    voice: () => activeCallerPack() ? `${CALLER_PREFIX}${activeCallerPack().id}` : (pick()?.name ?? ''),  // the one the next call would use
     choose(name) { chosen = name || ''; },        // '' goes back to the best one
     setLang(next) { lang = next || null; },
   };

@@ -86,6 +86,29 @@ const drawn = () => calls.map(c => c[0]).filter(n => /^render/.test(n));
 // A tap on something of the app's with these data- attributes.
 const tap = dataset => onApp.click({ target: { tagName: 'BUTTON', closest: sel => (sel === '.camview' ? null : { tagName: 'BUTTON', dataset }) }, preventDefault() {} });
 
+test('app: a game start and end are told to Google Analytics once each, with only the allowed facts', async () => {
+  await fresh([sam, phil]);
+  const sent = [];
+  window.dartsEvent = (name, params) => sent.push([name, params]);
+  const match = { ...newMatch('x01', ['Sam', 'Bot 5'], { start: 501 }), id: 'm1', playerIds: [1, 90], bots: [null, 5], seq: 0 };
+  app.setMatch(match);
+  app.gameEvent('game_start');
+  app.gameEvent('game_start');  // (a resume or a redraw)
+  assert.deepEqual(sent, [['game_start', { game: '501', players: 2, computer: 'yes', scoring: 'typed' }]]);
+  app.gameEvent('game_end', 'finished');
+  app.gameEvent('game_end', 'finished');  // (an undone winning dart, thrown again)
+  app.gameEvent('game_end', 'left');
+  assert.equal(sent.length, 2);
+  assert.deepEqual(sent[1], ['game_end', { game: '501', players: 2, computer: 'yes', scoring: 'typed', outcome: 'finished' }]);
+  assert.ok(!JSON.stringify(sent).match(/Sam|Bot|m1/), 'no names or ids');
+  app.setMatch({ ...match, id: 'm2', bots: [null, null], players: ['A'] });
+  app.gameEvent('game_end', 'left');
+  assert.deepEqual(sent[2][1], { game: '501', players: 1, computer: 'no', scoring: 'typed', outcome: 'left' });
+  delete window.dartsEvent;
+  app.gameEvent('game_start');  // (nowhere to tell: nothing happens)
+  assert.equal(sent.length, 3);
+});
+
 test('app: it starts at the menu, and has the server\'s players once its first sync is over', async () => {
   await fresh([sam, phil]);
   assert.equal(app.screen, 'home');

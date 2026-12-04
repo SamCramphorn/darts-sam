@@ -184,8 +184,8 @@ export function buildBoard(svg, onHit, { onPan } = {}) {  // leave onHit out for
     svg.append(t);
   });
   svg.append(el('circle', { r: R.outer, class: 'b-green' }), el('circle', { r: R.bull, class: 'b-red' }));
-  const aimAt = el('g', {}), hits = el('g', {}), marks = el('g', {});  // the bed to aim at (showTarget), under the darts
-  svg.append(aimAt, hits, marks);
+  const highlights = el('g', { class: 'highlights' }), aimAt = el('g', {}), hits = el('g', {}), marks = el('g', {});  // arcade highlights + showTarget, under the darts
+  svg.append(highlights, aimAt, hits, marks);
   // A bed {seg, mult, part?} as the outline(s) of it: a ring for each half of a single.
   const disc = r => `M0 ${-r}A${r} ${r} 0 1 1 0 ${r}A${r} ${r} 0 1 1 0 ${-r}Z`;
   const rings = t => t.mult === 3 ? [[R.tIn, R.tOut]] : t.mult === 2 ? [[R.dIn, R.dOut]]
@@ -218,7 +218,7 @@ export function buildBoard(svg, onHit, { onPan } = {}) {  // leave onHit out for
   // GPU-composited percentage CSS transform on `<svg>` (which is a 100cqmin square
   // inside `.boardwrap`, so percentages match board mm at every size with zero JS resize).
   const FULL = [-226, -226, 452];
-  let home = FULL, shown = FULL, aimed = '';
+  let home = FULL, shown = FULL, aimed = '', hlKey = '';
   const clampView = (x, y, w) => [
     Math.min(226 - w, Math.max(-226, x)),
     Math.min(226 - w, Math.max(-226, y)),
@@ -414,6 +414,25 @@ export function buildBoard(svg, onHit, { onPan } = {}) {  // leave onHit out for
       if (mode !== 'dots') marks.before(
         el('image', { href: heatPicture(points), x: -226, y: -226, width: 452, height: 452, class: 'b-heat' + (mode === 'both' ? ' faint' : '') }));
       if (mode !== 'heat') marks.replaceChildren(...points.map(([x, y]) => el('circle', { cx: x, cy: -y, r: 2.6, class: 'b-dot' })));
+    },
+    // Multi-target segment highlights for arcade modes (kept separate from showTarget's aimAt).
+    showHighlights(list = []) {
+      const key = list.map(h => `${h.seg}:${h.tone}`).join(',');
+      if (key === hlKey) return;
+      hlKey = key;
+      if (!list.length) { highlights.replaceChildren(); return; }
+      const nodes = [];
+      for (const h of list) {
+        if (h.seg === 25) {
+          nodes.push(el('path', { d: disc(R.outer), class: `b-hl b-hl-${h.tone}` }));
+          continue;
+        }
+        const i = SEGMENTS.indexOf(h.seg);
+        if (i < 0) continue;
+        const a0 = i * 18 - 9, a1 = a0 + 18;
+        nodes.push(el('path', { d: wedge(R.outer, R.dOut, a0, a1), class: `b-hl b-hl-${h.tone}` }));
+      }
+      highlights.replaceChildren(...nodes);
     },
     viewBox: () => shown.slice(),
   };

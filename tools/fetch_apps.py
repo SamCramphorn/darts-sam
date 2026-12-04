@@ -1,5 +1,5 @@
 # Darts S.A.M. Copyright (C) 2026 Sam Cramphorn. Free software under the GNU
-# AGPL v3: see LICENSE and NOTICE, or https://github.com/SonicSamShop/darts-sam
+# AGPL v3: see LICENSE and NOTICE, or https://github.com/SamCramphorn/darts-sam
 # SPDX-License-Identifier: AGPL-3.0-only
 
 """Fetch the newest Mac, Windows and Linux apps that GitHub built into the folder the
@@ -36,7 +36,7 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-REPO = "SonicSamShop/darts-sam"
+REPO = "SamCramphorn/darts-sam"
 # what .github/workflows calls each build (followed by -<version>), and the file inside it (server/host.py's DOWNLOADS)
 APPS = {"DartsSAM-mac-arm64": "DartsSAM-arm64.dmg", "DartsSAM-mac-x86_64": "DartsSAM-x86_64.dmg",
         "DartsSAM-windows": "DartsSAM.exe", "DartsSAM-linux": "DartsSAM-linux-x86_64.tar.gz"}

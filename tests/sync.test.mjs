@@ -6,7 +6,7 @@
 // Offline-first saving (web/sync.js) against a pretend server that can be switched off.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanBoard, cleanDetails, createSync, matchBody } from '../web/sync.js';
+import { cleanBoard, cleanDetails, createSync, matchBody, matchSheet } from '../web/sync.js';
 import { newMatch } from '../web/engine.js';
 import { DEVICE_KEYS } from '../web/account.js';
 
@@ -81,8 +81,8 @@ function rig(more = {}) {
     }
     if (path === '/settings') return srv.settings;
     if (path.startsWith('/settings/')) { srv.settings[path.split('/')[2]] = body.value; return { ok: true }; }
-    if (path.startsWith('/matches?')) return [...srv.matches].filter(([, m]) => m.winner != null)
-      .map(([id, m]) => ({ id, game: m.game_name, when: 5, players: [], winner: 'x', duration: m.duration }));
+    if (path.startsWith('/matches?')) return [...srv.matches].filter(([, m]) => m.winner != null || m.finished)
+      .map(([id, m]) => ({ id, game: m.game_name, when: 5, players: [], winner: m.winner != null ? 'x' : null, duration: m.duration }));
     if (path.startsWith('/matches/')) {
       const key = path.split('/')[2];
       if (method === 'DELETE') { srv.matches.delete(key); return { ok: true }; }
@@ -739,4 +739,27 @@ test('signing out leaves no tournaments for the next person to sign in here', as
   assert.deepEqual(data.tournaments(), []);
   assert.deepEqual(store.get('tournamentsq', []), []);
   assert.equal(srv.tournaments.size, 0);
+});
+
+test('finished co-op match sends winner: null + finished: true and keeps sheet finished timestamp', async () => {
+  const { srv, data, reports } = rig();
+  srv.players.push({ id: 1, name: 'Sam' }, { id: 2, name: 'Alex' });
+  const m = { ...newMatch('zombies', ['Sam', 'Alex'], { diff: 'hardcore', pace: 'realtime', seed: 42 }), id: 'z1', playerIds: [1, 2], seq: 1, started: 100 };
+  // Real-time ticks + darts until safehouse falls
+  m.log.push(D(0, 0, 1000));
+  for (let i = 0; i < 30; i++) m.log.push({ t: 'tick', dt: 5, ts: 2000 + i * 5000 });
+  const body = matchBody(m);
+  const sheet = matchSheet(m);
+  assert.equal(body.winner, null);
+  assert.equal(body.finished, true);
+  assert.ok(body.duration != null);
+  assert.equal(sheet.winner, null);
+  assert.equal(typeof sheet.finished, 'number');
+  data.saveMatch(m);
+  assert.equal(data.recent()[0].winner, null);
+  srv.up = true;
+  assert.equal(await data.sync(true), true);
+  assert.equal(srv.matches.get('z1').winner, null);
+  assert.equal(srv.matches.get('z1').finished, true);
+  assert.ok(reports.at(-1).pulled);
 });

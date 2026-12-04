@@ -1,6 +1,9 @@
 {
   "version": "2.2",
-  "unreleased": [],
+  "unreleased": [
+    "The site now counts which games are played and how they are scored, for people who allowed Google Analytics, so we can see which games to improve. Never names or scores.",
+    "Built-in British Master Caller voice for calling scores, checkouts, single-dart beds, and Career Mode pro names, with venue PA reverb across Career tiers (selectable under Settings › In a game › Voice)."
+  ],
   "notes": {
     "1.0": [
       "First release."

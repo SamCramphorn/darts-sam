@@ -1,5 +1,5 @@
 // Darts S.A.M. Copyright (C) 2026 Sam Cramphorn. Free software under the GNU
-// AGPL v3: see LICENSE and NOTICE, or https://github.com/SonicSamShop/darts-sam
+// AGPL v3: see LICENSE and NOTICE, or https://github.com/SamCramphorn/darts-sam
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { GAMES } from './games/index.js';
@@ -10,7 +10,7 @@ import { request } from './api.js';
 import { createAccount } from './account.js';
 import { adopt, countGuestGame, seatGuest } from './guestplay.js';
 import { createTracker } from './track.js';
-import { createVoice } from './voice.js';
+import { CALLER_PACKS, CALLER_PREFIX, createVoice } from './voice.js';
 import { createSpeech } from './speech.js';
 import { getLang, initLang, langPickerHtml, localeFor, setLang, speechLangFor, t, tp } from './i18n.js';
 import { createSfx } from './sfx.js';
@@ -35,7 +35,7 @@ import { deep, drawPlayers, exportStatsCsv, renderPlayers, renderSheet, sheet, s
 import { avgAsked, careerEnabled, followSuggestion, loadAverages, loadRules, loadTotals, menu, renderHome, switchHomeTab, tabOfGame } from './screens/home.js';
 import { slipTapped } from './screens/earned.js';
 import {
-  askQuit, botThrow, botTimer, botUp, bustVisit, closeQuit, confirmNewGame, endHold, finishWarmup, handleVoice, micState, noScore, numPad, onTakeout, padCommit, padKey, padQuick, pullWaiting, push, renderGame, toggleMatchStats, undo
+  askQuit, botThrow, botTimer, botUp, bustVisit, closeQuit, confirmNewGame, endHold, finishWarmup, handleVoice, micState, noScore, numPad, onTakeout, padCommit, padKey, padQuick, pullWaiting, push, renderGame, toggleArcadeBoard, toggleMatchStats, toggleRealtime, undo, unmountArcade
 } from './screens/game.js';
 import {
   askFirst, bull, bullDart, bullRandom, bullStart, closeBull, closeFirst, dropBull, homePlay, playRemapped, renderBull, startMatch
@@ -144,7 +144,7 @@ export const setScreen = v => {
     document.documentElement?.classList?.remove('obs-overlay');
     document.body?.classList?.remove('obs-overlay');
   }
-  if (v !== 'game') { speech?.stop?.(); sfx?.ambienceStop?.(); voice?.stopBanter?.(); }
+  if (v !== 'game') { speech?.stop?.(); sfx?.ambienceStop?.(); voice?.stopBanter?.(); unmountArcade?.(); }
   counted();
   wakeCameras();
 };  // for screens/*.js: each sets its own
@@ -174,6 +174,26 @@ function counted() {
         : ({ landing: '/', welcome: '/first-time', home: '/menu', sheet: '/scoresheet' })[screen] ?? `/${screen}`);
     } catch { /* counting never gets in the way */ }
   });
+}
+// Tell it when a game starts or ends (window.dartsEvent, web/consent.js: only for people who
+// allowed it): which game, how many players, whether the computer played, how darts were
+// scored, and whether it was finished or left. Never a name, an id or a score. Each is sent
+// once per game, so an undone winning dart thrown again is not a second end.
+const eventsSent = new Set();
+export function gameEvent(name, outcome) {
+  if (!window.dartsEvent || !match) return;
+  const key = `${name === 'game_start' ? 'start' : 'end'}:${match.id}`;
+  if (eventsSent.has(key)) return;
+  eventsSent.add(key);
+  try {
+    window.dartsEvent(name, {
+      game: routeName(match.gameId, match.opts),
+      players: match.players.length,
+      computer: match.bots?.some(b => b != null) ? 'yes' : 'no',
+      scoring: connected && cameraCount > 0 ? 'cameras' : phone.scoring() ? 'phone' : 'typed',
+      ...(outcome ? { outcome } : {}),
+    });
+  } catch { /* counting never gets in the way */ }
 }
 export const MAX_PLAYERS = 6;
 
@@ -428,7 +448,7 @@ if (location.host) fetch('version.json').then(r => r.ok ? r.json() : null)
   .then(v => { appVersion = v?.version ?? null; appBuild = v?.release ? v : null; updater.running(v?.version); }).catch(() => {});
 
 // Where anybody using the app can get its source (the AGPL asks for this).
-export const SOURCE = 'https://github.com/SonicSamShop/darts-sam';
+export const SOURCE = 'https://github.com/SamCramphorn/darts-sam';
 
 // ---------- link to the server ----------
 export let liveLine = null;
@@ -514,25 +534,46 @@ export const speech = createSpeech({
   onState: st => micState(st),
 });
 export const sfx = createSfx();
-// Banter clips play through the voice's queue, so they never talk over the caller;
+// Built-in neural caller pack manifests (loaded lazily from web/audio/caller/<id>/manifest.json).
+const callerManifests = new Map();
+function loadCallerManifests() {
+  if (typeof fetch !== 'function' || typeof location === 'undefined' || !Array.isArray(CALLER_PACKS)) return;
+  for (const p of CALLER_PACKS) {
+    fetch(`audio/caller/${p.id}/manifest.json`, { cache: 'no-cache' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (Array.isArray(data?.files) && data.files.length) {
+          callerManifests.set(p.id, new Set(data.files));
+          if (screen === 'settings') renderSettings();
+        }
+      })
+      .catch(() => {});
+  }
+}
+loadCallerManifests();
+// Banter and caller clips play through the voice's queue, so they never talk over each other;
 // the crowd is turned down while anyone speaks.
 export const voice = createVoice({
   chosen: store.get('voiceName', ''),
   onSpeaking: busy => { speech.setMuted(busy); sfx.duck(busy); },
   clips: { ready: u => sfx.clipReady(u), play: (u, o, e) => sfx.playLoaded(u, o, e) },
+  caller: {
+    manifest: id => callerManifests.get(id) ?? null,
+    ready: urls => sfx.clipsReady(urls),
+    play: (urls, opts, end) => sfx.playSequence(urls, opts, end),
+  },
 });
 export const sfxOn = () => settings.sfx !== false;
 export const atmosphereOn = () => settings.atmosphere !== false;
 export const careerOpt = key => atmosphereOn() && settings.careerOpts?.[key] !== false;
-export function say(text) {
-  if (settings.voice) voice.say(text);
+export function say(text, opts) {
+  if (settings.voice) voice.say(text, opts);
 }
 export function sayBanter(text, opts = {}) {
   if (!sfxOn() || !careerOpt('banter') || !careerOpt('banterVoice')) return;
   if (opts.clipUrl) {
     // The voice plays the clip when nobody is speaking, or says it itself if the clip won't load.
-    const rate = 1.0 + Math.min(4, Math.max(0, opts.intensity | 0)) * 0.02;
-    voice?.sayBanter?.(text, { ...opts, gain: 0.95, rate });
+    voice?.sayBanter?.(text, { ...opts, gain: 0.95, rate: 1.0 });
     return;
   }
   voice?.sayBanter?.(text, opts);
@@ -1049,6 +1090,8 @@ $app.addEventListener('click', e => {
     case 'noscore': return noScore();
     case 'bust': return bustVisit();
     case 'holdgo': return endHold();
+    case 'rt-toggle': return toggleRealtime();
+    case 'arcade-board': return toggleArcadeBoard();
     case 'botgo': return botUp() ? (clearTimeout(botTimer), botThrow()) : undefined;
     case 'next':
       if (pullWaiting()) {

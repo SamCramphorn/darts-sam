@@ -1,5 +1,5 @@
 # Darts S.A.M. Copyright (C) 2026 Sam Cramphorn. Free software under the GNU
-# AGPL v3: see LICENSE and NOTICE, or https://github.com/SonicSamShop/darts-sam
+# AGPL v3: see LICENSE and NOTICE, or https://github.com/SamCramphorn/darts-sam
 # SPDX-License-Identifier: AGPL-3.0-only
 
 """What search engines and link previews are given (server/seo.py). Run: python -m tests.test_seo"""
@@ -38,7 +38,7 @@ def main():
         types = {item["@type"]: item for item in ld["@graph"]}
         assert "WebSite" in types and "SoftwareApplication" in types
         assert "Darts SAM" in types["WebSite"]["alternateName"]
-        assert "https://github.com/SonicSamShop/darts-sam" in types["SoftwareApplication"]["sameAs"]
+        assert "https://github.com/SamCramphorn/darts-sam" in types["SoftwareApplication"]["sameAs"]
         assert "x-robots-tag" not in r.headers
         r = appc.get("/")
         assert '<div id="app"></div>' in r.text and r.headers["x-robots-tag"] == "noindex"

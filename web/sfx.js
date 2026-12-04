@@ -61,6 +61,43 @@ export function createSfx() {
   const loading = new Map();   // key -> Promise<AudioBuffer|null>
   let crowd = null;     // gain all crowd sounds go through, turned down while someone speaks
   let ducked = false;
+  const irCache = new Map();  // synthetic venue impulse responses for Career Mode PA reverb
+
+  function makeImpulse(c, seconds, decay) {
+    const key = `${c.sampleRate}:${seconds}:${decay}`;
+    if (irCache.has(key)) return irCache.get(key);
+    const len = Math.floor(c.sampleRate * seconds);
+    const buf = c.createBuffer(2, len, c.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = buf.getChannelData(ch);
+      for (let i = 0; i < len; i++) {
+        d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay);
+      }
+    }
+    irCache.set(key, buf);
+    return buf;
+  }
+
+  // Connect a voice source either dry (normal play / Pub League) or through subtle venue PA reverb (Tier 2..4).
+  function connectVoice(c, node, venue = 0) {
+    const lvl = Math.min(4, Math.max(0, venue | 0));
+    if (lvl < 2 || typeof c.createConvolver !== 'function') {
+      node.connect(c.destination);
+      return;
+    }
+    const arena = lvl >= 4;
+    const dry = c.createGain(), wet = c.createGain();
+    const conv = c.createConvolver();
+    const eq = c.createBiquadFilter();
+    eq.type = 'bandpass';
+    eq.frequency.value = arena ? 1400 : 1800;
+    eq.Q.value = arena ? 0.55 : 0.4;
+    conv.buffer = arena ? makeImpulse(c, 1.35, 2.8) : makeImpulse(c, 0.55, 3.2);
+    dry.gain.value = arena ? 0.86 : 0.93;
+    wet.gain.value = arena ? 0.30 : 0.14;
+    node.connect(dry); dry.connect(c.destination);
+    node.connect(eq); eq.connect(conv); conv.connect(wet); wet.connect(c.destination);
+  }
 
   function pickPubUrl(intensity, matchKey) {
     if (matchKey && matchPub.has(matchKey)) return matchPub.get(matchKey);
@@ -323,7 +360,7 @@ export function createSfx() {
       };
       if (score < 180) return fanfare();
       loadClip(c, CLIPS.ton180, CLIPS.ton180).then(buf => {
-        if (buf) playBuffer(c, buf, { gain: 0.6, fadeOut: 0.3 });
+        if (buf) playBuffer(c, buf, { gain: 0.6, fadeOut: 0.3 }, crowdOut(c));
         else fanfare();
       });
     },
@@ -332,7 +369,7 @@ export function createSfx() {
       const c = audio();
       if (!c) return;
       loadClip(c, CLIPS.bust, CLIPS.bust).then(buf => {
-        if (buf) return playBuffer(c, buf, { gain: 0.6, fadeOut: 0.3 });
+        if (buf) return playBuffer(c, buf, { gain: 0.6, fadeOut: 0.3 }, crowdOut(c));
         tone(c, { freq: 210, to: 150, type: 'sawtooth', start: 0, dur: 0.16, gain: 0.09 });
         tone(c, { freq: 150, to: 105, type: 'sawtooth', start: 0.14, dur: 0.24, gain: 0.09 });
       });
@@ -342,7 +379,7 @@ export function createSfx() {
       const c = audio();
       if (!c) return;
       loadClip(c, CLIPS.win, CLIPS.win).then(buf => {
-        if (buf) return playBuffer(c, buf, { gain: 0.7, fadeOut: 0.4 });
+        if (buf) return playBuffer(c, buf, { gain: 0.7, fadeOut: 0.4 }, crowdOut(c));
         [523.3, 659.3, 784, 1046.5].forEach((freq, i) => tone(c, {
           freq, type: 'triangle', start: i * 0.08, dur: i === 3 ? 0.45 : 0.16, gain: 0.16,
         }));
@@ -418,6 +455,54 @@ export function createSfx() {
       src.onended = () => onEnd();
       return buf.duration / rate;
     },
+    // Load every clip in a sequence (for caller clips with player names). True only if every clip loaded.
+    clipsReady(urls) {
+      const c = audio();
+      if (!c || !Array.isArray(urls) || !urls.length) return Promise.resolve(false);
+      return Promise.all(urls.map(u => loadClip(c, u, u))).then(bs => bs.every(Boolean));
+    },
+    // Play a sequence of preloaded clips sample-accurately on AudioContext.currentTime, with optional venue PA reverb.
+    // Returns { secs, stop } or null if any clip wasn't loaded.
+    playSequence(urls, { gain = 0.96, rate = 1, gapMs = 80, venue = 0 } = {}, onEnd = () => {}) {
+      const c = audio();
+      if (!c || !Array.isArray(urls) || !urls.length) return null;
+      const bufs = urls.map(u => buffers.get(u));
+      if (bufs.some(b => !b)) return null;
+      const srcs = [];
+      let at = c.currentTime + 0.01;
+      const gap = Math.max(0, gapMs) / 1000;
+      for (let i = 0; i < bufs.length; i++) {
+        const buf = bufs[i];
+        const src = c.createBufferSource();
+        src.buffer = buf;
+        src.playbackRate.value = rate;
+        const g = c.createGain();
+        const dur = buf.duration / rate;
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.linearRampToValueAtTime(gain, at + 0.008);
+        if (dur > 0.06) {
+          g.gain.setValueAtTime(gain, at + dur - 0.03);
+          g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+        }
+        src.connect(g);
+        connectVoice(c, g, venue);
+        src.start(at);
+        src.stop(at + dur + 0.04);
+        srcs.push(src);
+        at += dur + (i < bufs.length - 1 ? gap : 0);
+      }
+      const total = Math.max(0.05, at - c.currentTime);
+      let stopped = false;
+      const last = srcs[srcs.length - 1];
+      last.onended = () => { if (!stopped) onEnd(); };
+      return {
+        secs: total,
+        stop() {
+          stopped = true;
+          for (const s of srcs) { try { s.stop(); } catch { /* already stopped */ } }
+        },
+      };
+    },
     // Turn the crowd down while someone speaks, back up after.
     duck(on) {
       ducked = !!on;
@@ -427,6 +512,8 @@ export function createSfx() {
       g.setValueAtTime(g.value, now);
       g.linearRampToValueAtTime(ducked ? 0.4 : 1.0, now + 0.15);
     },
+    // Expose the gesture-unlocked AudioContext for arcade synths (iOS camera compatibility).
+    context: () => audio(),
     // Sympathetic / mocking crowd "oooh..." groan on bust, miss, or 26.
     groan(intensity = 1) {
       const c = audio();
