@@ -941,6 +941,32 @@ svg.heat .b-num { fill: #d9dce3; }
 .lastvisit b { color: var(--text); font-family: var(--display); font-size: 32px; font-weight: 700; line-height: 1; }
 .lastvisit b.warn { color: var(--warn); }
 .hint { min-height: 26px; color: var(--gold); font-size: 18px; text-align: center; }
+/* a finish is on: the same line, a little larger on a soft gold ground */
+.game .side .checkout-on {
+  align-self: stretch; padding: 6px 10px; text-align: center; font-weight: 800;
+  font-size: clamp(22px, 3.4vh, 32px); line-height: 1.2; color: var(--gold);
+  background: color-mix(in srgb, var(--gold) 14%, transparent); border-radius: var(--round);
+}
+.game .side .checkout-on.setup-on {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+/* Score + suggested checkout on one line in detailed mode (solo card, TV remaining card) */
+.pcard:has(.score-row), .tvremain:has(.score-row) {
+  container-type: inline-size;
+}
+.score-row {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 4px 10px; flex-wrap: wrap;
+}
+.score-row .big { flex: 0 0 auto; }
+.pcard .score-row .big { font-size: clamp(30px, 13cqi, 54px); }
+.tvremain .score-row .big { font-size: clamp(34px, min(7.5vmin, 14cqi), 76px); }
+.game .side .score-row .checkout-on {
+  align-self: center; flex: 0 1 auto; margin-top: 0; white-space: nowrap;
+  padding: 4px clamp(6px, 2cqi, 10px);
+  font-size: clamp(13px, min(3vh, 4.3cqi), 26px); line-height: 1.2;
+}
 .botwait { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 12px; color: var(--muted); font-size: 18px; text-align: center; }
 .botwait b { color: var(--text); }
 .botwait button { min-height: 44px; }
@@ -1098,6 +1124,7 @@ table.tv tr.win td.name { opacity: 1; background: var(--gold); }
   .tvbar .tv-usual { display: none; }
   .tvremain { padding: 5px 10px; }
   .tvremain .big { font-size: clamp(34px, 6vh, 52px); }
+  .tvremain .score-row .big { font-size: clamp(32px, min(6vh, 13cqi), 52px); }
   .simple-rem { padding: 8px 12px; }
   .simple-rem .big { font-size: clamp(42px, 7.5vh, 64px); }
   .simple-co { font-size: 17px; }
@@ -1147,6 +1174,7 @@ table.tv tr.win td.name { opacity: 1; background: var(--gold); }
   .game { grid-template-rows: minmax(0, auto) minmax(29vh, 1fr); }
   .pcard { padding: 4px 8px; }
   .pcard .big { font-size: clamp(32px, 5.5vh, 42px); }
+  .pcard .score-row .big { font-size: clamp(30px, min(5.5vh, 13cqi), 42px); }
   .visit { padding: 6px 8px; gap: 5px; }
   .slot { min-height: 44px; font-size: 20px; padding: 4px; }
   .actions button { min-height: 44px; font-size: 17px; }

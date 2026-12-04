@@ -216,6 +216,7 @@ export default {
 
   // Game screen
   'Bust': 'Sballato',
+  'Check Out {n}': 'Chiusura {n}',
   "Can't check out": 'Chiusura impossibile',
   'Not enough darts left': 'Frecce rimaste insufficienti',
   'Scores nothing': 'Nessun punto',
@@ -1386,7 +1387,9 @@ export default {
   '{of} sets': '{of} set',
   'One leg': 'Un leg',
   'Double in: hit any double to start': 'Double in: colpisci un doppio per iniziare',
+  'Checkout': 'Chiusura',
   'Checkout: {route}': 'Chiusura: {route}',
+  'Setup: {target}': 'Prepara: {target}',
 
   'Cricket': 'Cricket',
   'Close 15–20 and bull with three marks each; score on what others have open.': 'Chiudi 15–20 e bull con tre segni ciascuno; fai punti sui numeri ancora aperti agli avversari.',

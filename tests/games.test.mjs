@@ -663,11 +663,75 @@ test('checkout hints can be hidden', () => {
   const x = gameById('x01');
   const s = play('x01', ['A'], { start: 40, out: 'double' }, []);
   assert.equal(x.hint(s), 'Checkout: D20');
+  assert.deepEqual(x.checkoutRoute(s), ['D20']);
   assert.equal(x.hint(s, { checkouts: false }), '');
+  assert.equal(x.checkoutRoute(s, { checkouts: false }), null);
+  const s2 = play('x01', ['A'], { start: 91, out: 'double' }, []);
+  assert.deepEqual(x.checkoutRoute(s2), ['T17', 'D20']);
   const c = gameById('c121');
   const t = play('c121', ['A'], { start: 121, darts: 9, inc: 1, rounds: 2 }, []);
   assert.match(c.hint(t), /^Checkout: /);
+  assert.deepEqual(c.checkoutRoute(t), ['T20', 'T11', 'D14']);
   assert.equal(c.hint(t, { checkouts: false }), '');
+  assert.equal(c.checkoutRoute(t, { checkouts: false }), null);
+  const rc = gameById('rcheckout');
+  const r = play('rcheckout', ['A'], { range: 'low', darts: 6, count: 3, seed: 42 }, []);
+  assert.ok(Array.isArray(rc.checkoutRoute(r)) && rc.checkoutRoute(r).length > 0);
+  assert.equal(rc.checkoutRoute(r, { checkouts: false }), null);
+});
+
+test('setup suggestions when a checkout is out of reach with darts in hand', () => {
+  const x = gameById('x01');
+  // 85 with 1 dart left (45 after two 20s from 85 -> 45 with 1 dart left): suggests 13 to leave D16
+  const x45 = play('x01', ['A'], { start: 85, out: 'double' }, [D(20), D(20)]);
+  assert.equal(x.checkoutRoute(x45), null);
+  assert.deepEqual(x.setupTarget(x45), { seg: 13, mult: 1 });
+  assert.equal(x.hint(x45), 'Setup: 13');
+  assert.deepEqual(x.checkoutTarget(x45), { seg: 13, mult: 1 });
+  assert.equal(x.hint(x45, { checkouts: false }), '');
+  assert.equal(x.checkoutTarget(x45, { checkouts: false }), null);
+
+  // 125 -> S20, S20 leaves 85 with 1 dart left: suggests T15 to leave D20
+  const x85 = play('x01', ['A'], { start: 125, out: 'double' }, [D(20), D(20)]);
+  assert.deepEqual(x.setupTarget(x85), { seg: 15, mult: 3 });
+  assert.equal(x.hint(x85), 'Setup: T15');
+  assert.deepEqual(x.checkoutTarget(x85), { seg: 15, mult: 3 });
+
+  // Blocked T20 on a setup shot (167 -> S20 just below T20 wire leaves 147, 2 darts left): shifts to T19
+  const xBlock = play('x01', ['A'], { start: 167, out: 'double' }, [{ seg: 20, mult: 1, x: 0, y: 97.5 }]);
+  assert.deepEqual(x.setupTarget(xBlock), { seg: 19, mult: 3 });
+  assert.equal(x.hint(xBlock), 'Setup: T19');
+  assert.deepEqual(x.checkoutTarget(xBlock), { seg: 19, mult: 3 });
+
+  // No setup suggestion when scoring above 170, on a bogey number, or when a live checkout is on
+  assert.equal(x.setupTarget(play('x01', ['A'], { start: 501, out: 'double' }, [D(20)])), null);
+  assert.equal(x.setupTarget(play('x01', ['A'], { start: 189, out: 'double' }, [D(20)])), null); // 169 bogey
+  assert.equal(x.setupTarget(play('x01', ['A'], { start: 80, out: 'double' }, [D(20), D(20)])), null); // 40 = live D20
+  // No setup on the final visit of a maxDarts cap
+  assert.equal(x.setupTarget(play('x01', ['A'], { start: 85, out: 'double', maxDarts: 3 }, [D(20), D(20)])), null);
+
+  // 121 Checkout: highlights checkout bed and suggests setup bed mid-visit when more visits remain
+  const c = gameById('c121');
+  const c0 = play('c121', ['A'], { start: 121, darts: 9, inc: 1, dec: 1, rounds: 5 }, []);
+  assert.deepEqual(c.checkoutTarget(c0), { seg: 20, mult: 3 });
+  const c85 = play('c121', ['A'], { start: 121, darts: 9, inc: 1, dec: 1, rounds: 5 }, [D(20), D(16)]);
+  assert.equal(c.checkoutRoute(c85), null);
+  assert.deepEqual(c.setupTarget(c85), { seg: 15, mult: 3 });
+  assert.equal(c.hint(c85), 'Setup: T15');
+  assert.deepEqual(c.checkoutTarget(c85), { seg: 15, mult: 3 });
+  assert.equal(c.checkoutTarget(c85, { checkouts: false }), null);
+
+  // Random Checkout: suggests setup on visit 1 of 6 darts, but not on the final visit (3 darts)
+  const rc = gameById('rcheckout');
+  const r6 = play('rcheckout', ['A'], { range: 'high', darts: 6, count: 3, seed: 7 }, [M, M]);
+  assert.equal(rc.checkoutRoute(r6), null);
+  assert.ok(rc.setupTarget(r6));
+  assert.match(rc.hint(r6), /^Setup: /);
+  assert.deepEqual(rc.checkoutTarget(r6), rc.setupTarget(r6));
+  const r3 = play('rcheckout', ['A'], { range: 'high', darts: 3, count: 3, seed: 7 }, [M, M]);
+  assert.equal(rc.setupTarget(r3), null);
+  assert.equal(rc.hint(r3), '');
+  assert.equal(rc.checkoutTarget(r3), null);
 });
 
 test('closest to the bull: who throws first', () => {

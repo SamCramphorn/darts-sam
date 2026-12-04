@@ -179,6 +179,43 @@ test('matchSummary: everyone side by side, the best marked, X01 leg by leg', asy
     ['Darts thrown', 'Trebles', 'Doubles', 'Bulls (25 and 50)', 'Misses']);
 });
 
+test('matchSummary: 121 Checkout and Random Checkout count darts at a double, not rounds', async () => {
+  const { matchSummary } = await import('../web/stats.js');
+  // 121 in nine darts: T20 T11 D14 hits 1/1 dart at a double; then 122 gets down to 40
+  // (T20 S20 S2) and misses 6 darts at D20 (two visits of misses) -> 1/7 darts at a double, not 1/2 rounds.
+  const m = { game: 'c121', opts: { start: 121, darts: 9, inc: 1, dec: 1, rounds: 10 }, players: ['A'], started: 0, visits: [
+    [0, 1, 1, 0, [203, 113, 142]],
+    [0, 2, 2, 0, [203, 201, 21]], [0, 3, 3, 0, [0, 0, 0]], [0, 4, 4, 0, [0, 0, 0]],
+  ] };
+  assert.deepEqual(matchSummary(m).rows.find(r => r.label === 'Checkout rate').cells, ['14% (1/7)']);
+
+  // 10 rounds of 121, each down to D20 after 3 darts and 6 darts at the double -> 60 chances, not 10
+  const visits60 = [];
+  let rnd = 0;
+  for (let r = 0; r < 10; r++) {
+    visits60.push([0, ++rnd, rnd, 0, [203, 11, 201]]);  // 121 -> 40
+    visits60.push([0, ++rnd, rnd, 0, [0, 0, 0]]);       // 3 darts at D20
+    visits60.push([0, ++rnd, rnd, 0, [0, 0, 0]]);       // 3 darts at D20
+  }
+  const m60 = { game: 'c121', opts: { start: 121, darts: 9, inc: 1, dec: 1, rounds: 10 }, players: ['A'], started: 0, visits: visits60 };
+  assert.deepEqual(matchSummary(m60).rows.find(r => r.label === 'Checkout rate').cells, ['0% (0/60)']);
+
+  // Typed visits have no single darts, so they do not add double attempts
+  const mTyped = { game: 'c121', opts: { start: 121, darts: 9, inc: 1, dec: 1, rounds: 10 }, players: ['A'], started: 0, visits: [
+    [0, 1, 1, 0, [203, 113, 142]], [0, 2, 2, 0, null, 0, 3], [0, 3, 3, 0, null, 0, 3], [0, 4, 4, 0, null, 0, 3]] };
+  assert.deepEqual(matchSummary(mTyped).rows.find(r => r.label === 'Checkout rate').cells, ['100% (1/1)']);
+
+  // Random Checkout also counts darts at a double
+  const { targets: rcTargets } = await import('../web/games/rcheckout.js');
+  const [t0] = rcTargets(7, 'low', 10);
+  const setup = t0 % 2 === 1 ? [11] : [];
+  const dbl = ((t0 - (t0 % 2)) / 2) * 10 + 2;
+  const mRc = { game: 'rcheckout', opts: { range: 'low', darts: 6, count: 10, seed: 7 }, players: ['A'], started: 0, visits: [
+    [0, 1, 1, 0, [...setup, 0, dbl].slice(0, 3)],
+  ] };
+  assert.deepEqual(matchSummary(mRc).rows.find(r => r.label === 'Checkout rate').cells, ['50% (1/2)']);
+});
+
 test('x01Trend and x01Brackets summarise recent form and visit score distribution', () => {
   // Two 101 legs: first leg 6 darts (50.5 avg), second leg 3 darts (101.0 avg -> +50.5 delta)
   const m = {

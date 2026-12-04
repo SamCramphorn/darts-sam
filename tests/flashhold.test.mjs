@@ -406,7 +406,7 @@ test('121 checkout: NO_OUT and checkout on dart 2 wait for takeout and ignore da
   game.push({ t: 'dart', seg: 12, mult: 2, src: 'cam' });
   assert.equal(game.pullWaiting(), true);
   assert.equal(compute(m2).turnOver, true);
-  assert.deepEqual(state.said, ['81']); // does NOT announce 82 yet
+  assert.deepEqual(state.said, ['Check Out 81']); // does NOT announce 82 yet
   assert.ok(sideEl.innerHTML.includes('2 / 9'));
   assert.ok(sideEl.innerHTML.includes('1 / 10'));
   assert.ok(!sideEl.innerHTML.includes('Checked out 81'));
@@ -419,7 +419,7 @@ test('121 checkout: NO_OUT and checkout on dart 2 wait for takeout and ignore da
   game.onTakeout({ render: false });
   game.push({ t: 'next' });
   assert.equal(game.pullWaiting(), false);
-  assert.deepEqual(state.said, ['81', 'You require 82']);
+  assert.deepEqual(state.said, ['Check Out 81', 'You require 82']);
   assert.ok(sideEl.innerHTML.includes('target 82'));
   assert.ok(sideEl.innerHTML.includes('2 / 10'));
 
@@ -626,4 +626,171 @@ test('Simple mode shows only remaining, checkout and visit score across Card and
   delete state.settings.simple;
   delete state.settings.view;
   appStub.__setCam(false, 0);
+});
+
+test('121 checkout announces "Check Out <number>" on finish (1-visit, multi-visit, typed, final round, multiplayer)', () => {
+  appStub.__setCam(false, 0);
+  state.autoScore = false;
+
+  // 1-visit 3-dart checkout (121 -> 122)
+  setupMatch(['Sam'], null, 'c121', { start: 121, darts: 9, inc: 1, dec: 1, rounds: 10 });
+  game.push({ t: 'dart', seg: 20, mult: 3 });
+  game.push({ t: 'dart', seg: 11, mult: 1 });
+  game.push({ t: 'dart', seg: 25, mult: 2 });
+  assert.deepEqual(state.said, ['Check Out 121. You require 122']);
+
+  // Multi-visit checkout (122: visit 1 scores 82 leaving 40, visit 2 hits D20 for 40)
+  state.said = [];
+  game.push({ t: 'dart', seg: 20, mult: 3 });
+  game.push({ t: 'dart', seg: 20, mult: 1 });
+  game.push({ t: 'dart', seg: 2, mult: 1 });
+  assert.deepEqual(state.said, ['82. You require 40']);
+  state.said = [];
+  game.push({ t: 'dart', seg: 20, mult: 2 });
+  assert.deepEqual(state.said, ['Check Out 40']);
+
+  // Typed visit checkout
+  setupMatch(['Sam'], null, 'c121', { start: 121, darts: 9, inc: 1, dec: 1, rounds: 10 });
+  game.push({ t: 'visit', total: 121, darts: 3 });
+  assert.deepEqual(state.said, ['Check Out 121. You require 122']);
+
+  // Final round checkout
+  setupMatch(['Sam'], null, 'c121', { start: 121, darts: 9, inc: 1, dec: 1, rounds: 1 });
+  game.push({ t: 'dart', seg: 20, mult: 3 });
+  game.push({ t: 'dart', seg: 11, mult: 1 });
+  game.push({ t: 'dart', seg: 25, mult: 2 });
+  assert.match(state.said[0], /^Check Out 121\. Game over\./);
+
+  // Multiplayer head-to-head leg checkout
+  setupMatch(['Alice', 'Bob'], null, 'c121', { start: 121, darts: 9, inc: 1, dec: 1, rounds: 10 });
+  game.push({ t: 'dart', seg: 20, mult: 3 });
+  game.push({ t: 'dart', seg: 11, mult: 1 });
+  game.push({ t: 'dart', seg: 25, mult: 2 });
+  assert.match(state.said[0], /^Check Out 121\. Game shot, and the leg, Alice\./);
+});
+
+test('suggested checkout sits inline on the same row as the score in 121 and X01', () => {
+  appStub.__setCam(false, 0);
+  state.autoScore = false;
+  delete state.settings.view;
+  delete state.settings.simple;
+
+  // Solo 121 in Card view: checkout shares .score-row with .big inside .pcard, no separate .hint row
+  setupMatch(['Sam'], null, 'c121', { start: 121, darts: 9, inc: 1, dec: 1, rounds: 10 });
+  game.renderGame();
+  assert.ok(sideEl.innerHTML.includes('<div class="score-row"><div class="big">121</div><div class="pcard-co checkout-on">Checkout: T20  T11  D14</div></div>'));
+  assert.ok(!sideEl.innerHTML.includes('class="hint'));
+
+  // Solo X01 in Card view: no empty .hint at 501; inline .score-row once on a finish
+  setupMatch(['Sam'], null, 'x01', { start: 501, out: 'double' });
+  game.renderGame();
+  assert.ok(!sideEl.innerHTML.includes('class="score-row"'));
+  assert.ok(!sideEl.innerHTML.includes('class="hint'));
+  setupMatch(['Sam'], null, 'x01', { start: 121, out: 'double' });
+  game.renderGame();
+  assert.ok(sideEl.innerHTML.includes('<div class="score-row"><div class="big">121</div><div class="pcard-co checkout-on">Checkout: T20  T11  D14</div></div>'));
+  assert.ok(!sideEl.innerHTML.includes('class="hint'));
+
+  // Solo X01 Double In (non-checkout hint): still renders in .hint underneath
+  setupMatch(['Sam'], null, 'x01', { start: 121, in: 'double', out: 'double' });
+  game.renderGame();
+  assert.ok(!sideEl.innerHTML.includes('class="score-row"'));
+  assert.ok(sideEl.innerHTML.includes('<div class="hint">Double in: hit any double to start</div>'));
+
+  // 2-player X01 in Card view: checkout remains in .hint.checkout-on below the visit
+  setupMatch(['Sam', 'Jo'], null, 'x01', { start: 121, out: 'double' });
+  game.renderGame();
+  assert.ok(!sideEl.innerHTML.includes('class="score-row"'));
+  assert.ok(sideEl.innerHTML.includes('<div class="hint checkout-on">Checkout: T20  T11  D14</div>'));
+
+  // TV view (2-player X01 and solo 121): checkout shares .score-row with .big inside .tvremain
+  state.settings.view = 'tv';
+  game.renderGame();
+  assert.ok(sideEl.innerHTML.includes('<div class="score-row"><div class="big">121</div><div class="tvremain-need checkout-on">Checkout: T20  T11  D14</div></div>'));
+  setupMatch(['Sam'], null, 'c121', { start: 121, darts: 9, inc: 1, dec: 1, rounds: 10 });
+  game.renderGame();
+  assert.ok(sideEl.innerHTML.includes('<div class="score-row"><div class="big">121</div><div class="tvremain-need checkout-on">Checkout: T20  T11  D14</div></div>'));
+
+  // Simple mode keeps its large stacked layout (no .score-row)
+  state.settings.simple = true;
+  game.renderGame();
+  assert.ok(!sideEl.innerHTML.includes('class="score-row"'));
+  assert.ok(sideEl.innerHTML.includes('<div class="big">121</div>'));
+  assert.ok(sideEl.innerHTML.includes('<div class="simple-co checkout-on">Checkout: T20  T11  D14</div>'));
+
+  delete state.settings.view;
+  delete state.settings.simple;
+});
+
+test('setup suggestion shows inline like checkout and highlights the bed on the board', () => {
+  appStub.__setCam(false, 0);
+  state.autoScore = false;
+  delete state.settings.view;
+  delete state.settings.simple;
+  delete state.settings.checkouts;
+  delete state.settings.checkoutHighlight;
+
+  let lit = null;
+  const watchBoard = () => {
+    lit = null;
+    game.gameBoard.ui = {
+      showDarts() {},
+      showTarget(target) { lit = target; },
+      viewBox: () => [0, 0, 100, 100],
+    };
+  };
+
+  // Solo X01 Card view: 85 -> S20, S20 leaves 45 with 1 dart left -> Setup: 13 inline + highlights S13
+  setupMatch(['Sam'], null, 'x01', { start: 85, out: 'double' });
+  watchBoard();
+  game.push({ t: 'dart', seg: 20, mult: 1 });
+  game.push({ t: 'dart', seg: 20, mult: 1 });
+  assert.ok(sideEl.innerHTML.includes('<div class="score-row"><div class="big">45</div><div class="pcard-co checkout-on setup-on">Setup: 13</div></div>'));
+  assert.ok(!sideEl.innerHTML.includes('class="hint'));
+  assert.deepEqual(lit, { seg: 13, mult: 1 });
+
+  // 2-player X01 Card view: setup shows in .hint.checkout-on.setup-on and highlights S13
+  setupMatch(['Sam', 'Jo'], null, 'x01', { start: 85, out: 'double' });
+  watchBoard();
+  game.push({ t: 'dart', seg: 20, mult: 1 });
+  game.push({ t: 'dart', seg: 20, mult: 1 });
+  assert.ok(!sideEl.innerHTML.includes('class="score-row"'));
+  assert.ok(sideEl.innerHTML.includes('<div class="hint checkout-on setup-on">Setup: 13</div>'));
+  assert.deepEqual(lit, { seg: 13, mult: 1 });
+
+  // TV view: setup shares .score-row inside .tvremain and highlights S13
+  state.settings.view = 'tv';
+  game.renderGame();
+  assert.ok(sideEl.innerHTML.includes('<div class="score-row"><div class="big">45</div><div class="tvremain-need checkout-on setup-on">Setup: 13</div></div>'));
+  assert.deepEqual(lit, { seg: 13, mult: 1 });
+
+  // Simple mode: setup shows in .simple-co.checkout-on.setup-on and highlights S13
+  state.settings.simple = true;
+  game.renderGame();
+  assert.ok(sideEl.innerHTML.includes('<div class="simple-co checkout-on setup-on">Setup: 13</div>'));
+  assert.deepEqual(lit, { seg: 13, mult: 1 });
+
+  // 121 Checkout: 121 -> S20, S16 leaves 85 with 1 dart left -> Setup: T15 and highlights T15
+  delete state.settings.simple;
+  delete state.settings.view;
+  setupMatch(['Sam'], null, 'c121', { start: 121, darts: 9, inc: 1, dec: 1, rounds: 10 });
+  watchBoard();
+  game.push({ t: 'dart', seg: 20, mult: 1 });
+  game.push({ t: 'dart', seg: 16, mult: 1 });
+  assert.ok(sideEl.innerHTML.includes('<div class="score-row"><div class="big">85</div><div class="pcard-co checkout-on setup-on">Setup: T15</div></div>'));
+  assert.deepEqual(lit, { seg: 15, mult: 3 });
+
+  // Respects checkoutHighlight: false (keeps text, clears board highlight) and checkouts: false (hides both)
+  state.settings.checkoutHighlight = false;
+  game.renderGame();
+  assert.ok(sideEl.innerHTML.includes('Setup: T15'));
+  assert.equal(lit, null);
+
+  state.settings.checkouts = false;
+  game.renderGame();
+  assert.ok(!sideEl.innerHTML.includes('Setup:'));
+  assert.equal(lit, null);
+
+  delete state.settings.checkouts;
+  delete state.settings.checkoutHighlight;
 });

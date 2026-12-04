@@ -293,9 +293,11 @@ def main():
                 continue
             rc_visit(rc_route(t))
         took = sum(len(rc_route(t)) for i, t in enumerate(rc_list) if i != 2) + 3
+        co_darts = 9 + int(rc_list[1] % 2 == 0) + (6 if rc_list[2] % 2 == 0 else 0)
         assert db.save_match("rc1", match(1, [alex["id"]], rc, winner=0, game="rcheckout", opts=rco))
         d = db.stats(alex["id"], "rcheckout")["detail"]
-        assert d == {"rate": 90.0, "made": 9, "avg_darts": round(took / 9, 1)}, d
+        assert d == {"rate": round(9 / co_darts * 100, 1), "co_hit": 9, "co_darts": co_darts,
+                     "made": 9, "avg_darts": round(took / 9, 1)}, d
 
         # Gotcha: a visit of 180, then B throws a 1; the average counts A's visits that did not bust
         go = [throw(0, 1, 20, 3), throw(0, 1, 20, 3), throw(0, 1, 20, 3), throw(1, 1, 1, 1)]
@@ -303,8 +305,9 @@ def main():
         assert db.stats(alex["id"], "gotcha")["detail"]["average"] == 180.0
         assert db.stats(alex["id"], "gotcha")["detail"]["won"] == 0
 
-        # 121 Checkout from 81, six darts a target: T19 D12 checks out 81 in two; then 82 is
-        # missed (a bust, then three darts that leave it); back on 81, D20 D20 is one dart short
+        # 121 Checkout from 81, six darts a target: T19 D12 checks out 81 in two (1/1 at double);
+        # then 82 is missed (T20 leaves 22, T20 busts on D11 -> 1 missed dart at double; then 20 20 20
+        # leaves 22 without ever starting a dart on a double); back on 81, D20 D20 leaves 1 (bust, 0 at double).
         co = [throw(0, 1, 19, 3), throw(0, 1, 12, 2),
               throw(0, 2, 20, 3, bust=True), throw(0, 2, 20, 3, bust=True),
               throw(0, 3, 20, 1), throw(0, 3, 20, 1), throw(0, 3, 20, 1),
@@ -312,15 +315,45 @@ def main():
         m = match(1, [alex["id"]], co, game="c121")
         m["opts"] = {"start": 81, "darts": 6, "inc": 1, "dec": 1, "rounds": 10}
         assert db.save_match("o1", m)
-        assert db.stats(alex["id"], "c121")["detail"] == {"rate": 50.0, "made": 1, "highest": 81, "avg_darts": 2.0}
+        assert db.stats(alex["id"], "c121")["detail"] == {"rate": 50.0, "co_hit": 1, "co_darts": 2, "made": 1, "highest": 81, "avg_darts": 2.0}
 
-        # Multi-visit checkout on 121: 60 then 61 -> 3-dart checkout is 61, not 121
+        # Multi-visit checkout on 121: 60 then 61 (20 1 D20 -> 1/1 at double); 3-dart checkout is 61, not 121
         co2 = [throw(0, 1, 20, 1), throw(0, 1, 20, 1), throw(0, 1, 20, 1),
                throw(0, 2, 20, 1), throw(0, 2, 1, 1), throw(0, 2, 20, 2)]
         m2 = match(1, [sam["id"]], co2, game="c121")
         m2["opts"] = {"start": 121, "darts": 9, "inc": 1, "dec": 1, "rounds": 10}
         assert db.save_match("o2", m2)
-        assert db.stats(sam["id"], "c121")["detail"] == {"rate": 100.0, "made": 1, "highest": 61, "avg_darts": 6.0}
+        assert db.stats(sam["id"], "c121")["detail"] == {"rate": 100.0, "co_hit": 1, "co_darts": 1, "made": 1, "highest": 61, "avg_darts": 6.0}
+
+        # 10 rounds of 121 (6 darts at a double each -> 60 chances, not 10) and head-to-head 121
+        c121_db = Path(tmp) / "c121" / "darts.db"
+        db.prepare(c121_db)
+        with db.at(c121_db):
+            p60 = db.add_player("Sixty")
+            co60, rnd = [], 0
+            for _ in range(10):
+                rnd += 1
+                co60.extend([throw(0, rnd, 20, 3), throw(0, rnd, 1, 1), throw(0, rnd, 20, 1)])  # 121 -> 40
+                rnd += 1
+                co60.extend([throw(0, rnd, 0, 0)] * 3)
+                rnd += 1
+                co60.extend([throw(0, rnd, 0, 0)] * 3)
+            m60 = match(1, [p60["id"]], co60, winner=0, game="c121")
+            m60["opts"] = {"start": 121, "darts": 9, "inc": 1, "dec": 1, "rounds": 10}
+            assert db.save_match("o60", m60)
+            assert db.stats(p60["id"], "c121")["detail"] == {
+                "rate": 0.0, "co_hit": 0, "co_darts": 60, "made": 0, "highest": None, "avg_darts": None
+            }
+
+            pa, pb = db.add_player("H2H-A"), db.add_player("H2H-B")
+            coh = [throw(0, 1, 20, 3), throw(0, 1, 11, 3), throw(0, 1, 14, 2),
+                   throw(1, 2, 18, 3), throw(1, 2, 18, 3), throw(1, 2, 7, 2)]
+            mh = match(1, [pa["id"], pb["id"]], coh, game="c121")
+            mh["opts"] = {"start": 121, "darts": 9, "inc": 1, "dec": 1, "rounds": 10}
+            assert db.save_match("oh2h", mh)
+            assert db.stats(pb["id"], "c121")["detail"] == {
+                "rate": 100.0, "co_hit": 1, "co_darts": 1, "made": 1, "highest": 122, "avg_darts": 3.0
+            }
 
         # darts: each player's sets, which one was thrown in each game, and stats set by set
         assert db.stats(sam["id"])["gear"][-1]["id"] is None  # games from before: no set named

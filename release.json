@@ -1,5 +1,5 @@
 {
-  "version": "2.1",
+  "version": "2.2",
   "unreleased": [],
   "notes": {
     "1.0": [
@@ -168,6 +168,15 @@
       "Darts landing, busts, 180s and wins now play real recorded sounds, with more crowd cheers and coughs.",
       "The caller now prefers a British voice, and Settings has a Test this voice button.",
       "For tinkerers: a command-line tool (python -m server.cli) to run the server headless, check cameras, take snapshots, calibrate and watch darts, plus --bind and --allow-host options for the server."
+    ],
+    "2.2": [
+      "121 Checkout and Random Checkout: match stats show your checkout rate, and checkout rate is counted per dart thrown at a double, just like X01.",
+      "Simple mode: you can report a wrongly scored dart without switching to detailed mode.",
+      "Lighter on your computer: the scoring server no longer keeps the processor busy while it waits between camera pictures.",
+      "The checkout route sits beside the score, highlighted so it is easy to see without taking extra room.",
+      "When you can't check out with the darts left in hand, a suggested setup number is shown beside the score and highlighted on the board.",
+      "121 Checkout: the caller says \"Check Out\" and the number when you finish.",
+      "Chalk & Oche theme: chosen tabs, options, game cards and the Resume bar now use gold outlines instead of solid gold blocks."
     ]
   }
 }

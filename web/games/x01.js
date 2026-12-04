@@ -4,7 +4,7 @@
 
 import { value, label } from '../board.js';
 import { throwAt } from '../bot.js';
-import { tvCameraFor } from '../tv-camera.js';
+import { tvCameraFor, unblockedTarget } from '../tv-camera.js';
 import { t as tr, tp } from '../i18n.js';
 
 // Every dart worth throwing, best setup darts first.
@@ -76,6 +76,16 @@ export function checkout(score, darts, outMode = 'double') {
     if (darts === 1 && score <= 40 && score % 2 === 0) return [{ seg: score / 2, mult: 2 }];
   }
   return search(score, darts, mode);
+}
+
+// Whether a dart `d` thrown with `left` remaining (k = 0, 1, 2 in the visit)
+// counts as a dart at a double to win (double out): returns {aim, hit} or null.
+// On 2 to 40 and even, the dart is at that double. On 50 it is only counted as
+// a dart at the bull if it landed there or was the last of the visit: with
+// darts in hand most players set up a double instead.
+export function doubleAttempt(left, d, k) {
+  const aim = left === 50 ? (d.seg === 25 || k === 2 ? 25 : 0) : left >= 2 && left <= 40 && left % 2 === 0 ? left / 2 : 0;
+  return aim ? { aim, hit: d.mult === 2 && value(d) === left } : null;
 }
 
 function search(score, darts, mode) {
@@ -304,18 +314,41 @@ export default {
     return throwAt(aim, finishing ? skill.finish : skill.spread, random);
   },
 
+  checkoutRoute(s, { checkouts = true } = {}) {
+    if (s.turnOver || !checkouts || s.winner != null || !s.opened[s.current]) return null;
+    const route = checkout(s.score[s.current], 3 - s.turn.length, s.opts.out ?? 'double');
+    return route ? route.map(label) : null;
+  },
+
+  // When you can't check out with the darts left in hand, the bed from the 3-dart
+  // chart that sets up the next visit (respecting blocked T20/T19 cover shots).
+  setupTarget(s, { checkouts = true } = {}) {
+    if (s.turnOver || !checkouts || s.winner != null || !s.opened[s.current]) return null;
+    const p = s.current, n = s.score[p], outMode = s.opts.out ?? 'double';
+    const dartsLeft = 3 - s.turn.length;
+    const max = outMode === 'double' ? 170 : 180;
+    if (n > max || dartsLeft >= 3 || dartsLeft <= 0) return null;
+    if (s.opts.maxDarts && s.opts.maxDarts - s.legThrown[p] <= dartsLeft) return null;
+    if (checkout(n, dartsLeft, outMode)) return null;
+    const bed = checkout(n, 3, outMode)?.[0] ?? null;
+    return bed ? unblockedTarget(bed, s.turn) : null;
+  },
+
   hint(s, { checkouts = true } = {}) {
     if (s.turnOver || !checkouts) return '';
     if (!s.opened[s.current]) return tr('Double in: hit any double to start');
-    const route = checkout(s.score[s.current], 3 - s.turn.length, s.opts.out ?? 'double');
-    return route ? tr('Checkout: {route}', { route: route.map(label).join('  ') }) : '';
+    const route = this.checkoutRoute(s, { checkouts });
+    if (route) return tr('Checkout: {route}', { route: route.join('  ') });
+    const setup = this.setupTarget(s, { checkouts });
+    return setup ? tr('Setup: {target}', { target: label(setup) }) : '';
   },
 
-  // The first recommended bed of the current checkout route, to highlight subtly on the board.
+  // The first recommended bed of the current checkout route (or setup shot), to highlight subtly on the board.
   checkoutTarget(s, { checkouts = true } = {}) {
     if (s.turnOver || !checkouts || s.winner != null) return null;
     if (!s.opened[s.current]) return { seg: 20, mult: 2 };
-    return checkout(s.score[s.current], 3 - s.turn.length, s.opts.out ?? 'double')?.[0] ?? null;
+    return checkout(s.score[s.current], 3 - s.turn.length, s.opts.out ?? 'double')?.[0]
+      ?? this.setupTarget(s, { checkouts });
   },
 
   // Dynamic TV broadcast camera framing for TV view (top 20s scoring, switch beds, double & bull zooms).
@@ -323,8 +356,9 @@ export default {
     if (s.winner != null) return tvCameraFor(0);
     const p = s.current, n = s.score[p], outMode = s.opts.out ?? 'double';
     const dartsLeft = Math.max(1, 3 - s.turn.length);
-    const liveRoute = n <= 170 ? checkout(n, dartsLeft, outMode) : null;
-    const route = liveRoute ?? (n <= 170 && dartsLeft < 3 ? checkout(n, 3, outMode) : null);
+    const max = outMode === 'double' ? 170 : 180;
+    const liveRoute = n <= max ? checkout(n, dartsLeft, outMode) : null;
+    const route = liveRoute ?? (n <= max && dartsLeft < 3 ? checkout(n, 3, outMode) : null);
     return tvCameraFor(n, route, { opened: s.opened[p], turn: s.turn, canFinish: !!liveRoute });
   },
 };

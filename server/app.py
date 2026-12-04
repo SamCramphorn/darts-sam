@@ -106,6 +106,16 @@ def _stable_frames() -> int:
     return max(STABLE_FRAMES, round(config["fps"] * 0.2))
 
 
+def _cv_threads() -> int:
+    """Threads OpenCV may use: DARTSSAM_CV_THREADS, or 1. Its default is one per
+    processor, and the idle ones spin between camera pictures: several processors
+    busy with nothing going on. More threads only speed up the trained model."""
+    try:
+        return max(1, int(os.environ.get("DARTSSAM_CV_THREADS", "")))
+    except ValueError:
+        return 1
+
+
 def load_config():
     if CONFIG_PATH.exists():
         config.update(json.loads(CONFIG_PATH.read_text()))
@@ -1130,6 +1140,7 @@ def main():
         ap.error("--cert and --key go together")
 
     print("Darts S.A.M", build.label(), flush=True)
+    cv2.setNumThreads(_cv_threads())  # before any camera picture is looked at
     load_config()
     db.init(args.db)
     global sources, cameras_on, host_override, pair_at_start, own_address, extra_hosts

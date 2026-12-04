@@ -216,6 +216,7 @@ export default {
 
   // Game screen
   'Bust': 'Dood',
+  'Check Out {n}': 'Uitgegooid {n}',
   "Can't check out": 'Kan niet uitgooien',
   'Not enough darts left': 'Niet genoeg pijlen over',
   'Scores nothing': 'Geen score',
@@ -1385,7 +1386,9 @@ export default {
   '{of} sets': '{of} sets',
   'One leg': 'Eén leg',
   'Double in: hit any double to start': 'Dubbel in: gooi een dubbel om te starten',
+  'Checkout': 'Uitgooi',
   'Checkout: {route}': 'Uitgooi: {route}',
+  'Setup: {target}': 'Wegzetten: {target}',
 
   'Cricket': 'Cricket',
   'Close 15–20 and bull with three marks each; score on what others have open.': 'Sluit 15–20 en bull met elk drie marks; scoor op wat anderen nog open hebben.',
