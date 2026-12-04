@@ -20,6 +20,7 @@ import { achievementsOn, photosOn } from './earned.js';
 import { aboutPanel, appRelease } from './release.js';
 import { boardsPanel, wallName } from './boardspanel.js';
 import { LANGUAGES, getLang, langInfo, t, tp } from '../i18n.js';
+import { CALLER_PREFIX } from '../voice.js';
 
 // A phone or a tablet (anything held upright, narrow or worked by touch), as style.css has it:
 // tabs along the bottom, and the settings as a list that opens a section at a time instead of tabs.
@@ -60,11 +61,14 @@ globalThis.speechSynthesis?.addEventListener?.('voiceschanged', () => { if (scre
 // on why it is quiet where the device has none.
 function voicePicker() {
   if (voice.none()) return `<p class="muted small">${t('This device has no voices of its own, so scores are not called aloud. Voices can be added in your device\'s speech settings.')}</p>`;
+  const packs = voice.callerPacks?.() ?? [];
   const names = voice.voices();
-  if (!names.length) return '';
+  if (!packs.length && !names.length) return '';
   const chosen = store.get('voiceName', '');
+  const bestLabel = packs.length ? packs[0].name : names[0];
   return `<div class="setfield"><div class="picks"><label class="pick"><span>${t('Voice')}</span><select data-voicename>
-      <option value="" ${chosen ? '' : 'selected'}>${t('Best available ({name})', { name: esc(names[0]) })}</option>
+      <option value="" ${chosen ? '' : 'selected'}>${t('Best available ({name})', { name: esc(bestLabel) })}</option>
+      ${packs.map(p => `<option value="${esc(CALLER_PREFIX + p.id)}" ${chosen === CALLER_PREFIX + p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
       ${names.map(n => `<option value="${esc(n)}" ${n === chosen ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label><button data-act="voicetest">${t('Test this voice')}</button></div>
     <p class="muted small">${t('Missing a voice? Natural-sounding ones can be added in your device\'s speech settings.')}</p></div>`;
 }

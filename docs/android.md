@@ -199,7 +199,7 @@ No to each.
 >   with the free desktop app.
 >
 > Free, with no adverts and nothing to buy. Darts S.A.M is open source:
-> github.com/SonicSamShop/darts-sam
+> github.com/SamCramphorn/darts-sam
 
 **App icon:** `web/icon-512.png`
 **Feature graphic:** `docs/play/feature-graphic.png` (1024×500)

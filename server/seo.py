@@ -1,5 +1,5 @@
 # Darts S.A.M. Copyright (C) 2026 Sam Cramphorn. Free software under the GNU
-# AGPL v3: see LICENSE and NOTICE, or https://github.com/SonicSamShop/darts-sam
+# AGPL v3: see LICENSE and NOTICE, or https://github.com/SamCramphorn/darts-sam
 # SPDX-License-Identifier: AGPL-3.0-only
 
 """What the hosted site tells search engines and link previews.
@@ -144,7 +144,7 @@ class Search:
                         {"@type": "SoftwareApplication", "name": "Darts S.A.M", "alternateName": names,
                          "applicationCategory": "SportsApplication", "operatingSystem": "Web, Windows, macOS, Linux",
                          "description": desc, "url": f"{self.base}/", "image": picture,
-                         "sameAs": ["https://github.com/SonicSamShop/darts-sam"],
+                         "sameAs": ["https://github.com/SamCramphorn/darts-sam"],
                          "license": "https://www.gnu.org/licenses/agpl-3.0.html",
                          "author": {"@type": "Person", "name": "Sam Cramphorn"},
                          "offers": {"@type": "Offer", "price": "0", "priceCurrency": "GBP"}},

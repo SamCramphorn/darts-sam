@@ -69,9 +69,11 @@ export const canStart = (game, seatCount) => seatCount >= (game.minPlayers ?? 1)
 export const needsMore = (game, seatCount) => (game.minPlayers ?? 1) > 1 && !canStart(game, seatCount);
 
 export function newMatch(gameId, players, opts) {
+  const game = gameById(gameId);
+  if (game?.initOpts) opts = { ...opts, ...game.initOpts(opts) };
   // A game that picks things at random gets a seed to pick them from, kept
   // with the match so that replaying the log always comes out the same.
-  if (gameById(gameId)?.seeded && opts.seed == null) opts = { ...opts, seed: Math.floor(Math.random() * 2 ** 32) };
+  if (game?.seeded && opts.seed == null) opts = { ...opts, seed: Math.floor(Math.random() * 2 ** 32) };
   return { gameId, players, opts, log: [], started: Date.now() };
 }
 
@@ -208,6 +210,10 @@ export function compute(match) {
     s.noOut = null;
     s.lastVisit = null;
     s.legWon = null;
+    if (ev.t === 'tick') {
+      game.tick?.(s, ev.dt);
+      continue;
+    }
     if (ev.t === 'next') {
       if (movedOn && !ev.force) continue;  // the third dart already moved play on
       // Moving on early: any darts not entered count as misses, so the visit

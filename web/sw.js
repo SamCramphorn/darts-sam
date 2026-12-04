@@ -13,6 +13,13 @@ const CACHE = 'dartssam-v29-i18n';
 // kept apart, not thrown away with each new version of the app, and only
 // fetched by phones that use the camera.
 const VISION = 'dartssam-vision-314.0.7';
+// Arcade Mode (Zombie Siege): Three.js, 2D art, CC0 horror audio, and optional
+// .glb models. Kept in its own versioned cache so X01/Cricket players download
+// 0 bytes of Arcade, and regular CACHE bumps don't refetch Arcade assets.
+const ARCADE = 'dartssam-arcade-v3';
+// Pre-rendered voice caller and Career Mode banter audio packs: kept apart so
+// regular app CACHE bumps don't re-download multi-megabyte voice packs.
+const AUDIO = 'dartssam-audio-v1';
 const DATA = 'dartssam-data';  // stats saved by app.js for showing offline
 const WAIT = 2500;             // ms to give the server before using the saved copy
 
@@ -26,7 +33,7 @@ const FILES = [
   'screens/home.js', 'screens/start.js', 'screens/game.js', 'screens/earned.js', 'screens/report.js', 'screens/stats.js',
   'screens/settings.js', 'screens/playerspanel.js', 'screens/boardspanel.js', 'screens/release.js', 'screens/welcome.js', 'screens/compare.js', 'screens/guest.js',
   'screens/tournament.js', 'screens/bracket.js', 'screens/career.js', 'screens/accuracy.js', 'screens/overlay.js',
-  'games/index.js', 'games/x01.js', 'games/cricket.js', 'games/clock.js', 'games/bobs27.js', 'games/shanghai.js', 'games/bermuda.js', 'games/segment.js', 'games/darts99.js', 'games/bullseye.js', 'games/rcheckout.js', 'games/countup.js', 'games/c121.js', 'games/random.js', 'games/killer.js', 'games/gotcha.js', 'games/free.js',
+  'games/index.js', 'games/x01.js', 'games/cricket.js', 'games/clock.js', 'games/bobs27.js', 'games/shanghai.js', 'games/bermuda.js', 'games/segment.js', 'games/darts99.js', 'games/bullseye.js', 'games/rcheckout.js', 'games/countup.js', 'games/c121.js', 'games/random.js', 'games/killer.js', 'games/gotcha.js', 'games/free.js', 'games/zombies.js',
   'style.css', 'themes.css', 'manifest.json', 'home.html', 'about.html', 'privacy.html', 'faq.html', 'rules.html', 'howto.html', 'obs.html', 'download.html', 'opensource.html', 'releases.html', 'compare.html', 'site-toc.js',
   'icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png',
   'fonts/anton-400.woff2', 'fonts/barlow-condensed-600.woff2', 'fonts/barlow-condensed-700.woff2',
@@ -37,14 +44,28 @@ const FILES = [
   'audio/cheer.mp3', 'audio/cheer-2.mp3', 'audio/cheer-3.mp3', 'audio/cough.mp3', 'audio/cough-2.mp3', 'audio/cough-3.mp3',
   'audio/dart-1.mp3', 'audio/dart-2.mp3', 'audio/dart-3.mp3', 'audio/bust.mp3', 'audio/ton180.mp3', 'audio/win.mp3',
 ];
+// Cached on demand the first time a player opens an Arcade game (never on install).
+const ARCADE_FILES = [
+  'arcade/sfx.js', 'arcade/zombies-stage.js', 'arcade/zombies-3d.js',
+  'arcade/vendor/three.module.min.js', 'arcade/vendor/BufferGeometryUtils.js', 'arcade/vendor/CopyShader.js',
+  'arcade/vendor/EffectComposer.js', 'arcade/vendor/GLTFLoader.js', 'arcade/vendor/LuminosityHighPassShader.js',
+  'arcade/vendor/MaskPass.js', 'arcade/vendor/OutputPass.js', 'arcade/vendor/OutputShader.js',
+  'arcade/vendor/Pass.js', 'arcade/vendor/RenderPass.js', 'arcade/vendor/ShaderPass.js',
+  'arcade/vendor/SkeletonUtils.js', 'arcade/vendor/UnrealBloomPass.js', 'arcade/vendor/meshopt_decoder.module.js',
+  'arcade/art/street.webp', 'arcade/art/walker.webp', 'arcade/art/runner.webp', 'arcade/art/tank.webp', 'arcade/art/looter.webp', 'arcade/art/boss.webp', 'arcade/art/barrel.webp',
+  'arcade/models/walker.glb', 'arcade/models/runner.glb', 'arcade/models/tank.glb', 'arcade/models/looter.glb', 'arcade/models/boss.glb',
+  'arcade/audio/bgm-horror.mp3', 'arcade/audio/boss-roar.mp3', 'arcade/audio/breach.mp3', 'arcade/audio/explosion.mp3', 'arcade/audio/shot.mp3',
+  'arcade/audio/zombie-1.mp3', 'arcade/audio/zombie-2.mp3', 'arcade/audio/zombie-3.mp3', 'arcade/audio/zombie-4.mp3', 'arcade/audio/zombie-pain.mp3',
+];
 const save = (cache, url) => cache.add(new Request(url, { cache: 'reload' })).catch(() => {});
+const isArcadeUrl = u => { try { return new URL(u, location.href).pathname.startsWith('/arcade/'); } catch { return false; } };
 
 self.addEventListener('install', e => e.waitUntil(
   caches.open(CACHE).then(c => Promise.all(FILES.map(f => save(c, f)))).then(() => self.skipWaiting())
 ));
 self.addEventListener('activate', e => e.waitUntil(
   // drop caches left over from earlier versions and the app's earlier names
-  caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== DATA && k !== VISION).map(k => caches.delete(k))))
+  caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== DATA && k !== VISION && k !== ARCADE && k !== AUDIO).map(k => caches.delete(k))))
     .then(() => self.clients.claim())
 ));
 
@@ -52,8 +73,18 @@ self.addEventListener('activate', e => e.waitUntil(
 // Before it reloads onto a new version it asks for the server to be tried first again.
 self.addEventListener('message', e => {
   if (e.data?.fresh) slowUntil = 0;
+  if (e.data?.cacheArcade) {
+    e.waitUntil(caches.open(ARCADE).then(async c => {
+      await Promise.all(ARCADE_FILES.map(async f => (await c.match(f)) || save(c, f)));
+    }));
+  }
   if (!Array.isArray(e.data?.cache)) return;
-  e.waitUntil(caches.open(CACHE).then(c => Promise.all(e.data.cache.map(u => save(c, u)))));
+  const appUrls = e.data.cache.filter(u => !isArcadeUrl(u));
+  const arcadeUrls = e.data.cache.filter(isArcadeUrl);
+  e.waitUntil(Promise.all([
+    appUrls.length ? caches.open(CACHE).then(c => Promise.all(appUrls.map(u => save(c, u)))) : null,
+    arcadeUrls.length ? caches.open(ARCADE).then(c => Promise.all(arcadeUrls.map(u => save(c, u)))) : null,
+  ]));
 });
 
 let slowUntil = 0;  // the server didn't answer in time: don't keep the app waiting for a while
@@ -68,8 +99,26 @@ self.addEventListener('fetch', e => {
     })));
     return;
   }
+  if (url.pathname.startsWith('/arcade/vendor/')) {  // versioned 3D engine files: saved copy first
+    e.respondWith(caches.open(ARCADE).then(async c => (await c.match(e.request)) || fetch(e.request).then(res => {
+      if (res.ok) c.put(e.request, res.clone());
+      return res;
+    })));
+    return;
+  }
+  if (url.pathname.startsWith('/audio/banter/') || url.pathname.startsWith('/audio/caller/')) {
+    // Manifest refreshes over network; individual MP3 voice clips are served cache-first.
+    if (!url.pathname.endsWith('.json')) {
+      e.respondWith(caches.open(AUDIO).then(async c => (await c.match(e.request)) || fetch(e.request).then(res => {
+        if (res.ok) c.put(e.request, res.clone());
+        return res;
+      })));
+      return;
+    }
+  }
+  const bucket = url.pathname.startsWith('/arcade/') ? ARCADE : CACHE;
   const fresh = fetch(e.request).then(res => {
-    if (res.ok) { const copy = res.clone(); return caches.open(CACHE).then(c => c.put(e.request, copy)).then(() => res); }
+    if (res.ok) { const copy = res.clone(); return caches.open(bucket).then(c => c.put(e.request, copy)).then(() => res); }
     return res;
   });
   e.waitUntil(fresh.catch(() => {}));  // a slow answer is still saved for next time

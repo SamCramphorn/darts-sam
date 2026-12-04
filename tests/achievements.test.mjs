@@ -10,7 +10,7 @@ import { tally, add, held, newly, chief, totalOf, timeline, visitOf, standing, e
 import { newMatch, compute } from '../web/engine.js';
 import { matchSheet } from '../web/sync.js';
 import { x01Stats, x01Tile } from '../web/stats.js';
-import { GAMES } from '../web/games/index.js';
+import { GAMES, LISTED_GAMES } from '../web/games/index.js';
 import { LEVELS } from '../web/bot.js';
 
 const T20 = 203, S20 = 201, D20 = 202, T19 = 193, S5 = 51, S1 = 11, T5 = 53, T1 = 13, D1 = 12, BULL = 252, MISS = 0;
@@ -94,10 +94,10 @@ test('the 180s behind Maximum are the stats page\'s 180s', () => {
 });
 
 test('first games: one per game, only when finished, and all of them', () => {
-  assert.equal(ACHIEVEMENTS.filter(a => a.group === 'First games').length, GAMES.length + 1);
+  assert.equal(ACHIEVEMENTS.filter(a => a.group === 'First games').length, LISTED_GAMES.length + 1);
   assert.ok(has(tally(x01([[0, [S20]]]), 0), 'first:x01'));
   assert.ok(!has(tally(x01([[0, [S20]]], { winner: null }), 0), 'first:x01'));
-  const every = GAMES.reduce((t, g) => add(t, { ['g:' + g.id]: 1 }), {});
+  const every = LISTED_GAMES.reduce((t, g) => add(t, { ['g:' + g.id]: 1 }), {});
   assert.ok(has(every, 'round'));
   const { ['g:killer']: _, ...most } = every;
   assert.ok(!has(most, 'round'));

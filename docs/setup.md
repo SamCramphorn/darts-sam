@@ -43,7 +43,7 @@ sudo apt install -y python3-venv git
 ```
 
 ```bash
-git clone https://github.com/SonicSamShop/darts-sam.git dartssam
+git clone https://github.com/SamCramphorn/darts-sam.git dartssam
 ```
 
 ```bash

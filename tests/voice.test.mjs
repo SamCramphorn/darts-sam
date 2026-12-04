@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createVoice, rank, starterCall } from '../web/voice.js';
+import { createVoice, rank, resolveCallerClips, slugName, starterCall } from '../web/voice.js';
 import { setLang } from '../web/i18n.js';
 
 // Stand-ins for the browser's speech.
@@ -343,4 +343,56 @@ test('createVoice.setLang switches voice selection and starterCall translates', 
   } finally {
     setLang('en', { persist: false });
   }
+});
+
+test('slugName and resolveCallerClips map scores, phrases, and player names all-or-nothing', () => {
+  assert.equal(slugName('Sam'), 'sam');
+  assert.equal(slugName('Davey "The Pint"'), 'davey');
+  assert.equal(slugName('Liam "The Belfast Kid"'), 'liam');
+  const available = new Set([
+    'score-180.mp3', 'score-100.mp3', 'score-40.mp3', 'req-40.mp3',
+    'phrase-gameon.mp3', 'phrase-tothrowfirst.mp3', 'phrase-gameshot-leg.mp3',
+    'phrase-yourequire.mp3', 'names/sam-lead.mp3', 'names/sam-tail.mp3', 'names/davey-lead.mp3',
+  ]);
+  assert.deepEqual(
+    resolveCallerClips('One hundred and eighty', { pack: 'british', available }),
+    ['audio/caller/british/score-180.mp3'],
+  );
+  assert.deepEqual(
+    resolveCallerClips('100. Sam, you require 40', { pack: 'british', available }),
+    ['audio/caller/british/score-100.mp3', 'audio/caller/british/names/sam-lead.mp3', 'audio/caller/british/req-40.mp3'],
+  );
+  assert.deepEqual(
+    resolveCallerClips('Game shot, and the leg, Sam', { pack: 'british', available }),
+    ['audio/caller/british/phrase-gameshot-leg.mp3', 'audio/caller/british/names/sam-tail.mp3'],
+  );
+  assert.deepEqual(
+    resolveCallerClips('Game on. Davey "The Pint" to throw first', { pack: 'british', available }),
+    ['audio/caller/british/phrase-gameon.mp3', 'audio/caller/british/names/davey-lead.mp3', 'audio/caller/british/phrase-tothrowfirst.mp3'],
+  );
+  // Missing player name falls back for the whole sentence (never mixes two voices mid-sentence)
+  assert.equal(resolveCallerClips('UnknownPlayer, you require 40', { pack: 'british', available }), null);
+});
+
+test('createVoice plays built-in caller pack even on a device with no voices, and falls back when uncovered', async () => {
+  const played = [];
+  const available = new Set(['score-180.mp3']);
+  const f = fakes({ voices: [] });
+  const speaking = [];
+  const voice = createVoice({
+    ...f,
+    onSpeaking: b => speaking.push(b),
+    caller: {
+      manifest: id => (id === 'british' ? available : null),
+      ready: async () => true,
+      play: (urls, opts, onEnd) => { played.push({ urls, opts }); onEnd(); return { secs: 1.5, stop() {} }; },
+    },
+  });
+  assert.equal(voice.none(), false);
+  assert.equal(voice.voice(), 'caller:british');
+  voice.say('One hundred and eighty', { venue: 4 });
+  await new Promise(r => setTimeout(r, 10));
+  assert.deepEqual(played[0].urls, ['audio/caller/british/score-180.mp3']);
+  assert.equal(played[0].opts.venue, 4);
+  assert.equal(speaking.at(-1), false);
 });

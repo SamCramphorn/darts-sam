@@ -101,7 +101,10 @@ export function matchBody(m) {
   const s = compute(m);
   return {
     seq: m.seq, game_id: m.gameId, game_name: gameById(m.gameId).name, opts: m.opts,
-    log: m.log, started: m.started, players: m.playerIds, darts: m.darts ?? null, board: m.board ?? null, winner: s.winner, throws: s.throws,
+    log: m.log, started: m.started, players: m.playerIds, darts: m.darts ?? null, board: m.board ?? null,
+    winner: s.winner != null && s.winner >= 0 ? s.winner : null,
+    finished: s.winner != null,
+    throws: s.throws,
     duration: s.winner != null ? elapsed(m, s) : null,  // how long the game took, once it is won
   };
 }
@@ -118,7 +121,8 @@ export function matchSheet(m) {
   return {
     id: m.id, game: m.gameId, name: gameById(m.gameId).name, opts: m.opts, started: m.started,
     finished: s.winner != null ? m.log.at(-1)?.ts ?? m.started : null,
-    duration: s.winner != null ? elapsed(m, s) : null, players: m.players, winner: s.winner,
+    duration: s.winner != null ? elapsed(m, s) : null, players: m.players,
+    winner: s.winner != null && s.winner >= 0 ? s.winner : null,
     bots: m.bots ?? m.players.map(() => null),  // which seats the computer had: its level, or null for a person
     visits: visits.map(v => [v[0].player, v[0].round, v.at(-1).ts, +v.some(t => t.bust),
       ...(v[0].src === 'visit' ? [null, v[0].seg, v.length] : [v.map(t => t.mult ? t.seg * 10 + t.mult : 0)])]),
@@ -343,7 +347,7 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
       if (s.winner == null) return [];
       return [{
         id, game: gameById(item.m.gameId).name, when: item.m.log.at(-1)?.ts ?? item.m.started,
-        players: item.m.players, winner: item.m.players[s.winner], duration: elapsed(item.m, s), waiting: true,
+        players: item.m.players, winner: s.winner >= 0 ? item.m.players[s.winner] : null, duration: elapsed(item.m, s), waiting: true,
       }];
     });
     return [...mine, ...get('recent', []).filter(r => !mine.some(m => m.id === r.id))]
@@ -520,7 +524,7 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
         if (!refused(e)) throw e;  // not reached: keep it. Refused: it never will be accepted.
       }
       report.sent++;
-      if (!body || body.winner != null) report.pull = true;  // the list of finished games changed
+      if (!body || body.winner != null || body.finished) report.pull = true;  // the list of finished games changed
       const now = get('pending', {});
       if (now[id]?.seq === item.seq) { delete now[id]; set('pending', now); }  // unless it changed meanwhile
     }

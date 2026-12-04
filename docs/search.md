@@ -66,7 +66,7 @@ back each other up.
 
 ## 5. GitHub (2 minutes)
 
-On <https://github.com/SonicSamShop/darts-sam>, press the cog next to **About**:
+On <https://github.com/SamCramphorn/darts-sam>, press the cog next to **About**:
 
 - **Description:** `Free, open-source darts autoscorer: webcams score every
   dart, or tap the board. Stats, TV view, 14 games.`

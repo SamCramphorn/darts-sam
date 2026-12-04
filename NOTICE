@@ -1,6 +1,6 @@
 Darts S.A.M
 Copyright (C) 2026 Sam Cramphorn
-https://github.com/SonicSamShop/darts-sam
+https://github.com/SamCramphorn/darts-sam
 
 This program is free software: you can redistribute it and/or modify it under
 the terms of the GNU Affero General Public License as published by the Free
@@ -70,3 +70,57 @@ voice) and lightly respelt for the accent.
   Piper (piper-tts), the program that runs the Piper voices. Licence:
     GPL-3.0-or-later; it only makes the clips and is not part of the app. The
     voices carry their datasets' licences above. https://github.com/OHF-Voice/piper1-gpl
+
+Third-party 3D engine (web/arcade/vendor/):
+  Three.js r168 (three.module.min.js + GLTFLoader, SkeletonUtils, EffectComposer,
+  UnrealBloomPass, OutputPass and supporting shaders): https://threejs.org
+  Licence: MIT. Added 2026-12-04 for Arcade Mode GPU 3D rendering.
+  meshopt_decoder.module.js (meshoptimizer by Arseny Kapoulkine, from Three.js r168):
+  https://github.com/zeux/meshoptimizer
+  Licence: MIT. Added 2026-12-04 for Meshopt-compressed .glb model decoding.
+
+Third-party CC0 arcade audio (web/arcade/audio/), fetched 2026-12-04 from OpenGameArt.org.
+Licence: CC0 1.0 (public domain dedication, no conditions).
+  bgm-horror.mp3: https://opengameart.org/content/ambient-horror-track-01
+  zombie-1.mp3 .. zombie-4.mp3: https://opengameart.org/content/undead-moans
+  zombie-pain.mp3: https://opengameart.org/content/zombie-pain
+  boss-roar.mp3: https://opengameart.org/content/zombie-moans (by Darsycho)
+  shot.mp3: https://opengameart.org/content/gunshot-sound-effect
+  explosion.mp3: https://opengameart.org/content/chunky-explosion (by Joth)
+  breach.mp3: https://opengameart.org/content/dull-explosion (by qubodup)
+
+Third-party CC0 3D models (web/arcade/models/), fetched and Meshopt-optimised 2026-12-04.
+Licence: CC0 1.0 (public domain dedication, no conditions).
+  walker.glb, runner.glb, tank.glb, looter.glb: Quaternius "Zombie Apocalypse Kit"
+    (Zombie_Basic, Zombie_Ribcage, Zombie_Chubby, Zombie_Arm) — https://quaternius.com/packs/zombieapocalypsekit.html
+  boss.glb, undead/boss.glb: Quaternius "Ultimate Monsters"
+    (Demon, Orc_Skull) — https://quaternius.com/packs/ultimatemonsters.html
+  undead/walker.glb, undead/runner.glb, undead/tank.glb, undead/looter.glb:
+    Kay Lousberg "KayKit Character Pack: Skeletons 1.0"
+    (Skeleton_Minion, Skeleton_Rogue, Skeleton_Warrior, Skeleton_Mage) —
+    https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0
+  mini/walker.glb, mini/runner.glb, mini/tank.glb, mini/looter.glb, mini/boss.glb:
+    Kenney Mini Characters (CC0 1.0, via realm-cc0-library) —
+    https://huggingface.co/datasets/XXIautomate/realm-cc0-library
+
+Third-party CC BY 4.0 3D models (web/arcade/models/realistic-v2/), WebP-optimised 2026-12-04.
+Licence: Creative Commons Attribution 4.0 International (https://creativecommons.org/licenses/by/4.0/).
+  realistic-v2/walker.glb: "Zombie" by pxltiger
+    https://sketchfab.com/3d-models/zombie-73ef58af341e46afba1da53366ed79cf
+  realistic-v2/runner.glb: "Possessed undead" by giantSwing
+    https://sketchfab.com/3d-models/possessed-undead-7394bdf26d664810b42b83153411cf74
+  realistic-v2/tank.glb: "Cursed Undead Soldier Rig" by DM-913 (SuperKapoo913)
+    https://sketchfab.com/3d-models/cursed-undead-soldier-rig-b2e39de76b834d978adee5716aec814d
+  realistic-v2/looter.glb: "Zombie Walk Test" by OSCAR CREATIVO (oscar_creativo)
+    https://sketchfab.com/3d-models/zombie-walk-test-165fd9342c364216bfdd8c2f1102223c
+  realistic-v2/boss.glb: "zombie monster slasher necromorph" by wojciechmiedziocha
+    https://sketchfab.com/3d-models/zombie-monster-slasher-necromorph-d2f9be4f379a410f8c88745921bde6a0
+
+Generated caller speech (web/audio/caller/british/), made with tools/gen_caller_audio.py
+on 2026-12-04. Synthetic voice designed and rendered offline with Qwen3-TTS (no real
+person's voice cloned).
+  Qwen3-TTS-12Hz-1.7B-VoiceDesign and Qwen3-TTS-12Hz-1.7B-Base by Qwen (Alibaba Cloud).
+    Licence: Apache-2.0.
+    https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign
+    https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base
+    https://github.com/QwenLM/Qwen3-TTS

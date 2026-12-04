@@ -19,5 +19,7 @@ import killer from './killer.js';
 import gotcha from './gotcha.js';
 import random from './random.js';
 import free from './free.js';
+import zombies from './zombies.js';
 
-export const GAMES = [x01, cricket, killer, gotcha, clock, bobs27, shanghai, bermuda, segment, d99, bullseye, rcheckout, c121, countup, random, free];
+export const GAMES = [x01, cricket, killer, gotcha, clock, bobs27, shanghai, bermuda, segment, d99, bullseye, rcheckout, c121, countup, random, free, zombies];
+export const LISTED_GAMES = GAMES.filter(g => g.kind !== 'arcade');

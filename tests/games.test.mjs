@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { newMatch, compute, gameById, canStart, needsMore, elapsed, clock, timeSpent, previousVisit } from '../web/engine.js';
 import { checkout } from '../web/games/x01.js';
 import { scoreAt, value, label, spoken, half, heatGrid, bullUp } from '../web/board.js';
-import { GAMES } from '../web/games/index.js';
+import { GAMES, LISTED_GAMES } from '../web/games/index.js';
 import { targets as rcTargets } from '../web/games/rcheckout.js';
 import { WARMUP_STEPS } from '../web/routine.js';
 
@@ -757,11 +757,11 @@ test('closest to the bull: who throws first', () => {
   assert.deepEqual(bullUp([1, 2], [{ seg: 0, mult: 0 }, at(0, 160)]).order, [2, 1]);
 });
 
-test('games are grouped into matches and training', () => {
-  const ids = k => GAMES.filter(g => g.kind === k).map(g => g.id);
-  assert.deepEqual(ids('match'), ['x01', 'cricket', 'killer', 'gotcha']);
-  assert.deepEqual(ids('training'), ['clock', 'bobs27', 'shanghai', 'bermuda', 'segment', 'd99', 'bullseye', 'rcheckout', 'c121', 'countup', 'random', 'free']);
-  assert.ok(GAMES.every(g => g.kind === 'match' || g.kind === 'training'));
+test('games are grouped into matches, training, and arcade', () => {
+  const ids = (list, k) => list.filter(g => g.kind === k).map(g => g.id);
+  assert.deepEqual(ids(LISTED_GAMES, 'match'), ['x01', 'cricket', 'killer', 'gotcha']);
+  assert.deepEqual(ids(LISTED_GAMES, 'training'), ['clock', 'bobs27', 'shanghai', 'bermuda', 'segment', 'd99', 'bullseye', 'rcheckout', 'c121', 'countup', 'random', 'free']);
+  assert.ok(GAMES.every(g => g.kind === 'match' || g.kind === 'training' || g.kind === 'arcade'));
 });
 
 const miss3 = [D(0, 0), D(0, 0), D(0, 0)];
@@ -1114,7 +1114,7 @@ test('every option of every game says in a sentence what each of its settings me
 test('every game has its rules on web/rules.html, under its id, with each option it has', async () => {
   const { readFile } = await import('node:fs/promises');
   const page = await readFile(new URL('../web/rules.html', import.meta.url), 'utf8');
-  for (const g of GAMES) {
+  for (const g of LISTED_GAMES) {
     const at = page.indexOf(`<section id="${g.id}">`);
     assert.ok(at >= 0, `rules.html has no section for ${g.id}`);
     const section = page.slice(at, page.indexOf('</section>', at));

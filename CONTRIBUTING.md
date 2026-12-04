@@ -3,7 +3,7 @@
 Thank you for wanting to help. Bug reports, pictures from your own board, fixes
 and new games are all welcome.
 
-- **Found a bug, or have an idea?** [Open an issue](https://github.com/SonicSamShop/darts-sam/issues/new/choose).
+- **Found a bug, or have an idea?** [Open an issue](https://github.com/SamCramphorn/darts-sam/issues/new/choose).
 - **Found a security problem?** Don't open an issue: see [SECURITY.md](SECURITY.md).
 - **Want to change the code?** Read on.
 
@@ -28,7 +28,7 @@ Everyone taking part is expected to follow the [code of conduct](CODE_OF_CONDUCT
 You need Python 3.11 or newer, and Node 22 for the app's tests.
 
 ```bash
-git clone https://github.com/SonicSamShop/darts-sam.git && cd darts-sam
+git clone https://github.com/SamCramphorn/darts-sam.git && cd darts-sam
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-host.txt -r requirements-dev.txt
 .venv/bin/python -m server.app
 ```

@@ -8,7 +8,7 @@
 // it has ever loaded that module, has a hole in it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -35,4 +35,13 @@ test('service worker: every module the app starts with is kept for when there is
   const all = loaded();
   assert.ok(all.includes('screens/tournament.js') && all.includes('games/x01.js'), 'the walk finds the app\'s modules');
   assert.deepEqual(all.filter(f => !kept.has(f)), []);
+  assert.deepEqual([...kept].filter(f => f.startsWith('arcade/')), [], 'arcade assets stay out of the main pre-cache');
+  assert.deepEqual(all.filter(f => f.startsWith('arcade/')), [], 'arcade modules are loaded lazily, not statically at start');
+});
+
+test('service worker: lazy ARCADE_FILES covers every arcade script and vendored 3D module', () => {
+  const arcadeKept = new Set([...read('sw.js').match(/const ARCADE_FILES = \[([^]*?)\];/)[1].matchAll(/'([^']+)'/g)].map(m => m[1]));
+  const vendor = readdirSync(join(web, 'arcade/vendor')).filter(f => f.endsWith('.js')).map(f => `arcade/vendor/${f}`);
+  const scripts = readdirSync(join(web, 'arcade')).filter(f => f.endsWith('.js')).map(f => `arcade/${f}`);
+  assert.deepEqual([...scripts, ...vendor].filter(f => !arcadeKept.has(f)), []);
 });

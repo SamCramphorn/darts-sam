@@ -5,7 +5,7 @@ Point two or three cheap webcams at the board and it sees where each dart
 lands. No cameras? Tap the board instead. Free, with no adverts, and open
 source.
 
-[![Tests](https://github.com/SonicSamShop/darts-sam/actions/workflows/tests.yml/badge.svg)](https://github.com/SonicSamShop/darts-sam/actions/workflows/tests.yml)
+[![Tests](https://github.com/SamCramphorn/darts-sam/actions/workflows/tests.yml/badge.svg)](https://github.com/SamCramphorn/darts-sam/actions/workflows/tests.yml)
 [![Licence: AGPL v3](https://img.shields.io/badge/licence-AGPL--3.0-blue.svg)](LICENSE)
 
 ![A game of 501: the scores on a chalkboard beside the board, with each dart marked where it landed](web/shots/game.webp)
@@ -87,7 +87,7 @@ itself.
 On any computer with Python 3.11 or newer:
 
 ```bash
-git clone https://github.com/SonicSamShop/darts-sam.git && cd darts-sam
+git clone https://github.com/SamCramphorn/darts-sam.git && cd darts-sam
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m server.app
 ```
@@ -157,7 +157,7 @@ Darts S.A.M is free software under the
 share it, including running it as a website, as long as:
 
 - you keep the copyright and licence notices, and say clearly that your version
-  is based on Darts S.A.M by Sam Cramphorn (https://github.com/SonicSamShop/darts-sam);
+  is based on Darts S.A.M by Sam Cramphorn (https://github.com/SamCramphorn/darts-sam);
 - anything you build from it, or run for other people over a network, is
   released under the same licence with its source code available to them.
 

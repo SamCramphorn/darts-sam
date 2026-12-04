@@ -75,6 +75,7 @@ class MatchIn(BaseModel):
     darts: list[str | None] | None = None  # the set each player threw with, in the same order
     board: str | None = None  # the board it was played on (left out: the one on the wall)
     winner: int | None = None
+    finished: bool = False  # true for finished team/co-op games that have no single winner
     duration: float | None = None  # ms from start to the winning dart
     throws: list[ThrowIn]
 

@@ -40,6 +40,7 @@ export const marks = [];
 export const mark = push => { marks.push(!!push); };
 export let match = null, screen = 'tournament';
 export const setMatch = m => { match = m; }, setScreen = s => { screen = s; };
+export const gameEvent = () => {};  // (nothing is told to Google Analytics here)
 // What starting a game asks of the app as well (web/screens/start.js).
 export const BOT = 0, botAt = () => ({ level: 5 }), setup = { first: null, gameId: 'x01', opts: {}, players: [] };
 export const isBotId = id => id === BOT || bots.some(b => b.id === id);

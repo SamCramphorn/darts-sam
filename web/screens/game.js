@@ -26,7 +26,7 @@ import {
   loadBases, photoAsk, photosOn, slipHtml
 } from './earned.js';
 import {
-  $app, account, atmosphereOn, autoScoreOn, cameraCount, careerOpt, connected, dartsName, data, esc, fit, flagHtml, flagOf, goHome, guestGameWon, icon, mark, match, phone, queueSync,
+  $app, account, atmosphereOn, autoScoreOn, cameraCount, careerOpt, connected, dartsName, data, esc, fit, flagHtml, flagOf, gameEvent, goHome, guestGameWon, icon, mark, match, phone, queueSync,
   refreshStatus, say, sayBanter, screen, setMatch, setScreen, setsOf, settings, sfx, sfxOn, speech, store, tracker
 } from '../app.js';
 
@@ -387,11 +387,222 @@ function banterHtml() {
   </div>`;
 }
 
+// ---------- full-screen arcade stage (dynamically imported on demand) ----------
+let arcadeMods = null;        // { createZombiesStage, playArcadeEvents } once loaded
+let arcadeModsLoading = null; // in-flight import promise
+let arcadeStage = null;
+let arcadeKey = '';
+let arcadeBoardOpen = null;   // null = auto (open without cameras, hidden with cameras)
+function loadArcadeMods() {
+  if (arcadeMods) return Promise.resolve(arcadeMods);
+  arcadeModsLoading ??= Promise.all([
+    import('../arcade/zombies-stage.js'),
+    import('../arcade/sfx.js'),
+  ]).then(([stageMod, sfxMod]) => {
+    arcadeMods = {
+      createZombiesStage: stageMod.createZombiesStage,
+      playArcadeEvents: sfxMod.playArcadeEvents,
+      playCountdownBeep: sfxMod.playCountdownBeep,
+    };
+    return arcadeMods;
+  }).catch(err => {
+    arcadeModsLoading = null;
+    throw err;
+  });
+  return arcadeModsLoading;
+}
+export function unmountArcade() {
+  stopRtCountdown();
+  stopRtTimer();
+  if (arcadeStage) { arcadeStage.unmount(); arcadeStage = null; }
+  arcadeKey = '';
+}
+export function toggleArcadeBoard() {
+  const cur = arcadeBoardOpen == null ? !usingCamera() : arcadeBoardOpen;
+  arcadeBoardOpen = !cur;
+  if (screen === 'game' && match) renderGame();
+}
+
+// ---------- real-time arcade ticker & 3-2-1 start countdown ----------
+// Accumulates visual elapsed time between darts without spamming match.log or sync.
+// Commits {t:'tick', dt} to match.log only right before a dart/action or when an
+// actual event happens (breach, steal, wave spawn, or game over).
+const rt = { id: null, running: false, paused: false, countdown: 0, cdTimer: 0, goFlashUntil: 0, lastMs: 0, pendingSec: 0, timer: 0 };
+const isRealtimeGame = (m = match) => !!m && !!gameById(m.gameId)?.realtime?.(m.opts);
+const isArcadeGame = (m = match) => !!m && gameById(m.gameId)?.kind === 'arcade';
+function stopRtTimer() {
+  if (rt.timer) { clearInterval(rt.timer); rt.timer = 0; }
+}
+function stopRtCountdown() {
+  if (rt.cdTimer) { clearInterval(rt.cdTimer); rt.cdTimer = 0; }
+  rt.countdown = 0;
+}
+function startRtCountdown() {
+  stopRtCountdown();
+  if (!match || !isArcadeGame(match) || warmupActive(match) || screen !== 'game') return;
+  const mid = match.id;
+  rt.countdown = 3;
+  rt.goFlashUntil = 0;
+  if (sfxOn()) arcadeMods?.playCountdownBeep?.(() => sfx.context(), 3);
+  rt.cdTimer = setInterval(() => {
+    if (screen !== 'game' || !match || match.id !== mid || !isArcadeGame(match)) {
+      stopRtCountdown();
+      return;
+    }
+    rt.countdown -= 1;
+    if (rt.countdown > 0) {
+      if (sfxOn()) arcadeMods?.playCountdownBeep?.(() => sfx.context(), rt.countdown);
+      renderGame();
+    } else {
+      stopRtCountdown();
+      rt.goFlashUntil = Date.now() + 900;
+      if (isRealtimeGame(match)) {
+        rt.running = true;
+        rt.paused = false;
+        rt.lastMs = Date.now();
+      }
+      if (sfxOn()) arcadeMods?.playCountdownBeep?.(() => sfx.context(), 0);
+      renderGame();
+      setTimeout(() => {
+        if (screen === 'game' && match?.id === mid) renderGame();
+      }, 920);
+    }
+  }, 1000);
+}
+function syncRtMatch() {
+  if (!match || !isArcadeGame(match)) {
+    stopRtCountdown();
+    stopRtTimer();
+    rt.id = null; rt.running = false; rt.paused = false; rt.goFlashUntil = 0; rt.pendingSec = 0;
+    return;
+  }
+  if (rt.id !== match.id) {
+    if (!arcadeMods) return;
+    stopRtCountdown();
+    stopRtTimer();
+    const hadActivity = match.log.some(e => e.t === 'dart' || e.t === 'tick');
+    rt.id = match.id;
+    rt.running = hadActivity && isRealtimeGame(match);
+    rt.paused = hadActivity && isRealtimeGame(match);  // resumed match starts paused until player hits Resume
+    rt.goFlashUntil = 0;
+    rt.pendingSec = 0;
+    rt.lastMs = Date.now();
+    if (!hadActivity && !warmupActive(match) && screen === 'game') startRtCountdown();
+  }
+}
+function rtStatus(s) {
+  const waiting = warmupActive(match) || pullWaiting() || turnWaiting();
+  const active = isRealtimeGame(match) && s.winner == null && rt.running && !rt.paused && !waiting && rt.countdown === 0;
+  return {
+    running: rt.running,
+    paused: rt.paused,
+    waiting,
+    active,
+    countdown: rt.countdown,
+    goFlash: Date.now() < rt.goFlashUntil,
+  };
+}
+function flushRtTick() {
+  if (!match || !isRealtimeGame(match) || rt.pendingSec < 0.05) {
+    rt.pendingSec = 0;
+    rt.lastMs = Date.now();
+    return;
+  }
+  const dt = +rt.pendingSec.toFixed(2);
+  rt.pendingSec = 0;
+  rt.lastMs = Date.now();
+  match.log.push({ t: 'tick', dt, ts: Date.now() });
+}
+export function toggleRealtime() {
+  if (!match || !isRealtimeGame(match)) return;
+  syncRtMatch();
+  if (rt.countdown > 0) {
+    stopRtCountdown();
+    rt.running = true;
+    rt.paused = false;
+  } else if (!rt.running) {
+    rt.running = true;
+    rt.paused = false;
+  } else {
+    if (!rt.paused) flushRtTick();
+    rt.paused = !rt.paused;
+  }
+  rt.lastMs = Date.now();
+  renderGame();
+}
+function patchRealtimePanel(st) {
+  if (arcadeStage) { arcadeStage.patchLive(st); return; }
+  const panel = document.querySelector('.zombies-panel');
+  if (!panel) return;
+  for (const z of st.zombies) {
+    const el = panel.querySelector(`.z-mob[data-zid="${z.id}"]`);
+    if (!el) continue;
+    const topPct = +(Math.max(6, Math.min(86, 6 + (z.y / 100) * 80))).toFixed(2);
+    el.style.top = `${topPct}%`;
+    const urgent = z.y >= 78 || (z.type === 'looter' && st.items.length > 0 && z.y >= 34);
+    el.classList.toggle('urgent', urgent);
+  }
+  const nextEl = panel.querySelector('.z-next');
+  if (nextEl) nextEl.textContent = `${Math.max(0, st.nextWaveIn).toFixed(1)}s`;
+  const iceEl = panel.querySelector('.z-ice-left');
+  if (iceEl) iceEl.textContent = `${Math.max(0, st.freezeSec).toFixed(1)}s`;
+}
+function syncRtLoop(game, s) {
+  syncRtMatch();
+  const st = rtStatus(s);
+  if (!st.active || screen !== 'game') {
+    stopRtTimer();
+    return;
+  }
+  if (rt.timer) return;
+  rt.lastMs = Date.now();
+  rt.timer = setInterval(() => {
+    if (screen !== 'game' || !match || match.id !== rt.id || !isRealtimeGame(match)) {
+      stopRtTimer();
+      return;
+    }
+    const now = Date.now();
+    if (typeof document !== 'undefined' && document.hidden) {
+      rt.lastMs = now;
+      return;
+    }
+    const cur = compute(match);
+    const curStatus = rtStatus(cur);
+    if (!curStatus.active) {
+      stopRtTimer();
+      return;
+    }
+    const step = Math.min(0.5, Math.max(0, (now - rt.lastMs) / 1000));
+    rt.lastMs = now;
+    if (step <= 0) return;
+    rt.pendingSec += step;
+    const g = gameById(match.gameId);
+    const res = g.previewTick?.(cur, rt.pendingSec);
+    if (!res) return;
+    if (res.significant) {
+      flushRtTick();
+      const after = compute(match);
+      if (after.winner != null) {
+        endedHere();
+        recordPracticeDay(store);
+        guestGameWon(after);
+        stopRtTimer();
+      }
+      store.set('match', match);
+      queueSync();
+      renderGame();
+    } else {
+      patchRealtimePanel(res.state);
+    }
+  }, 100);
+}
+
 // ---------- match actions ----------
 export function finishWarmup() {
   if (!match || !match.warmup) return;
   match.warmup = null;
   match.started = Date.now();
+  rt.id = null;
   store.set('match', match);
   const opening = compute(match), aim = gameById(match.gameId).aim?.(opening);
   say(starterCall(opening.players, opening.current, { aim }));
@@ -424,12 +635,23 @@ export function push(ev) {
   }
   const before = compute(match);
   if (before.winner != null) return;
+  syncRtMatch();
+  if (rt.countdown > 0 && ev.t === 'dart') stopRtCountdown();
+  if (isRealtimeGame(match)) {
+    if (rt.running && !rt.paused) flushRtTick();
+    if (ev.t === 'dart' && !rt.running) {
+      rt.running = true;
+      rt.paused = false;
+      rt.lastMs = Date.now();
+    }
+  }
   const sheetBefore = achievementsOn() && bases?.id === match.id ? matchSheet(match) : null;
   if (ev.t === 'dart') tracker.entered(match.id, ev); else tracker.moved();
   match.log.push({ ...ev, ts: Date.now() });
   const after = compute(match);
   const earned = sheetBefore ? achieved(before, sheetBefore, after, ev.src === 'cam') : [];  // said after the score: "Sam, Maximum"
   if (after.winner != null) {
+    gameEvent('game_end', 'finished');
     endedHere();
     recordPracticeDay(store);
     const winId = match.playerIds?.[after.winner];
@@ -451,7 +673,7 @@ export function push(ev) {
   const game = gameById(match.gameId);
   const camEnded = ev.t === 'dart' && ev.src === 'cam' && after.winner == null && (after.turnOver || !after.turn.length) && usingCamera();
   const deferSay = camEnded && !botUp(after);
-  const dart = ev.t === 'dart' && (settings.eachDart || game.showTotal === false) ? spoken(ev) : '';
+  const dart = ev.t === 'dart' && !game.silentDarts && (settings.eachDart || game.showTotal === false) ? spoken(ev) : '';
   const require = left && !after.turn.length
     ? (after.players.length > 1 ? t('{name}, you require {left}', { name: after.players[after.current], left }) : t('You require {left}', { left })) : '';
   const sayRequire = deferSay ? '' : require;
@@ -495,13 +717,20 @@ export function push(ev) {
   const aim = began || changed ? aimAt(after) : '';
   const next = legStart || (name ? (aim ? `${name}, ${aim}` : name) : aim && `${t(changed ? 'Next,' : 'Aim for')} ${aim}`);
   const said = [dart, call, ...rest, ...earned, ...(deferSay ? [] : [next])].filter(x => x !== '');
-  if (said.length) say(said.join('. '));
-  if (sfxOn()) {
+  const venue = careerActive(match) ? careerLvl(match) : 0;
+  if (said.length) say(said.join('. '), { venue });
+  const careerCrowd = careerActive(match) && careerOpt('crowdCheers');
+  if (sfxOn() && !game.ownSfx) {
     const scored = after.lastVisit ? after.lastVisit.total
       : after.turnOver && !before.turnOver ? after.turn.reduce((t, d) => t + value(d), 0) : 0;
-    if (after.winner != null || after.legWon) sfx.win();
-    else if (after.bust != null || after.noOut != null) sfx.bust();
-    else if (game.showTotal !== false && scored >= 100) sfx.ton(scored);
+    const isWin = (after.winner != null && after.winner >= 0) || after.legWon;
+    const isBust = after.bust != null || after.noOut != null;
+    const isTon = game.showTotal !== false && scored >= 100;
+    // In Career Mode with crowd cheers on, the Career crowd handler below owns win/bust/100+ reactions
+    // so we don't double-play (or play a win cheer before a bot-win groan).
+    if (isWin) { if (!careerCrowd) sfx.win(); }
+    else if (isBust) { if (!careerCrowd) sfx.bust(); }
+    else if (isTon) { if (!careerCrowd || (after.lastVisit?.player === 1 && scored < 180)) sfx.ton(scored); }
     else if (ev.t === 'dart') sfx.dart(ev);
     else if (ev.t === 'visit') sfx.dart(ev.total === 0 ? { seg: 0, mult: 0 } : { seg: 20, mult: ev.total >= 60 ? 3 : 1 });
     else if (ev.t === 'next' && ev.force) sfx.dart({ seg: 0, mult: 0 });
@@ -563,6 +792,13 @@ export function push(ev) {
 }
 export function undo() {
   clearTurnWait();
+  if (isRealtimeGame(match)) {
+    stopRtTimer();
+    rt.pendingSec = 0;
+    rt.paused = true;
+    rt.lastMs = Date.now();
+  }
+  if (gameById(match?.gameId)?.kind === 'arcade' && usingCamera()) arcadeBoardOpen = true;
   if (warmupActive(match)) {
     if (warmupUndo(match.warmup)) { store.set('match', match); renderGame(); }
     return;
@@ -570,8 +806,9 @@ export function undo() {
   // Undo is for the people playing: the computer's darts since go with the dart being undone
   // (it throws again when its turn comes back round).
   const won = compute(match).winner != null;
-  while (match.log.at(-1)?.src === 'bot') match.log.pop();
+  while (match.log.at(-1)?.src === 'bot' || match.log.at(-1)?.t === 'tick') match.log.pop();
   const gone = match.log.pop();
+  while (match.log.at(-1)?.t === 'tick') match.log.pop();
   flash = null;
   pullWait = null;
   held = null;
@@ -648,6 +885,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeQuit(); });
 function quitGame(save, loser = null, onDone = null) {
+  if (compute(match).winner == null) gameEvent('game_end', 'left');
   if (save) data.saveMatch(match);  // as it stands: every dart of it is already queued
   else data.quitMatch(match);
   const ofTournament = match.opts?.tournament?.id;
@@ -831,7 +1069,7 @@ function padHtml(s) {
 // Another way to see a game (for one or two players): the board gets the screen
 // and the scores go in one scoreboard along the bottom, a line per player, the
 // way a match is shown on television.
-const canTv = (game, s) => s.players.length <= 2;
+const canTv = (game, s) => game.kind !== 'arcade' && s.players.length <= 2;
 const usingTv = (game, s) => canTv(game, s) && settings.view === 'tv';
 const tvCamOn = () => settings.tvCam !== false;
 const tvPipOn = () => settings.tvPip !== false;
@@ -909,7 +1147,7 @@ function tvHtml(game, s, simple = false) {
   return `<table class="tv"><thead><tr><th class="title">${esc(title)}</th><th>${t('Score')}</th>${simple ? '' : `<td class="gap"></td><th>${t('Progress')}</th>`}</tr></thead>
     ${s.players.map((p, i) => {
       const v = game.summary(s, i);
-      return `<tr class="${s.winner === i ? 'win' : s.winner == null && i === s.current ? 'cur' : ''}">
+      return `<tr class="${s.winner != null && s.winner >= 0 && s.winner === i ? 'win' : s.winner == null && i === s.current ? 'cur' : ''}">
         <td class="name">${playerFlag(i)}${esc(p)}</td><td class="score">${bigOf(i, v.big)}</td>
         ${simple ? '' : `<td class="gap"></td><td class="avg">${esc(v.small ?? '')}</td>`}</tr>`;
     }).join('')}
@@ -947,8 +1185,9 @@ export function renderGame() {
   menu.rulesOpen = false;  // the menu, when it is next seen, starts from its games
   if (screen !== 'game' || !document.querySelector('.game')) {
     setScreen('game');
-    $app.innerHTML = `<div class="game"><div class="side"></div>
+    $app.innerHTML = `<div class="game"><div class="arcade-stage" hidden></div><div class="side"></div>
       <div class="boardwrap"><div class="tvcam-tag" hidden></div><div class="tvpip" hidden><div class="tvpip-head"><span class="dot"></span><b>${t('Camera')}</b><button class="ghost" data-act="tvpip-off" title="${esc(t('Hide camera preview'))}" aria-label="${esc(t('Hide camera preview'))}">×</button></div><img alt="${esc(t('Live camera close-up'))}"></div><svg id="board"></svg><div class="pad"></div><div class="matchstats" hidden></div></div><div class="tvbar"></div></div>`;
+    unmountArcade();
     const onPan = () => {
       tvPanned = true;
       tvPeek = null;
@@ -993,14 +1232,21 @@ export function renderGame() {
   const tv = !warming && usingTv(game, s);
   const simple = !warming && simpleOn();
   const flashing = !warming && !!flash;
+  const arcade = !warming && game.kind === 'arcade';
+  const boardOpen = arcade ? (arcadeBoardOpen == null ? !usingCamera() : arcadeBoardOpen) : true;
   const gameEl = document.querySelector('.game');
+  gameEl.classList.toggle('arcade-full', arcade);
+  gameEl.classList.toggle('arcade-board-open', arcade && boardOpen && s.winner == null);
   gameEl.classList.toggle('tv', tv);
   gameEl.classList.toggle('simple', simple);
   gameEl.classList.toggle('flashing', flashing);
+  const stageEl = document.querySelector('.arcade-stage');
+  if (stageEl) stageEl.toggleAttribute('hidden', !arcade);
+  if (!arcade) unmountArcade();
   const tvBar = document.querySelector('.tvbar');
   tvBar.toggleAttribute('hidden', !tv);
   tvBar.innerHTML = tv ? tvHtml(game, view, simple) : '';
-  const summary = statsUp(s);
+  const summary = !arcade && statsUp(s);
   document.getElementById('board').toggleAttribute('hidden', pad || summary);
   const padBox = document.querySelector('.pad');
   padBox.toggleAttribute('hidden', !pad || summary);
@@ -1038,7 +1284,7 @@ export function renderGame() {
     : view.tried ? String(view.tried[view.current] ?? 0) : '';
   let banner = '';
   if (warming) banner = `<div class="banner">${tp(w.darts - w.thrown[w.current], 'Warm-up · {name} · {n} dart left', 'Warm-up · {name} · {n} darts left', { name: esc(s.players[w.current]) })}</div>`;
-  else if (s.winner != null) banner = `<div class="banner win">${routine && !nextWarmup ? t('Warm-up complete! ') : ''}${esc(s.capWin ? t('Max darts hit — {name} wins!', { name: s.players[s.winner] }) : game.result?.(s) ?? t('{name} wins!', { name: s.players[s.winner] }))}</div>`;
+  else if (s.winner != null) banner = `<div class="banner ${s.winner >= 0 ? 'win' : 'over'}">${routine && !nextWarmup ? t('Warm-up complete! ') : ''}${esc(s.capWin ? t('Max darts hit — {name} wins!', { name: s.players[s.winner] }) : game.result?.(s) ?? t('{name} wins!', { name: s.players[s.winner] }))}</div>`;
   else if (view.legWon) banner = `<div class="banner win">${view.legWon.cap ? t('Max darts hit — ') : ''}${t('{unit} to {name}!', { unit: t(view.legWon.set ? 'Set' : 'Leg'), name: esc(s.players[view.legWon.player]) })}${
     freshTarget ? ` · ${t('New target: {target}', { target: freshTarget.next })}` : ''}${
     s.players.length > 1 ? t(' {name} throws first', { name: esc(s.players[s.current]) }) : ''}</div>`;
@@ -1130,11 +1376,11 @@ export function renderGame() {
       const big = inlineCardCo && cur
         ? `<div class="score-row"><div class="big">${v.big}</div><div class="pcard-co${coClass}">${esc(hintText)}</div></div>`
         : `<div class="big">${v.big}</div>`;
-      return `<div class="pcard ${!warming && view.winner === i ? 'win' : cur ? 'cur' : ''}${v.out ? ' out' : ''}${warming ? '' : moved(i)}">
+      return `<div class="pcard ${!warming && view.winner != null && view.winner >= 0 && view.winner === i ? 'win' : cur ? 'cur' : ''}${v.out ? ' out' : ''}${warming ? '' : moved(i)}">
         <div class="name">${playerFlag(i)}${esc(p)}${playingWith(i)}</div>${big}<div class="small">${v.small}</div></div>`;
     }).join('')}</div>`}
     ${simple ? '' : banterHtml()}
-    ${simple ? '' : (game.panel ? game.panel(view) : '')}
+    ${simple ? '' : (game.panel ? game.panel(view, isRealtimeGame(match) ? rtStatus(s) : null) : '')}
     ${simple ? '' : visit}
     ${!simple && game.hint && !showTvRemain && !inlineCardCo && !(s.players.length === 1 && game.checkoutRoute && !hintText)
       ? `<div class="hint${coClass}">${esc(hintText)}</div>` : ''}
@@ -1194,8 +1440,41 @@ export function renderGame() {
     seen.bigs = now;
   }
   const fresh = grew && match.log.at(-1)?.t === 'dart';
+  if (arcade && stageEl) {
+    if (!arcadeMods) {
+      loadArcadeMods().then(() => {
+        if (screen === 'game' && match && gameById(match.gameId)?.kind === 'arcade') renderGame();
+      }).catch(() => {});
+    } else {
+      const key = `${match.id}:${game.id}`;
+      if (arcadeKey !== key) {
+        unmountArcade();
+        arcadeBoardOpen = null;
+        arcadeStage = arcadeMods.createZombiesStage();
+        arcadeStage.mount(stageEl);
+        arcadeKey = key;
+      }
+      const lastEv = match.log.at(-1);
+      const rtMode = isRealtimeGame(match);
+      const newEvents = !grew || shrank ? []
+        : lastEv?.t === 'tick' ? (view.advanceEvents ?? [])
+        : rtMode ? (view.lastEvents ?? [])
+        : !view.turn.length ? [...(view.lastEvents ?? []), ...(view.advanceEvents ?? [])]
+        : (view.lastEvents ?? []);
+      if (grew && !shrank && sfxOn() && newEvents.length) arcadeMods.playArcadeEvents(() => sfx.context(), newEvents);
+      const camActive = usingCamera();
+      const openNow = arcadeBoardOpen == null ? !camActive : arcadeBoardOpen;
+      gameEl.classList.toggle('arcade-board-open', openNow && s.winner == null);
+      syncRtMatch();
+      arcadeStage.update(view, {
+        match, rt: rtStatus(s), boardOpen: openNow, cameraActive: camActive,
+        sfxEnabled: sfxOn(), getAudioCtx: () => sfx.context(), grew, shrank, newEvents,
+      });
+    }
+  }
   Object.assign(seen, { id: match.id, len: match.log.length, turn: view.turn.length, current: view.current, targetKey: targetKey || null });
   gameBoard.ui.showDarts(shown, 5, botFlight && settings.flight !== false && !pad, fresh && !pad);
+  gameBoard.ui.showHighlights?.(arcade && s.winner == null ? (game.highlights?.(view) ?? []) : []);
   const target = game.target?.(view) ?? null;
   const coOn = settings.checkouts !== false && settings.checkoutHighlight !== false;
   const coTarget = !target && !botUp(s) ? game.checkoutTarget?.(view, { checkouts: coOn }) ?? null : null;
@@ -1254,6 +1533,7 @@ export function renderGame() {
   refreshStatus();
   fit();
   botSoon();
+  syncRtLoop(game, s);
   syncAtmosphere(s);
   publishLive(buildLiveSnapshot(game, view, { flash, tvCam, warming, w, banner }));
 }

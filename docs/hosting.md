@@ -73,7 +73,7 @@ chown dartssam: /opt/dartssam /var/lib/dartssam /etc/dartssam/ssh /var/backups/d
 ```
 
 ```bash
-runuser -u dartssam -- git clone https://github.com/SonicSamShop/darts-sam.git /opt/dartssam
+runuser -u dartssam -- git clone https://github.com/SamCramphorn/darts-sam.git /opt/dartssam
 runuser -u dartssam -- python3 -m venv /opt/dartssam/.venv
 runuser -u dartssam -- /opt/dartssam/.venv/bin/pip install --no-cache-dir -r /opt/dartssam/requirements-host.txt
 runuser -u dartssam -- python3 /opt/dartssam/tools/fetch_pyodide.py
@@ -223,7 +223,16 @@ changes, update the list.
 In Google Analytics, **Reports → Engagement → Pages and screens** lists the
 site's pages (`/faq.html`, `/download.html`) and the app's screens (`/menu`,
 `/stats`, `/settings/players`, `/game/501`, `/cameras`); `/` is the welcome
-page. Only the kind of screen is sent, never names, scores or which game.
+page. Only the kind of screen is sent, never names or scores.
+
+Games are counted too (`gameEvent()` in `web/app.js`): `game_start` when a game
+begins and `game_end` when it finishes or is left, each with `game` (501, cricket
+and so on), `players`, `computer` (yes/no), `scoring` (cameras, phone or typed)
+and, on `game_end`, `outcome` (finished or left). To split reports by them: Admin
+→ Custom definitions → **Create custom dimension**, scope **Event**, once each
+for `game`, `players`, `computer`, `scoring` and `outcome` (the event parameter
+has the same name). They only fill from then on. The events themselves appear
+under **Reports → Engagement → Events**.
 
 ### Search engines
 

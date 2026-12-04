@@ -22,7 +22,7 @@
 // page, the store or the network.
 import { visitsOf, x01Legs } from './stats.js';
 import { compute } from './engine.js';
-import { GAMES } from './games/index.js';
+import { LISTED_GAMES } from './games/index.js';
 import { LEVELS } from './bot.js';
 
 const TOP_BOT = LEVELS.at(-1).level;
@@ -110,7 +110,7 @@ export function add(a, b) {
 }
 
 const days = t => Object.keys(t).filter(k => k.startsWith('day:')).length;
-const every = t => GAMES.filter(g => t['g:' + g.id]).length;
+const every = t => LISTED_GAMES.filter(g => t['g:' + g.id]).length;
 // A game's mark: a number in its name whole, otherwise initials ("ATC"), or the start of a lone word ("Kil").
 function initials(name) {
   const words = name.split(/\s+/), m = words.map(w => /\d/.test(w) ? w.replace(/\D*$/, '') : w[0].toUpperCase()).join('');
@@ -122,8 +122,8 @@ const short = n => n >= 1000 ? `${n / 1000}k` : String(n);
 // steps: earned again at each number. A family is shown by its greatest member
 // when several are earned by one dart (a first 180 is Maximum, not also Ton).
 const LIST = [
-  ...GAMES.map(g => ['First games', 'first:' + g.id, initials(g.name), `First game of ${g.name}`, `Finish a game of ${g.name}`, 'g:' + g.id, { game: g.id }]),
-  ['First games', 'round', String(GAMES.length), 'Been round the board', 'Finish a game of every one', every, { need: GAMES.length }],
+  ...LISTED_GAMES.map(g => ['First games', 'first:' + g.id, initials(g.name), `First game of ${g.name}`, `Finish a game of ${g.name}`, 'g:' + g.id, { game: g.id }]),
+  ['First games', 'round', String(LISTED_GAMES.length), 'Been round the board', 'Finish a game of every one', every, { need: LISTED_GAMES.length }],
 
   ['Scoring', 'ton', '100', 'Ton', '100 or more in a visit', 't100', { family: ['ton', 1] }],
   ['Scoring', 'ton40', '140', 'Ton forty', '140 or more in a visit', 't140', { family: ['ton', 2] }],

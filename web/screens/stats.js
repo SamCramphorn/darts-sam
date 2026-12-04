@@ -5,11 +5,11 @@
 // The Stats screen: one player's stats, a tab at a time, any figure opened up to
 // what it was counted from, and one game's scoresheet.
 
-import { GAMES } from '../games/index.js';
+import { GAMES, LISTED_GAMES } from '../games/index.js';
 import { guestWall } from './guest.js';
 import { clock, gameById, timeSpent } from '../engine.js';
 import { buildBoard, label } from '../board.js';
-import { ENOUGH, X01_TILES, boardsSideBySide, dartTable, headToHead, matchSummary, setsSideBySide, statsCsv, visitsOf, visitsWith, x01Brackets, x01Legs, x01Stats, x01Tile, x01Trend, x01Daily } from '../stats.js';
+import { ENOUGH, X01_TILES, boardsSideBySide, dartTable, headToHead, isFinished, matchSummary, setsSideBySide, statsCsv, visitsOf, visitsWith, x01Brackets, x01Legs, x01Stats, x01Tile, x01Trend, x01Daily } from '../stats.js';
 import { boardName } from '../boards.js';
 import { renderLanding } from './landing.js';
 import { achTab, achievementView, achievementsPane } from './achievements.js';
@@ -349,7 +349,7 @@ function listHtml(kind, rows, top) {
 function matchHtml(m, top) {
   const legs = m.game === 'x01' ? x01Legs(m) : null, game = gameById(m.game), wide = legs ? 2 : 1;
   const facts = [when(m.started), ...(legs ? [t(m.opts.out === 'straight' ? 'straight out' : 'double out')] : []),
-    m.winner == null ? t('not finished') : m.players.length > 1 ? t('{name} won', { name: esc(m.players[m.winner]) }) : t('finished'),
+    !isFinished(m) ? t('not finished') : m.winner != null && m.players.length > 1 ? t('{name} won', { name: esc(m.players[m.winner]) }) : t('finished'),
     ...(m.duration != null ? [clock(m.duration)] : []),
     ...(boards.length > 1 && boards.some(b => b.id === m.board) ? [t('on {board}', { board: esc(boardName(boards.find(b => b.id === m.board), boards)) })] : [])];
   const cell = v => {
@@ -400,7 +400,7 @@ function drillView(st, top) {
   if (top.v === 'numbers') return d.mine.some(v => v.darts) ? list(t('Darts by number'), 'numbers', dartTable(d.mine)) : null;
   if (top.v === 'number') return some(top.seg === 25 ? t('Visits with a bull or 25') : top.seg ? t('Visits with a {seg}', { seg: top.seg }) : t('Visits with a miss'),
     'throws', visitsWith(d.mine, top.seg));
-  if (top.v === 'matches') return some(t('{name} games', { name: esc(t(top.name)) }), 'matches', d.matches.filter(m => m.name === top.name && m.winner != null));
+  if (top.v === 'matches') return some(t('{name} games', { name: esc(t(top.name)) }), 'matches', d.matches.filter(m => m.name === top.name && isFinished(m)));
   if (top.v === 'achievement') return achievementView(top.id, d);
   const m = top.v === 'match' && d.matches.find(m => m.id === top.id);
   return m ? { title: matchTitle(m), html: () => matchHtml(m, top) } : null;
@@ -447,7 +447,7 @@ export function drawPlayers() {
   })}</p>` : '';
   // Where a tile leads: the darts tiles to the numbers hit, a game's own tiles to its games.
   const numbers = st?.darts && deep(st).mine.some(v => v.darts) ? { v: 'numbers' } : null;
-  const gamesOf = name => deep(st).matches.some(m => m.name === name && m.winner != null) ? { v: 'matches', name } : null;
+  const gamesOf = name => deep(st).matches.some(m => m.name === name && isFinished(m)) ? { v: 'matches', name } : null;
   const panes = () => `<div class="p-stats">
     ${game?.id === 'x01' ? (x ? `${x01ChartsHtml(x)}${x01Tiles(x)}` : '')
       : game && st.detail ? `<h2>${t('{game} averages', { game: t(game.name) })}</h2><div class="tiles">${gameTiles(game.id, st.detail, gamesOf(game.name))}</div>` : ''}
@@ -480,7 +480,7 @@ export function drawPlayers() {
     <div class="picks">
       <label class="pick"><span>${t('Player')}</span><select data-choose="player">${players.map(p =>
         `<option value="${p.id}" ${p.id === statsView.player ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
-      <label class="pick"><span>${t('Game')}</span><select data-choose="game">${[{ id: '', name: t('All games') }, ...GAMES].map(g =>
+      <label class="pick"><span>${t('Game')}</span><select data-choose="game">${[{ id: '', name: t('All games') }, ...GAMES.filter(g => LISTED_GAMES.includes(g) || g.id === statsView.game || (st?.matches ?? []).some(m => m.game === g.id))].map(g =>
         `<option value="${g.id}" ${g.id === (statsView.game ?? '') ? 'selected' : ''}>${t(g.name)}</option>`).join('')}</select></label>
       ${setsOf(statsView.player, true).length ? `<label class="pick"><span>${t('Darts')}</span><select data-choose="darts">${[{ id: '', name: t('All darts') },
         ...setsOf(statsView.player, true)].map(d => `<option value="${esc(d.id)}" ${d.id === (statsView.darts ?? '') ? 'selected' : ''}>${

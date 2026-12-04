@@ -18,7 +18,7 @@ import { onMatchStarted, openTournament, playBounced, playStands, tourName } fro
 import { getLang, t, tp } from '../i18n.js';
 import {
   $app, BOT, botAt, botPlayer, bots, dartsFor, data, esc, fit, isBotId, levelOf, mark, match, nameOf, players,
-  randomOrder, refreshStatus, saveSetup, say, screen, seats, setMatch, setScreen, settings, setup, store
+  gameEvent, randomOrder, refreshStatus, saveSetup, say, screen, seats, setMatch, setScreen, settings, setup, store
 } from '../app.js';
 
 // The menu's game: its players (BOT for the computer, made its level's player at the start), game and options.
@@ -203,6 +203,7 @@ export function startMatch(act, play, order) {
     ...(warmup ? { warmup } : {}),
   });
   store.set('match', match);
+  gameEvent('game_start');
   if (play.tournament) onMatchStarted(match);
   if (warmup) {
     say(t('Warm-up darts. {name} to throw', { name: match.players[warmup.current] }));

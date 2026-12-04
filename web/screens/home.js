@@ -27,12 +27,20 @@ const TOURNAMENT_ON_MENU = true;
 // Whether Career Mode is on the menu for everyone. Held off (2026-12-02): Sam heard the opponents'
 // recorded voices and wants them redone first; localhost turns it on with ?career=1 or localStorage.
 const CAREER_ON_MENU = false; // was true (T11); on again once the voices are redone
+const ARCADE_ON_MENU = false; // held behind flag during prototype & playtest
 const isLocalDev = () => typeof location !== 'undefined'
   && /^(localhost|127\.0\.0\.1|\[::1\]|192\.168\.|10\.)/.test(location.hostname);
+const isArcadeHost = () => isLocalDev()
+  || (typeof location !== 'undefined' && location.hostname === 'server-sam');
 export const careerEnabled = () => CAREER_ON_MENU
-  || (isLocalDev() && (
+  || (isArcadeHost() && (
     new URLSearchParams(location.search).get('career') === '1'
     || (typeof localStorage !== 'undefined' && localStorage.getItem('dartssam.career') === '1')
+  ));
+export const arcadeEnabled = () => ARCADE_ON_MENU
+  || (isArcadeHost() && (
+    new URLSearchParams(location.search).get('arcade') === '1'
+    || (typeof localStorage !== 'undefined' && localStorage.getItem('dartssam.arcade') === '1')
   ));
 
 // What is open on the menu. step: on a phone, the step that is open ('game', 'options' or
@@ -51,8 +59,9 @@ export const menu = {
 
 const PRACTICE_FAVS = new Set(['clock', 'bobs27', 'c121']);
 
+const visibleOnMenu = g => g.kind !== 'arcade' || arcadeEnabled();
 export const tabOfGame = game => (game.kind === 'match' ? 'matches' : 'practice');
-const defaultGameFor = tab => GAMES.find(g => tabOfGame(g) === tab)?.id ?? 'x01';
+const defaultGameFor = tab => GAMES.find(g => visibleOnMenu(g) && tabOfGame(g) === tab)?.id ?? 'x01';
 
 // Switch between the Play screen tabs, remembering and restoring the last game for Matches and Practice.
 export function switchHomeTab(tab) {
@@ -64,7 +73,7 @@ export function switchHomeTab(tab) {
   const curTab = tabOfGame(cur);
   const lastGame = { ...setup.lastGame, [curTab]: cur.id };
   const want = lastGame[tab];
-  const next = want && GAMES.some(g => g.id === want && tabOfGame(g) === tab) ? want : defaultGameFor(tab);
+  const next = want && GAMES.some(g => g.id === want && visibleOnMenu(g) && tabOfGame(g) === tab) ? want : defaultGameFor(tab);
   const changed = setup.gameId !== next || setup.lastGame?.[curTab] !== cur.id;
   setup.lastGame = lastGame;
   setup.gameId = next;
@@ -84,6 +93,7 @@ export function renderHome() {
     store.set('match', null);
   }
   updater.check();  // back on the menu with no game going: the moment to load a new version
+  if (!arcadeEnabled() && gameById(setup.gameId)?.kind === 'arcade') setup.gameId = 'x01';
   const game = gameById(setup.gameId);
   const gameTab = tabOfGame(game);
   if (setup.lastGame?.[gameTab] !== game.id) setup.lastGame = { ...setup.lastGame, [gameTab]: game.id };
@@ -136,7 +146,10 @@ export function renderHome() {
   const trainingGames = GAMES.filter(g => g.kind === 'training');
   const favGames = trainingGames.filter(g => PRACTICE_FAVS.has(g.id));
   const otherGames = trainingGames.filter(g => !PRACTICE_FAVS.has(g.id));
-  const practiceBody = `<h3 class="group">${t('Favourites')}</h3>
+  const arcadeGames = arcadeEnabled() ? GAMES.filter(g => g.kind === 'arcade') : [];
+  const arcadeSection = arcadeGames.length
+    ? `<h3 class="group">Arcade</h3><div class="games">${arcadeGames.map(gameCard).join('')}</div>` : '';
+  const practiceBody = `${arcadeSection}<h3 class="group">${t('Favourites')}</h3>
     <div class="games">${favGames.map(gameCard).join('')}</div>
     <h3 class="group">${t('All drills')}</h3>
     <div class="games">${otherGames.map(gameCard).join('')}</div>`;
