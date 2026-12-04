@@ -1,9 +1,6 @@
 {
-  "version": "2.2",
-  "unreleased": [
-    "The site now counts which games are played and how they are scored, for people who allowed Google Analytics, so we can see which games to improve. Never names or scores.",
-    "Built-in British Master Caller voice for calling scores, checkouts, single-dart beds, and Career Mode pro names, with venue PA reverb across Career tiers (selectable under Settings › In a game › Voice)."
-  ],
+  "version": "2.2.1",
+  "unreleased": [],
   "notes": {
     "1.0": [
       "First release."
@@ -180,6 +177,10 @@
       "When you can't check out with the darts left in hand, a suggested setup number is shown beside the score and highlighted on the board.",
       "121 Checkout: the caller says \"Check Out\" and the number when you finish.",
       "Chalk & Oche theme: chosen tabs, options, game cards and the Resume bar now use gold outlines instead of solid gold blocks."
+    ],
+    "2.2.1": [
+      "A built-in British caller voice for scores, checkouts and single-dart beds. Pick it under Settings › In a game › Voice.",
+      "The site now counts which games are played and how they are scored, for people who allowed Google Analytics, so we can see which games to improve. Never names or scores."
     ]
   }
 }
