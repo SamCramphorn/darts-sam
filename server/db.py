@@ -1079,66 +1079,92 @@ def _d99(db, player_id: int, dart_set: str | None = None, board: str | None = No
 _NO_FINISH = {159, 162, 163, 165, 166, 168, 169}
 
 
+def _at_double(left: int, seg: int, mult: int, k: int) -> bool:
+    """Whether a dart thrown with `left` remaining (k = 0, 1, 2 in the visit)
+    counts as a dart at a double to win — matches doubleAttempt() in web/games/x01.js."""
+    if left == 50:
+        return seg == 25 or k == 2
+    return 2 <= left <= 40 and left % 2 == 0
+
+
 def _c121(db, player_id: int, dart_set: str | None = None, board: str | None = None):
-    """121 Checkout: every player has their own target, so only the player's
-    own visits are replayed. (Games from when the target was shared are read
-    the same way.)"""
-    tries = made = highest = 0
+    """121 Checkout: solo players work through their own targets; with two or
+    more players it is head-to-head on a shared target. Checkout rate is per
+    dart thrown at a double, matching X01."""
+    made = highest = co_hit = co_darts = 0
     took = []  # darts used on each target that was checked out
     played = False
-    for m, _ids, throws in _matches(db, player_id, "c121", dart_set, board):
-        played = played or bool(throws)
+    for m, ids, throws in _matches(db, player_id, "c121", dart_set, board):
         o = json.loads(m["opts"])
         start, limit = o.get("start", 121), o.get("darts", 9)
         inc, dec = o.get("inc", 1), o.get("dec", 0)
-        target = left = start
-        used = 0
+        h2h = len(ids) > 1
+        target = start
+        left = {p: start for p in ids}
+        used = {p: 0 for p in ids}
+        leg_done = {p: False for p in ids}
 
-        def settle(ok, co=0):
-            nonlocal target, left, used, tries, made, highest
-            tries += 1
-            if ok:
-                made += 1
-                took.append(used)
-                highest = max(highest, co)
-                target += inc
-            else:
-                target = max(start, target - dec) if dec else start
-            left, used = target, 0
+        def next_target(ok: bool):
+            nonlocal target
+            target = target + inc if ok else (max(start, target - dec) if dec else start)
+            for q in ids:
+                left[q], used[q], leg_done[q] = target, 0, False
 
         for visit in _visits(throws):
-            if visit[0]["player_id"] != player_id:
+            p = visit[0]["player_id"]
+            if p == player_id:
+                played = True
+            elif not h2h:
                 continue
-            begin = left
-            if visit[0]["src"] == "visit":  # typed in as one number
+            begin = left[p]
+            if visit[0]["src"] == "visit":  # typed in as one number (or start-of-visit bust)
                 if visit[0]["bust"]:
-                    used += 3
+                    used[p] += 3
                 else:
-                    left -= visit[0]["seg"]
-                    used += len(visit)
+                    left[p] -= visit[0]["seg"]
+                    used[p] += len(visit)
             else:
-                for t in visit:
-                    used += 1
-                    after = left - t["seg"] * t["mult"]
+                busted = False
+                for k, t in enumerate(visit):
+                    if p == player_id and _at_double(left[p], t["seg"], t["mult"], k):
+                        co_darts += 1
+                        if left[p] - t["seg"] * t["mult"] == 0 and t["mult"] == 2:
+                            co_hit += 1
+                    used[p] += 1
+                    after = left[p] - t["seg"] * t["mult"]
                     if after < 0 or after == 1 or (after == 0 and t["mult"] != 2):
-                        left = begin
+                        left[p] = begin
+                        busted = True
                         break
-                    left = after
-                    if left == 0:
+                    left[p] = after
+                    if left[p] == 0:
                         break
-            if left == 0:
-                settle(True, begin)
+                if not busted and any(t["bust"] for t in visit):
+                    left[p] = begin
+            if left[p] == 0:
+                if p == player_id:
+                    made += 1
+                    took.append(used[p])
+                    highest = max(highest, begin)
+                next_target(True)
                 continue
             # The visit is over, whether it was three darts, a bust, or cut short
             # because no finish was left: the darts not thrown are gone. The
             # attempt ends when none are left, or the last three can't finish.
-            used = -(-used // 3) * 3
-            if used >= limit or (limit - used <= 3 and (left > 170 or left in _NO_FINISH)):
-                settle(False)
+            used[p] = -(-used[p] // 3) * 3
+            if used[p] >= limit or (limit - used[p] <= 3 and (left[p] > 170 or left[p] in _NO_FINISH)):
+                if h2h:
+                    leg_done[p] = True
+                    if all(leg_done.values()):
+                        next_target(False)
+                else:
+                    next_target(False)
     if not played:
         return None
     return {
-        "rate": round(made / tries * 100, 1) if tries else None,
+        "rate": round(co_hit / co_darts * 100, 1) if co_darts else None,
+        "co_hit": co_hit,
+        "co_darts": co_darts,
         "made": made,
         "highest": highest or None,
         "avg_darts": round(sum(took) / len(took), 1) if took else None,
@@ -1179,8 +1205,9 @@ def _rc_targets(seed: int, rng_range: str, count: int) -> list[int]:
 
 def _rcheckout(db, player_id: int, dart_set: str | None = None, board: str | None = None):
     """Random Checkout: the targets are made again from the game's seed, and
-    only the player's own visits are replayed, as in 121."""
-    tries = made = 0
+    only the player's own visits are replayed, as in 121. Checkout rate is per
+    dart thrown at a double, matching X01."""
+    made = co_hit = co_darts = 0
     took = []  # darts used on each target that was checked out
     played = False
     for m, _ids, throws in _matches(db, player_id, "rcheckout", dart_set, board):
@@ -1194,18 +1221,30 @@ def _rcheckout(db, player_id: int, dart_set: str | None = None, board: str | Non
                 continue
             played = True
             begin = left
-            for t in visit:
-                used += 1
-                after = left - t["seg"] * t["mult"]
-                if after < 0 or after == 1 or (after == 0 and t["mult"] != 2):
+            if visit[0]["src"] == "visit":  # start-of-visit bust
+                if visit[0]["bust"]:
+                    used = -(-(used + 3) // 3) * 3
+            else:
+                busted = False
+                for k, t in enumerate(visit):
+                    if _at_double(left, t["seg"], t["mult"], k):
+                        co_darts += 1
+                        if left - t["seg"] * t["mult"] == 0 and t["mult"] == 2:
+                            co_hit += 1
+                    used += 1
+                    after = left - t["seg"] * t["mult"]
+                    if after < 0 or after == 1 or (after == 0 and t["mult"] != 2):
+                        left = begin
+                        used = -(-used // 3) * 3  # a bust uses up the whole visit
+                        busted = True
+                        break
+                    left = after
+                    if left == 0:
+                        break
+                if not busted and any(t["bust"] for t in visit):
                     left = begin
-                    used = -(-used // 3) * 3  # a bust uses up the whole visit
-                    break
-                left = after
-                if left == 0:
-                    break
+                    used = -(-used // 3) * 3
             if left == 0 or used >= limit:
-                tries += 1
                 if left == 0:
                     made += 1
                     took.append(used)
@@ -1214,7 +1253,9 @@ def _rcheckout(db, player_id: int, dart_set: str | None = None, board: str | Non
     if not played:
         return None
     return {
-        "rate": round(made / tries * 100, 1) if tries else None,
+        "rate": round(co_hit / co_darts * 100, 1) if co_darts else None,
+        "co_hit": co_hit,
+        "co_darts": co_darts,
         "made": made,
         "avg_darts": round(sum(took) / len(took), 1) if took else None,
     }

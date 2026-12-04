@@ -216,6 +216,7 @@ export default {
 
   // Game screen
   'Bust': 'バースト',
+  'Check Out {n}': 'チェックアウト {n}',
   "Can't check out": 'チェックアウト不可',
   'Not enough darts left': '残り本数不足',
   'Scores nothing': '得点なし',
@@ -1385,7 +1386,9 @@ export default {
   '{of} sets': '{of}セット',
   'One leg': '1レッグ',
   'Double in: hit any double to start': 'ダブルイン：最初にダブルを当ててください',
+  'Checkout': 'アレンジ',
   'Checkout: {route}': 'アレンジ: {route}',
+  'Setup: {target}': 'セットアップ: {target}',
 
   'Cricket': 'クリケット',
   'Close 15–20 and bull with three marks each; score on what others have open.': '15〜20とブルを3マークずつクローズし、相手の開いているナンバーで加点します。',

@@ -14,6 +14,8 @@
 // what the stats screen shows when the figure is tapped, so the two can never
 // disagree. Plain data in, plain data out: nothing here touches the page.
 import { value, label } from './board.js';
+import { compute } from './engine.js';
+import { doubleAttempt } from './games/x01.js';
 import { localeFor, t, tp } from './i18n.js';
 
 const sum = (list, f) => list.reduce((t, x) => t + f(x), 0);
@@ -66,11 +68,8 @@ export function x01Legs(m) {
     if (dbl && v.darts) {
       let r = before;
       v.darts.forEach((d, k) => {
-        // On 2 to 40 and even, the dart is at that double. On 50 it is only
-        // counted as a dart at the bull if it landed there or was the last of
-        // the visit: with darts in hand most players set up a double instead.
-        const aim = r === 50 ? (d.seg === 25 || k === 2 ? 25 : 0) : r >= 2 && r <= 40 && r % 2 === 0 ? r / 2 : 0;
-        if (aim) atDouble.push({ aim, hit: d.mult === 2 && value(d) === r });
+        const att = doubleAttempt(r, d, k);
+        if (att) atDouble.push(att);
         r -= value(d);
       });
     }
@@ -440,6 +439,18 @@ export function dartTable(visits) {
 }
 export const visitsWith = (visits, seg) => visits.filter(v => v.darts?.some(d => (d.mult ? d.seg : 0) === seg));
 
+// A 121 Checkout or Random Checkout sheet played back through the game's own
+// rules: per player, {hit, darts} of darts thrown at a double to check out.
+// No 'next' events are needed: a visit short of three darts ended itself
+// (checkout, bust or no way out).
+function checkoutAttempts(m) {
+  const log = visitsOf(m).flatMap(v => v.darts
+    ? [...v.darts.map(d => ({ t: 'dart', seg: d.mult ? d.seg : 0, mult: d.mult })), ...(v.bust ? [{ t: 'bust', replay: true }] : [])]
+    : [v.bust ? { t: 'bust' } : { t: 'visit', total: v.total, darts: v.n }]);
+  const s = compute({ gameId: m.game, players: m.players, opts: m.opts, log });
+  return m.players.map((_, p) => ({ hit: s.coHit[p], darts: s.coDarts[p] }));
+}
+
 // ---------- one match, player by player ----------
 // The summary shown when a game is over and at the top of its scoresheet: a line
 // per figure with everyone's side by side, and for X01 every leg's averages.
@@ -494,6 +505,12 @@ export function matchSummary(m) {
     row('Busts', each(p => visits(p).filter(v => v.bust).length), { more: false });
     row('Darts thrown', thrown, { more: null });
   } else {
+    if (m.game === 'c121' || m.game === 'rcheckout') {
+      const at = checkoutAttempts(m);
+      row('Checkout rate', at.map(c => c.darts ? c.hit / c.darts * 100 : null),
+        { text: v => v == null ? '–' : `${v.toFixed(0)}%` });
+      rows.at(-1).cells = rows.at(-1).cells.map((t, p) => at[p].darts ? `${t} (${at[p].hit}/${at[p].darts})` : t);
+    }
     row('Darts thrown', each(p => sum(all.filter(v => v.p === p), v => v.n ?? 0)), { more: null });
   }
   row('Trebles', count(d => d.mult === 3));

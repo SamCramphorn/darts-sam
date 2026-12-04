@@ -44,6 +44,7 @@ let statsFailed = false;
 // (The list of players, to add to, rename and remove from, and their darts, is a tab of the settings: see playersPanel().)
 // Each game's own figures, in the order shown: [label, field in the server's reply, unit].
 // (X01's are worked out here instead, from the history the server sends: see stats.js.)
+const coNote = d => d.co_darts ? t(' ({hit} of {total} darts)', { hit: d.co_hit, total: d.co_darts }).trim() : '';
 const GAME_TILES = {
   cricket: [['Marks per round', 'mpr'], ['Best round (marks)', 'best_round'], ['Rounds of 5+ marks', 'big_rounds'],
     ['Marks scored', 'marks']],
@@ -63,8 +64,8 @@ const GAME_TILES = {
   bullseye: [['Hit rate', 'hit_rate', '%'], ['Inner bulls', 'bulls'], ['Outer bulls', 'outer'],
     ['Points per dart', 'points_per_dart'], ['Best session', 'best_points']],
   gotcha: [['Games won', 'won'], ['3-dart average', 'average']],
-  rcheckout: [['Checkout rate', 'rate', '%'], ['Checkouts hit', 'made'], ['Average darts per checkout', 'avg_darts']],
-  c121: [['Checkout rate', 'rate', '%'], ['Checkouts hit', 'made'], ['Highest checkout', 'highest'],
+  rcheckout: [['Checkout rate', 'rate', '%', coNote], ['Checkouts hit', 'made'], ['Average darts per checkout', 'avg_darts']],
+  c121: [['Checkout rate', 'rate', '%', coNote], ['Checkouts hit', 'made'], ['Highest checkout', 'highest'],
     ['Average darts per checkout', 'avg_darts']],
 };
 export function exportStatsCsv() {
@@ -122,8 +123,10 @@ export const pct = (n, of) => of ? (n / of * 100).toFixed(1) + '%' : '–';
 export const opens = to => to ? ` data-drill="${esc(JSON.stringify(to))}"` : '';
 const tile = (label, value, to) =>
   `<div class="tile ${to ? 'tap' : ''}"${opens(to)}><b>${value ?? '–'}</b><span>${label}</span></div>`;
-const gameTiles = (id, d, to) => (GAME_TILES[id] ?? []).map(([name, key, unit = '']) =>
-  tile(t(name), d[key] == null ? null : d[key] + unit, to)).join('');
+const gameTiles = (id, d, to) => (GAME_TILES[id] ?? []).map(([name, key, unit = '', note]) => {
+  const extra = note?.(d);
+  return tile(t(name) + (extra ? ` <span class="nb">${extra}</span>` : ''), d[key] == null ? null : d[key] + unit, to);
+}).join('');
 // The X01 tiles: all of them under their headings, or just the ones named.
 const X01_HEADLINES = ['average', 'first9', 'checkout', 'bestCheckout', 't180', 't140', 'won', 'bestLeg'];
 const TREND_SCALES = [['legs', 'Legs'], ['days', 'Days'], ['weeks', 'Weeks'], ['months', 'Months'], ['years', 'Years']];

@@ -180,29 +180,31 @@ const flashHtml = (s, game, darts = []) => {
   <div class="big">${flash.text}</div>${chips}<div class="small">${sub}</div>${pull}</div>`;
 };
 // Prominent remaining/target card for the current thrower in TV view, where player cards are along the bottom.
-const tvRemainHtml = (game, s, hintText) => {
+const tvRemainHtml = (game, s, hintText, coClass = '') => {
   const sum = game.summary(s, s.current);
   const head = [
     s.players.length > 1 ? `${playerFlag(s.current)}${esc(s.players[s.current])}` : '',
     game.left ? t('Remaining') : (s.players.length > 1 ? '' : esc(t(game.name))),
   ].filter(Boolean).join(' · ');
-  const need = hintText ? `<div class="tvremain-need">${esc(hintText)}</div>` : '';
+  const need = hintText ? `<div class="tvremain-need${coClass}">${esc(hintText)}</div>` : '';
   const showMeta = sum.small && (!hintText || game.id === 'c121' || game.id === 'rcheckout' || !game.left);
   const meta = showMeta ? `<div class="tvremain-meta">${esc(sum.small)}</div>` : '';
+  const score = coClass && need
+    ? `<div class="score-row"><div class="big">${sum.big}</div>${need}</div>`
+    : `<div class="big">${sum.big}</div>${need}`;
   return `<div class="tvremain" role="status">
     ${head ? `<div class="name">${head}</div>` : ''}
-    <div class="big">${sum.big}</div>
-    ${need}${meta}
+    ${score}${meta}
   </div>`;
 };
 // Simple mode: shows only what is remaining, potential checkout, and the score on this visit.
-const simpleHtml = (game, s, { tv, pad, inSlots, total, noteText, hintText, left }) => {
+const simpleHtml = (game, s, { tv, pad, inSlots, total, noteText, hintText, coClass, left }) => {
   const sum = game.summary(s, s.current);
   const head = [
     s.players.length > 1 ? `${playerFlag(s.current)}${esc(s.players[s.current])}` : '',
     game.left ? t('Remaining') : (s.players.length > 1 ? '' : esc(t(game.name))),
   ].filter(Boolean).join(' · ');
-  const need = hintText ? `<div class="simple-co">${esc(hintText)}</div>` : '';
+  const need = hintText ? `<div class="simple-co${coClass}">${esc(hintText)}</div>` : '';
   const showMeta = sum.small && !hintText && (game.id === 'c121' || game.id === 'rcheckout' || !game.left);
   const meta = showMeta ? `<div class="simple-meta">${esc(sum.small)}</div>` : '';
   const others = !tv && s.players.length > 1
@@ -453,26 +455,29 @@ export function push(ev) {
   const require = left && !after.turn.length
     ? (after.players.length > 1 ? t('{name}, you require {left}', { name: after.players[after.current], left }) : t('You require {left}', { left })) : '';
   const sayRequire = deferSay ? '' : require;
+  const c121Out = game.id === 'c121' && after.checks[before.current] > before.checks[before.current]
+    ? t('Check Out {n}', { n: after.lastVisit ? after.lastVisit.total : after.turn.reduce((t, d) => t + value(d), 0) })
+    : '';
   let rest = [];
   if (after.winner != null) {
     const result = game.result?.(after);  // practice games have a result, not a winner
-    rest = [after.capWin
+    rest = [c121Out, after.capWin
       ? t('Max darts hit. {name} wins', { name: after.players[after.winner] })
       : result ? t('Game over. {result}', { result }) : t('Game shot. {name} wins', { name: after.players[after.winner] })];
   } else if (after.legWon) {
     // Play has already moved on to whoever throws first in the next leg.
     const lead = t(after.legWon.cap ? 'Max darts hit,' : 'Game shot, and');
-    rest = [t('{lead} the {unit}, {name}', { lead, unit: t(after.legWon.set ? 'set' : 'leg'), name: after.players[after.legWon.player] }), sayRequire];
+    rest = [c121Out, t('{lead} the {unit}, {name}', { lead, unit: t(after.legWon.set ? 'set' : 'leg'), name: after.players[after.legWon.player] }), sayRequire];
   } else if (after.bust != null) {
     rest = [t('Bust'), sayRequire];  // play has already moved on
   } else if (after.noOut != null) {
     rest = [t("Can't check out"), sayRequire];
   } else if (after.lastVisit) {
     // Play has already moved on. Games where the sum means nothing skip the total.
-    rest = [game.showTotal === false ? '' : after.lastVisit.total === 0 ? t('No score') : after.lastVisit.total, sayRequire];
+    rest = [c121Out || (game.showTotal === false ? '' : after.lastVisit.total === 0 ? t('No score') : after.lastVisit.total), sayRequire];
   } else if (after.turnOver && !before.turnOver) {
     const sum = after.turn.reduce((t, d) => t + value(d), 0);
-    rest = [game.showTotal === false ? '' : sum === 0 ? t('No score') : sum];
+    rest = [c121Out || (game.showTotal === false ? '' : sum === 0 ? t('No score') : sum)];
   } else rest = [sayRequire];
   // What the dart did, in games that have something to say about it (Killer).
   const call = ev.t === 'dart' ? game.call?.(after) ?? '' : '';
@@ -1065,6 +1070,7 @@ export function renderGame() {
     `<button class="ghost" data-act="simple">${t('Detailed mode')}</button>`,
     canTv(game, s) && `<button class="ghost" data-act="tv">${tv ? t('Card view') : t('TV view')}</button>`,
     tv && !pad && !summary && (game.tvCamera || game.target) && `<button class="ghost" data-act="tvcam">${tvCamOn() ? t('Full board') : t('TV camera')}</button>`,
+    ((connected && cameraCount > 0) || phone.scoring()) && `<button class="ghost" data-act="report" title="${esc(t('A dart was scored wrongly: save what the cameras saw'))}">${t('Report a dart')}</button>`,
     s.winner == null && `<button class="ghost" data-act="quit">${t('Quit game')}</button>`,
   ].filter(Boolean).join('') : [
     s.winner != null && `<button class="ghost" data-act="matchstats">${statsUp(s) ? t('Show the board') : t('Match stats')}</button>`,
@@ -1096,8 +1102,13 @@ export function renderGame() {
   const micBar = micToast
     ? `<div class="micbar ${micToast.bad ? 'bad' : 'ok'}" role="status">${esc(micToast.text)}</div>`
     : micOn ? `<div class="micbar live" role="status"><i class="micdot"></i>${speech.listening() ? (pad ? t('Listening… say a score, "no score", "bust" or "undo"') : t('Listening… say a bed (e.g. "treble 20"), "miss", "bust" or "undo"')) : t('Paused while caller speaks…')}</div>` : '';
-  const hintText = !warming && view.winner == null && game.hint ? game.hint(view, { checkouts: settings.checkouts !== false }) : '';
+  const coHints = settings.checkouts !== false;
+  const hintText = !warming && view.winner == null && game.hint ? game.hint(view, { checkouts: coHints }) : '';
+  const onFinish = !warming && view.winner == null && !!game.checkoutRoute?.(view, { checkouts: coHints });
+  const onSetup = !warming && view.winner == null && !onFinish && !!game.setupTarget?.(view, { checkouts: coHints });
+  const coClass = onFinish ? ' checkout-on' : onSetup ? ' checkout-on setup-on' : '';  // checkout or setup suggestion: made to stand out
   const showTvRemain = !simple && tv && !warming && !flashing && view.winner == null;
+  const inlineCardCo = !simple && !tv && !warming && !flashing && (onFinish || onSetup) && s.players.length === 1;
   document.querySelector('.side').innerHTML = `
     <div class="top"><button class="ghost" data-act="home">${t('‹ Menu')}</button>
       <span class="title"><b>${t(game.name)}</b>${routineTag} <span class="clock" title="${esc(t('Match time'))}">${clock(elapsed(match, s))}</span></span>
@@ -1108,21 +1119,25 @@ export function renderGame() {
     ${!warming && s.winner == null && !autoScoreOn() && ((connected && cameraCount > 0) || phone.scoring())
       ? `<div class="micbar bad pausedbar" role="status">${t('Camera scoring is paused for this game.')}<button data-act="cam-toggle">${t('Resume')}</button></div>` : ''}
     ${flashing ? `<div class="players${tv ? ' tv-flash' : ''}">${flashHtml(view, game, shown)}</div>`
-      : simple ? (view.winner == null ? simpleHtml(game, view, { tv, pad, inSlots, total, noteText, hintText, left }) : '')
-      : showTvRemain ? tvRemainHtml(game, view, hintText)
+      : simple ? (view.winner == null ? simpleHtml(game, view, { tv, pad, inSlots, total, noteText, hintText, coClass, left }) : '')
+      : showTvRemain ? tvRemainHtml(game, view, hintText, coClass)
       : tv ? ''
       : `<div class="players">${s.players.map((p, i) => {
       const v = warming
         ? { big: w.thrown[i] >= w.darts ? t('Ready') : w.darts - w.thrown[i], small: w.thrown[i] >= w.darts ? t('warm-up done') : t('warm-up darts left') }
         : game.summary(view, i);
       const cur = warming ? i === w.current : view.winner == null && i === view.current;
+      const big = inlineCardCo && cur
+        ? `<div class="score-row"><div class="big">${v.big}</div><div class="pcard-co${coClass}">${esc(hintText)}</div></div>`
+        : `<div class="big">${v.big}</div>`;
       return `<div class="pcard ${!warming && view.winner === i ? 'win' : cur ? 'cur' : ''}${v.out ? ' out' : ''}${warming ? '' : moved(i)}">
-        <div class="name">${playerFlag(i)}${esc(p)}${playingWith(i)}</div><div class="big">${v.big}</div><div class="small">${v.small}</div></div>`;
+        <div class="name">${playerFlag(i)}${esc(p)}${playingWith(i)}</div>${big}<div class="small">${v.small}</div></div>`;
     }).join('')}</div>`}
     ${simple ? '' : banterHtml()}
     ${simple ? '' : (game.panel ? game.panel(view) : '')}
     ${simple ? '' : visit}
-    ${!simple && game.hint && !showTvRemain ? `<div class="hint">${esc(hintText)}</div>` : ''}
+    ${!simple && game.hint && !showTvRemain && !inlineCardCo && !(s.players.length === 1 && game.checkoutRoute && !hintText)
+      ? `<div class="hint${coClass}">${esc(hintText)}</div>` : ''}
     ${slipHtml()}
     ${banner}${s.winner != null && match.opts?.career ? careerResultHtml(match) : ''}${s.winner != null ? earnedLine() : ''}
     ${held ? `<div class="botwait visithold"><span>${t('{who} stay up for {s}s. Score wrong? Undo it now.', {

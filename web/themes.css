@@ -72,6 +72,17 @@
 .t-stage .pcard.win { background: var(--gold); color: #0a0a0c; }
 .t-stage .pcard.win .name { color: #0a0a0c; }
 .t-stage .pcard.win .big { background: #0a0a0c; color: var(--gold); }
+.t-stage .pcard .score-row { grid-column: 2; grid-row: 1 / span 2; display: flex; flex-direction: row-reverse; align-items: stretch; gap: 0; flex-wrap: nowrap; }
+.t-stage .pcard .score-row .big { min-width: 0; padding: 6px 14px; font-size: clamp(38px, 11cqi, 64px); }
+.t-stage .pcard.cur .score-row .big { font-size: clamp(42px, 12cqi, 72px); }
+.t-stage .game .side .pcard .score-row .checkout-on {
+  align-self: stretch; display: flex; align-items: center; padding: 6px 12px; border-radius: 0;
+  background: var(--gold); color: #0a0a0c; font-family: var(--display); font-weight: 400;
+  font-size: clamp(14px, 4cqi, 24px);
+}
+.t-stage .game .side .pcard .score-row .checkout-on.setup-on {
+  background: #101013; color: var(--gold);
+}
 /* three or more players: two compact strips per row */
 .t-stage .players:has(.pcard:nth-child(3)) { grid-template-columns: 1fr 1fr; }
 .t-stage .players:has(.pcard:nth-child(3)) .pcard .name { font-size: 22px; padding: 8px 10px 0; }
@@ -212,8 +223,17 @@
 .t-chalk table.plain th, .t-chalk table.plain td { border-bottom-color: var(--hair); }
 .t-chalk select option { background: var(--board); }
 .t-chalk button.primary { background: var(--text); }
-.t-chalk .inprogress-bar { background: var(--board); }
-.t-chalk button.resume { border: 2px solid var(--gold); background: var(--gold); color: var(--on-accent); }
+/* the In progress bar needs a fill only where it sticks over scrolling games (style.css's touch/portrait query);
+   elsewhere a flat --board slab hid the board's dust and showed as a darker band. Was: unconditional var(--board). */
+@media (orientation: portrait), (max-width: 800px), (pointer: coarse) {
+  .t-chalk .inprogress-bar { background: var(--dust), var(--board); }
+}
+@media (orientation: portrait) and (min-width: 720px) and (min-height: 850px) {
+  .t-chalk .inprogress-bar { background: none; }  /* portrait tablet: static there, like the desktop */
+}
+/* Resume: chalked on, a gold outline and gold writing on the board (was: solid gold fill, --on-accent text, glow) */
+.t-chalk button.resume { border: 2px solid var(--gold); background: none; color: var(--gold); box-shadow: none; }
+.t-chalk .resume-main small { color: var(--text); }
 .t-chalk .resume-main small { font-family: var(--plain); font-size: var(--sz-small); }
 .t-chalk button.ghost { background: none; text-decoration: underline; text-underline-offset: 4px; }
 .t-chalk .tabs button { white-space: nowrap; }
@@ -241,15 +261,16 @@
 /* chosen things */
 /* a setting, a tab: raised, with a gold stroke under it */
 .t-chalk button.on { background: var(--raised); color: var(--text); box-shadow: inset 0 -3px var(--accent); }
-.t-chalk .home-tabs button.on { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+.t-chalk .home-tabs button.on { background: var(--raised); color: var(--accent); box-shadow: inset 0 -3px var(--accent); }  /* was: filled gold, --on-accent text */
 /* an option's settings lie in a track cut into the board; the chosen one stands up out of it */
 .t-chalk .choices:not(.stepper) { background: var(--sunk); border-radius: var(--wobble); padding: 4px; gap: 4px; }
 .t-chalk .choices:not(.stepper) button { background: none; color: var(--muted); min-height: 40px; padding-top: 6px; padding-bottom: 6px; }
-.t-chalk .choices:not(.stepper) button.on { background: var(--accent); color: var(--on-accent); box-shadow: none; }
-/* the choice the screen is about (which game, which theme): filled gold, a flight pinned to its corner */
-.t-chalk .game-card.on { position: relative; background: var(--accent); color: var(--on-accent); box-shadow: none; }
-.t-chalk .game-card.on b { color: var(--on-accent); }
-.t-chalk .game-card.on span { color: rgba(30, 38, 35, .78); }
+.t-chalk .choices:not(.stepper) button.on { background: var(--raised); color: var(--accent); box-shadow: inset 0 -3px var(--accent); }  /* was: filled gold, --on-accent text */
+/* the choice the screen is about (which game, which theme): raised, ringed in gold, a flight pinned to its corner.
+   Solid gold is kept for what you press (Resume); chosen things were filled gold until 2026-12-03 and shouted. */
+.t-chalk .game-card.on { position: relative; background: var(--raised); color: var(--text); box-shadow: inset 0 0 0 2px var(--accent); }  /* was: var(--accent) fill, --on-accent text, no ring */
+.t-chalk .game-card.on b { color: var(--accent); }  /* was: var(--on-accent) */
+.t-chalk .game-card.on span { color: var(--muted); }  /* was: rgba(30, 38, 35, .78) */
 .t-chalk .game-card.on::after {
   content: ""; position: absolute; top: -7px; right: 8px; width: 16px; height: 22px;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 22'%3E%3Cpath d='M8 1l7 5v10l-7-4-7 4V6z' fill='%23c5362f' stroke='%231e2623' stroke-width='1.5' stroke-linejoin='round'/%3E%3Cpath d='M8 1v21' stroke='%231e2623' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat center / contain;
@@ -268,6 +289,8 @@
 .t-chalk .pcard .name { color: var(--text); }
 .t-chalk .pcard.cur, .t-chalk .pcard.win { background: var(--raised); border-color: transparent; box-shadow: inset 0 4px var(--accent); opacity: 1; }
 .t-chalk .pcard.cur .name, .t-chalk .pcard.win .big { color: var(--accent); }
+.t-chalk .pcard .score-row { justify-content: center; gap: 4px 12px; }
+.t-chalk .pcard .score-row .big { font-size: clamp(34px, 13cqi, var(--sz-score)); }
 .t-chalk .slot { background: var(--sunk); border-radius: var(--wobble); }
 .t-chalk .slot.empty { color: var(--line); }
 .t-chalk .slot.total { background: none; border: 0; border-bottom: 4px double var(--text); border-radius: 0; color: var(--text); }
@@ -328,6 +351,13 @@
 .t-arcade .pcard.cur .big { color: #ff3a2e; text-shadow: 0 0 14px rgba(255, 58, 46, .75); }
 .t-arcade .pcard.win { border-color: var(--gold); }
 .t-arcade .pcard.win .big { color: var(--gold); text-shadow: 0 0 14px rgba(255, 178, 26, .75); }
+.t-arcade .pcard .score-row .big { font-size: clamp(48px, 17cqi, 96px); text-align: left; }
+.t-arcade .game .side .score-row .checkout-on {
+  font-family: var(--display); font-weight: 400; letter-spacing: .04em;
+  font-size: clamp(18px, 5.8cqi, 32px); line-height: 1;
+  color: var(--accent); text-shadow: 0 0 10px rgba(56, 242, 107, .6);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
 .t-arcade .slot {
   border: 4px solid var(--line); border-radius: 10px; box-shadow: var(--led); padding: 4px;
   font-weight: 400; font-size: 46px; line-height: 46px; color: var(--gold); text-shadow: 0 0 12px rgba(255, 178, 26, .7);
@@ -406,6 +436,8 @@
 .t-sheet .pcard.cur .big, .t-sheet .pcard.win .big { font-weight: 800; color: var(--text); }
 .t-sheet .pcard.win { border-color: var(--warn); }
 .t-sheet .pcard.win .name { background: var(--warn); border-color: var(--warn); color: #fff; }
+.t-sheet .pcard .score-row { justify-content: center; gap: 4px 12px; padding: 6px 12px 2px; }
+.t-sheet .pcard .score-row .big { padding-top: 0; font-size: clamp(36px, 13cqi, 76px); }
 .t-sheet .slot { border: 2px solid var(--text); border-radius: 0; font-weight: 800; font-size: 34px; }
 .t-sheet .slot.empty { color: #8a7f6c; }
 .t-sheet .slot.total { background: var(--accent); border-color: var(--text); color: #fff; }

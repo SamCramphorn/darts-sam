@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { label, value } from '../board.js';
-import { checkout } from './x01.js';
+import { checkout, doubleAttempt } from './x01.js';
 import { fullViewShot, tvCameraFor } from '../tv-camera.js';
 import { t as tr } from '../i18n.js';
 
@@ -121,6 +121,7 @@ export default {
       used: each(0),          // darts gone on this target
       results: each([]),      // one per finished target: {target, ok, darts}
       checks: each(0), streak: each(0), bestStreak: each(0), highest: each(0),
+      coDarts: each(0), coHit: each(0),  // darts thrown at a double to check out, and those that hit
       legs: each(0), legDone: each(false), legsPlayed: 0, lastLeg: null,
     };
   },
@@ -139,7 +140,9 @@ export default {
   },
 
   dart(s, d) {
-    const p = s.current, left = s.left[p] - value(d);
+    const p = s.current, before = s.left[p], left = before - value(d);
+    const att = doubleAttempt(before, d, s.turn.length - 1);
+    if (att) { s.coDarts[p]++; if (att.hit) s.coHit[p]++; }
     s.used[p]++;
     if (left < 0 || left === 1 || (left === 0 && d.mult !== 2)) {
       s.used[p] += 3 - s.turn.length;  // a bust uses up the whole visit
@@ -247,6 +250,30 @@ export default {
     return { prev: last.target, next: s.target[p], ok: last.ok, darts: last.darts };
   },
 
+  checkoutRoute(s, { checkouts = true } = {}) {
+    if (s.turnOver || !checkouts || s.winner != null) return null;
+    const p = s.current;
+    const route = checkout(s.left[p], Math.min(3 - s.turn.length, s.opts.darts - s.used[p]), true);
+    return route ? route.map(label) : null;
+  },
+
+  setupTarget(s, { checkouts = true } = {}) {
+    if (s.turnOver || !checkouts || s.winner != null) return null;
+    const p = s.current, n = s.left[p];
+    const dartsInVisit = 3 - s.turn.length, dartsTotal = s.opts.darts - s.used[p];
+    const dartsLeft = Math.min(dartsInVisit, dartsTotal);
+    if (n > 170 || dartsLeft >= 3 || dartsLeft <= 0 || dartsTotal <= dartsInVisit) return null;
+    if (checkout(n, dartsLeft, true)) return null;
+    return checkout(n, 3, true)?.[0] ?? null;
+  },
+
+  checkoutTarget(s, { checkouts = true } = {}) {
+    if (s.turnOver || !checkouts || s.winner != null) return null;
+    const p = s.current;
+    const dartsLeft = Math.min(3 - s.turn.length, s.opts.darts - s.used[p]);
+    return checkout(s.left[p], dartsLeft, true)?.[0] ?? this.setupTarget(s, { checkouts });
+  },
+
   hint(s, { checkouts = true } = {}) {
     const p = s.current;
     let news = '';
@@ -257,8 +284,10 @@ export default {
       }
     }
     if (s.turnOver || !checkouts) return news;
-    const route = checkout(s.left[p], Math.min(3 - s.turn.length, s.opts.darts - s.used[p]), true);
-    return route ? tr('Checkout: {route}', { route: route.map(label).join('  ') }) : '';
+    const route = this.checkoutRoute(s, { checkouts });
+    if (route) return tr('Checkout: {route}', { route: route.join('  ') });
+    const setup = this.setupTarget(s, { checkouts });
+    return setup ? tr('Setup: {target}', { target: label(setup) }) : '';
   },
 
   tvCamera(s) {
