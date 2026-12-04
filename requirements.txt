@@ -1,6 +1,8 @@
 opencv-python-headless
 numpy
 fastapi
+# opentelemetry-api 1.46.0 made get_logger() args after name keyword-only, breaking fastapi 0.165.1 telemetry
+opentelemetry-api<1.46
 uvicorn
 websockets
 certifi
