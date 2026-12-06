@@ -92,6 +92,7 @@ It must run without OpenCV installed (`requirements-host.txt`).
 | `achievements.js` | Achievements (a first 180, a 170 finish): none is stored, each is worked out from that same history, and from the game in progress after every dart. |
 | `account.js`, `track.js` | The hosted version: who is signed in, and its notes on how the app is used. |
 | `voice.js` | Calling the scores in the device's own voice. |
+| `cast.js`, `cast.html`, `cast-tv.js`, `cast.css` | Chromecast Web Sender and full animated landscape TV receiver (also works as a second-screen display over `BroadcastChannel` or `/api/tv`). |
 | `phoneui.js`, `phonecam.js`, `vision-worker.js`, `ask.js` | A phone scoring with its own camera (Beta): its screen; the camera and the frames; Python (Pyodide, from `vision/pyodide/`, put there by `tools/fetch_pyodide.py`) running `server/`'s vision files in the browser, served at `/vision/py/`; and asking **Which bed?** when it isn't sure. Nothing leaves the phone. |
 | `bot.js` | Computer players: the levels, and how one throws a dart. Which bed to aim at is each game's own `bot()`; `tools/bot_levels.mjs` works the levels out. |
 | `update.js`, `sw.js`, `install.js` | Reloading onto new files; keeping a copy for offline; "Add to Home Screen". |

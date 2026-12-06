@@ -1298,6 +1298,7 @@ export default {
   'Scoring real darts works, but wires, shadows and flights still fool it now and then, so expect to tune it for your own board.': '実際のダーツの採点はできますが、ワイヤー、影、フライトにまだときどき惑わされます。自分のボードに合わせた調整が必要になると考えてください。',
   "Sign in to keep your games and stats. It's free.": 'サインインして試合とスタッツを保存（無料）',
   'Continue with Apple': 'Appleで続ける',
+  'Continue with Facebook': 'Facebookで続ける',
   'Your email address': 'メールアドレス',
   'Email me a code': '認証コードをメール送信',
   "We've emailed a code to {mail}. Type it here, or open the link in the email.": '{mail} 宛にコードを送信しました。ここに入力するかメール内のリンクを開いてください。',
@@ -1345,6 +1346,7 @@ export default {
   'Built by Sam Cramphorn, a 40 average home casual darts player who is sick of paying for subscriptions!': 'サブスク課金にうんざりしたアベレージ40の自宅ダーツプレイヤー、Sam Cramphornによって開発されました。',
   'Signing in needs the internet.': 'サインインにはインターネット接続が必要です。',
   'Apple sign-in did not finish. Try again.': 'Appleサインインが完了しませんでした。再試行してください。',
+  'Facebook sign-in did not finish. Try again.': 'Facebookサインインが完了しませんでした。再試行してください。',
   'See how it works.': '仕組みを見る',
 
   // Games
@@ -2066,4 +2068,13 @@ export default {
   "Levels to this game, pal — and you're a few below.": 'この世界にはレベルってもんがある。お前はその何段か下だ。',
   "THE CROWN STAYS HERE! Come back when you've got the bottle!": '王冠はここに残る！度胸がついたら出直してこい！',
   'Total domination on the World stage! Better luck next season!': '世界の舞台で完全支配だ！来シーズン頑張れよ！',
+  'Casting to {name}': '{name} にキャスト中',
+  'Stop casting': 'キャストを停止',
+  'Connecting to TV…': 'TVに接続中…',
+  'Cast to TV': 'TVにキャスト',
+  'TV display and Chromecast': 'TV表示とChromecast',
+  'Full animated landscape TV view for a Chromecast, Google TV, or second screen.': 'Chromecast、Google TV、またはセカンドスクリーン向けのフルアニメーション横画面TVビュー。',
+  'Open TV view': 'TVビューを開く',
+  'Ready · Start a game on your device': '準備完了 · デバイスでゲームを開始してください',
+  'Warm-up': 'ウォームアップ',
 };

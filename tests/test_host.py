@@ -27,7 +27,7 @@ PEOPLE = {"tok-ann": {"sub": "g-1", "email": "ann@example.com", "name": " Ann "}
 
 
 def check(credential, client_id):
-    assert client_id in ("client-123", "apple-123")
+    assert client_id in ("client-123", "apple-123", "fb-123")
     if credential not in PEOPLE:
         raise auth.Rejected("no")
     return PEOPLE[credential]
@@ -74,14 +74,24 @@ def main():
         assert mimetypes.guess_type("pyodide.mjs")[0] == "text/javascript"
 
         me = nobody.get("/api/me").json()
-        assert me == {"hosted": True, "google_client_id": "client-123", "apple_client_id": None, "email": True,
+        assert me == {"hosted": True, "google_client_id": "client-123", "apple_client_id": None, "facebook_app_id": None, "email": True,
+                      "cast_app_id": None,
                       "home": None, "app": None, "account": None, "helper": None}  # "dev": the sign-in email is printed, not sent
         assert nobody.post("/auth/apple", json={"credential": "tok-cat"}).status_code == 404  # not set up here
+        assert nobody.post("/auth/facebook", json={"credential": "tok-cat"}).status_code == 404
         assert nobody.get("/api/players").status_code == 401
         assert nobody.patch("/api/me", json={"nickname": "x"}).status_code == 401
         assert nobody.delete("/api/me").status_code == 401
         assert nobody.get("/version.json").status_code == 200
         assert nobody.get("/.well-known/assetlinks.json").status_code == 404  # no Android app set up here
+        # Google Cast Application ID: normalized to uppercase when set, rejected when malformed
+        cast_app = host.create(Path(tmp) / "cast", {**settings, "cast_app_id": "a1b2c3d4"}, check_google=check)
+        assert TestClient(cast_app).get("/api/me").json()["cast_app_id"] == "A1B2C3D4"
+        try:
+            host.create(Path(tmp) / "cast-bad", {**settings, "cast_app_id": "not-hex"}, check_google=check)
+            assert False, "malformed cast_app_id must be rejected"
+        except ValueError:
+            pass
         assert "<html" in nobody.get("/").text.lower()
         # the apps to download: only what has been put in the folder, and only by the names the page knows
         assert nobody.get("/api/downloads").json() == {"downloads": []}
@@ -404,6 +414,15 @@ def main():
         r = cat.post("/auth/apple", json={"credential": "tok-cat"})
         assert r.json()["account"]["nickname"] == "Player"
         assert [p["name"] for p in cat.get("/api/players").json()] == ["Player"]
+
+        # Continue with Facebook: its first name, never an email, so never an admin
+        fb = host.create(Path(tmp) / "f", {**settings, "facebook_app_id": "fb-123", "admins": ["ann@example.com"]},
+                         check_google=check, check_facebook=check)
+        eve = TestClient(fb)
+        assert eve.get("/api/me").json()["facebook_app_id"] == "fb-123"
+        assert eve.post("/auth/facebook", json={"credential": "garbage"}).status_code == 401
+        r = eve.post("/auth/facebook", json={"credential": "tok-ann"})
+        assert r.json()["new"] is True and r.json()["account"]["nickname"] == "Ann" and r.json()["account"]["admin"] is False
 
         # --- signing in by email: a code to type, or the link, each good once ---
         assert TestClient(host.create(Path(tmp) / "n", {**settings, "dev": False}, check_google=check)).get("/api/me").json()["email"] is False

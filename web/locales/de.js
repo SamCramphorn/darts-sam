@@ -1299,6 +1299,7 @@ export default {
   'Scoring real darts works, but wires, shadows and flights still fool it now and then, so expect to tune it for your own board.': 'Echte Darts werden erkannt, aber Drähte, Schatten und Flights täuschen es noch ab und zu. Rechne damit, es für dein eigenes Board einzustellen.',
   "Sign in to keep your games and stats. It's free.": 'Melde dich an, um deine Spiele und Statistiken zu behalten. Kostenlos.',
   'Continue with Apple': 'Mit Apple fortfahren',
+  'Continue with Facebook': 'Mit Facebook fortfahren',
   'Your email address': 'Deine E-Mail-Adresse',
   'Email me a code': 'Code per E-Mail senden',
   "We've emailed a code to {mail}. Type it here, or open the link in the email.": 'Wir haben einen Code an {mail} gesendet. Gib ihn hier ein oder öffne den Link in der E-Mail.',
@@ -1346,6 +1347,7 @@ export default {
   'Built by Sam Cramphorn, a 40 average home casual darts player who is sick of paying for subscriptions!': 'Entwickelt von Sam Cramphorn, einem Freizeit-Dartspieler mit 40er-Schnitt, der keine Lust mehr auf teure Abos hatte!',
   'Signing in needs the internet.': 'Zum Anmelden ist eine Internetverbindung nötig.',
   'Apple sign-in did not finish. Try again.': 'Apple-Anmeldung wurde nicht abgeschlossen. Erneut versuchen.',
+  'Facebook sign-in did not finish. Try again.': 'Facebook-Anmeldung wurde nicht abgeschlossen. Erneut versuchen.',
   'See how it works.': 'So funktioniert es.',
 
   // Games (names, blurbs, options, in-game text)
@@ -2132,4 +2134,13 @@ export default {
   "Levels to this game, pal — and you're a few below.": 'Dieses Spiel hat Stufen, Kumpel — und du stehst ein paar drunter.',
   "THE CROWN STAYS HERE! Come back when you've got the bottle!": 'DIE KRONE BLEIBT HIER! Komm wieder, wenn du Nerven hast!',
   'Total domination on the World stage! Better luck next season!': 'Totale Dominanz auf der WM-Bühne! Viel Glück nächste Saison!',
+  'Casting to {name}': 'Übertrage auf {name}',
+  'Stop casting': 'Übertragung beenden',
+  'Connecting to TV…': 'Verbinde mit TV…',
+  'Cast to TV': 'Auf TV übertragen',
+  'TV display and Chromecast': 'TV-Anzeige und Chromecast',
+  'Full animated landscape TV view for a Chromecast, Google TV, or second screen.': 'Vollständig animierte TV-Ansicht im Querformat für Chromecast, Google TV oder einen zweiten Bildschirm.',
+  'Open TV view': 'TV-Ansicht öffnen',
+  'Ready · Start a game on your device': 'Bereit · Starte ein Spiel auf deinem Gerät',
+  'Warm-up': 'Aufwärmen',
 };
