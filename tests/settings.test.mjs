@@ -47,6 +47,7 @@ export async function load(url, ctx, next) {
       THEMES: '[{ id: "classic", name: "Classic", blurb: "Plain" }]',
       account: 'globalThis.__settingsTestState.account',
       applyTheme: '() => ({ id: "classic", name: "Classic" })',
+      cast: '{ available: () => false, connected: () => false, deviceName: () => "" }',
       depth: '0',
       esc: 's => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")',
       fit: '() => {}',
@@ -147,7 +148,7 @@ test('settings In game orders all settings under clear labelled sections', () =>
   assert.match(sections[2].body, /Checkout hints[\s\S]*<div class="setsub">[\s\S]*Highlight checkout bed on the board/);
   assert.match(sections[3].body, /Show the bot's darts landing[\s\S]*Bot waits before it throws/);
   assert.match(sections[4].body, /Show achievements as they are earned[\s\S]*Keep a picture of the board with an achievement/);
-  assert.match(sections[5].body, /Camera close-up in TV view[\s\S]*OBS live scoreboard overlay/);
+  assert.match(sections[5].body, /Camera close-up in TV view[\s\S]*TV display and Chromecast[\s\S]*OBS live scoreboard overlay/);
 });
 
 test('settings In game hides conditional sub-settings when their parent toggle is off and adapts TV section when hosted', () => {

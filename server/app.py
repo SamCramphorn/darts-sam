@@ -95,6 +95,7 @@ tracker = Tracker({})
 clients: set[WebSocket] = set()
 lock = threading.Lock()
 live_state: dict | None = None
+tv_state: dict | None = None
 
 
 def _detector() -> str:
@@ -339,6 +340,40 @@ def clear_live():
     return {"ok": True}
 
 
+class TvState(BaseModel):
+    active: bool = False
+    match: dict | None = None
+    flags: list[str] = []
+    theme: str = "chalk"
+    lang: str = "en"
+    opts: dict = {}
+    updated: float = 0
+
+
+@app.get("/api/tv")
+def get_tv():
+    return tv_state or {"active": False}
+
+
+@app.post("/api/tv")
+def set_tv(body: TvState):
+    global tv_state
+    data = body.model_dump()
+    tv_state = data if data.get("active") else None
+    if loop:
+        asyncio.run_coroutine_threadsafe(broadcast_local({"type": "tv", "state": tv_state or {"active": False}}), loop)
+    return {"ok": True}
+
+
+@app.delete("/api/tv")
+def clear_tv():
+    global tv_state
+    tv_state = None
+    if loop:
+        asyncio.run_coroutine_threadsafe(broadcast_local({"type": "tv", "state": {"active": False}}), loop)
+    return {"ok": True}
+
+
 @app.get("/api/status")
 def status():
     return {
@@ -351,7 +386,8 @@ def status():
         "fixed": fixed(),
         "resting": resting,
         "settings": {"width": config["width"], "height": config["height"], "fps": config["fps"],
-                     "standby": config.get("standby") or 0, "detector": _detector()},
+                     "standby": config.get("standby") or 0, "detector": _detector(),
+                     "cast_app_id": str(config.get("cast_app_id") or "").strip().upper() or None},
         "controls": {camlist.name(c.device): _controls_for(camlist.name(c.device)) for c in cams.values()},
         "refused": {camlist.name(c.device): c.refused for c in cams.values()},  # settings a camera would not take
         "choices": {"sizes": SIZES, "rates": RATES, "standby": STANDBY,

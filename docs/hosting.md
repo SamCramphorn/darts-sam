@@ -1,7 +1,7 @@
 # Running the hosted site
 
 The hosted site is `python -m server.host`: one address where people sign in
-with Google, Apple or a code sent by email and have their own players, games and stats. It needs no cameras
+with Google, Apple, Facebook or a code sent by email and have their own players, games and stats. It needs no cameras
 and no OpenCV (`requirements-host.txt`). Nobody plays there without signing in:
 a signed-out visitor gets the welcome page (`renderLanding()` in `web/screens/landing.js`),
 and their first sign-in makes the account and a first player with their first
@@ -96,6 +96,8 @@ nano /etc/dartssam/host.json
 - `"google_client_id"`: the Client ID.
 - `"apple_client_id"`: the Services ID for "Sign in with Apple" (see below).
   Leave it `""` and the welcome page has no Apple button.
+- `"facebook_app_id"`: the App ID of the Meta app for "Continue with Facebook" (see below).
+  Leave it `""` and the welcome page has no Facebook button.
 - `"site"`: the app's address, `https://app.dartssam.co.uk`. People sign in and
   play here, and the link in a sign-in email leads here.
 - `"home"`: the home page's address, `https://dartssam.co.uk`. It always shows
@@ -105,6 +107,9 @@ nano /etc/dartssam/host.json
   and the welcome page has no email button.
 - `"admins"`: the Google email addresses of the people who run the site. The
   address is only compared at sign-in; it is not stored.
+- `"cast_app_id"`: the 8-character hex Application ID from the Google Cast SDK
+  Developer Console for a Custom Web Receiver pointed at `https://app.dartssam.co.uk/cast.html`.
+  Leave it `""` and the Cast button stays hidden.
 - `"dev"`: leave `false`. (`true` is for a laptop: it lets the sign-in cookie
   travel over plain http.)
 
@@ -160,6 +165,27 @@ Identifiers & Profiles → Identifiers:
 
 No key or secret is needed: the site only checks the token Apple signs. Apple
 does not allow `localhost`, so its button cannot be tried on a laptop.
+
+### Continue with Facebook
+
+At [developers.facebook.com](https://developers.facebook.com) (Meta for Developers):
+
+1. Make an app (use case: Authenticate and request data from users with Facebook
+   Login), and add the **Facebook Login** product.
+2. In Settings → Basic, add `app.dartssam.co.uk` to App Domains, set the Privacy
+   Policy URL to `https://dartssam.co.uk/privacy.html` and the User data deletion
+   instructions URL to `https://dartssam.co.uk/privacy.html#delete`.
+3. In Facebook Login → Settings, add `https://app.dartssam.co.uk/` to Valid OAuth
+   Redirect URIs and `app.dartssam.co.uk` to Allowed Domains for the JavaScript
+   SDK, and keep Login with the JavaScript SDK on.
+4. Switch the app from Development to **Live** (top of the dashboard), or only
+   people with a role on the app can sign in.
+5. Put the App ID in `host.json` as `"facebook_app_id"` and restart the site.
+
+No app secret is needed or kept: the site asks Facebook whether the token is for
+this app, and takes only the person's Facebook number and first name (never
+their email, so Facebook can never make anyone an admin). Facebook does not
+allow `localhost` in Live mode, so its button cannot be tried on a laptop.
 
 ### Counting visitors
 

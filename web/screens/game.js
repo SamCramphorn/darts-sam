@@ -26,7 +26,7 @@ import {
   loadBases, photoAsk, photosOn, slipHtml
 } from './earned.js';
 import {
-  $app, account, atmosphereOn, autoScoreOn, cameraCount, careerOpt, connected, dartsName, data, esc, fit, flagHtml, flagOf, gameEvent, goHome, guestGameWon, icon, mark, match, phone, queueSync,
+  $app, account, atmosphereOn, autoScoreOn, cameraCount, careerOpt, castButtonHtml, connected, dartsName, data, esc, fit, flagHtml, flagOf, gameEvent, goHome, guestGameWon, icon, mark, match, phone, publishTv, queueSync,
   refreshStatus, say, sayBanter, screen, setMatch, setScreen, setsOf, settings, sfx, sfxOn, speech, store, tracker
 } from '../app.js';
 
@@ -894,6 +894,7 @@ function quitGame(save, loser = null, onDone = null) {
   setMatch(null);
   store.set('match', null);
   publishLive({ active: false });
+  publishTv(null);
   flash = null;
   pullWait = null;
   clearTimeout(flashTimer);
@@ -1360,6 +1361,7 @@ export function renderGame() {
       <span class="title"><b>${t(game.name)}</b>${routineTag} <span class="clock" title="${esc(t('Match time'))}">${clock(elapsed(match, s))}</span></span>
       <span class="spacer"></span><button class="ghost conn brief" data-act="cam-quick" title="${esc(t('Camera status'))}"></button>
       ${micBtn}
+      ${castButtonHtml()}
       <button class="ghost soundbtn ${sfxOn() ? 'on' : ''}" data-act="sfx-toggle" title="${esc(t(sfxOn() ? 'Mute sound effects' : 'Turn on sound effects'))}" aria-label="${esc(t(sfxOn() ? 'Mute sound effects' : 'Turn on sound effects'))}">${sfxIcon}</button></div>
     ${micBar}
     ${!warming && s.winner == null && !autoScoreOn() && ((connected && cameraCount > 0) || phone.scoring())
@@ -1536,6 +1538,7 @@ export function renderGame() {
   syncRtLoop(game, s);
   syncAtmosphere(s);
   publishLive(buildLiveSnapshot(game, view, { flash, tvCam, warming, w, banner }));
+  publishTv(match);
 }
 
 export function buildLiveSnapshot(game, s, { flash: fl = null, tvCam = null, warming = false, w = null, banner = '' } = {}) {

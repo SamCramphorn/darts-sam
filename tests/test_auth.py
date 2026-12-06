@@ -41,6 +41,34 @@ def main():
     assert rejected(jwt.encode(good, "secret", algorithm="HS256"))  # signed some other way
     no_sub = {k: v for k, v in good.items() if k != "sub"}
     assert rejected(jwt.encode(no_sub, apples, algorithm="RS256"))
+
+    # Facebook: asked, not signed; the HTTP is stood in for
+    asked = []
+
+    def facebook(app_id="fb-1", token_ok=True, me=None):
+        def get(url):
+            asked.append(url)
+            if not token_ok:
+                raise OSError("400 Bad Request")
+            return {"id": app_id} if "/app?" in url else (me or {"id": "1234", "first_name": "Ann"})
+        auth._get_json = get
+
+    def fb_rejected():
+        try:
+            auth.check_facebook("tok", "fb-1")
+        except auth.Rejected:
+            return True
+        return False
+
+    facebook()
+    assert auth.check_facebook("tok", "fb-1") == {"sub": "1234", "email": "", "name": "Ann"}
+    assert asked[0] == "https://graph.facebook.com/app?access_token=tok" and "fields=id,first_name" in asked[1]
+    facebook(app_id="other-app")
+    assert fb_rejected()                                         # a token for another app
+    facebook(token_ok=False)
+    assert fb_rejected()                                         # Facebook says no
+    facebook(me={"first_name": "Ann"})
+    assert fb_rejected()                                         # no id
     print("OK")
 
 

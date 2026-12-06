@@ -1,0 +1,196 @@
+// Darts S.A.M. Copyright (C) 2026 Sam Cramphorn. Free software under the GNU
+// AGPL v3: see LICENSE and NOTICE, or https://github.com/SamCramphorn/darts-sam
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  CAST_MAX_BYTES, CAST_NAMESPACE, buildTvPayload, cleanCastAppId, createCast, isCastOrigin, trimMatchForCast,
+} from '../web/cast.js';
+import { createTvReceiver, dartCoords, withBoardCoords } from '../web/cast-tv.js';
+import { R } from '../web/board.js';
+
+describe('Chromecast sender helpers', () => {
+  it('validates and normalizes 8-character hex Cast Application IDs', () => {
+    assert.equal(cleanCastAppId('a1b2c3d4'), 'A1B2C3D4');
+    assert.equal(cleanCastAppId(' 00FF1234 '), '00FF1234');
+    assert.equal(cleanCastAppId(''), null);
+    assert.equal(cleanCastAppId('ZZZZZZZZ'), null);
+    assert.equal(cleanCastAppId('1234'), null);
+  });
+
+  it('allows Cast SDK on HTTPS and localhost origins only', () => {
+    assert.equal(isCastOrigin({ protocol: 'https:', hostname: 'app.dartssam.co.uk' }), true);
+    assert.equal(isCastOrigin({ protocol: 'http:', hostname: 'localhost' }), true);
+    assert.equal(isCastOrigin({ protocol: 'http:', hostname: '127.0.0.1' }), true);
+    assert.equal(isCastOrigin({ protocol: 'http:', hostname: '192.168.1.50' }), false);
+    assert.equal(isCastOrigin({ protocol: 'http:', hostname: 'server-sam' }), false);
+  });
+
+  it('compacts match payloads and stays within Google Cast custom message size limits', () => {
+    const hugeLog = Array.from({ length: 1800 }, (_, i) => ({
+      t: 'dart', seg: 20, mult: 3, x: 1.23456, y: 103.98765, src: 'cam', extra: 'drop-me-' + i,
+    }));
+    const trimmed = trimMatchForCast({
+      id: 'm1', gameId: 'x01', players: ['Sam', 'Alex'], opts: { start: 501 },
+      log: hugeLog, photos: [{ big: 'ignored' }],
+    });
+    assert.ok(!('photos' in trimmed));
+    assert.ok(JSON.stringify(trimmed).length <= CAST_MAX_BYTES);
+    assert.equal(trimmed.log.at(-1).x, 1.2);
+  });
+
+  it('loads Cast SDK, reacts to device availability, and pushes payload on session start', async () => {
+    const scripts = [];
+    const listeners = {};
+    const sent = [];
+    let state = 'NO_DEVICES_AVAILABLE';
+    let activeSession = null;
+    const fakeWin = {
+      location: { protocol: 'https:', hostname: 'app.dartssam.co.uk' },
+      chrome: { cast: { AutoJoinPolicy: { ORIGIN_SCOPED: 'origin_scoped' } } },
+      cast: {
+        framework: {
+          CastContextEventType: { CAST_STATE_CHANGED: 'cast', SESSION_STATE_CHANGED: 'session' },
+          SessionState: { SESSION_STARTED: 'started', SESSION_RESUMED: 'resumed', SESSION_ENDED: 'ended' },
+          CastContext: {
+            getInstance: () => ({
+              setOptions(opts) { this.opts = opts; },
+              addEventListener(ev, fn) { listeners[ev] = fn; },
+              getCastState: () => state,
+              getCurrentSession: () => activeSession,
+              requestSession: async () => true,
+            }),
+          },
+        },
+      },
+    };
+    const fakeDoc = {
+      head: { appendChild: el => scripts.push(el) },
+      createElement: tag => ({ tag }),
+    };
+    const posted = [];
+    const chMsgs = [];
+    let changes = 0;
+    const current = buildTvPayload({
+      match: { id: 'g1', gameId: 'x01', players: ['Sam', 'Alex'], opts: { start: 501 }, log: [] },
+      flags: ['🏴󠁧󠁢󠁥󠁮󠁧󠁿', ''],
+      theme: 'stage',
+      lang: 'en',
+    });
+
+    const cast = createCast({
+      win: fakeWin,
+      doc: fakeDoc,
+      onChange: () => { changes++; },
+      getPayload: () => current,
+      isLocal: () => true,
+      fetchFn: async (url, init) => { posted.push([url, JSON.parse(init.body)]); return { ok: true }; },
+      createChannel: () => ({ postMessage: m => chMsgs.push(m) }),
+    });
+
+    assert.equal(cast.init('a1b2c3d4'), true);
+    assert.equal(cast.ready(), true);
+    assert.equal(cast.available(), false);
+
+    // Device appears on LAN
+    state = 'NOT_CONNECTED';
+    listeners.cast({ castState: 'NOT_CONNECTED' });
+    assert.equal(cast.available(), true);
+    assert.equal(cast.connected(), false);
+
+    // User connects to Living Room TV
+    state = 'CONNECTED';
+    activeSession = {
+      getCastDevice: () => ({ friendlyName: 'Living Room TV' }),
+      sendMessage: (ns, msg) => { sent.push([ns, msg]); return Promise.resolve(); },
+    };
+    listeners.session({ sessionState: 'started' });
+    assert.equal(cast.connected(), true);
+    assert.equal(cast.deviceName(), 'Living Room TV');
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0][0], CAST_NAMESPACE);
+    assert.equal(sent[0][1].match.id, 'g1');
+
+    // Publishing deduplicates identical state and forwards updates to Cast, BroadcastChannel, and /api/tv
+    cast.publish(current);
+    cast.publish(current);
+    assert.equal(chMsgs.length, 1);
+    assert.equal(posted.length, 1);
+    assert.equal(posted[0][0], '/api/tv');
+    assert.equal(sent.length, 2);
+    assert.ok(changes >= 2);
+  });
+});
+
+describe('TV receiver helpers and rendering', () => {
+  it('synthesizes deterministic board coordinates inside the target bed when x,y are missing', () => {
+    const t20 = dartCoords({ seg: 20, mult: 3 }, 1);
+    const r = Math.hypot(t20.x, t20.y);
+    assert.ok(r >= R.tIn && r <= R.tOut, `expected treble radius, got ${r}`);
+    assert.ok(t20.y > 0, '20 segment is at top (+y)');
+
+    const bull = dartCoords({ seg: 25, mult: 2 }, 0);
+    assert.ok(Math.hypot(bull.x, bull.y) <= R.bull);
+
+    const preserved = withBoardCoords([{ seg: 20, mult: 3, x: 4.5, y: 101.2 }])[0];
+    assert.equal(preserved.x, 4.5);
+    assert.equal(preserved.y, 101.2);
+  });
+
+  it('renders standby when idle and active TV view when a match payload arrives', () => {
+    const classSet = new Set();
+    const doc = {
+      documentElement: {
+        classList: {
+          add: c => classSet.add(c),
+          remove: c => classSet.delete(c),
+        },
+      },
+    };
+    const parts = {
+      '.cast-stage': null,
+      '.cast-left': { innerHTML: '', querySelector: () => null },
+      '.cast-tvbar': { innerHTML: '' },
+      '.cast-camtag': { hidden: true, innerHTML: '', classList: { toggle() {} }, toggleAttribute() {} },
+      '.cast-summary-wrap': { hidden: true, innerHTML: '', toggleAttribute() {} },
+      '#cast-board': null,
+    };
+    let rootHtml = '';
+    const root = {
+      get innerHTML() { return rootHtml; },
+      set innerHTML(v) {
+        rootHtml = v;
+        parts['.cast-stage'] = v.includes('cast-stage') ? {} : null;
+      },
+      querySelector: sel => parts[sel] ?? null,
+    };
+
+    const receiver = createTvReceiver({ root, doc, win: {} });
+    receiver.applyPayload({ active: false, theme: 'stage', lang: 'en' });
+    assert.ok(root.innerHTML.includes('cast-idle'));
+    assert.ok(classSet.has('t-stage'));
+
+    receiver.applyPayload(buildTvPayload({
+      match: {
+        id: 'm42',
+        gameId: 'x01',
+        players: ['Sam', 'Alex'],
+        opts: { start: 501, legs: 3 },
+        log: [
+          { t: 'dart', seg: 20, mult: 3, x: 0, y: 103 },
+          { t: 'dart', seg: 20, mult: 3, x: 1, y: 102 },
+        ],
+      },
+      flags: ['🏴󠁧󠁢󠁥󠁮󠁧󠁿', ''],
+      theme: 'stage',
+      lang: 'en',
+    }));
+
+    assert.ok(parts['.cast-left'].innerHTML.includes('381'), 'shows active remaining score 501 - 120 = 381');
+    assert.ok(parts['.cast-left'].innerHTML.includes('T20'), 'shows thrown dart slots');
+    assert.ok(parts['.cast-tvbar'].innerHTML.includes('Sam') && parts['.cast-tvbar'].innerHTML.includes('Alex'));
+    assert.ok(parts['.cast-tvbar'].innerHTML.includes('381'));
+    receiver.destroy();
+  });
+});

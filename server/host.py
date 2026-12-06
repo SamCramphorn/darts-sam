@@ -7,7 +7,7 @@
   python -m server.host            # needs host.json (see host.example.json)
 
 Serves the same web app as the server at home (app.py), but for many people:
-each signs in with Google, Apple or a code sent by email and has their own players, games and stats. It has
+each signs in with Google, Apple, Facebook or a code sent by email and has their own players, games and stats. It has
 no cameras and must run without OpenCV installed. See docs/hosting.md.
 """
 import argparse
@@ -42,7 +42,7 @@ RELEASES = "releases.json"  # in the downloads folder: each file's version and n
 
 
 class SignIn(BaseModel):
-    credential: str  # the token Google's or Apple's button gave the page
+    credential: str  # the token Google's, Apple's or Facebook's button gave the page
     name: str | None = None  # Apple only: it tells the page the person's name, once, and leaves it out of the token
 
 
@@ -119,10 +119,11 @@ class Tries:
 
 
 def create(folder: Path, settings: dict, check_google=auth.check_google, check_apple=auth.check_apple,
-           send_email=None) -> FastAPI:
+           send_email=None, check_facebook=auth.check_facebook) -> FastAPI:
     """The host, keeping everything under `folder`. settings: "google_client_id";
     "apple_client_id", the Services ID for "Sign in with Apple" (left out: no Apple
-    button); "email" and "site", for signing in by email (see mail.py; left out: no
+    button); "facebook_app_id", the Meta app's App ID for "Continue with Facebook" (left out: no
+    Facebook button); "email" and "site", for signing in by email (see mail.py; left out: no
     such button), "site" being the address of the app, where the email's link leads;
     "home", the address of the home page when that is a different one (there the
     welcome page is always shown, and it sends people to "site" to sign in; search
@@ -132,7 +133,9 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
     "google_analytics_id", the G-... measurement ID of Google Analytics (left out: no
     Google Analytics; when set, each page asks before counting: web/consent.js);
     "analytics_skip_ips", addresses (or ranges, like "2a00:1:2:3::/64") whose visits
-    are not counted: pages sent to them carry neither counter; "android", the
+    are not counted: pages sent to them carry neither counter; "cast_app_id", the
+    8-character Google Cast Application ID for the custom TV receiver at /cast.html
+    (left out: no Cast button); "android", the
     Android app from Google Play, {"package": "uk.co.dartssam.app", "fingerprints":
     ["AB:CD:..."]}: the SHA-256 fingerprints of the keys it is signed with (Play
     Console, Setup > App signing), so Android opens the site in the app without an
@@ -161,6 +164,7 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
         home = None  # one address for both, as it was before the two were split
     client_id = settings["google_client_id"]
     apple_id = settings.get("apple_client_id") or None
+    facebook_id = settings.get("facebook_app_id") or None
     admins = {a.lower() for a in settings.get("admins", [])}
     downloads = Path(settings.get("downloads") or ROOT / "downloads")  # the folder the apps to download are put in
     counter = str(settings.get("analytics_token") or "")
@@ -171,6 +175,9 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
     google = str(settings.get("google_analytics_id") or "")
     if google and not re.fullmatch(r"G-[A-Z0-9]+", google):
         raise ValueError('"google_analytics_id" should be the measurement ID from Google Analytics, like G-AB12CD34EF')
+    cast_app_id = str(settings.get("cast_app_id") or "").strip().upper() or None
+    if cast_app_id and not re.fullmatch(r"[0-9A-F]{8}", cast_app_id):
+        raise ValueError('"cast_app_id" should be an 8-character hex Google Cast Application ID, like A1B2C3D4')
     counters = beacon + (f"<script defer src='consent.js' data-ga='{google}'></script>\n" if google else "")
     try:
         skipped = [ipaddress.ip_network(str(a).strip(), strict=False) for a in settings.get("analytics_skip_ips", [])]
@@ -257,6 +264,17 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
             raise HTTPException(401, "Google sign-in was not accepted. Try again.")
         return enter(who["sub"], who.get("name"), is_admin(who.get("email", "")), response)
 
+    @app.post("/auth/facebook")
+    def sign_in_facebook(body: SignIn, response: Response):
+        if not facebook_id:
+            raise HTTPException(404, "Continue with Facebook is not set up here.")
+        try:
+            who = check_facebook(body.credential, facebook_id)
+        except auth.Rejected:
+            raise HTTPException(401, "Facebook sign-in was not accepted. Try again.")
+        # "facebook:" keeps Facebook's numbers apart from the others in the one column; no email: never admin
+        return enter("facebook:" + who["sub"], who["name"] or body.name, False, response)
+
     @app.post("/auth/apple")
     def sign_in_apple(body: SignIn, response: Response):
         if not apple_id:
@@ -333,7 +351,8 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
     def me(request: Request):
         """Only the hosted version has this address: it is how the app knows it is hosted."""
         who = account(request)
-        return {"hosted": True, "google_client_id": client_id, "apple_client_id": apple_id, "email": bool(send_email),
+        return {"hosted": True, "google_client_id": client_id, "apple_client_id": apple_id, "facebook_app_id": facebook_id, "email": bool(send_email),
+                "cast_app_id": cast_app_id,
                 "home": home, "app": site if home else None,  # the two addresses, when the home page has its own
                 "account": who, "helper": who and helper_of(who["id"])}
 

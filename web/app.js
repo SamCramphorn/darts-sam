@@ -14,6 +14,7 @@ import { CALLER_PACKS, CALLER_PREFIX, createVoice } from './voice.js';
 import { createSpeech } from './speech.js';
 import { getLang, initLang, langPickerHtml, localeFor, setLang, speechLangFor, t, tp } from './i18n.js';
 import { createSfx } from './sfx.js';
+import { buildTvPayload, createCast } from './cast.js';
 import { shareMatchCard } from './sharecard.js';
 import { WARMUP_STEPS } from './routine.js';
 import { botLevel } from './bot.js';
@@ -24,7 +25,7 @@ import {
   addCamera, autoCalibrate, calibTap, calibrateOnStart, camScreen, camStatus, changeCameras, drawCameras, linkDo,
   cameraSettings, findAll, pairCameras, pairing, placeCamera, refreshCameras, renderCameras, resetCameraControls, resetDetection, unpairCameras, updateCameraControl, usbChosen
 } from './screens/cameras.js';
-import { appleSignIn, landing, mailTo, renderLanding, sendCode, signIn } from './screens/landing.js';
+import { appleSignIn, facebookSignIn, landing, mailTo, renderLanding, sendCode, signIn } from './screens/landing.js';
 import {
   addDarts, addPlayer, changeDarts, removePlayer, renamePlayer, roster, saveDarts
 } from './screens/playerspanel.js';
@@ -113,7 +114,7 @@ export const Machine = () => account.hosted ? 'The server' : 'The computer';
 
 export let match = store.get('match', null);
 // for screens/home.js, screens/game.js, screens/start.js. A game that is over and done with (or given up) leaves the streaming overlay too.
-export const setMatch = v => { match = v; if (!v) publishLive({ active: false }); };
+export const setMatch = v => { match = v; if (!v) { publishLive({ active: false }); publishTv(); } };
 // The people who play: [{id, name}]. The computer's players are kept apart, so that no list of
 // players has them in it: [{id, name, bot: its level}] (see "computer players" below).
 export let players = [];
@@ -211,7 +212,56 @@ export function applyTheme() {
   const theme = THEMES.find(t => t.id === settings.theme) ?? THEMES[0];
   document.documentElement.className = 't-' + theme.id;
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', theme.bar);
+  publishTv();
   return theme;
+}
+
+// ---------- Chromecast / TV display ----------
+function tvFlags(m) {
+  if (!m) return [];
+  return (m.players ?? []).map((_, i) => (m.opts?.career?.proFlag && i === 1 ? m.opts.career.proFlag : flagOf(m.playerIds?.[i])));
+}
+export function tvPayload(m = match) {
+  return buildTvPayload({
+    match: m,
+    flags: tvFlags(m),
+    theme: THEMES.find(th => th.id === settings.theme)?.id ?? THEMES[0].id,
+    lang: getLang(),
+    opts: {
+      checkouts: settings.checkouts !== false,
+      checkoutHighlight: settings.checkoutHighlight !== false,
+      flight: settings.flight !== false,
+      tvCam: settings.tvCam !== false,
+      simple: settings.simple === true,
+      visitFlash: settings.visitFlash !== false,
+      sfx: settings.sfx !== false,
+    },
+  });
+}
+export const cast = createCast({
+  store,
+  getPayload: () => tvPayload(),
+  isLocal: () => typeof location !== 'undefined' && !!location.host && !account.hosted && !account.signedOut,
+  onChange: () => {
+    if (screen === 'game' && match) renderGame();
+    else if (screen === 'home') renderHome();
+    else if (screen === 'settings') renderSettings();
+  },
+});
+export function publishTv(m = match) {
+  cast?.publish?.(tvPayload(m));
+}
+export function castButtonHtml() {
+  if (!cast.available()) return '';
+  const on = cast.connected();
+  const busy = cast.connecting();
+  const dev = cast.deviceName();
+  const label = on ? (dev ? t('Casting to {name}', { name: dev }) : t('Stop casting'))
+    : busy ? t('Connecting to TV…') : t('Cast to TV');
+  const waves = on
+    ? '<path d="M2 16.1A5 5 0 0 1 5.9 20M2 12.05A9 9 0 0 1 9.95 20M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><path d="M5 7h14v10h-5.2A11 11 0 0 0 5 8.2z" fill="currentColor" stroke="none"/><circle cx="2" cy="20" r="1" fill="currentColor"/>'
+    : '<path d="M2 16.1A5 5 0 0 1 5.9 20M2 12.05A9 9 0 0 1 9.95 20M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><circle cx="2" cy="20" r="1" fill="currentColor"/>';
+  return `<button class="ghost castbtn ${on ? 'on' : ''}${busy ? ' busy' : ''}" data-act="cast-toggle" title="${esc(label)}" aria-label="${esc(label)}" aria-pressed="${on}">${icon(waves)}</button>`;
 }
 // ---------- computer players ----------
 // A game that has a bot() can be played against the computer (bot.js has its levels and how it
@@ -752,7 +802,10 @@ async function beginDesktop() {
   camerasReady().then(ready => open({ screen: ready ? 'home' : 'cameras' }));
 }
 const camerasReady = () => account.hosted ? Promise.resolve(true)
-  : api('/status', 'GET', undefined, 3000).then(s => s.cameras.some(c => c.points), () => true);
+  : api('/status', 'GET', undefined, 3000).then(s => {
+    if (s?.settings?.cast_app_id) cast.init(s.settings.cast_app_id);
+    return s.cameras.some(c => c.points);
+  }, () => true);
 export function open(want) {
   if (account.locked) return renderLanding();
   if (want.screen === 'home' && match) want = { screen: 'game', id: match.id };
@@ -795,6 +848,7 @@ export function applyLang(nextId, { persist = true, render = true } = {}) {
     settings.lang = next;
     saveSettings();
   }
+  publishTv();
   if (!render) return;
   if (screen === 'settings') return renderSettings();
   if (screen === 'welcome') return renderWelcome();
@@ -812,7 +866,7 @@ const nav = (on, where) => `<nav class="nav ${where}" aria-label="Darts S.A.M">$
   `<button class="${id === on ? 'on' : ''}" data-nav="${id}"${id === on ? ' aria-current="page"' : ''}>${pic}<span class="long">${t(name)}</span><span class="short">${t(short)}</span></button>`).join('')}</nav>`;
 // The top and the bottom of a screen: `on` is the place it belongs to.
 // (Someone playing without an account has "Sign in" there as well: see account.js.)
-export const pageHead = on => `<div class="row head"><h1>Darts S.A.M</h1><span class="spacer"></span><span class="conn muted"></span>${langPickerHtml()}${nav(on, 'top')}${
+export const pageHead = on => `<div class="row head"><h1>Darts S.A.M</h1><span class="spacer"></span><span class="conn muted"></span>${castButtonHtml()}${langPickerHtml()}${nav(on, 'top')}${
   account.guest ? `<button class="primary guest-in" data-act="guest-signin">${t('Sign in')}</button>` : ''}</div>`;
 export const pageFoot = on => nav(on, 'foot');
 // One place to another. Only the first step away from the menu, or from deep
@@ -1085,6 +1139,9 @@ $app.addEventListener('click', e => {
     case 'mic-toggle':
       speech.toggle();
       return renderGame();
+    case 'cast-toggle':
+      cast.toggle();
+      return;
     case 'miss': return botUp() || pullWaiting() || compute(match).turnOver ? undefined : push({ t: 'dart', seg: 0, mult: 0, src: 'miss' });
     case 'warmup-skip': return finishWarmup();
     case 'noscore': return noScore();
@@ -1116,6 +1173,7 @@ $app.addEventListener('click', e => {
     case 'link-unpair': return linkDo('DELETE', '/link');
     case 'feedback': return sendFeedback();
     case 'apple': return appleSignIn();
+    case 'facebook': return facebookSignIn();
     case 'download': return location.assign('download.html');
     case 'guest-play': return account.play();    // "Play without signing in", or back from the sign-in page
     case 'guest-signin': return account.ask();   // a guest wants to sign in: the sign-in page
@@ -1311,7 +1369,12 @@ const mailLink = location.hash.match(/^#\/in\/([\w-]+)$/)?.[1];
 if (mailLink) try { history.replaceState(null, '', '#/'); } catch { location.hash = '#/'; }
 // Is this the hosted version, and is anyone signed in? (The server at home has no such thing.)
 const asked = account.load().then(() => {
-  if (!account.hosted) { loadRelease(); return loadShare(); }
+  if (!account.hosted) {
+    loadRelease();
+    call('/api/status', 'GET', undefined, 3000).then(s => { if (s?.settings?.cast_app_id) cast.init(s.settings.cast_app_id); }).catch(() => {});
+    return loadShare();
+  }
+  if (account.castAppId) cast.init(account.castAppId);
   tracker.track('open', openDetail());
   tracker.flush();
   if (account.account) data.sync(true);

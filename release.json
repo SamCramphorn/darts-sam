@@ -1,5 +1,5 @@
 {
-  "version": "2.2.1",
+  "version": "2.2.2",
   "unreleased": [],
   "notes": {
     "1.0": [
@@ -181,6 +181,10 @@
     "2.2.1": [
       "A built-in British caller voice for scores, checkouts and single-dart beds. Pick it under Settings › In a game › Voice.",
       "The site now counts which games are played and how they are scored, for people who allowed Google Analytics, so we can see which games to improve. Never names or scores."
+    ],
+    "2.2.2": [
+      "Continue with Facebook: a new way to sign in, alongside Google, Apple and email.",
+      "A TV view of your game: open it from Settings or the cast button in a game, on a second screen or a TV browser, for a big animated scoreboard. It can also be cast to a Chromecast when the host has set that up."
     ]
   }
 }

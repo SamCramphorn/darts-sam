@@ -825,12 +825,14 @@ svg.heat .b-num { fill: #d9dce3; }
   background: color-mix(in srgb, var(--warn) 18%, var(--panel));
   box-shadow: 0 0 12px color-mix(in srgb, var(--warn) 35%, transparent);
 }
-.top .soundbtn {
+.top .soundbtn, .top .castbtn, .head .castbtn {
   display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; min-height: 38px;
   padding: 0; border-color: transparent; color: var(--muted);
 }
-.top .soundbtn.on { color: var(--accent); }
-.top .soundbtn svg { width: 20px; height: 20px; display: block; }
+.top .soundbtn.on, .top .castbtn.on, .head .castbtn.on { color: var(--accent); }
+.top .castbtn.busy, .head .castbtn.busy { color: var(--accent); opacity: .65; animation: cast-pulse 1.2s ease-in-out infinite; }
+.top .soundbtn svg, .top .castbtn svg, .head .castbtn svg { width: 20px; height: 20px; display: block; }
+@keyframes cast-pulse { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
 /* a fixed width: these letterings have no equal-width figures, and a clock that grows and shrinks by the second
    pushes the buttons after it on and off the line */
 .clock { display: inline-block; min-width: 5ch; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); }
@@ -1165,7 +1167,7 @@ table.tv tr.win td.name { opacity: 1; background: var(--gold); }
   .top .title { flex: 0 0 auto; max-width: 44%; }
   .top button { min-height: 42px; padding: 4px 8px; font-size: 13px; }
   .top .micbtn { min-height: 42px; padding: 4px 8px; gap: 4px; font-size: 13px; }
-  .top .soundbtn { width: 42px; height: 42px; min-height: 42px; padding: 0; }
+  .top .soundbtn, .top .castbtn { width: 42px; height: 42px; min-height: 42px; padding: 0; }
   .top button.conn { min-height: 42px; }
   .top .conn { font-size: 12px; flex: 0 1 auto; padding-left: 4px; padding-right: 4px; }
   .actions button { padding-left: 6px; padding-right: 6px; }
@@ -1389,6 +1391,11 @@ button.apple {
   display: flex; align-items: center; justify-content: center; gap: 8px; width: 280px; max-width: 100%;
   min-height: 40px; padding: 0 12px; border-radius: 4px; background: #fff; border: 1px solid #dadce0; color: #000;
   font: 500 14px/1 -apple-system, "Helvetica Neue", Roboto, Arial, sans-serif;
+}
+button.facebook {
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: 280px; max-width: 100%;
+  min-height: 40px; padding: 0 12px; border-radius: 4px; background: #1877f2; border: 1px solid #1877f2; color: #fff;
+  font: 500 14px/1 Helvetica, Arial, sans-serif; text-transform: none; letter-spacing: normal;
 }
 /* the email button is the app's own, so it wears the theme's colour and lettering */
 .signin button.mail {

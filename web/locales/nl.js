@@ -1298,6 +1298,7 @@ export default {
   'Scoring real darts works, but wires, shadows and flights still fool it now and then, so expect to tune it for your own board.': 'Echte pijlen scoren werkt, maar draden, schaduwen en flights misleiden het nog weleens, dus reken erop dat je het voor je eigen bord moet afstellen.',
   "Sign in to keep your games and stats. It's free.": 'Log in om je spellen en stats te bewaren. Het is gratis.',
   'Continue with Apple': 'Doorgaan met Apple',
+  'Continue with Facebook': 'Doorgaan met Facebook',
   'Your email address': 'Je e-mailadres',
   'Email me a code': 'Mail mij een code',
   "We've emailed a code to {mail}. Type it here, or open the link in the email.": 'We hebben een code gemaild naar {mail}. Typ hem hier of open de link in de mail.',
@@ -1345,6 +1346,7 @@ export default {
   'Built by Sam Cramphorn, a 40 average home casual darts player who is sick of paying for subscriptions!': 'Gebouwd door Sam Cramphorn, een recreatieve darter met een 40-gemiddelde die klaar was met abonnementen!',
   'Signing in needs the internet.': 'Inloggen vereist internet.',
   'Apple sign-in did not finish. Try again.': 'Apple-login is niet afgerond. Probeer opnieuw.',
+  'Facebook sign-in did not finish. Try again.': 'Facebook-login is niet afgerond. Probeer opnieuw.',
   'See how it works.': 'Bekijk hoe het werkt.',
 
   // Games
@@ -2067,4 +2069,13 @@ export default {
   "Levels to this game, pal — and you're a few below.": 'Dit spel kent niveaus, vriend — en jij zit er een paar onder.',
   "THE CROWN STAYS HERE! Come back when you've got the bottle!": 'DE KROON BLIJFT HIER! Kom terug als je lef hebt!',
   'Total domination on the World stage! Better luck next season!': 'Totale overheersing op het WK-podium! Volgend seizoen beter!',
+  'Casting to {name}': 'Casten naar {name}',
+  'Stop casting': 'Stop met casten',
+  'Connecting to TV…': 'Verbinden met tv…',
+  'Cast to TV': 'Casten naar tv',
+  'TV display and Chromecast': 'Tv-scherm en Chromecast',
+  'Full animated landscape TV view for a Chromecast, Google TV, or second screen.': 'Volledig geanimeerde liggende tv-weergave voor Chromecast, Google TV of een tweede scherm.',
+  'Open TV view': 'Tv-weergave openen',
+  'Ready · Start a game on your device': 'Klaar · Start een spel op je apparaat',
+  'Warm-up': 'Warming-up',
 };

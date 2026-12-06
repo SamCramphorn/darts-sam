@@ -42,16 +42,18 @@ test('the local server has no /api/me: not hosted', async () => {
 });
 test('the first sign-in makes the account: no form in between', async () => {
   const { account, calls, mem } = setup({
-    'GET /api/me': { hosted: true, google_client_id: 'c', apple_client_id: 'a', email: true, account: null },
+    'GET /api/me': { hosted: true, google_client_id: 'c', apple_client_id: 'a', facebook_app_id: 'f', email: true, account: null },
     'POST /auth/email/start': { sent: true },
     'POST /auth/email': { account: { id: 'a1', nickname: 'Ann', admin: false }, new: false },
     'POST /auth/google': { account: { id: 'a1', nickname: 'Ann', admin: false }, new: true },
+    'POST /auth/facebook': { account: { id: 'a1', nickname: 'Ann', admin: false }, new: false },
     'POST /auth/apple': { account: { id: 'a1', nickname: 'Ann', admin: false }, new: false },
   });
   await account.load();
   assert.equal(account.hosted, true);
   assert.equal(account.clientId, 'c');
   assert.equal(account.appleId, 'a');
+  assert.equal(account.facebookId, 'f');
   assert.equal(account.email, true);
   assert.equal(await account.signIn('google', { credential: 'tok' }), 'new');
   assert.deepEqual(calls.at(-1), ['POST', '/auth/google', { credential: 'tok' }]);
@@ -60,6 +62,8 @@ test('the first sign-in makes the account: no form in between', async () => {
   assert.equal(mem.get('players').length, 1);  // what was on the device goes up to them
   assert.equal(await account.signIn('apple', { credential: 'tok2', name: 'Ann' }), 'in');
   assert.deepEqual(calls.at(-1), ['POST', '/auth/apple', { credential: 'tok2', name: 'Ann' }]);
+  assert.equal(await account.signIn('facebook', { credential: 'tok3' }), 'in');
+  assert.deepEqual(calls.at(-1), ['POST', '/auth/facebook', { credential: 'tok3' }]);
   await account.sendCode('ann@example.com');
   assert.deepEqual(calls.at(-1), ['POST', '/auth/email/start', { email: 'ann@example.com' }]);
   assert.equal(await account.signIn('email', { email: 'ann@example.com', code: '123456' }), 'in');

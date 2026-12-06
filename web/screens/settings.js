@@ -12,7 +12,7 @@ import { accountPanel, feedbackBox } from './accountpanel.js';
 import { renderLanding } from './landing.js';
 import { playersPanel } from './playerspanel.js';
 import {
-  $app, THEMES, account, applyTheme, depth, esc, fit, icon, mark, pageFoot, pageHead, players, refreshStatus,
+  $app, THEMES, account, applyTheme, cast, depth, esc, fit, icon, mark, pageFoot, pageHead, players, refreshStatus,
   screen, setScreen, settings, sfxOn, store, voice
 } from '../app.js';
 import { BOT_HOLD_MAX, BOT_HOLD_USUAL, TURN_HOLD_MAX, TURN_HOLD_USUAL, VISIT_HOLD_MAX, botHoldSecs, flashHoldOn, flashOn, simpleOn, turnHoldSecs, visitHoldSecs } from './game.js';
@@ -144,6 +144,10 @@ export function renderSettings(jump) {
       ${switchRow(t('Keep a picture of the board with an achievement'), photosOn() === true, `data-photos="${photosOn() === true ? 'off' : 'on'}"`, t('When a camera scores the dart that earns one. Kept with your games and nowhere else, and deleted with the game.'))}`)}
     ${setGroup(account.hosted ? t('TV view') : t('TV view and streaming'), `
       ${switchRow(t('Camera close-up in TV view'), settings.tvPip !== false, `data-tvpip="${settings.tvPip !== false ? 'off' : 'on'}"`, t('When cameras are connected, show a zoomed live camera picture in TV view on a checkout or 180.'))}
+      <div class="srow obsrow"><span><b>${t('TV display and Chromecast')}</b><small>${cast?.connected?.()
+        ? t('Casting to {name}', { name: cast.deviceName?.() || 'TV' })
+        : t('Full animated landscape TV view for a Chromecast, Google TV, or second screen.')}</small></span>
+        <span class="row">${cast?.available?.() ? `<button class="${cast.connected?.() ? 'primary' : ''}" data-act="cast-toggle">${cast.connected?.() ? t('Stop casting') : t('Cast to TV')}</button>` : ''}<a class="btn ghost" href="cast.html" target="_blank" rel="noopener">${t('Open TV view')}</a></span></div>
       ${account.hosted ? '' : `<div class="srow obsrow"><span><b>${t('OBS live scoreboard overlay')}</b><small>${esc((typeof location !== 'undefined' && location.origin ? location.origin + location.pathname : '') + '#/overlay')}: ${t('a transparent scoreboard for an OBS Browser Source (add ?pos=top, ?compact=1 or ?idle=1)')}</small></span>
         <span class="row"><button data-act="copy-overlay">${t('Copy URL')}</button><a class="btn ghost" href="#/overlay" target="_blank" rel="noopener">${t('Open')}</a><a class="btn ghost" href="howto.html#obs" target="_blank" rel="noopener">${t('Guide')}</a></span></div>`}`)}
   </div>`;

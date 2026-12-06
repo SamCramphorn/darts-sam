@@ -25,7 +25,7 @@ export const DEVICE_KEYS = ['players', 'ops', 'pending', 'dirty', 'recent', 'set
 // store: {get(key, fallback), set(key, value)}.  onChange(): signed in or out.
 // origin: the address the page is at.
 export function createAccount({ request, store, onChange = () => {}, origin = globalThis.location?.origin }) {
-  let hosted = false, account = null, clientId = null, appleId = null, email = false, helper = null;
+  let hosted = false, account = null, clientId = null, appleId = null, facebookId = null, email = false, helper = null, castAppId = null;
   let home = store.get('home', null);  // kept from last time, like the rest
   let app = store.get('front', null);  // kept from last time at the home page's address: where the app is
   let front = !!app;
@@ -55,7 +55,9 @@ export function createAccount({ request, store, onChange = () => {}, origin = gl
     get hosted() { return hosted; },
     get account() { return account; },
     get clientId() { return clientId; },
+    get facebookId() { return facebookId; },  // null: no "Continue with Facebook" on this site
     get appleId() { return appleId; },  // null: no "Sign in with Apple" on this site
+    get castAppId() { return castAppId; },  // null: no Google Cast receiver configured
     get email() { return email; },      // false: no signing in by email on this site
     get home() { return home; },        // the home page's address, when it is not the app's (else null)
     get app() { return app; },          // and the app's (null too when they are the same)
@@ -90,6 +92,8 @@ export function createAccount({ request, store, onChange = () => {}, origin = gl
       sure(!!me.hosted);
       clientId = me.google_client_id ?? null;
       appleId = me.apple_client_id ?? null;
+      facebookId = me.facebook_app_id ?? null;
+      castAppId = me.cast_app_id ?? null;
       email = !!me.email;
       helper = me.helper ?? null;
       home = me.home ?? null;
@@ -117,7 +121,7 @@ export function createAccount({ request, store, onChange = () => {}, origin = gl
       await request('/auth/email/start', 'POST', { email: address });
     },
     // provider and what it needs to be told:
-    //   'google', 'apple'  {credential} what its button gave the page (and from
+    //   'google', 'apple', 'facebook'  {credential} what its button gave the page (and from
     //                      Apple, the first time only, {name}: the person's first name)
     //   'email'            {email, code}: the code they were sent, typed in
     //   'email/link'       {token}: from the link in the email
