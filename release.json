@@ -1,14 +1,7 @@
 {
-  "version": "2.2.2",
+  "version": "2.2.3",
   "unreleased": [
-    "On an iPad, tapping the board in the TV view now scores the dart where you touched it (it was landing far away, often as a miss or a 6). The Bot level control now sits right under the player buttons, so it is no longer pushed below the screen on an iPad. When you throw for the bull against the computer, its low levels now land anywhere on the board, so you can beat them; only the top levels aim close to the bull.",
-    "Cameras are now remembered by the USB socket or the camera's own ID instead of the order they were found in, so a camera keeps its board line-up after a restart. After updating, each camera asks you to line it up once more (tap the 20) because the old line-ups may have ended up on the wrong camera. They keep scoring meanwhile.",
-    "If a USB camera gets knocked or moved, the game now notices once the board is empty and offers to line it up again, so you do not carry on with darts scored on the wrong numbers. Press Line it up again after taking your darts out.",
-    "Phone camera (Beta): tap the board preview to focus, and lock focus or exposure where your browser allows it, to stop the camera hunting when darts land or are pulled out.",
-    "Phone camera (Beta): tapping the screen no longer triggers phantom darts, Mount lock stops accidental taps while the phone is on a stand, and a bumped phone now pauses scoring and lines itself back up automatically once the board is empty.",
-    "Phone camera (Beta): added a compact mount setup checklist and hands-free tips in the camera screen, plus a full phone mount guide in the setup docs.",
-    "Online matches now offer a 3-dart live camera close-up view above a compact reference board (with a Dart cams toggle), showing each landed dart zoomed in for both players.",
-    "The Cameras screen now shows each camera's frame rate and dart agreement, warns if USB cameras appear swapped on startup, and lets you nudge manual line-up points pixel by pixel."
+    "Online matches now offer a 3-dart live camera close-up view above a compact reference board (with a Dart cams toggle), showing each landed dart zoomed in for both players."
   ],
   "notes": {
     "1.0": [
@@ -194,6 +187,16 @@
     "2.2.2": [
       "Continue with Facebook: a new way to sign in, alongside Google, Apple and email.",
       "A TV view of your game: open it from Settings or the cast button in a game, on a second screen or a TV browser, for a big animated scoreboard. It can also be cast to a Chromecast when the host has set that up."
+    ],
+    "2.2.3": [
+      "On an iPad, tapping the board in the TV view now scores the dart where you touched it (it was landing far away, often as a miss or a 6). The Bot level control now sits right under the player buttons, so it is no longer pushed below the screen on an iPad. When you throw for the bull against the computer, its low levels now land anywhere on the board, so you can beat them; only the top levels aim close to the bull.",
+      "Cameras are now remembered by the USB socket or the camera's own ID instead of the order they were found in, so a camera keeps its board line-up after a restart. After updating, each camera asks you to line it up once more (tap the 20) because the old line-ups may have ended up on the wrong camera. They keep scoring meanwhile.",
+      "If a USB camera gets knocked or moved, the game now notices once the board is empty and offers to line it up again, so you do not carry on with darts scored on the wrong numbers. Press Line it up again after taking your darts out.",
+      "The Cameras screen now shows each camera's frame rate and dart agreement, warns if USB cameras appear swapped on startup, and lets you nudge manual line-up points pixel by pixel.",
+      "Phone camera (Beta): tap the board preview to focus, and lock focus or exposure where your browser allows it, to stop the camera hunting when darts land or are pulled out.",
+      "Phone camera (Beta): tapping the screen no longer triggers phantom darts, Mount lock stops accidental taps while the phone is on a stand, and a bumped phone now pauses scoring and lines itself back up automatically once the board is empty.",
+      "Phone camera (Beta): added a compact mount setup checklist and hands-free tips in the camera screen, plus a full phone mount guide in the setup docs.",
+      "Tournaments now include a shot timer (30 seconds by default, with +10 seconds automatically added if you undo or correct a dart, and remaining darts missed when the clock runs out)."
     ]
   }
 }
