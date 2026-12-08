@@ -11,11 +11,11 @@
 // names them all, and the rest are fetched when something is drawn in them.
 (() => {
   const FONTS = {
-    chalk: ['playpen-sans-100-800'],
-    stage: ['barlow-condensed-600', 'barlow-condensed-700', 'anton-400'],
-    arcade: ['russo-one-400'],
-    sheet: ['rokkitt-500-800'],
-    classic: [],  // the device's own lettering
+    chalk: ['playpen-sans-100-800', 'source-sans-3-200-900'],
+    stage: ['playpen-sans-100-800', 'source-sans-3-200-900', 'barlow-condensed-600', 'barlow-condensed-700', 'anton-400'],
+    arcade: ['playpen-sans-100-800', 'source-sans-3-200-900', 'russo-one-400'],
+    sheet: ['playpen-sans-100-800', 'source-sans-3-200-900', 'rokkitt-500-800'],
+    classic: ['playpen-sans-100-800', 'source-sans-3-200-900'],
   };
   let theme = 'chalk';
   try { theme = JSON.parse(localStorage.getItem('settings')).theme || theme; } catch { /* nothing saved: the usual look */ }

@@ -2133,7 +2133,8 @@ function padHtml(s) {
 // and the scores go in one scoreboard along the bottom, a line per player, the
 // way a match is shown on television.
 const canTv = (game, s) => game.kind !== 'arcade' && s.players.length <= 2;
-const usingTv = (game, s) => canTv(game, s) && settings.view === 'tv';
+const autoTv = () => settings.view == null && settings.entry !== 'pad' && ((connected && cameraCount > 0) || phone.scoring());
+const usingTv = (game, s) => canTv(game, s) && (settings.view === 'tv' || autoTv());
 const tvCamOn = () => settings.tvCam !== false;
 const tvPipOn = () => settings.tvPip !== false;
 const CHECKOUT_GAMES = ['x01', 'c121', 'rcheckout'];  // a last dart at a double (or the bull) is a checkout in these only

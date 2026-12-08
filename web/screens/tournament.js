@@ -578,9 +578,9 @@ export function renderTournament() {
   const key = t ? t.id : 'setup', was = shown.key === key ? $app.querySelector('.tour-body')?.scrollTop ?? 0 : 0;
   shown.key = key;
   $app.innerHTML = `<div class="page tourpage ${t ? 'wide' : ''}">
-    ${pageHead('home')}
+    ${pageHead('tournament')}
     <div class="tour-body fill ${t ? 'going' : ''}">${t ? `<div class="tour-main ${past ? 'peek' : ''}">${goingHtml(t, !!past)}</div>` : setupHtml(tourView.setup)}${past}</div>
-    ${pageFoot('home')}
+    ${pageFoot('tournament')}
   </div>`;
   mountBracket(t ?? tourView.setup.draw);
   refreshStatus();

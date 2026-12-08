@@ -64,12 +64,12 @@ CONFIG_PATH = paths.HOME / "config.json"
 # it records without an account (see share.py). Without "link" or a yes in
 # "share" this server contacts nothing.
 DEFAULTS = {"devices": None, "added": [], "off": [], "order": [], "width": 1280, "height": 720, "fps": 15,
-            "standby": 15, "detector": "classic", "calibration": {}, "camera_controls": {}, "camera_levels": {},
+            "standby": 15, "detector": "nn", "calibration": {}, "camera_controls": {}, "camera_levels": {},
             "needs_lineup": [], "legacy": {}, "cameras_named": False, "anchors": {}, "host": None, "link": None, "share": None}
 SIZES = [(640, 360), (1280, 720), (1920, 1080)]  # all one shape, so calibration scales from one to another
 RATES = [15, 30]
 STANDBY = [0, 5, 15, 30, 60]
-DETECTORS = ["classic", "nn"]
+DETECTORS = ["nn", "classic"]
 SHARED_PATH = paths.HOME / "data" / "shared.json"  # which games have been sent (share.py)
 
 loop: asyncio.AbstractEventLoop | None = None
@@ -532,7 +532,7 @@ def status():
         "controls": {camlist.name(c.device): _controls_for(camlist.name(c.device)) for c in cams.values()},
         "refused": {camlist.name(c.device): c.refused for c in cams.values()},  # settings a camera would not take
         "choices": {"sizes": SIZES, "rates": RATES, "standby": STANDBY,
-                    "detectors": ["classic", "nn"] if detect_nn.available() else ["classic"],
+                    "detectors": ["nn", "classic"] if detect_nn.available() else ["classic"],
                     "exposure": cameras.EXPOSURE_RANGE},
     }
 
