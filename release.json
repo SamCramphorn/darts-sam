@@ -1,8 +1,6 @@
 {
-  "version": "2.2.3",
-  "unreleased": [
-    "Online matches now offer a 3-dart live camera close-up view above a compact reference board (with a Dart cams toggle), showing each landed dart zoomed in for both players."
-  ],
+  "version": "2.3",
+  "unreleased": [],
   "notes": {
     "1.0": [
       "First release."
@@ -197,6 +195,14 @@
       "Phone camera (Beta): tapping the screen no longer triggers phantom darts, Mount lock stops accidental taps while the phone is on a stand, and a bumped phone now pauses scoring and lines itself back up automatically once the board is empty.",
       "Phone camera (Beta): added a compact mount setup checklist and hands-free tips in the camera screen, plus a full phone mount guide in the setup docs.",
       "Tournaments now include a shot timer (30 seconds by default, with +10 seconds automatically added if you undo or correct a dart, and remaining darts missed when the clock runs out)."
+    ],
+    "2.3": [
+      "New logged-in Home hub: see your 3-dart average, win rate, checkout rate, recent matches with quick rematch, active tournaments, and daily warm-up routine in one place, with Play setup moved to its own tab.",
+      "Responsive navigation and unified charcoal, forest green and warm yellow styling across the app, default scoreboard and website, with a left navigation rail on tablets and desktops and a bottom bar on phones.",
+      "Matches now open in TV view automatically when cameras are scoring (with board zoom and target double camera close-up), while manual scoring opens in card view.",
+      "The trained ONNX dart detection model is now the default camera detector when installed.",
+      "Adding a player now pins the UK, England, Scotland, Wales, Northern Ireland, Ireland, Netherlands, Denmark and Australia at the top of the country list.",
+      "Online matches now offer a 3-dart live camera close-up view above a compact reference board (with a Dart cams toggle), showing each landed dart zoomed in for both players."
     ]
   }
 }

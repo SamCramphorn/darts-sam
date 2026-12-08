@@ -34,6 +34,7 @@ import { boardAct } from './screens/boardspanel.js';
 import { loadRelease } from './screens/release.js';
 import { deep, drawPlayers, exportStatsCsv, renderPlayers, renderSheet, sheet, statsData, statsView } from './screens/stats.js';
 import { avgAsked, careerEnabled, followSuggestion, loadAverages, loadRules, loadTotals, menu, onlineEnabled, renderHome, switchHomeTab, tabOfGame } from './screens/home.js';
+import { closeHubSheet, hubAct, hubResetCache, renderHub } from './screens/hub.js';
 import { createOnlineClient, parseOnlineHash } from './online.js';
 import { createRtcManager } from './rtc.js';
 import { onlineAct, onlineKeydown, onlineView, openOnline, renderOnline } from './screens/online.js';
@@ -253,6 +254,7 @@ export const cast = createCast({
   isLocal: () => typeof location !== 'undefined' && !!location.host && !account.hosted && !account.signedOut,
   onChange: () => {
     if (screen === 'game' && match) renderGame();
+    else if (screen === 'hub') renderHub();
     else if (screen === 'home') renderHome();
     else if (screen === 'settings') renderSettings();
   },
@@ -350,6 +352,7 @@ const REGIONS = [
 ];
 const flagEmoji = c => String.fromCodePoint(...[...c].map(ch => 0x1F1E6 + ch.charCodeAt(0) - 65));
 const UK_HOME = [['GB-ENG', '🏴󠁧󠁢󠁥󠁮󠁧󠁿', 'England'], ['GB-SCT', '🏴󠁧󠁢󠁳󠁣󠁴󠁿', 'Scotland'], ['GB-WLS', '🏴󠁧󠁢󠁷󠁬󠁳󠁿', 'Wales'], ['GB-NIR', '🇬🇧', 'Northern Ireland']];
+const TOP_COUNTRIES = ['GB', 'GB-ENG', 'GB-SCT', 'GB-WLS', 'GB-NIR', 'IE', 'NL', 'DK', 'AU'];
 const countryCache = new Map();
 export function countriesFor(lang = getLang()) {
   if (countryCache.has(lang)) return countryCache.get(lang);
@@ -361,10 +364,15 @@ export function countriesFor(lang = getLang()) {
   } catch {
     regionName = c => c;
   }
-  const list = [
+  const all = [
     ...UK_HOME.map(([c, f, name]) => [c, f, t(name)]),
     ...REGIONS.map(c => [c, flagEmoji(c), regionName(c)]),
-  ].sort((a, b) => a[2].localeCompare(b[2], loc));
+  ];
+  const byCode = new Map(all.map(entry => [entry[0], entry]));
+  const pinned = TOP_COUNTRIES.map(c => byCode.get(c)).filter(Boolean);
+  const pinnedSet = new Set(TOP_COUNTRIES);
+  const rest = all.filter(([c]) => !pinnedSet.has(c)).sort((a, b) => a[2].localeCompare(b[2], loc));
+  const list = [...pinned, ...rest];
   countryCache.set(lang, list);
   return list;
 }
@@ -433,9 +441,10 @@ function synced({ remapped, pulled, sent, tournaments }) {
   refreshStatus();
   if (pulled) loadTotals();
   if (pulled && (sent || Date.now() - warmed > 600000)) warmStats();
-  if (sent) { avgAsked.clear(); if (screen === 'home') loadAverages(); }  // a game just went in: the averages may have moved
+  if (sent) { avgAsked.clear(); hubResetCache(); if (screen === 'home') loadAverages(); }  // a game just went in: the averages may have moved
   const moved = shown() !== before;
   if (!moved && !tournaments) return;
+  if (screen === 'hub') redraw(renderHub);
   if (screen === 'home') redraw(renderHome);  // (its line about the tournament going, too)
   if (screen === 'tournament') redraw(renderTournament);
   if (!moved) return;  // a tournament alone is on no other screen
@@ -489,7 +498,7 @@ export let helperLinked = false;  // hosted: the person's cameras' computer is c
 // When the app's files on the server change while the app is open, it reloads onto
 // them, but never under a game: only on the menu, with no game in progress.
 // Nobody is in the middle of anything: a reload or restart now interrupts no one.
-export const idle = () => screen === 'landing' || (screen === 'home' && !match);
+export const idle = () => screen === 'landing' || ((screen === 'home' || screen === 'hub') && !match);
 export const updater = createUpdater({
   reload: () => {
     navigator.serviceWorker?.controller?.postMessage({ fresh: true });  // sw.js: ask the server, not the saved copy
@@ -677,8 +686,24 @@ export function refreshStatus() {
       + (unsaved.size ? t(" · this device's storage is full") : '');
     // The game's top bar is short of room: it gets fewer words (the full ones are the tooltip).
     const brief = n.classList.contains('brief') && !auto;
+    const chip = n.classList.contains('shell-cam');
     n.title = full;
     if (n.tagName === 'BUTTON') n.setAttribute('aria-pressed', String(active));
+    if (chip) {
+      const warn = !active && (!connected || helperLinked);
+      n.classList.toggle('warn', warn);
+      const mobText = active ? (cams ? tp(cameraCount, '{n} Cam', '{n} Cams') : t('Phone cam'))
+        : !connected ? t('Offline') : helperLinked ? t('Calib') : t('Manual');
+      const deskText = active ? (cams ? tp(cameraCount, '{n} Cam Ready', '{n} Cams Ready') : t('Phone cam ready'))
+        : !connected ? t('Cameras offline') : helperLinked ? t('Needs calibration') : t('Manual scoring');
+      const mEl = n.querySelector('.cam-m');
+      const dEl = n.querySelector('.cam-d');
+      if (mEl) mEl.textContent = mobText;
+      if (dEl) dEl.textContent = deskText;
+      const pip = n.querySelector('.cam-pip');
+      if (pip) pip.className = `cam-pip ${active ? 'ok' : warn ? 'warn' : ''}`;
+      return;
+    }
     n.innerHTML = `<span class="dot ${active ? 'ok' : paused ? 'warn' : ''}"></span>${brief ? (phone.on() ? t('Phone cam') : account.guest ? t('Manual') : !connected ? t('Offline') : t('Manual')) : paused ? t('Paused') : full}`;
   });
   fit();  // the new wording can wrap onto another line
@@ -809,6 +834,8 @@ function place() {
     const top = statsView.drill.at(-1), m = top?.v === 'match' && statsData && deep(statsData).matches.find(m => m.id === top.id);
     url = m ? gameUrl(m.game, m.opts, m.id) : '#/stats';
   }
+  if (screen === 'home') url = '#/play';
+  if (screen === 'hub') url = '#/';
   if (screen === 'settings') { Object.assign(at, { settingsTab: settingsView.tab, settingsOpen: settingsView.open, fromList: settingsView.fromList }); url = '#/settings'; }
   if (screen === 'cameras') url = '#/cameras';
   if (screen === 'accuracy') url = '#/accuracy';
@@ -830,6 +857,9 @@ function fromHash() {
   const clean = location.hash.slice(1).split('?')[0];
   const parts = clean.split('/').filter(Boolean);
   const [a, b] = parts;
+  if (a === 'play' && !b) return { screen: 'home' };
+  if (a === 'home' && !b) return { screen: 'home' };
+  if (a === 'hub' && !b) return { screen: 'hub' };
   if (a === 'online') return parseOnlineHash(parts);
   if (a === 'overlay' && !b) return { screen: 'overlay' };
   if (a === 'stats' && !b) return { screen: 'players' };
@@ -842,7 +872,7 @@ function fromHash() {
   // the link the cameras' computer shows when pairing: Cameras with its code filled in
   if (a === 'pair' && /^[A-Za-z0-9]{6}$/.test(b ?? '')) { pairing.code = b.toUpperCase(); return { screen: 'cameras' }; }
   if (word.test(a ?? '') && word.test(b ?? '')) return { screen: 'game', id: b, name: a };
-  return { screen: 'home' };
+  return { screen: 'hub' };
 }
 // Draw the screen a history entry (or an address) describes.
 function show(at) {
@@ -871,12 +901,13 @@ function show(at) {
   if (at.screen === 'career') return careerEnabled() ? openCareer(at.careerPlayer ?? null) : renderHome();
   if (at.screen === 'overlay') return renderOverlay();
   if (at.screen === 'settings') { settingsView.tab = at.settingsTab ?? settingsView.tab; settingsView.open = !!at.settingsOpen; settingsView.fromList = !!at.fromList; return renderSettings(); }
-  return renderHome();
+  if (at.screen === 'home') return renderHome();
+  return renderHub();
 }
 // The app's own Menu and Back buttons take the same steps as the browser's.
 export function goHome() {
   if (depth) return history.go(-depth);
-  renderHome();
+  renderHub();
   mark();
 }
 function goBack() {
@@ -924,8 +955,8 @@ async function beginDesktop() {
   if (account.locked) return renderLanding();
   if (!account.hosted && !players.length && !store.get('welcomed', null)) return renderWelcome();
   // Someone who said they have no camera is not sent to the cameras each time.
-  if (store.get('welcomed', null)?.camera === false) return open({ screen: 'home' });
-  camerasReady().then(ready => open({ screen: ready ? 'home' : 'cameras' }));
+  if (store.get('welcomed', null)?.camera === false) return open({ screen: 'hub' });
+  camerasReady().then(ready => open({ screen: ready ? 'hub' : 'cameras' }));
 }
 const camerasReady = () => account.hosted ? Promise.resolve(true)
   : api('/status', 'GET', undefined, 3000).then(s => {
@@ -934,10 +965,10 @@ const camerasReady = () => account.hosted ? Promise.resolve(true)
   }, () => true);
 export function open(want) {
   if (account.locked) return renderLanding();
-  if (want.screen === 'home' && match) want = { screen: 'game', id: match.id };
-  screen = 'home';
+  if ((want.screen === 'hub' || want.screen === 'home') && match) want = { screen: 'game', id: match.id };
+  screen = 'hub';
   mark();
-  if (want.screen === 'home') return renderHome();
+  if (want.screen === 'hub') return renderHub();
   show(want);
   mark(true);
 }
@@ -951,10 +982,10 @@ export function icon(d) {
 // They are drawn twice, and style.css shows one: along the top beside the name
 // on a computer, as a bar of tabs along the bottom on a phone or tablet.
 const PLACES = [  // [where, its name, its name where room is short, its picture]
-  ['home', 'Play', 'Play', icon('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>')],
+  ['hub', 'Home', 'Home', icon('<path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6h-5v6H4a1 1 0 0 1-1-1z"/>')],
+  ['home', 'Play', 'Play', icon('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>')],
+  ['tournament', 'Tournaments', 'Cups', icon('<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3"/>')],
   ['players', 'Stats', 'Stats', icon('<path d="M5 20V10M12 20V4M19 20v-7"/>')],
-  ['cameras', 'Cameras', 'Cameras', icon('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>')],
-  ['settings', 'Settings', 'Settings', icon('<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>')],
 ];
 export function applyLang(nextId, { persist = true, render = true } = {}) {
   const next = setLang(nextId);
@@ -979,6 +1010,7 @@ export function applyLang(nextId, { persist = true, render = true } = {}) {
   if (screen === 'settings') return renderSettings();
   if (screen === 'welcome') return renderWelcome();
   if (screen === 'landing') return renderLanding();
+  if (screen === 'hub') return renderHub();
   if (screen === 'home') return renderHome();
   if (screen === 'players') return renderPlayers();
   if (screen === 'cameras') return renderCameras();
@@ -989,22 +1021,52 @@ export function applyLang(nextId, { persist = true, render = true } = {}) {
   if (screen === 'overlay') return renderOverlay();
 }
 
-const ONLINE_PLACE = ['online', 'Online', 'Online', icon('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18"/>')];
-const navPlaces = () => onlineEnabled() ? [PLACES[0], ONLINE_PLACE, ...PLACES.slice(1)] : PLACES;
+const ONLINE_PLACE = ['online', 'Online', 'Online', icon('<circle cx="9" cy="8" r="3"/><path d="M3 19a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.5a5 5 0 0 1 5.5 4.5"/>')];
+const BRAND_DART = '<svg class="brand-dart" viewBox="0 0 58 22" fill="none" stroke="#f2d16b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 11h8M10 11l10-3h14l4 3-4 3H20z M38 11h18"/><path d="M2 11L7 4h6l-3 7 3 7H7z" fill="#f2d16b" fill-opacity=".35"/></svg>';
+const GEAR_ICO = icon('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/>');
+const navPlaces = () => onlineEnabled() ? [PLACES[0], PLACES[1], ONLINE_PLACE, ...PLACES.slice(2)] : PLACES;
 const nav = (on, where) => `<nav class="nav ${where}" aria-label="Darts S.A.M">${navPlaces().map(([id, name, short, pic]) =>
-  `<button class="${id === on ? 'on' : ''}" data-nav="${id}"${id === on ? ' aria-current="page"' : ''}>${pic}<span class="long">${t(name)}</span><span class="short">${t(short)}</span></button>`).join('')}</nav>`;
+  `<button class="${id === on ? 'on' : ''}" data-nav="${id}"${id === on ? ' aria-current="page"' : ''}>${pic}<span class="long">${t(name)}</span><span class="short">${t(onlineEnabled() ? short : name)}</span></button>`).join('')}</nav>`;
+const userMono = () => {
+  const n = account.account?.name || players[0]?.name || 'S';
+  const parts = String(n).trim().split(/\s+/).filter(Boolean);
+  return parts.length >= 2 ? (parts[0][0] + parts[1][0]).toUpperCase() : (parts[0]?.slice(0, 2) || 'S').toUpperCase();
+};
+const sideNav = on => `<aside class="side-nav" aria-label="Darts S.A.M">
+  <button class="side-brand" data-nav="hub" aria-label="Darts S.A.M Home"><span class="brand-name"><span class="brand-text-full">Darts S.A.M</span>${BRAND_DART}</span></button>
+  <div class="side-links">${navPlaces().map(([id, name, short, pic]) =>
+    `<button class="side-item ${id === on ? 'on' : ''}" data-nav="${id}"${id === on ? ' aria-current="page"' : ''}>${pic}<span class="desk-lbl">${t(name)}</span><span class="tab-lbl">${t(short)}</span></button>`).join('')}</div>
+  <div class="side-foot">
+    <button class="side-util cams conn shell-cam ${on === 'cameras' ? 'on' : ''}" data-nav="cameras" aria-label="${esc(t('Cameras'))}">
+      <span class="side-util-left"><span class="cam-pip" aria-hidden="true"></span><span class="desk-only cam-d">${t('Cameras')}</span><span class="tab-only cam-m">${t('Cams')}</span></span>
+      <span class="desk-only" aria-hidden="true">›</span>
+    </button>
+    ${castButtonHtml()}
+    <button class="side-util ${on === 'settings' ? 'on' : ''}" data-nav="settings" aria-label="${esc(t('Settings'))}">
+      <span class="side-util-left">${GEAR_ICO}<span>${t('Settings')}</span></span>
+    </button>
+    ${account.guest ? `<button class="side-util guest-in" data-act="guest-signin"><span class="side-util-left"><span>${t('Sign in')}</span></span></button>` : ''}
+  </div>
+</aside>`;
 // The top and the bottom of a screen: `on` is the place it belongs to.
-// (Someone playing without an account has "Sign in" there as well: see account.js.)
-export const pageHead = on => `<div class="row head"><h1>Darts S.A.M</h1><span class="spacer"></span><span class="conn muted"></span>${castButtonHtml()}${langPickerHtml()}${nav(on, 'top')}${
-  account.guest ? `<button class="primary guest-in" data-act="guest-signin">${t('Sign in')}</button>` : ''}</div>`;
+export const pageHead = on => `${sideNav(on)}<header class="row head">
+  <button class="brand-btn" data-nav="hub" aria-label="Darts S.A.M Home"><span class="brand-name">Darts S.A.M${BRAND_DART}</span></button>
+  <span class="spacer"></span>
+  <div class="top-actions">
+    <button class="cam-chip conn shell-cam ${on === 'cameras' ? 'on' : ''}" data-nav="cameras" aria-label="${esc(t('Cameras'))}"><span class="cam-pip" aria-hidden="true"></span><span class="cam-m">${t('Cams')}</span></button>
+    ${castButtonHtml()}
+    <button class="shell-icon-btn ${on === 'settings' ? 'on' : ''}" data-nav="settings" aria-label="${esc(t('Settings'))}">${GEAR_ICO}</button>
+    ${account.guest ? `<button class="primary guest-in" data-act="guest-signin">${t('Sign in')}</button>` : ''}
+  </div>
+</header>`;
 export const pageFoot = on => nav(on, 'foot');
-// One place to another. Only the first step away from the menu, or from deep
-// in the stats, is a new step for Back: between the places themselves each
-// takes the last one's, so Back from any of them is the menu.
+// One place to another.
 function goTo(place) {
-  if (place === 'home') return goHome();
-  menu.rulesOpen = false;  // back on the menu later, the games are there, not the rules last read
-  const deep = screen === 'home' || screen === 'sheet' || (screen === 'players' && statsView.drill.length > 0);
+  if (place === 'hub') return goHome();
+  menu.rulesOpen = false;
+  const deep = screen === 'hub' || screen === 'home' || screen === 'sheet' || (screen === 'players' && statsView.drill.length > 0);
+  if (place === 'home') { renderHome(); return mark(deep); }
+  if (place === 'tournament') { openTournament(); return mark(deep); }
   if (place === 'online') openOnline();
   if (place === 'players') { statsView.drill = []; renderPlayers(); }
   if (place === 'cameras') { camScreen.adding = false; camScreen.step = camScreen.note = ''; renderCameras(); }
@@ -1030,6 +1092,14 @@ $app.addEventListener('click', e => {
   }
   if (d.act?.startsWith('online-edit') || d.act?.startsWith('online-correct') || d.act?.startsWith('online-react') || d.act?.startsWith('online-rematch') || d.act === 'online-dart-cams') {
     return onlineGameAct(d.act, d);
+  }
+  if (d.hub) {
+    return hubAct(d.hub, d, {
+      confirmNewGame,
+      startMatch,
+      openSheet: (id, g) => { renderSheet(id, g); mark(true); },
+      goPlay: () => { renderHome(); mark(true); },
+    });
   }
   if (d.act?.startsWith('online-')) return onlineAct(d.act, d);
   if (d.hometab) {
@@ -1256,7 +1326,12 @@ $app.addEventListener('click', e => {
     case 'matchstats': return toggleMatchStats();
     case 'export-csv': return exportStatsCsv();
     case 'sharecard': return shareMatchCard(match);
-    case 'tv': settings.view = settings.view === 'tv' ? 'cards' : 'tv'; saveSettings(); return renderGame();
+    case 'tv': {
+      const curTv = settings.view === 'tv' || (settings.view == null && settings.entry !== 'pad' && ((connected && cameraCount > 0) || phone.scoring()));
+      settings.view = curTv ? 'cards' : 'tv';
+      saveSettings();
+      return renderGame();
+    }
     case 'simple': settings.simple = settings.simple !== true; saveSettings(); return renderGame();
     case 'tvcam': settings.tvCam = settings.tvCam === false; saveSettings(); return renderGame();
     case 'tvpip-off': settings.tvPip = false; saveSettings(); return renderGame();
@@ -1448,6 +1523,21 @@ $app.addEventListener('keydown', e => {
 });
 // Desktop keyboard shortcuts during a match (ignored when typing in a field or dialog).
 document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && screen === 'hub' && closeHubSheet()) {
+    e.preventDefault();
+    return;
+  }
+  if (e.key === 'Tab' && screen === 'hub') {
+    const dlg = document.querySelector('.hub-sheet');
+    if (dlg) {
+      const f = [...dlg.querySelectorAll('button:not([disabled]), [href], input:not([disabled])')];
+      if (f.length) {
+        if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+        else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+      }
+      return;
+    }
+  }
   if (e.key === 'Escape' && online.chatOpen && (screen === 'online' || screen === 'game')) {
     e.preventDefault();
     online.setChatOpen(false);
@@ -1510,7 +1600,8 @@ document.addEventListener('keydown', e => {
   }
   if (k === 't' && s.players.length <= 2) {
     e.preventDefault();
-    settings.view = settings.view === 'tv' ? 'cards' : 'tv';
+    const curTv = settings.view === 'tv' || (settings.view == null && settings.entry !== 'pad' && ((connected && cameraCount > 0) || phone.scoring()));
+    settings.view = curTv ? 'cards' : 'tv';
     saveSettings();
     return renderGame();
   }
