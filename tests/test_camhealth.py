@@ -1,0 +1,312 @@
+# Darts S.A.M. Copyright (C) 2026 Sam Cramphorn. Free software under the GNU
+# AGPL v3: see LICENSE and NOTICE, or https://github.com/SonicSamShop/darts-sam
+# SPDX-License-Identifier: AGPL-3.0-only
+
+"""A USB camera that was knocked is noticed (server/camhealth.py), on pictures
+drawn with a known shift. Run: python -m tests.test_camhealth"""
+import contextlib
+import io
+import random
+import time
+
+from types import SimpleNamespace
+
+import cv2
+import numpy as np
+
+from server import app, calib, camhealth
+from tests.test_vision import H, W, make_camera, random_dart, render
+
+P = make_camera(30)
+VIEW = calib.view(np.linalg.inv(P[:, [0, 1, 3]]))  # picture px -> board mm, from the drawing's own camera
+RNG = np.random.default_rng(5)
+BASE = render(P, [], RNG)
+ANCHOR = camhealth.unpack(camhealth.pack(BASE))
+
+
+def moved(img, dx=0.0, dy=0.0, deg=0.0):
+    M = cv2.getRotationMatrix2D((W / 2, H / 2), deg, 1.0)
+    M[:, 2] += (dx, dy)
+    return cv2.warpAffine(img, M, (W, H), borderMode=cv2.BORDER_REPLICATE)
+
+
+def fresh():
+    return render(P, [], RNG)  # the same board, new noise
+
+
+def test_measures_a_known_shift():
+    still = camhealth.measure(ANCHOR, fresh(), VIEW)
+    assert still["match"] > camhealth.CHECK_MATCH and still["frac"] * W < 1.5 and abs(still["rotation_deg"]) < 0.2, still
+    got = camhealth.measure(ANCHOR, moved(fresh(), 20, 8), VIEW)
+    assert got["match"] > camhealth.CHECK_MATCH, got
+    assert abs(got["frac"] * W - np.hypot(20, 8)) < 2.5, got  # the board's edge moved by that many px
+    assert got["shift_mm"] > 3 and abs(got["rotation_deg"]) < 1.0, got
+    turned = camhealth.measure(ANCHOR, moved(fresh(), deg=1.5), VIEW)
+    assert turned["match"] > camhealth.CHECK_MATCH and abs(turned["rotation_deg"]) > camhealth.MOVED_DEG, turned  # (an oblique camera turns the board more than its own roll)
+    # a picture of another size, or none, can't be compared
+    assert camhealth.measure(ANCHOR, cv2.resize(BASE, (640, 360)), VIEW) is None
+    assert camhealth.measure(None, BASE, VIEW) is None
+
+
+def test_a_hand_is_not_a_knock():
+    img = fresh()
+    cv2.ellipse(img, (W // 2, H // 2), (230, 150), 20, 0, 360, (120, 150, 210), -1)  # a hand over the board
+    got = camhealth.measure(ANCHOR, img, VIEW)
+    health = camhealth.Health()
+    flags = [health.observe("usb:0", 10.0 * i, got) for i in range(1, 8)]
+    assert not any(flags) and health.flag("usb:0") is None, (got, flags)
+
+
+def test_darts_in_the_board():
+    """A knock often comes while darts are pulled: with 1 to 6 darts in the board the shift is still
+    measured, and an unshifted board with darts is never read as moved."""
+    py = random.Random(11)
+    still, knocked = [], []
+    for run in range(24):
+        darts = [random_dart(py) for _ in range(1 + run % 6)]
+        base = render(P, darts, RNG)
+        a = camhealth.measure(ANCHOR, base, VIEW)
+        b = camhealth.measure(ANCHOR, moved(base, 20, 8), VIEW)
+        still.append(a)
+        knocked.append(b)
+        assert a["match"] > camhealth.CHECK_MATCH and a["frac"] < camhealth.MOVED_FRAC and abs(a["rotation_deg"]) < camhealth.MOVED_DEG, (run, a)
+        assert b["match"] > camhealth.CHECK_MATCH and abs(b["frac"] * W - np.hypot(20, 8)) < 3.5, (run, b)
+    print("darts in the board, unshifted: match %.3f-%.3f, frac %.4f max; shifted: match %.3f-%.3f, frac*W %.1f-%.1f"
+          % (min(r["match"] for r in still), max(r["match"] for r in still), max(r["frac"] for r in still),
+             min(r["match"] for r in knocked), max(r["match"] for r in knocked),
+             min(r["frac"] for r in knocked) * W, max(r["frac"] for r in knocked) * W))
+
+
+def result(frac=0.0, rot=0.0, match=0.95):
+    return {"match": match, "frac": frac, "shift_mm": 9.0, "rotation_deg": rot}
+
+
+def test_three_in_a_row():
+    h = camhealth.Health()
+    off = result(frac=0.02)
+    assert h.observe("c", 10, off) is None and h.observe("c", 20, off) is None
+    assert h.observe("c", 30, result()) is None  # one still check breaks the run
+    assert h.observe("c", 40, off) is None and h.observe("c", 50, off) is None
+    flagged = h.observe("c", 60, off)
+    assert flagged["reason"] == "moved" and flagged["shift_mm"] == 9.0, flagged
+    assert h.flag("c") == flagged and h.observe("c", 70, off) is None  # said once
+    t = camhealth.Health()  # turned, not shifted
+    assert [t.observe("c", 10 * i, result(rot=-0.8)) for i in (1, 2)] == [None, None]
+    assert t.observe("c", 30, result(rot=-0.8))["reason"] == "moved"
+    q = camhealth.Health()  # a poor match is thrown away, and neither counts nor breaks the run
+    assert q.observe("c", 10, off) is None and q.observe("c", 20, result(frac=0.03, match=0.8)) is None
+    assert q.observe("c", 30, off) is None and q.observe("c", 40, off)["reason"] == "moved"
+
+
+def test_hold_off():
+    h = camhealth.Health()
+    off = result(frac=0.02)
+    assert [h.observe("c", t, off) for t in (10.0, 10.5, 11.0, 11.9)] == [None] * 4  # too close: one check
+    assert h.observe("c", 12.0, off) is None and h.observe("c", 14.0, off)["reason"] == "moved"
+    assert h.due("d", 100.0) and not h.due("d", 102.0) and h.due("d", 105.1)
+
+
+def test_moved_far():
+    h = camhealth.Health()
+    assert h.observe("c", 10, result()) is None  # the board was matched where it was
+    far = result(frac=0.09)
+    assert h.observe("c", 20, far) is None and h.observe("c", 30, far) is None
+    assert h.observe("c", 40, far)["reason"] == "moved_far"
+    lost = camhealth.Health()  # nothing like the board, never seen there: unknown, not "moved far"
+    assert not any(lost.observe("c", 10 * i, None) for i in range(1, 6))
+    lost.observe("c", 100, result())
+    assert [lost.observe("c", 100 + 10 * i, result(match=0.3)) for i in (1, 2)] == [None, None]
+    assert lost.observe("c", 130, result(match=0.3))["reason"] == "moved_far"
+    real = camhealth.measure(ANCHOR, moved(fresh(), 110, 0), VIEW)  # ~8.6%: more than the phone's steady mode will take
+    print("far shift measured as:", real)
+
+
+def test_accuracy_tracking():
+    h = camhealth.Health()
+    sight = lambda x, y: SimpleNamespace(tip=np.array([float(x), float(y)]))
+    # Single-camera setups: no-op
+    h.record_dart(["usb:0"], {"usb:0": sight(0, -100)}, (0.0, -100.0))
+    assert h.accuracy("usb:0") is None
+    # Warming state: 1..4 darts
+    for _ in range(4):
+        h.record_dart(["usb:0", "usb:1"], {"usb:0": sight(0, -100), "usb:1": sight(2, -100)}, (0.0, -100.0))
+    acc = h.accuracy("usb:0")
+    assert acc["status"] == "warming" and acc["darts"] == 4 and acc["seen_pct"] == 100 and acc["agree_pct"] == 100, acc
+    # 5th dart reaches MIN_ACCURACY_DARTS -> "ok"
+    h.record_dart(["usb:0", "usb:1"], {"usb:0": sight(0, -100), "usb:1": sight(3, -100)}, (0.0, -100.0))
+    acc0 = h.accuracy("usb:0")
+    acc1 = h.accuracy("usb:1")
+    assert acc0 == {"darts": 5, "seen_pct": 100, "agree_pct": 100, "mean_err_mm": 0.0, "status": "ok"}, acc0
+    assert acc1["status"] == "ok" and acc1["agree_pct"] == 100 and acc1["mean_err_mm"] == 2.2, acc1
+    # Frequent misses (seen_pct < 50) -> "bad"
+    h2 = camhealth.Health()
+    for i in range(6):
+        s0 = sight(0, -100) if i < 2 else None
+        h2.record_dart(["usb:0", "usb:1"], {"usb:0": s0, "usb:1": sight(0, -100)}, (0.0, -100.0))
+    assert h2.accuracy("usb:0")["status"] == "bad" and h2.accuracy("usb:0")["seen_pct"] == 33, h2.accuracy("usb:0")
+    # Large tip errors (agree_pct < 70) -> "bad"
+    h3 = camhealth.Health()
+    for _ in range(5):
+        h3.record_dart(["usb:0", "usb:1"], {"usb:0": sight(80, 80), "usb:1": sight(0, -100)}, (0.0, -100.0))
+    assert h3.accuracy("usb:0")["status"] == "bad" and h3.accuracy("usb:0")["agree_pct"] == 0, h3.accuracy("usb:0")
+    # set_anchor resets accuracy history
+    h.set_anchor("usb:0")
+    assert h.accuracy("usb:0") is None
+
+
+def test_fps_health():
+    assert camhealth.fps_health(None, 15) is None
+    assert camhealth.fps_health(15.0, 15, ok=False) is None
+    assert camhealth.fps_health(15.0, 0) is None
+    ok = camhealth.fps_health(14.8, 15)
+    assert ok == {"actual": 14.8, "target": 15, "status": "ok", "reason": None}, ok
+    warn = camhealth.fps_health(10.0, 15)
+    assert warn == {"actual": 10.0, "target": 15, "status": "warn", "reason": "low_fps"}, warn
+    bad_usb = camhealth.fps_health(4.0, 15, kind="usb")
+    assert bad_usb == {"actual": 4.0, "target": 15, "status": "bad", "reason": "usb_bandwidth"}, bad_usb
+    bad_phone = camhealth.fps_health(4.0, 15, kind="added")
+    assert bad_phone == {"actual": 4.0, "target": 15, "status": "bad", "reason": "low_fps"}, bad_phone
+
+
+def test_startup_swap_detection():
+    p1, p2 = make_camera(30), make_camera(150)
+    v1 = calib.view(np.linalg.inv(p1[:, [0, 1, 3]]))
+    v2 = calib.view(np.linalg.inv(p2[:, [0, 1, 3]]))
+    rng = np.random.default_rng(7)
+    f1, f2 = render(p1, [], rng), render(p2, [], rng)
+    a1, a2 = camhealth.pack(f1), camhealth.pack(f2)
+    views = {"usb:0": v1, "usb:1": v2}
+    packed = {"usb:0": a1, "usb:1": a2}
+    # Unswapped -> no swaps
+    h = camhealth.Health()
+    assert h.check_startup_swaps({"usb:0": render(p1, [], rng), "usb:1": render(p2, [], rng)}, packed, views) == {}
+    assert h.swap("usb:0") is None and h.swap("usb:1") is None
+    # Swapped frames -> both flagged with each other's name
+    h2 = camhealth.Health()
+    swaps = h2.check_startup_swaps({"usb:0": render(p2, [], rng), "usb:1": render(p1, [], rng)}, packed, views)
+    assert set(swaps.keys()) == {"usb:0", "usb:1"}, swaps
+    assert swaps["usb:0"]["reason"] == "swapped" and swaps["usb:0"]["matched_name"] == "usb:1", swaps
+    assert swaps["usb:1"]["reason"] == "swapped" and swaps["usb:1"]["matched_name"] == "usb:0", swaps
+    assert h2.swap("usb:0") == swaps["usb:0"]
+    # Running again is a no-op once checked
+    assert h2.check_startup_swaps({"usb:0": render(p2, [], rng), "usb:1": render(p1, [], rng)}, packed, views) == {}
+    # set_anchor clears the swap flag for that camera
+    h2.set_anchor("usb:0")
+    assert h2.swap("usb:0") is None and h2.swap("usb:1") is not None
+
+
+class Cam:
+    def __init__(self, i, frame, fps=14.9):
+        self.id, self.device, self.frame, self.ok, self.refused, self.fps = i, i, frame, True, [], fps
+
+
+def test_in_the_app():
+    saved = (app.config, app.cams, app.save_config, app.loop, app.health, app.tracker.H)
+    app.config = {**app.DEFAULTS, "calibration": {}, "anchors": {}, "needs_lineup": []}
+    app.save_config = lambda: None
+    app.loop, app.health = None, camhealth.Health()
+    try:
+        name = app.camlist.name(0)
+        app.config["calibration"][name] = {"points": [[100, 100], [900, 100], [900, 600], [100, 600]]}
+        cam = Cam(0, BASE.copy())
+        app.cams = {0: cam}
+        app.tracker.H = {0: VIEW}
+        app.config["calibration"][name] = VIEW  # calib.view takes a View as it is
+        app.tracker.calm = app.tracker.clean = True
+        app.tracker.darts = 0
+        # a line-up from before anchors were kept: taken at the first still empty board, unless flagged
+        app.config["needs_lineup"] = [name]
+        assert app.check_health([cam], now=100.0) == [] and app.config["anchors"] == {}
+        app.config["needs_lineup"] = []
+        app.tracker.darts = 1
+        assert app.check_health([cam], now=100.0) == [] and app.config["anchors"] == {}  # darts in the board: no anchor taken
+        app.tracker.darts, app.tracker.clean = 0, False
+        assert app.check_health([cam], now=100.0) == [] and app.config["anchors"] == {}  # picture not clean: none either
+        app.tracker.clean = True
+        app.tracker.darts, app.tracker.calm = 0, False
+        assert app.check_health([cam], now=100.0) == [] and app.config["anchors"] == {}  # not still
+        app._health_noted.clear()
+        with contextlib.redirect_stdout(io.StringIO()) as out:  # the skips are logged, once, with their reason
+            app.tracker.darts, app.tracker.calm = 1, True
+            app.check_health([cam], now=200.0)
+            app.check_health([cam], now=201.0)
+            app.tracker.darts, app.tracker.calm = 0, False
+            app.check_health([cam], now=210.0)
+        lines = out.getvalue().splitlines()
+        assert lines == [f"camera health: {name} skip: no anchor, waiting for an empty board", f"camera health: {name} skip: not calm"], lines
+        app._health_noted.clear()
+        app.tracker.calm = True
+        app.check_health([cam], now=100.0)
+        anchor = app.config["anchors"][name]
+        assert camhealth.unpack(anchor).shape == (H // 4, W // 4) and len(anchor) < 20000
+        # the camera is knocked: flagged on the third check (5 s apart at the quickest)
+        cam.frame = moved(fresh(), 24, 10)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            sent = [app.check_health([cam], now=t) for t in (110.0, 111.0, 120.0, 130.0, 140.0)]
+        runs = [l for l in out.getvalue().splitlines() if " run: " in l]
+        assert len(runs) == 4 and "match=" in runs[2] and "shift_mm=" in runs[2] and "off=3/3" in runs[2], runs
+        assert [len(s) for s in sent] == [0, 0, 0, 1, 0], sent  # 111 is too soon after 110; 110, 120, 130 are three
+        ev = sent[3][0]
+        assert ev["type"] == "camera_health" and ev["reason"] == "moved" and ev["camera"] == 0 and ev["name"] == name, ev
+        assert ev["shift_mm"] > 5, ev
+        assert app.status()["cameras"][0]["health"]["reason"] == "moved"
+        # the same with darts in the board and the picture not clean: the check still runs
+        app.tracker.darts, app.tracker.clean = 2, False
+        app.health = camhealth.Health()
+        app._health_noted.clear()
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            sent = [app.check_health([cam], now=t) for t in (200.0, 210.0, 220.0)]
+        assert [len(x) for x in sent] == [0, 0, 1] and sent[2][0]["reason"] == "moved", sent
+        assert not any("skip" in l for l in out.getvalue().splitlines()), out.getvalue()
+        app.tracker.darts, app.tracker.clean = 0, True
+        # lined up again (manual or automatic): the flag goes, and a new anchor is kept
+        app.config["anchors"].pop(name)
+        app.calibrate(0, app.Calibration(points=[[100, 100], [900, 100], [900, 600], [100, 600]]))
+        assert app.status()["cameras"][0]["health"] is None
+        assert camhealth.unpack(app.config["anchors"][name]) is not None
+        diag = app.status()["cameras"][0]["diagnostics"]
+        assert set(diag.keys()) == {"swap", "fps", "accuracy"}, diag
+        assert diag["fps"]["status"] == "ok" and diag["fps"]["actual"] == 14.9, diag
+        # startup swap check emits camera_health event with reason == "swapped"
+        p2 = make_camera(150)
+        view2 = calib.view(np.linalg.inv(p2[:, [0, 1, 3]]))
+        base2 = render(p2, [], RNG)
+        name1 = app.camlist.name(1)
+        app.config["calibration"][name] = VIEW
+        app.config["calibration"][name1] = view2
+        app.config["anchors"][name] = camhealth.pack(BASE)
+        app.config["anchors"][name1] = camhealth.pack(base2)
+        cam0 = Cam(0, base2.copy())
+        cam1 = Cam(1, BASE.copy())
+        app.cams = {0: cam0, 1: cam1}
+        app.tracker.H = {0: VIEW, 1: view2}
+        app.health = camhealth.Health()
+        app.tracker.calm = app.tracker.clean = True
+        app.tracker.darts = 0
+        sent_swaps = app.check_health([cam0, cam1], now=300.0)
+        swap_evs = [e for e in sent_swaps if e.get("reason") == "swapped"]
+        assert len(swap_evs) == 2, sent_swaps
+        assert {e["camera"] for e in swap_evs} == {0, 1}, swap_evs
+        st_cams = app.status()["cameras"]
+        assert st_cams[0]["diagnostics"]["swap"]["matched_name"] == name1, st_cams
+        assert st_cams[1]["diagnostics"]["swap"]["matched_name"] == name, st_cams
+    finally:
+        app.config, app.cams, app.save_config, app.loop, app.health, app.tracker.H = saved
+        app.tracker.calm = False
+
+
+def main():
+    start = time.time()
+    test_measures_a_known_shift()
+    cost = time.time()
+    for _ in range(5):
+        camhealth.measure(ANCHOR, BASE, VIEW)
+    print(f"one check: {(time.time() - cost) / 5 * 1000:.0f} ms")
+    for t in (test_a_hand_is_not_a_knock, test_darts_in_the_board, test_three_in_a_row, test_hold_off, test_moved_far,
+              test_accuracy_tracking, test_fps_health, test_startup_swap_detection, test_in_the_app):
+        t()
+    print(f"OK ({time.time() - start:.1f} s)")
+
+
+if __name__ == "__main__":
+    main()

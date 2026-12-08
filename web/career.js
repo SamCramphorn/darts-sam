@@ -317,6 +317,7 @@ export function seasonReview(career) {
 // promoted early by a cup win never starts below a new career at that tier.
 export function startNextSeason(career, { tierIndex = career.tier, random = Math.random } = {}) {
   const next = structuredClone(career);
+  if (canPromote(career)) next.unlockedTier = Math.max(next.unlockedTier, career.tier + 1);
   const allowed = Math.min(next.unlockedTier, Math.max(0, tierIndex));
   const tier = tierByIndex(allowed);
   if (tier.index > career.tier) next.points = Math.max(next.points, tier.startPts);
@@ -387,7 +388,7 @@ export function recordCareerResult(career, { won, legs = [0, 0], avg = 0, now = 
       // Eliminated from the cup: opponent moves on and remaining AI rounds finish
       ptsEarned = tier.pts.leagueLoss;
       next.points += ptsEarned;
-      next.proPoints[oppId] = (next.proPoints[oppId] ?? up.pro.basePts) + tier.pts.cupRound;
+      next.proPoints[oppId] = (next.proPoints[oppId] ?? up.pro.basePts) + tier.pts.cupRound + (nxt ? 0 : tier.pts.cupWin);
       if (nxt) next.cup.slots[nxt.idx][nxt.side] = oppId;
       else { next.cup.winner = oppId; next.cup.finished = true; }
       simulateAiCupMatches(next.cup, tier, next.proPoints, random);
@@ -507,6 +508,20 @@ export function moveCareers(careers, remapped) {
     if (!next[old]) continue;
     if (next === careers) next = { ...careers };
     if (!next[id]) next[id] = { ...next[old], playerId: id, saved: 0 };
+    delete next[old];
+  }
+  return next;
+}
+
+// Remapped guest player IDs (old < 0): drop their local reset timestamps so they don't linger
+// after sign-in, without touching the signed-in account's own careerResets or active career.
+// Gives back the same map when nothing changed.
+export function dropUnnumberedResets(careerResets, remapped) {
+  if (!careerResets) return careerResets;
+  let next = careerResets;
+  for (const [old] of remapped) {
+    if (!(+old < 0) || !(old in next)) continue;
+    if (next === careerResets) next = { ...careerResets };
     delete next[old];
   }
   return next;

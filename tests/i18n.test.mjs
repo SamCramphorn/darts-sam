@@ -154,6 +154,9 @@ test('t, tp, achievements, rulesHtml, board, games, and helpers translate into d
       setLang(lang, { persist: false });
 
       assert.notEqual(t('Settings'), 'Settings');
+      assert.notEqual(t('Mount & setup tips'), 'Mount & setup tips');
+      assert.notEqual(t('Hide setup tips'), 'Hide setup tips');
+      assert.notEqual(t('Stable phone setup'), 'Stable phone setup');
       assert.notEqual(tp(1, '{n} dart', '{n} darts'), '1 dart');
       assert.notEqual(tp(3, '{n} dart', '{n} darts'), '3 darts');
       assert.ok(rulesHtml('x01')?.includes('<p>'));

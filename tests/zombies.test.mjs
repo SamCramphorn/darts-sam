@@ -403,3 +403,87 @@ test('Most Kills (versus) mode crowns highest killer while Co-op mode keeps team
   assert.equal(cFin.winner, -1);
   assert.match(gameById('zombies').result(cFin), /Top: Sam \(1 kills\)/);
 });
+
+test('pullPreview snapshots deep-copied preAdvance state in turn-based mode and isolates mutations', () => {
+  const game = gameById('zombies');
+  const m = make(['Sam'], { diff: 'normal', pace: 'turn', seed: 12345 });
+  m.log.push(D(0, 0), D(0, 0));
+  const before = compute(m);
+  assert.equal(before.wave, 1);
+  assert.equal(before.preAdvance, null);
+  assert.equal(game.pullPreview(before, before), null);
+
+  // Dart 3 triggers turnStart -> advances wave 1 -> wave 2 and moves zombies
+  m.log.push(D(0, 0));
+  const after = compute(m);
+  assert.equal(after.wave, 2);
+  assert.ok(after.advanceEvents.some(e => e.type === 'wave-advance'));
+  assert.ok(after.preAdvance);
+  assert.equal(after.preAdvance.wave, 1);
+  assert.equal(after.preAdvance.zombies[0].y, 0);
+  assert.ok(after.zombies[0].y > 0);
+
+  const preview = game.pullPreview(before, after);
+  assert.ok(preview);
+  assert.equal(preview.wave, 1);
+  assert.deepEqual(preview.advanceEvents, []);
+  assert.equal(preview.preAdvance, null);
+  assert.equal(preview.zombies[0].y, 0);
+
+  // Highlights on preview reflect pre-advance targets (not Wave 2 spawns)
+  const previewHl = game.highlights({ ...after, ...preview });
+  const afterHl = game.highlights(after);
+  assert.deepEqual(previewHl, game.highlights(before));
+  assert.ok(afterHl.length >= previewHl.length);
+  assert.deepEqual(game.highlights({ ...after, winner: -1 }), []);
+
+  // Mutating returned preview or after does not corrupt after.preAdvance
+  const origSeg = after.preAdvance.zombies[0].seg;
+  preview.zombies[0].y = 999;
+  preview.zombies[0].seg = 99;
+  after.zombies[0].y = 888;
+  assert.equal(after.preAdvance.zombies[0].y, 0);
+  assert.equal(after.preAdvance.zombies[0].seg, origSeg);
+
+  // Mid-visit dart clears preAdvance so pullPreview returns null
+  m.log.push(D(0, 0));
+  const midVisit = compute(m);
+  assert.equal(midVisit.preAdvance, null);
+  assert.equal(game.pullPreview(after, midVisit), null);
+
+  // Real-time mode never populates preAdvance or pullPreview
+  const rt = newMatch('zombies', ['Sam'], { diff: 'normal', pace: 'realtime', seed: 12345 });
+  rt.log.push(...MISS3);
+  const rtAfter = compute(rt);
+  assert.equal(rtAfter.preAdvance, null);
+  assert.equal(game.pullPreview(compute(newMatch('zombies', ['Sam'], { diff: 'normal', pace: 'realtime', seed: 12345 })), rtAfter), null);
+});
+
+test('preAdvance deep-copies boss seq, items, and barrel before looter steal and movement', () => {
+  const game = gameById('zombies');
+  const s = {
+    players: ['Sam'], opts: { diff: 'normal', pace: 'turn', seed: 1 }, current: 0, round: 1,
+    ...game.init(1, { diff: 'normal', pace: 'turn', seed: 1 }),
+  };
+  s.started = true;
+  s.items = [{ id: 1, type: 'medkit', seg: 11 }];
+  s.barrel = { id: 2, seg: 12, lane: 2, y: 40 };
+  s.zombies = [
+    { id: 3, type: 'looter', seg: 15, hp: 1, maxHp: 1, y: 40, lane: 0, speed: 30, breachDmg: 1, wave: 3, spawnIdx: 0 },
+    { id: 4, type: 'boss', seg: 19, seq: [19, 7], prog: 0, hp: 2, maxHp: 2, y: 10, lane: 1, speed: 12, breachDmg: 3, wave: 8, spawnIdx: 0 },
+  ];
+
+  game.turnStart(s);
+  assert.equal(s.items.length, 0, 'looter stole the item during turnStart');
+  assert.equal(s.preAdvance.items.length, 1, 'preAdvance still holds the item before steal');
+  assert.equal(s.preAdvance.barrel.seg, 12);
+
+  // Mutating boss seq on post-advance state does not affect preAdvance or pullPreview
+  const bossAfter = s.zombies.find(z => z.id === 4);
+  bossAfter.seq.push(20);
+  const preview = game.pullPreview(s, s);
+  const bossPre = preview.zombies.find(z => z.id === 4);
+  assert.deepEqual(bossPre.seq, [19, 7]);
+  bossPre.seq.push(5);
+  assert.deepEqual(s.preAdvance.zombies.find(z => z.id === 4).seq, [19, 7]);
+});

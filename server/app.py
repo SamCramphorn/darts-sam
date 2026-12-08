@@ -15,8 +15,11 @@ app over a WebSocket. docs/architecture.md says where everything else is.
 """
 import argparse
 import asyncio
+import copy
 import json
+import math
 import os
+import shutil
 import ssl
 import sys
 import threading
@@ -34,7 +37,7 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
-from . import autocalib, board, build, cameras, camlist, data_api, db, detect_nn, guard, limits, link, paths, release, report, reportsync, share
+from . import autocalib, board, build, cameras, camhealth, camlist, data_api, db, detect_nn, guard, limits, link, paths, release, report, reportsync, share
 from .awake import keep_awake
 from . import calib
 from .tracker import STABLE_FRAMES, Tracker
@@ -48,6 +51,12 @@ CONFIG_PATH = paths.HOME / "config.json"
 # cameras' names in the order they are shown. "width", "height", "fps": what
 # USB cameras are asked for (Cameras screen, one of SIZES and RATES);
 # "standby": minutes unused before the cameras rest, 0 never (STANDBY).
+# "needs_lineup": names of USB cameras whose calibration came from the old
+# number-based names and is unverified until the player lines them up again;
+# "legacy": what the one-time rename (camlist.migrate) kept aside;
+# "cameras_named": that rename has run.
+# "anchors": USB camera name -> a small grey picture of its view when its line-up
+# was saved (camhealth.pack), what a knock is measured against.
 # "detector": "nn" (trained ONNX pose model) or "classic"
 # (fixed classical detector).
 # "host": the hosted site's address; "link": {"token"} once paired with an
@@ -56,7 +65,7 @@ CONFIG_PATH = paths.HOME / "config.json"
 # "share" this server contacts nothing.
 DEFAULTS = {"devices": None, "added": [], "off": [], "order": [], "width": 1280, "height": 720, "fps": 15,
             "standby": 15, "detector": "classic", "calibration": {}, "camera_controls": {}, "camera_levels": {},
-            "host": None, "link": None, "share": None}
+            "needs_lineup": [], "legacy": {}, "cameras_named": False, "anchors": {}, "host": None, "link": None, "share": None}
 SIZES = [(640, 360), (1280, 720), (1920, 1080)]  # all one shape, so calibration scales from one to another
 RATES = [15, 30]
 STANDBY = [0, 5, 15, 30, 60]
@@ -92,6 +101,7 @@ refreshing = threading.Lock()
 wanted = time.time()  # when the cameras were last wanted: a dart, a game, the Cameras screen
 resting = False  # standby: the cameras have let go of their devices until wanted
 tracker = Tracker({})
+health = camhealth.Health()  # which USB cameras look knocked (camhealth.py); kept in memory only: the anchors find it again
 clients: set[WebSocket] = set()
 lock = threading.Lock()
 live_state: dict | None = None
@@ -149,20 +159,38 @@ def start_cameras():
         c.join()  # auto-detect can't open a device an old camera still holds
     if fixed():
         found, devices = [], sources or config["devices"]
+        camlist.identify([])
+        renamed = False
     else:
         found = cameras.discover()
+        camlist.identify(found)
+        renamed = _name_cameras()  # before "order" and "off" are read below
         devices = camlist.ordered(camlist.running(found, config["added"], config["off"]), config["order"])
     print("cameras:", devices)
     global resting, wanted
     resting, wanted = False, time.time()
+    moved = camlist.adopt(config["calibration"], [camlist.name(dev) for dev in devices]) or renamed  # from before cameras had names
     cams = {i: cameras.Camera(i, dev, config["width"], config["height"], config["fps"],
                               controls=_controls_for(camlist.name(dev)),
                               levels=(config.get("camera_levels") or {}).get(camlist.name(dev)))
             for i, dev in enumerate(devices)}
-    moved = camlist.adopt(config["calibration"], [camlist.name(dev) for dev in devices])  # from before cameras had names
     if resize_calibration(devices) or moved:
         save_config()
+    health.reset_swaps()
     rebuild_tracker()
+
+
+def _name_cameras() -> bool:
+    """The one-time rename of "usb:<number>" keys (camlist.migrate), after a copy
+    of config.json is saved beside it as config.json.bak-<date and time>."""
+    trial = copy.deepcopy(config)
+    if fixed() or not camlist.migrate(trial, {i: camlist.name(i) for i in found}):
+        return False
+    if CONFIG_PATH.exists():
+        shutil.copy2(CONFIG_PATH, CONFIG_PATH.with_name("config.json.bak-" + time.strftime("%Y-%m-%d-%H%M%S")))
+    config.update(trial)
+    print("cameras: saved names renamed, to be lined up again:", config["needs_lineup"])
+    return True
 
 
 def fit_to(saved, size):
@@ -244,13 +272,117 @@ def vision_loop():
         frames = {c.id: c.frame for c in active}
         with lock:
             events = tracker.update(frames) if frames else []
+            last_sightings = dict(tracker.history[-1]["sightings"]) if (events and tracker.history) else None
         if events:
             wanted = time.time()
         for ev in events:
+            if ev.get("type") == "dart" and last_sightings is not None and "x" in ev and "y" in ev:
+                try:
+                    id_to_name = {c.id: camlist.name(c.device) for c in active}
+                    sightings_by_name = {id_to_name[cid]: s for cid, s in last_sightings.items() if cid in id_to_name}
+                    health.record_dart(list(id_to_name.values()), sightings_by_name, (ev["x"], ev["y"]))
+                except Exception as e:
+                    print("camera health: record_dart failed:", e)
             print("event:", ev)
             if loop:
                 asyncio.run_coroutine_threadsafe(broadcast(ev), loop)
+        check_health(active)
         time.sleep(max(0.0, period - (time.time() - start)))
+
+
+_health_noted: dict = {}  # camera name -> (what was last logged, when): check_health's log lines are rate-limited
+
+
+def _health_log(name, now, reason, text):
+    """One short "camera health:" line, at most once per camhealth.CHECK_EVERY a camera; a skip reason
+    that has not changed is not repeated, so a long game does not fill the log."""
+    last = _health_noted.get(name)
+    if last and now - last[1] < camhealth.CHECK_EVERY:
+        return
+    if reason.startswith("skip") and last and last[0] == reason and now - last[1] < 60:
+        return
+    _health_noted[name] = (reason, now)
+    print("camera health:", name, text)
+
+
+def check_health(active, now: float | None = None) -> list[dict]:
+    """Once the scene is still (darts on the board or not: a knock often comes while darts are pulled),
+    look at each USB camera's picture against its anchor (camhealth). Outside `lock`, on a copy of the picture, and at most every
+    camhealth.CHECK_EVERY seconds a camera. Returns the events sent (camera_health)."""
+    now = time.time() if now is None else now
+    why = None if tracker.calm else "skip: not calm"
+    empty = bool(tracker.clean and not tracker.darts)  # only an anchor is taken from an empty, clean board
+    sent = []
+    if not why and not health._swap_checked:
+        usb_frames, usb_views, usb_by_name = {}, {}, {}
+        for c in active:
+            name = camlist.name(c.device)
+            saved = config["calibration"].get(name)
+            if camlist.kind(name) == "usb" and saved and c.frame is not None:
+                usb_frames[name] = c.frame.copy()
+                usb_views[name] = calib.view(saved)
+                usb_by_name[name] = c
+        if len(usb_frames) >= 2:
+            try:
+                swaps = health.check_startup_swaps(usb_frames, config.get("anchors") or {}, usb_views)
+            except Exception as e:
+                print("camera health: startup swap check failed:", e)
+                swaps = {}
+            for name, sw in swaps.items():
+                c = usb_by_name[name]
+                matched_label = camlist.label(sw["matched_name"])
+                print("camera health:", name, f"swapped with {sw['matched_name']} (match={sw['match']}, own={sw['own_match']})")
+                ev = {"type": "camera_health", "camera": c.id, "name": name, **sw, "matched_label": matched_label}
+                print("event:", ev)
+                sent.append(ev)
+                if loop:
+                    asyncio.run_coroutine_threadsafe(broadcast(ev), loop)
+    for c in active:
+        name = camlist.name(c.device)
+        saved = config["calibration"].get(name)
+        if camlist.kind(name) != "usb" or not saved or c.frame is None:
+            continue
+        if why:
+            _health_log(name, now, why, why)
+            continue
+        packed = (config.get("anchors") or {}).get(name)
+        anchor = health.anchor(name, packed)
+        if anchor is None:
+            # A line-up saved before anchors were kept has none. The first still empty, clean board after
+            # the start is taken as it, unless the camera is flagged needs_lineup: that one is
+            # unverified (it may be where its line-up was never made), so nothing is taken from it.
+            if not empty:
+                _health_log(name, now, "skip: no anchor, waiting", "skip: no anchor, waiting for an empty board")
+            elif name not in (config.get("needs_lineup") or []) and health.due(name, now):
+                config.setdefault("anchors", {})[name] = camhealth.pack(c.frame.copy())
+                save_config()
+                _health_log(name, now, "anchor", "no anchor: took this picture as it")
+            else:
+                _health_log(name, now, "skip: no anchor", "skip: no anchor" + (", needs_lineup" if name in (config.get("needs_lineup") or []) else ""))
+            continue
+        if not health.due(name, now):
+            continue
+        frame = c.frame.copy()
+        try:
+            got = camhealth.measure(anchor, frame, calib.view(saved))
+        except Exception as e:  # a check must never stop the scoring
+            print("camera health:", name, "failed:", e)
+            continue
+        flagged = health.observe(name, now, got)
+        st = health.state.get(name) or {}
+        if got is None:
+            _health_log(name, now, "run", "run: no result (pictures can't be compared)" + f" off={st.get('off', 0)} far={st.get('far', 0)}")
+        else:
+            drop = " discarded" if got["match"] < camhealth.CHECK_MATCH else ""
+            _health_log(name, now, "run", f"run: match={got['match']:.3f} frac={got['frac']:.4f} shift_mm={got['shift_mm']} "
+                        f"rot={got['rotation_deg']} off={st.get('off', 0)}/{camhealth.MOVED_IN_A_ROW} far={st.get('far', 0)}{drop}")
+        if flagged:
+            ev = {"type": "camera_health", "camera": c.id, "name": name, **flagged}
+            print("event:", ev)
+            sent.append(ev)
+            if loop:
+                asyncio.run_coroutine_threadsafe(broadcast(ev), loop)
+    return sent
 
 
 def standby_loop():
@@ -374,11 +506,20 @@ def clear_tv():
     return {"ok": True}
 
 
+def _diagnostics(c, name: str) -> dict:
+    sw = health.swap(name)
+    swap = {**sw, "matched_label": camlist.label(sw["matched_name"])} if sw else None
+    fps = camhealth.fps_health(getattr(c, "fps", None), config["fps"], kind=camlist.kind(name), ok=c.ok)
+    return {"swap": swap, "fps": fps, "accuracy": health.accuracy(name)}
+
+
 @app.get("/api/status")
 def status():
     return {
         "targets": [p["label"] for p in board.CALIBRATION_POINTS],
-        "cameras": [{"id": c.id, "ok": c.ok, "points": config["calibration"].get(n), **_about(n)}
+        "cameras": [{"id": c.id, "ok": c.ok, "points": config["calibration"].get(n),
+                     "needs_lineup": n in (config.get("needs_lineup") or []), "health": health.flag(n),
+                     "diagnostics": _diagnostics(c, n), **_about(n)}
                     for c in cams.values() for n in [camlist.name(c.device)]],
         # switched off, but there to be switched back on
         "off": [_about(n) for n in config["off"]
@@ -707,11 +848,16 @@ def _focus_crop(img, view, bx: float, by: float, radius: float):
 
 
 @app.get("/api/cameras/focus.jpg")
-def focus_snapshot(seg: int = 20, mult: int = 3, radius: float = 55.0, cam_id: int | None = None):
+def focus_snapshot(seg: int = 20, mult: int = 3, radius: float = 55.0,
+                   x: float | None = None, y: float | None = None, cam_id: int | None = None):
     """Live zoomed crop from the best calibrated camera focused on a target bed
-    (for TV broadcast PIP on checkouts and 180s)."""
+    or exact board coordinates (x, y in mm)."""
     wake_cameras()
-    bx, by = _target_mm(seg, mult)
+    if x is not None and y is not None and math.isfinite(x) and math.isfinite(y):
+        bx = max(-230.0, min(230.0, float(x)))
+        by = max(-230.0, min(230.0, float(y)))
+    else:
+        bx, by = _target_mm(seg, mult)
     rad = max(25.0, min(140.0, float(radius)))
     candidates = [cams[cam_id]] if cam_id is not None and cam_id in cams else list(cams.values())
     best_crop = None
@@ -746,6 +892,19 @@ def snapshot(cam_id: int, overlay: bool = False):
     return _jpeg(img)
 
 
+def _save_anchor(name: str, img):
+    """A line-up was saved for this camera: its picture goes with it (what a knock is measured
+    against, camhealth.py) and it no longer looks moved."""
+    config.setdefault("anchors", {})[name] = camhealth.pack(img)
+    health.set_anchor(name)
+
+
+def _lined_up(name: str):
+    """The player has lined this camera up: its calibration is verified again."""
+    if name in (config.get("needs_lineup") or []):
+        config["needs_lineup"].remove(name)
+
+
 class Calibration(BaseModel):
     points: list[list[float]]  # four [x, y] pixel positions, in target order
 
@@ -755,6 +914,12 @@ def calibrate(cam_id: int, body: Calibration):
     if len(body.points) != 4:
         raise HTTPException(400, "need exactly 4 points")
     config["calibration"][key(cam_id)] = body.points
+    _lined_up(key(cam_id))
+    try:
+        _save_anchor(key(cam_id), _frame(cam_id))
+    except HTTPException:  # no picture just now: it is taken at the next still, empty board
+        config.get("anchors", {}).pop(key(cam_id), None)
+        health.set_anchor(key(cam_id))
     save_config()
     rebuild_tracker()
     return {"ok": True}
@@ -789,6 +954,9 @@ def autocalibrate(cam_id: int, body: AutoCalibration):
     except autocalib.Failed as e:
         raise HTTPException(422, str(e))
     config["calibration"][key(cam_id)] = board_found.saved()
+    _save_anchor(key(cam_id), img)
+    if body.twenty is not None:  # a tap by the player; the old line-up's own 20 proves nothing
+        _lined_up(key(cam_id))
     save_config()
     rebuild_tracker()
     return {"ok": True, "joins": board_found.joins, "rms_px": round(board_found.rms_px, 2),

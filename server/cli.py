@@ -209,6 +209,7 @@ def _cmd_cameras_probe(args) -> int:
     from . import cameras, camlist
 
     found = cameras.discover(max_index=args.max_index)
+    camlist.identify(found)
     rows = [{"index": i, "name": camlist.name(i), "label": camlist.label(camlist.name(i))} for i in found]
     if args.json:
         return _dump_json({"usb": rows})

@@ -80,6 +80,7 @@ of its own:
 | `python -m tests.test_version`, `test_build` | The stamp that tells an open app its files have changed; which build is running. |
 | `python -m tests.test_release`, `test_fetch_apps` | Telling the desktop app about a newer version; putting only new versions on the download page. |
 | `python -m tests.test_host`, `test_auth`, `test_hoststore` | The hosted site: sign-in, accounts, each account's own games. |
+| `python -m tests.test_online` | Online play rooms: storage, HTTP API, WebSocket multiplex, validation and limits. |
 | `python -m tests.test_relay`, `test_link`, `test_share` | Passing darts and camera requests between a home server and the site; the home server's line to it, and sharing without an account, against a real running host. |
 | `python -m tests.test_insight`, `test_reportsync` | The accuracy numbers from saved games; packing problem reports and sending them to the site. |
 | `python -m tests.test_awake` | Keeping the cameras' computer awake. |

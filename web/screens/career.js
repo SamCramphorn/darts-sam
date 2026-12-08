@@ -7,7 +7,7 @@
 
 import { compute, newMatch } from '../engine.js';
 import {
-  PROS, TIERS, canPromote, careerMatchSummary, careerUndoKeep, cupRoundName, moveCareers, newCareer, nextCareerMatch,
+  PROS, TIERS, canPromote, careerMatchSummary, careerUndoKeep, cupRoundName, dropUnnumberedResets, moveCareers, newCareer, nextCareerMatch,
   orderOfMerit, proById, recommendedTier, recordCareerResult, seasonComplete, seasonReview, startNextSeason, tierByIndex
 } from '../career.js';
 import { x01Stats } from '../stats.js';
@@ -43,7 +43,9 @@ export function careerOf(playerId) {
 // Gives back the career as saved.
 function saveCareer(playerId, career) {
   const next = { ...(settings.careers ?? {}) };
-  const now = Date.now();
+  const prevSaved = settings.careers?.[playerId]?.saved ?? 0;
+  const prevReset = settings.careerResets?.[playerId] ?? 0;
+  const now = Math.max(Date.now(), prevSaved + 1, prevReset + 1);
   if (career) next[playerId] = career = { ...career, saved: now };
   else {
     delete next[playerId];
@@ -58,7 +60,11 @@ export function careerRemapped(remapped) {
   if (!remapped.length) return;
   for (const [old, id] of remapped) if (careerView.player === old) careerView.player = id;
   const next = moveCareers(settings.careers, remapped);
-  if (next !== settings.careers) { settings.careers = next; saveSettings(); }
+  const nextResets = dropUnnumberedResets(settings.careerResets, remapped);
+  let changed = false;
+  if (next !== settings.careers) { settings.careers = next; changed = true; }
+  if (nextResets !== settings.careerResets) { settings.careerResets = nextResets; changed = true; }
+  if (changed) saveSettings();
 }
 
 export function openCareer(playerId = careerView.player) {
@@ -357,13 +363,13 @@ function tourPane(career, playerName, playerFlag) {
 function rankingsPane(career, playerName, playerFlag) {
   const rows = orderOfMerit(career, playerName, playerFlag);
   return `<h3>${tr('Order of Merit')}</h3>
-    <table class="plain career-rank"><tr><th>#</th><th>${tr('Player')}</th><th>${tr('Level')}</th><th class="num">${tr('Points')}</th></tr>
+    <div class="career-table-wrap"><table class="plain career-rank"><tr><th>#</th><th>${tr('Player')}</th><th>${tr('Level')}</th><th class="num">${tr('Points')}</th></tr>
     ${rows.map(r => `<tr class="${r.isYou ? 'at' : ''}">
       <td><b>${r.rank}</b></td>
       <td>${r.flag ? `<span class="flag">${r.flag}</span>` : ''}<b>${esc(r.name)}</b> <small class="muted">${r.isYou ? esc(tr(r.nick)) : `"${esc(r.nick)}"`}</small></td>
       <td>${r.level ? tr('L{n}', { n: r.level }) : tr('You')}</td>
       <td class="num"><b>${r.points}</b></td>
-    </tr>`).join('')}</table>`;
+    </tr>`).join('')}</table></div>`;
 }
 
 function trophiesPane(career) {
@@ -375,14 +381,14 @@ function trophiesPane(career) {
     return `<div class="tile"><b>${count}</b><span>${esc(label.join(' · '))}</span></div>`;
   }).join('')}</div>`;
   const hist = career.history.length
-    ? `<h3>${tr('Recent career matches')}</h3><table class="plain"><tr><th>${tr('Event')}</th><th>${tr('Opponent')}</th><th>${tr('Score')}</th><th class="num">${tr('Avg')}</th><th class="num">${tr('Pts')}</th></tr>
+    ? `<h3>${tr('Recent career matches')}</h3><div class="career-table-wrap"><table class="plain"><tr><th>${tr('Event')}</th><th>${tr('Opponent')}</th><th>${tr('Score')}</th><th class="num">${tr('Avg')}</th><th class="num">${tr('Pts')}</th></tr>
       ${career.history.slice(0, 20).map(h => `<tr>
         <td>${esc(tr(h.event))}</td>
         <td><span class="flag">${h.oppFlag}</span>${esc(h.opponent)}</td>
         <td><b class="${h.won ? '' : 'warn'}">${h.won ? tr('W') : tr('L')} ${esc(h.score)}</b></td>
         <td class="num">${h.avg ? h.avg.toFixed(1) : '–'}</td>
         <td class="num">+${h.ptsEarned}</td>
-      </tr>`).join('')}</table>`
+      </tr>`).join('')}</table></div>`
     : `<p class="muted">${tr('No career matches played yet.')}</p>`;
   return `<h3>${tr('Trophy cabinet')}</h3>${cabinet}${hist}`;
 }

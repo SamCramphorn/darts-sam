@@ -75,7 +75,7 @@ def main():
 
         me = nobody.get("/api/me").json()
         assert me == {"hosted": True, "google_client_id": "client-123", "apple_client_id": None, "facebook_app_id": None, "email": True,
-                      "cast_app_id": None,
+                      "cast_app_id": None, "ice_servers": [],
                       "home": None, "app": None, "account": None, "helper": None}  # "dev": the sign-in email is printed, not sent
         assert nobody.post("/auth/apple", json={"credential": "tok-cat"}).status_code == 404  # not set up here
         assert nobody.post("/auth/facebook", json={"credential": "tok-cat"}).status_code == 404

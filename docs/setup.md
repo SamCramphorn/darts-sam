@@ -228,10 +228,35 @@ after being replugged shows **No picture**: press **Look again**. Its
 calibration stays with the old number, so press **Find the board** for it and
 tap the 20 once more.
 
-**A phone scoring by itself** (Beta): on the hosted site a phone can use its own
-camera with no computer at all; see [Using the app](using.md#scoring-with-your-phones-camera-beta).
+### Phone camera (Beta): mount setup & hands-free play
+
+On the hosted site a phone can score by itself with its own camera, with no
+computer at all; see [Using the app](using.md#scoring-with-your-phones-camera-beta).
 Browsers only give a page the camera over https, so this doesn't work from a plain
 `http://` address at home.
+
+Because one camera has to spot each dart point cleanly and stay completely still,
+a solid mount makes the biggest difference:
+
+- **Mount, height, angle and distance:** Put the phone on a steady tripod, clamp
+  or shelf **1–1.5 m** from the board, roughly **level with the bull** and
+  **30–45° to one side** so the whole double ring is clearly in frame. Mounting
+  straight in front hides a dart's steel point behind its flight.
+- **Lighting:** Light the board evenly with no flicker (a board light ring works
+  well). Avoid bare bulbs, lamps or bright windows shining directly into the lens.
+- **Lock focus, exposure and the mount:** On the phone camera screen, tap the
+  board preview to focus, switch on **Focus lock** and **Exposure lock** if your
+  browser supports them, and press **Find the board** with no darts in the board.
+  Once the green lines sit on the wires, turn on **Mount lock** so accidental
+  taps cannot disturb the phone while it is on the stand.
+- **Playing hands-free:** With **Mount lock** on, switch on the **voice caller**
+  (**Settings › In a game**) so scores are called aloud, or open **TV view** on a
+  second screen or cast to a TV to follow the scoreboard from the oche without
+  touching the mounted phone.
+- **Want a separate phone or tablet scoreboard at the oche?** Phone camera (Beta)
+  runs locally on the mounted phone itself. If you want fixed cameras round the
+  board and a separate phone or tablet in your hand at the oche, plug USB cameras
+  into the computer running the desktop app (or `python -m server.app`) instead.
 
 **A phone as one of these cameras** (single, experimental): run an IP-webcam app on the
 phone, then in the app go to **Cameras → Add a camera** and type the address

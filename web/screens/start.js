@@ -137,7 +137,7 @@ function bullBot() {
   clearTimeout(mine.botTimer);
   if (!isBotId(next)) return;
   mine.botTimer = setTimeout(() => {
-    if (bull === mine && screen === 'bull') bullDart(throwAt({ seg: 25, mult: 2 }, botLevel(levelOf(next)).finish), true);
+    if (bull === mine && screen === 'bull') bullDart(throwAt({ seg: 25, mult: 2 }, botLevel(levelOf(next)).spread), true);
   }, BOT_WAIT);
 }
 const nth = n => (getLang() === 'en'

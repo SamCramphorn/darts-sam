@@ -28,19 +28,28 @@ const TOURNAMENT_ON_MENU = true;
 // recorded voices and wants them redone first; localhost turns it on with ?career=1 or localStorage.
 const CAREER_ON_MENU = false; // was true (T11); on again once the voices are redone
 const ARCADE_ON_MENU = false; // held behind flag during prototype & playtest
+const ONLINE_ON_MENU = false; // held behind flag until ONL-07 launch
 const isLocalDev = () => typeof location !== 'undefined'
   && /^(localhost|127\.0\.0\.1|\[::1\]|192\.168\.|10\.)/.test(location.hostname);
 const isArcadeHost = () => isLocalDev()
   || (typeof location !== 'undefined' && location.hostname === 'server-sam');
 export const careerEnabled = () => CAREER_ON_MENU
+  || !!account.account?.admin
   || (isArcadeHost() && (
     new URLSearchParams(location.search).get('career') === '1'
     || (typeof localStorage !== 'undefined' && localStorage.getItem('dartssam.career') === '1')
   ));
 export const arcadeEnabled = () => ARCADE_ON_MENU
+  || !!account.account?.admin
   || (isArcadeHost() && (
     new URLSearchParams(location.search).get('arcade') === '1'
     || (typeof localStorage !== 'undefined' && localStorage.getItem('dartssam.arcade') === '1')
+  ));
+export const onlineEnabled = () => ONLINE_ON_MENU
+  || !!account.account?.admin
+  || (isArcadeHost() && (
+    new URLSearchParams(location.search).get('online') === '1'
+    || (typeof localStorage !== 'undefined' && localStorage.getItem('dartssam.online') === '1')
   ));
 
 // What is open on the menu. step: on a phone, the step that is open ('game', 'options' or
@@ -186,9 +195,9 @@ export function renderHome() {
       const n = seats().indexOf(p.id);
       return `<button class="chip ${n >= 0 ? 'on' : ''}" data-pick="${p.id}">${n >= 0 ? `<i>${n + 1}</i>` : ''}${esc(p.name)}</button>`;
     }).join('')}${game.bot ? botChip() : ''}${roster.adding ? '' : `<button class="chip ghost" data-act="newplayer">${t('+ New')}</button>`}</div>
+    ${botRow()}
     <p class="muted small">${t('Tap who is playing, in throwing order. With two or more, Start asks who throws first.')}</p>
     ${averagesLine() ? `<p class="muted small averages">${averagesLine()}</p>` : ''}
-    ${botRow()}
     <button class="details-toggle" data-act="homedetails" aria-expanded="${menu.detailsOpen || hasDetails && menu.detailsOpen}">
       ${menu.detailsOpen ? '▾' : '▸'} ${t('Warm-up darts &amp; dart sets')}
     </button>
@@ -300,7 +309,7 @@ function botChip() {
 function botRow() {
   if (!seats().includes(BOT)) return '';
   const b = botAt();
-  return `<div class="opt"><span>${t('Bot level')}</span><div class="choices stepper">
+  return `<div class="opt botrow"><span>${t('Bot level')}</span><div class="choices stepper">
       <button data-botlevel="-1" aria-label="${esc(t('Easier'))}" ${b.level <= 1 ? 'disabled' : ''}>−</button>
       <b>${b.level}</b><button data-botlevel="1" aria-label="${esc(t('Harder'))}" ${b.level >= LEVELS.length ? 'disabled' : ''}>+</button></div></div>
     <p class="muted small">${t('Level {level} of {total}: the computer averages about {avg} and hits about {pct}% of its darts at a double.', {

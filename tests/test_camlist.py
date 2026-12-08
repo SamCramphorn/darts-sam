@@ -79,6 +79,122 @@ def windows_uses_directshow():
     finally:
         cameras.cv2.VideoCapture, cameras.sys.platform = real
 
+def make_sysfs(root, cameras):
+    """A fake /sys: cameras is {video number: (port, vid, pid, serial)}; the capture nodes only."""
+    import os
+    for n, (port, vid, pid, serial) in cameras.items():
+        usb = os.path.join(root, "devices", "usb1", port)
+        iface = os.path.join(usb, f"{port}:1.0")
+        os.makedirs(iface, exist_ok=True)
+        for file, text in (("idVendor", vid), ("idProduct", pid), ("serial", serial)):
+            if text:
+                with open(os.path.join(usb, file), "w") as f:
+                    f.write(text + "\n")
+        os.makedirs(os.path.join(root, "class", f"video{n}"), exist_ok=True)
+        os.symlink(iface, os.path.join(root, "class", f"video{n}", "device"))
+    return os.path.join(root, "class")
+
+
+def names_by_identity():
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        sysfs = make_sysfs(tmp, {0: ("1-8", "0bda", "5844", "200901010001"),
+                                 2: ("1-12", "0bda", "5844", "200901010001"),
+                                 4: ("1-1", "0bda", "5844", "200901010001")})
+        # three identical cameras with one serial: told apart by the USB port
+        assert camlist.identify([0, 2, 4], "linux", sysfs) == {0: "usb:port-1-8", 2: "usb:port-1-12", 4: "usb:port-1-1"}
+        assert camlist.name(2) == "usb:port-1-12" and camlist.device("usb:port-1-12") == 2
+        assert camlist.label("usb:port-1-12") == "USB camera 2" and camlist.kind("usb:port-1-1") == "usb"
+        assert camlist.running([0, 2, 4], [], ["usb:port-1-8"]) == [2, 4]
+        assert camlist.ordered([0, 2, 4], ["usb:port-1-1"]) == [4, 0, 2]
+    with tempfile.TemporaryDirectory() as tmp:
+        # one with its own serial: named by it, wherever it is plugged in; a hub port with dots
+        sysfs = make_sysfs(tmp, {0: ("1-4.2", "046d", "0825", "ABC123"), 2: ("1-5", "0bda", "5844", "S"),
+                                 4: ("1-6", "0bda", "5844", "S"), 6: ("1-7", "0bda", "5844", "")})
+        got = camlist.identify([0, 2, 4, 6, 8], "linux", sysfs)  # 8: no sysfs entry at all
+        assert got == {0: "usb:046d:0825:ABC123", 2: "usb:port-1-5", 4: "usb:port-1-6",
+                       6: "usb:port-1-7", 8: "usb:8"}, got
+        assert camlist.device("usb:046d:0825:ABC123") == 0 and camlist.device("usb:8") == 8
+        # Windows and macOS: by number, as before
+        assert camlist.identify([0, 1], "win32", sysfs) == {0: "usb:0", 1: "usb:1"}
+        assert camlist.identify([0, 1], "darwin", sysfs) == {0: "usb:0", 1: "usb:1"}
+        assert camlist.name(1) == "usb:1" and camlist.label("usb:1") == "USB camera 2"
+    camlist.identify([])  # names by number again for the rest
+
+
+def old_names_migrate():
+    import copy
+    # Sam's live file: usb:1 has no camera now, usb:4 has one but was never in "order"
+    old = {"calibration": {"usb:0": "A", "usb:2": "B", "usb:1": "S", "usb:4": "D", "http://p/v": "P"},
+           "off": ["usb:4", "usb:7"], "order": ["usb:2", "usb:1", "usb:0"],
+           "camera_controls": {"usb:0": {"focus": 5}}, "camera_levels": {"usb:2": {"gain": 1}}}
+    names = {0: "usb:port-1-8", 2: "usb:port-1-12", 4: "usb:port-1-1"}
+    cfg = copy.deepcopy(old)
+    assert camlist.migrate(cfg, names) is True
+    assert cfg["calibration"] == {"usb:port-1-8": "A", "usb:port-1-12": "B", "usb:port-1-1": "D", "http://p/v": "P"}
+    assert cfg["order"] == ["usb:port-1-12", "usb:port-1-8"] and cfg["off"] == ["usb:port-1-1"]
+    assert cfg["camera_controls"] == {"usb:port-1-8": {"focus": 5}}
+    assert cfg["camera_levels"] == {"usb:port-1-12": {"gain": 1}}
+    # nothing deleted: the camera that is gone is kept aside
+    assert cfg["legacy"] == {"calibration": {"usb:1": "S"}, "order": ["usb:1"], "off": ["usb:7"]}, cfg["legacy"]
+    # every attached camera's calibration waits to be checked; the phone's does not
+    assert sorted(cfg["needs_lineup"]) == ["usb:port-1-1", "usb:port-1-12", "usb:port-1-8"]
+    # once only
+    again = copy.deepcopy(cfg)
+    assert camlist.migrate(cfg, names) is False and cfg == again
+    # never over a new-style key
+    cfg = {"calibration": {"usb:0": "old", "usb:port-1-8": "new"}, "order": ["usb:0", "usb:port-1-8"]}
+    assert camlist.migrate(cfg, names) is True
+    assert cfg["calibration"] == {"usb:port-1-8": "new"} and cfg["legacy"]["calibration"] == {"usb:0": "old"}
+    assert cfg["order"] == ["usb:port-1-8"]
+    # cameras that still go by number (Windows, macOS): nothing to rename, and no mark, so a later start still can
+    cfg = {"calibration": {"usb:0": "A"}}
+    assert camlist.migrate(cfg, {0: "usb:0"}) is False and cfg == {"calibration": {"usb:0": "A"}}
+
+
+def lineup_flag_in_the_app():
+    import glob
+    import tempfile
+    from pathlib import Path
+    from server import app
+
+    class Cam:
+        def __init__(self, cam_id, device, width, height, fps, controls=None, levels=None):
+            self.id, self.device, self.ok, self.frame, self.refused = cam_id, device, True, None, []
+            self.levels = levels or {}
+        def set_controls(self, controls): pass
+        def stop(self): pass
+        def join(self, timeout=None): pass
+
+    real = (app.CONFIG_PATH, app.cameras.Camera, app.cameras.discover, app.config, app.cams, app.sources)
+    with tempfile.TemporaryDirectory() as tmp:
+        sysfs = make_sysfs(tmp, {0: ("1-8", "0bda", "5844", "S"), 2: ("1-12", "0bda", "5844", "S")})
+        real_sysfs, camlist.SYSFS = camlist.SYSFS, sysfs
+        try:
+            app.CONFIG_PATH = Path(tmp) / "config.json"
+            app.cameras.Camera, app.cameras.discover, app.sources = Cam, lambda: [0, 2], None
+            quad = [[1, 1], [2, 1], [2, 2], [1, 2]]
+            app.config = {**app.DEFAULTS, "calibration": {"usb:0": quad, "usb:2": quad}, "needs_lineup": [],
+                          "legacy": {}, "order": [], "off": [], "added": [], "camera_controls": {}, "camera_levels": {}}
+            app.CONFIG_PATH.write_text('{"calibration": "as it was"}')
+            app.start_cameras()
+            assert sorted(app.config["calibration"]) == ["usb:port-1-12", "usb:port-1-8"]
+            assert len(glob.glob(str(Path(tmp) / "config.json.bak-*"))) == 1  # the old file first
+            assert "as it was" in Path(glob.glob(str(Path(tmp) / "config.json.bak-*"))[0]).read_text()
+            flags = {c["name"]: c["needs_lineup"] for c in app.status()["cameras"]}
+            assert flags == {"usb:port-1-8": True, "usb:port-1-12": True}, flags
+            app.start_cameras()  # again: no second copy, nothing flagged anew
+            assert len(glob.glob(str(Path(tmp) / "config.json.bak-*"))) == 1
+            # lining one up clears its flag, and only its
+            app.calibrate(0, app.Calibration(points=quad))
+            flags = {c["name"]: c["needs_lineup"] for c in app.status()["cameras"]}
+            assert flags == {"usb:port-1-8": False, "usb:port-1-12": True}, flags
+            assert "usb:port-1-12" in app.config["needs_lineup"] and "usb:port-1-8" not in app.config["needs_lineup"]
+        finally:
+            camlist.SYSFS = real_sysfs
+            app.CONFIG_PATH, app.cameras.Camera, app.cameras.discover, app.config, app.cams, app.sources = real
+            camlist.identify([])
+
 
 def main():
     assert camlist.name(2) == "usb:2"
@@ -116,6 +232,9 @@ def main():
     # never overwrite a calibration the camera already has
     cal = {"0": "old", "usb:0": "new"}
     assert camlist.adopt(cal, ["usb:0"]) is False and cal == {"0": "old", "usb:0": "new"}
+    names_by_identity()
+    old_names_migrate()
+    lineup_flag_in_the_app()
     discover_off_the_pi()
     windows_uses_directshow()
     print("OK")

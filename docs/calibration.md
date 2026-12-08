@@ -232,7 +232,11 @@ and mind the [licence](#licence).
 ## What it saves
 
 `found.saved()` is what `config.json` keeps for each camera, under
-`"calibration"` by the camera's name (`"usb:0"`, or a stream's address).
+`"calibration"` by the camera's name (a USB camera's identity, such as `"usb:0bda:5844:<serial>"` or
+`"usb:port-1-8"` for identical cameras told apart by their USB port, see `server/camlist.py`;
+or a stream's address). A name by port follows the port, not the camera: after cables are
+moved a calibration can sit on the wrong camera. Cameras whose old `"usb:<number>"` calibration
+was renamed are listed in `"needs_lineup"` until the player lines them up again.
 `--json` prints the same with `"joins"`, `"rms_px"` and `"homography"` added:
 
 ```json
@@ -263,6 +267,25 @@ two steps:
 
 `--json` also prints that homography as `"homography"`: a 3 × 3 matrix from
 straightened pixels to board millimetres.
+
+### Noticing a camera that was knocked
+
+A USB camera is not kept still by software (a phone's is: `Tracker.steady`). So when a line-up is
+saved, `config.json` also keeps `"anchors"[name]`: a small grey picture of what the camera saw
+(`camhealth.pack`, about 10 KB). Whenever the scene is still (darts on the board or not; the ring mask and ECC tolerate small blobs), `app.check_health`
+lays a later picture over it, at most every `CHECK_EVERY` (5 s) per camera, outside the lock, on a
+copy: `camhealth.measure` does what `Tracker._warp` does (phase correlation, then ECC masked to the
+board's ring) and reports how far the board's outline moved (as a fraction of the picture's longer
+side, and in mm on the board), how much it turned, and the match. A match under `CHECK_MATCH` is thrown
+away (a hand, a shadow). After `MOVED_IN_A_ROW` (3) checks, at least `CHECK_GAP` (2 s) apart, that each show the
+outline moved more than `MOVED_FRAC` (1%) or turned more than `MOVED_DEG` (0.5 degrees), the camera is
+flagged `"moved"`; if it moved more than the phone's `STEADY_MOST` (6%), or stopped matching at all after
+once matching, `"moved_far"`. The flag goes out as a `camera_health` event and in `/api/status`
+(`health`), and the game offers "Line it up again" once the visit is over. It clears when a line-up is
+saved for that camera, and is kept in memory only (the anchor finds it again after a restart). The
+scoring is never corrected for it. A line-up saved before anchors were kept gets one at the first still,
+empty, clean board after the start, unless the camera is in `"needs_lineup"` (unverified). The constants are
+untuned: set them from real knocks.
 
 ## When it fails
 

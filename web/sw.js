@@ -26,13 +26,13 @@ const WAIT = 2500;             // ms to give the server before using the saved c
 // Everything the app needs to start. Files not listed here (a new game module,
 // say) are still saved the first time they are loaded.
 const FILES = [
-  './', 'index.html', 'version.json', 'app.js', 'api.js', 'account.js', 'guestplay.js', 'track.js', 'update.js', 'sync.js', 'stats.js', 'achievements.js', 'engine.js', 'board.js', 'tv-camera.js', 'boards.js', 'bot.js', 'tournament.js', 'career.js', 'banter.js', 'install.js', 'voice.js', 'speech.js', 'sfx.js', 'cast.js', 'cast-tv.js', 'sharecard.js', 'routine.js', 'theme.js', 'i18n.js',
+  './', 'index.html', 'version.json', 'app.js', 'api.js', 'account.js', 'guestplay.js', 'track.js', 'update.js', 'sync.js', 'stats.js', 'achievements.js', 'engine.js', 'board.js', 'tv-camera.js', 'boards.js', 'bot.js', 'tournament.js', 'career.js', 'banter.js', 'install.js', 'voice.js', 'speech.js', 'sfx.js', 'cast.js', 'cast-tv.js', 'sharecard.js', 'routine.js', 'theme.js', 'i18n.js', 'online.js', 'rtc.js',
   'locales/de.js', 'locales/it.js', 'locales/nl.js', 'locales/ja.js',
   'phoneui.js', 'phonecam.js', 'ask.js', 'phonecam.css',
   'screens/sharing.js', 'screens/accountpanel.js', 'screens/cameras.js', 'screens/landing.js', 'screens/achievements.js',
   'screens/home.js', 'screens/start.js', 'screens/game.js', 'screens/earned.js', 'screens/report.js', 'screens/stats.js',
   'screens/settings.js', 'screens/playerspanel.js', 'screens/boardspanel.js', 'screens/release.js', 'screens/welcome.js', 'screens/compare.js', 'screens/guest.js',
-  'screens/tournament.js', 'screens/bracket.js', 'screens/career.js', 'screens/accuracy.js', 'screens/overlay.js',
+  'screens/tournament.js', 'screens/bracket.js', 'screens/career.js', 'screens/accuracy.js', 'screens/overlay.js', 'screens/online.js',
   'games/index.js', 'games/x01.js', 'games/cricket.js', 'games/clock.js', 'games/bobs27.js', 'games/shanghai.js', 'games/bermuda.js', 'games/segment.js', 'games/darts99.js', 'games/bullseye.js', 'games/rcheckout.js', 'games/countup.js', 'games/c121.js', 'games/random.js', 'games/killer.js', 'games/gotcha.js', 'games/free.js', 'games/zombies.js',
   'style.css', 'themes.css', 'cast.css', 'cast.html', 'manifest.json', 'home.html', 'about.html', 'privacy.html', 'faq.html', 'rules.html', 'howto.html', 'obs.html', 'download.html', 'opensource.html', 'releases.html', 'compare.html', 'site-toc.js',
   'icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png',

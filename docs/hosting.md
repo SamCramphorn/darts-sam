@@ -110,6 +110,12 @@ nano /etc/dartssam/host.json
 - `"cast_app_id"`: the 8-character hex Application ID from the Google Cast SDK
   Developer Console for a Custom Web Receiver pointed at `https://app.dartssam.co.uk/cast.html`.
   Leave it `""` and the Cast button stays hidden.
+- `"ice_servers"`: optional list (up to 8 entries) of STUN/TURN server objects
+  (`{"urls": ..., "username"?: ..., "credential"?: ...}`) used by peer-to-peer
+  online voice chat and live camera sharing (`web/rtc.js`). Leave it `[]` (or
+  omit it) to use the built-in public STUN default with zero server media load.
+  Served in `GET /api/me` only to signed-in accounts so TURN credentials are
+  never exposed to signed-out callers.
 - `"dev"`: leave `false`. (`true` is for a laptop: it lets the sign-in cookie
   travel over plain http.)
 

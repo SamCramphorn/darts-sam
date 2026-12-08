@@ -13,7 +13,14 @@ import { starterCall } from '../voice.js';
 import { parseSpeech } from '../speech.js';
 import { matchSheet } from '../sync.js';
 import { botLevel } from '../bot.js';
+import {
+  CHAT_MAX_CHARS, DART_SNAP_MAX_BYTES, DART_SNAP_SLOTS, ONLINE_VISIT_HOLD_MS, REACTION_PILLS,
+  canOnlineUndo, canRequestCorrection, cleanChatText, focusCropUrlFor, hasCameraSeat,
+  roomToMatch, sanitizeEv, shouldShowChat, shouldShowDartCams, shouldShowReactions, shouldShowRtc, snapUrlFor,
+} from '../online.js';
+import { inputBadgeLabel, openOnline } from './online.js';
 import { renderLanding } from './landing.js';
+import { knockedBanner } from './cameras.js';
 import { menu, renderHome } from './home.js';
 import { summaryHtml } from './stats.js';
 import { onMatchQuit, onMatchUndone, onMatchWon, openTournament, quitTerms } from './tournament.js';
@@ -26,9 +33,995 @@ import {
   loadBases, photoAsk, photosOn, slipHtml
 } from './earned.js';
 import {
-  $app, account, atmosphereOn, autoScoreOn, cameraCount, careerOpt, castButtonHtml, connected, dartsName, data, esc, fit, flagHtml, flagOf, gameEvent, goHome, guestGameWon, icon, mark, match, phone, publishTv, queueSync,
-  refreshStatus, say, sayBanter, screen, setMatch, setScreen, setsOf, settings, sfx, sfxOn, speech, store, tracker
+  $app, account, atmosphereOn, autoScoreOn, cameraCount, careerOpt, castButtonHtml, connected, dartsName, data, esc, fit, flagHtml, flagOf, gameEvent, goHome, guestGameWon, icon, mark, match, online, phone, publishTv, queueSync,
+  refreshStatus, rtc, saveSettings, say, sayBanter, screen, setMatch, setScreen, setsOf, settings, sfx, sfxOn, speech, store, tracker
 } from '../app.js';
+
+// ---------- online match turn ownership & live sync ----------
+export const isOnlineMatch = (m = match) => !!m?.online?.roomId;
+export const onlineHolding = (m = match) => !!m?.online?.holdUntil && m.online.holdUntil > Date.now();
+const onlineHoldLeft = (m = match) => (m?.online?.holdUntil ? Math.max(1, Math.ceil((m.online.holdUntil - Date.now()) / 1000)) : 0);
+export function isMyOnlineTurn(m = match, s = m ? compute(m) : null) {
+  if (!isOnlineMatch(m)) return true;
+  const seatIdx = m.online.turnSeat ?? s?.current ?? 0;
+  const seat = m.online.seats?.[seatIdx];
+  const myId = m.online.myAccountId ?? account.account?.id ?? null;
+  return !!seat && myId != null && seat.controllerAccountId === myId;
+}
+export function onlineWait(m = match, s = m ? compute(m) : null) {
+  if (!isOnlineMatch(m)) return false;
+  const status = m.online?.status;
+  if (!connected || status === 'confirming' || status === 'disputed') return true;
+  if (m.online?.pendingCorrection) return true;
+  if (onlineHolding(m)) return true;
+  return !!s && s.winner == null && !isMyOnlineTurn(m, s);
+}
+let lastConfirmedKey = '';
+let onlineGraceTick = 0;
+let onlineHoldTick = 0;
+let onlineCorrectTick = 0;
+let onlineEdit = null; // { mode: 'edit' | 'correct', index: number | null, slotNum: number, ev: object | null }
+let onlineReaction = null; // { fromName, emoji, label, seq, until }
+let onlineReactionTimer = 0;
+let onlineToast = null; // { text, bad, until }
+let onlineToastTimer = 0;
+let onlineChatDraft = '';
+let localDartSnapUrls = [null, null, null];
+let localDartSnapVisitKey = '';
+function revokeLocalDartSnap(slot) {
+  const prev = localDartSnapUrls[slot];
+  if (prev) {
+    try { URL.revokeObjectURL(prev); } catch { /* ignore */ }
+    localDartSnapUrls[slot] = null;
+  }
+}
+function revokeAllLocalDartSnaps() {
+  for (let i = 0; i < DART_SNAP_SLOTS; i++) revokeLocalDartSnap(i);
+  localDartSnapVisitKey = '';
+}
+async function reencodeSnapBlob(blob) {
+  if (!blob || blob.size <= DART_SNAP_MAX_BYTES) return blob;
+  if (typeof document === 'undefined' || typeof createImageBitmap !== 'function') return null;
+  let bmp = null;
+  try {
+    bmp = await createImageBitmap(blob);
+    const w = Math.min(360, bmp.width || 360);
+    const h = Math.min(270, bmp.height || 270);
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(bmp, 0, 0, w, h);
+    const encode = q => new Promise(resolve => canvas.toBlob(b => resolve(b), 'image/jpeg', q));
+    let out = await encode(0.72);
+    if (out && out.size > DART_SNAP_MAX_BYTES) out = await encode(0.55);
+    return out && out.size <= DART_SNAP_MAX_BYTES ? out : null;
+  } catch {
+    return null;
+  } finally {
+    try { bmp?.close?.(); } catch { /* ignore */ }
+  }
+}
+async function captureAndUploadOnlineDartSnap(ev, slot, seq, visitKey) {
+  if (!match || !isOnlineMatch(match)) return;
+  const roomId = match.online.roomId;
+  const url = focusCropUrlFor(ev, 45);
+  let res;
+  try {
+    res = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
+  } catch {
+    return;
+  }
+  if (!res?.ok) return;
+  let blob;
+  try {
+    blob = await res.blob();
+  } catch {
+    return;
+  }
+  if (!blob || !(blob.size > 0)) return;
+  if (blob.size > DART_SNAP_MAX_BYTES) {
+    blob = await reencodeSnapBlob(blob);
+    if (!blob) return;
+  }
+  if (!match || !isOnlineMatch(match) || match.online.roomId !== roomId) return;
+  if (localDartSnapVisitKey && localDartSnapVisitKey !== visitKey) {
+    revokeAllLocalDartSnaps();
+  }
+  localDartSnapVisitKey = visitKey;
+  revokeLocalDartSnap(slot);
+  try {
+    localDartSnapUrls[slot] = URL.createObjectURL(blob);
+  } catch {
+    localDartSnapUrls[slot] = null;
+  }
+  if (screen === 'game' && match?.online?.roomId === roomId) renderGame();
+  await online.uploadDartSnap({ slot, seq, ev, blob });
+}
+const SHOT_TIMER_BONUS_MS = 10_000;
+let shotClockTick = 0;
+let shotClock = { key: '', deadline: 0, totalMs: 0, pausedLeftMs: null, lastBeepSec: null, expiredKey: '', bonusUntil: 0 };
+function clearShotClock() {
+  clearInterval(shotClockTick);
+  shotClockTick = 0;
+}
+function shotTimerSecs(m = match) {
+  const n = Number(m?.opts?.shotTimer) || 0;
+  return n > 0 ? n : 0;
+}
+function shotTurnKey(m, s) {
+  if (!m || !s) return '';
+  const visitStart = Math.max(0, (m.log?.length ?? 0) - (s.turn?.length ?? 0));
+  return `${m.id}:${s.current}:${visitStart}`;
+}
+function shotClockActive(m = match, s = m ? compute(m) : null) {
+  if (!m || !s || shotTimerSecs(m) <= 0) return false;
+  if (warmupActive(m) || s.winner != null || isRealtimeGame(m)) return false;
+  if (botUp(s)) return false;
+  if (isOnlineMatch(m)) {
+    if (m.online.status !== 'playing' || !connected) return false;
+    if (!isMyOnlineTurn(m, s)) return false;
+  }
+  return true;
+}
+function shotClockPaused(m = match) {
+  if (!m) return true;
+  if (holding() || pullWaiting() || turnWaiting()) return true;
+  if (isOnlineMatch(m)) {
+    if (onlineHolding(m) || m.online.pendingCorrection || disconnectedOpponentSeat(m)) return true;
+  }
+  return false;
+}
+function extendShotClock(secs = 10) {
+  if (!match || shotTimerSecs(match) <= 0) return;
+  const s = compute(match);
+  if (!shotClockActive(match, s)) return;
+  const addMs = Math.max(1, Number(secs) || 10) * 1000;
+  const key = shotTurnKey(match, s);
+  if (shotClock.key !== key) {
+    const baseMs = shotTimerSecs(match) * 1000;
+    shotClock = { key, deadline: Date.now() + baseMs + addMs, totalMs: baseMs + addMs, pausedLeftMs: null, lastBeepSec: null, expiredKey: '', bonusUntil: Date.now() + 2600 };
+  } else if (shotClock.pausedLeftMs != null) {
+    shotClock.pausedLeftMs += addMs;
+    shotClock.totalMs = Math.max(shotClock.totalMs, shotClock.pausedLeftMs);
+    shotClock.bonusUntil = Date.now() + 2600;
+  } else {
+    shotClock.deadline = Math.max(Date.now(), shotClock.deadline) + addMs;
+    shotClock.totalMs = Math.max(shotClock.totalMs, shotClock.deadline - Date.now());
+    shotClock.bonusUntil = Date.now() + 2600;
+  }
+  updateShotClockDom();
+}
+function shotClockLeftMs() {
+  if (shotClock.pausedLeftMs != null) return Math.max(0, shotClock.pausedLeftMs);
+  return Math.max(0, shotClock.deadline - Date.now());
+}
+function updateShotClockDom() {
+  const el = document.querySelector('.shot-clock');
+  if (!el) return;
+  const ms = shotClockLeftMs();
+  const sec = Math.ceil(ms / 1000);
+  const paused = shotClock.pausedLeftMs != null;
+  const bonus = Date.now() < shotClock.bonusUntil;
+  el.classList.toggle('warn', !paused && sec <= 10 && sec > 5);
+  el.classList.toggle('urgent', !paused && sec <= 5);
+  el.classList.toggle('paused', paused);
+  const val = el.querySelector('.shot-clock-sec');
+  if (val) val.textContent = `${sec}s`;
+  const tag = el.querySelector('.shot-clock-bonus');
+  if (tag) tag.hidden = !bonus;
+}
+function shotClockHtml(s) {
+  if (!shotClockActive(match, s)) return '';
+  const ms = shotClockLeftMs();
+  const sec = Math.ceil(ms / 1000);
+  const paused = shotClock.pausedLeftMs != null;
+  const bonus = Date.now() < shotClock.bonusUntil;
+  const cls = ['shot-clock'];
+  if (paused) cls.push('paused');
+  else if (sec <= 5) cls.push('urgent');
+  else if (sec <= 10) cls.push('warn');
+  return `<div class="${cls.join(' ')}" role="timer" aria-live="off">
+    <span class="shot-clock-label">${t('Shot clock')}</span>
+    <b class="shot-clock-sec">${sec}s</b>
+    <span class="shot-clock-bonus"${bonus ? '' : ' hidden'}>+10s</span>
+    ${paused ? `<span class="shot-clock-state">${t('Paused')}</span>` : ''}
+  </div>`;
+}
+function syncShotClock(s = match ? compute(match) : null) {
+  clearShotClock();
+  if (screen !== 'game' || !match || !s || !shotClockActive(match, s)) {
+    shotClock.key = '';
+    shotClock.pausedLeftMs = null;
+    return;
+  }
+  const key = shotTurnKey(match, s);
+  const baseMs = shotTimerSecs(match) * 1000;
+  if (shotClock.key !== key) {
+    shotClock = { key, deadline: Date.now() + baseMs, totalMs: baseMs, pausedLeftMs: null, lastBeepSec: null, expiredKey: '', bonusUntil: 0 };
+  }
+  if (shotClockPaused(match)) {
+    if (shotClock.pausedLeftMs == null) shotClock.pausedLeftMs = Math.max(0, shotClock.deadline - Date.now());
+    updateShotClockDom();
+    return;
+  }
+  if (shotClock.pausedLeftMs != null) {
+    shotClock.deadline = Date.now() + shotClock.pausedLeftMs;
+    shotClock.pausedLeftMs = null;
+  }
+  updateShotClockDom();
+  shotClockTick = setInterval(() => {
+    if (screen !== 'game' || !match) { clearShotClock(); return; }
+    const cur = compute(match);
+    if (!shotClockActive(match, cur) || shotTurnKey(match, cur) !== key) { clearShotClock(); return; }
+    if (shotClockPaused(match)) {
+      if (shotClock.pausedLeftMs == null) shotClock.pausedLeftMs = Math.max(0, shotClock.deadline - Date.now());
+      updateShotClockDom();
+      return;
+    }
+    if (shotClock.pausedLeftMs != null) {
+      shotClock.deadline = Date.now() + shotClock.pausedLeftMs;
+      shotClock.pausedLeftMs = null;
+    }
+    const ms = shotClockLeftMs();
+    const sec = Math.ceil(ms / 1000);
+    if (sec >= 1 && sec <= 5 && shotClock.lastBeepSec !== sec) {
+      shotClock.lastBeepSec = sec;
+      if (sfxOn()) sfx.shotTick();
+    }
+    updateShotClockDom();
+    if (ms <= 0 && shotClock.expiredKey !== key) {
+      shotClock.expiredKey = key;
+      clearShotClock();
+      if (sfxOn()) sfx.shotBuzzer();
+      showOnlineToast(t("Time's up — remaining darts missed"), true);
+      const game = gameById(match.gameId);
+      if (!isOnlineMatch(match) && usingPad(game) && !cur.turn.length && !numPad.ask) {
+        padCommit(0, 3);
+      } else {
+        push({ t: 'next', force: true });
+      }
+    }
+  }, 200);
+}
+
+function clearOnlineGraceTimer() {
+  clearInterval(onlineGraceTick);
+  onlineGraceTick = 0;
+}
+function clearOnlineHoldTimer() {
+  clearInterval(onlineHoldTick);
+  onlineHoldTick = 0;
+}
+function clearOnlineCorrectTimer() {
+  clearInterval(onlineCorrectTick);
+  onlineCorrectTick = 0;
+}
+function clearOnlineReaction() {
+  clearTimeout(onlineReactionTimer);
+  onlineReactionTimer = 0;
+  onlineReaction = null;
+}
+function clearOnlineToast() {
+  clearTimeout(onlineToastTimer);
+  onlineToastTimer = 0;
+  onlineToast = null;
+}
+function showOnlineToast(text, bad = false) {
+  onlineToast = { text, bad, until: Date.now() + 2600 };
+  clearTimeout(onlineToastTimer);
+  onlineToastTimer = setTimeout(() => {
+    if (onlineToast && Date.now() >= onlineToast.until) onlineToast = null;
+    if (screen === 'game' && match) renderGame();
+  }, 2650);
+  if (screen === 'game' && match) renderGame();
+}
+function fmtGrace(sec) {
+  const s = Math.max(0, Math.ceil(sec));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+function formatEvLabel(ev) {
+  if (ev == null) return t('Removed');
+  if (ev.t === 'dart') return dartLabel(ev);
+  if (ev.t === 'visit') return String(ev.total);
+  if (ev.t === 'bust') return t('Bust');
+  if (ev.t === 'next') return t('No score');
+  return '–';
+}
+function maybeConfirmOnline(m) {
+  if (!isOnlineMatch(m) || m.online.status !== 'confirming') return;
+  const seq = m.online.seq ?? m.seq ?? 0;
+  const key = `${m.online.roomId}:${seq}`;
+  if (lastConfirmedKey === key) return;
+  lastConfirmedKey = key;
+  const s = compute(m);
+  const winnerSeat = s.winner != null && s.winner >= 0 ? s.winner : null;
+  online.sendConfirm({ seq, winnerSeat });
+}
+function disconnectedOpponentSeat(m = match) {
+  if (!isOnlineMatch(m)) return null;
+  const myId = m.online.myAccountId ?? account.account?.id ?? null;
+  return (m.online.seats ?? []).find(s => s.controllerAccountId !== myId && s.connected === false) ?? null;
+}
+function onlineBannerHtml(s) {
+  if (!isOnlineMatch(match)) return '';
+  const status = match.online.status;
+  const myId = match.online.myAccountId ?? account.account?.id ?? null;
+  const parts = [];
+  if (status === 'disputed') {
+    parts.push(`<div class="online-banner bad" role="alert">${t('Match result disputed — scores did not match.')}</div>`);
+  } else if (!connected && (status === 'playing' || status === 'confirming')) {
+    parts.push(`<div class="online-banner warn" role="status">${t('Reconnecting… darts paused')}</div>`);
+  } else if (status === 'confirming') {
+    parts.push(`<div class="online-banner info" role="status">${t('Confirming match result…')}</div>`);
+  } else if (status === 'finished') {
+    const rematch = match.online.rematch;
+    const votes = rematch?.votes ?? [];
+    const iVoted = myId != null && votes.includes(myId);
+    if (rematch && !rematch.declined && votes.length > 0 && !iVoted) {
+      const reqSeat = rematch.fromSeat != null
+        ? match.online.seats?.[rematch.fromSeat]
+        : (match.online.seats ?? []).find(seat => votes.includes(seat.controllerAccountId));
+      const reqName = reqSeat?.displayName ?? t('Opponent');
+      parts.push(`<div class="online-banner info online-correct-banner" role="status">
+        <span>${t('{name} wants a rematch', { name: esc(reqName) })}</span>
+        <span class="online-correct-acts">
+          <button class="primary" data-act="online-rematch" ${connected ? '' : 'disabled'}>${t('Accept')}</button>
+          <button class="ghost" data-act="online-rematch-decline" ${connected ? '' : 'disabled'}>${t('Decline')}</button>
+        </span>
+      </div>`);
+    }
+  } else if (status === 'playing') {
+    const disc = disconnectedOpponentSeat(match);
+    if (disc && disc.graceUntil != null) {
+      const leftSec = Math.ceil((disc.graceUntil - Date.now()) / 1000);
+      if (leftSec > 0) {
+        parts.push(`<div class="online-banner warn" role="status">${t('{name} disconnected · Waiting {time} to rejoin', {
+          name: esc(disc.displayName),
+          time: `<b>${fmtGrace(leftSec)}</b>`,
+        })}</div>`);
+      } else {
+        parts.push(`<div class="online-banner bad" role="status">${t('{name} disconnected · Grace window expired.', { name: esc(disc.displayName) })}</div>`);
+      }
+    }
+    const pc = match.online.pendingCorrection;
+    if (pc) {
+      const sec = Math.max(0, Math.ceil((pc.expiresAt - Date.now()) / 1000));
+      const fromSeat = match.online.seats?.[pc.fromSeat];
+      const fromName = fromSeat?.displayName ?? match.players?.[pc.fromSeat] ?? t('Player');
+      const isRequester = fromSeat?.controllerAccountId === myId;
+      if (isRequester) {
+        const oppSeat = match.online.seats?.[match.online.turnSeat ?? 0];
+        const oppName = oppSeat?.displayName ?? t('Opponent');
+        parts.push(`<div class="online-banner info" role="status">${t('Waiting for {name} to confirm ({s}s)…', {
+          name: esc(oppName),
+          s: `<b class="correct-sec">${sec}</b>`,
+        })}</div>`);
+      } else if (isMyOnlineTurn(match, s)) {
+        const pct = Math.max(0, Math.min(100, Math.round(((pc.expiresAt - Date.now()) / 15000) * 100)));
+        parts.push(`<div class="online-banner warn online-correct-banner online-correct-alert" role="alertdialog" aria-label="${esc(t('Correction request'))}">
+          <div class="online-correct-head">
+            <span class="online-correct-title"><span class="online-correct-bell" aria-hidden="true">🔔</span> ${t('Correction request')}</span>
+            <b class="correct-sec">${sec}s</b>
+          </div>
+          <div class="online-correct-diff">${t('{name}: {old} → {new} ({s}s)', {
+            name: esc(fromName),
+            old: `<b>${esc(formatEvLabel(pc.oldEv))}</b>`,
+            new: `<b>${esc(formatEvLabel(pc.ev))}</b>`,
+            s: `<span class="correct-sec-inline">${sec}</span>`,
+          })}</div>
+          <div class="online-correct-bar"><span style="width:${pct}%"></span></div>
+          <span class="online-correct-acts">
+            <button class="primary" data-act="online-correct-accept">${t('Accept')}</button>
+            <button class="ghost" data-act="online-correct-reject">${t('Reject')}</button>
+          </span>
+        </div>`);
+      }
+    } else if (onlineEdit) {
+      if (onlineEdit.mode === 'edit') {
+        parts.push(`<div class="online-banner info online-correct-banner" role="status">
+          <span>${t('Edit Dart {n} ({dart}): tap the board to replace', {
+            n: onlineEdit.slotNum,
+            dart: `<b>${esc(formatEvLabel(onlineEdit.ev))}</b>`,
+          })}</span>
+          <span class="online-correct-acts">
+            <button class="ghost" data-act="online-edit-remove">${t('Remove')}</button>
+            <button class="ghost" data-act="online-edit-cancel">${t('Cancel')}</button>
+          </span>
+        </div>`);
+      } else if (onlineEdit.mode === 'correct') {
+        const prev = match.online.prevVisit;
+        if (onlineEdit.index == null && prev) {
+          const btns = [];
+          let dartNum = 0;
+          for (let idx = prev.start; idx < prev.end && idx < match.log.length; idx++) {
+            const ev = match.log[idx];
+            if (ev?.t === 'dart') {
+              dartNum++;
+              btns.push(`<button class="ghost" data-act="online-correct-pick" data-idx="${idx}" data-slot="${dartNum}">${t('Dart {n}', { n: dartNum })}: ${esc(dartLabel(ev))}</button>`);
+            } else if (ev) {
+              btns.push(`<button class="ghost" data-act="online-correct-remove" data-idx="${idx}">${t('Remove visit')}</button>`);
+            }
+          }
+          parts.push(`<div class="online-banner info online-correct-banner" role="status">
+            <span>${t('Fix last visit:')}</span>
+            <span class="online-correct-acts">${btns.join('')}<button class="ghost" data-act="online-edit-cancel">${t('Cancel')}</button></span>
+          </div>`);
+        } else if (onlineEdit.index != null) {
+          parts.push(`<div class="online-banner info online-correct-banner" role="status">
+            <span>${t('Fix Dart {n} ({dart}): tap the board to replace', {
+              n: onlineEdit.slotNum,
+              dart: `<b>${esc(formatEvLabel(onlineEdit.ev))}</b>`,
+            })}</span>
+            <span class="online-correct-acts">
+              <button class="ghost" data-act="online-correct-remove" data-idx="${onlineEdit.index}">${t('Remove dart')}</button>
+              <button class="ghost" data-act="online-edit-cancel">${t('Cancel')}</button>
+            </span>
+          </div>`);
+        }
+      }
+    }
+  }
+  if (onlineToast && Date.now() < onlineToast.until) {
+    parts.push(`<div class="online-banner ${onlineToast.bad ? 'bad' : 'info'}" role="status">${esc(onlineToast.text)}</div>`);
+  }
+  return parts.join('');
+}
+function syncOnlineGraceTimer() {
+  clearOnlineGraceTimer();
+  if (screen !== 'game' || !isOnlineMatch(match) || match.online.status !== 'playing' || !connected) return;
+  const disc = disconnectedOpponentSeat(match);
+  if (!disc || disc.graceUntil == null || disc.graceUntil <= Date.now()) return;
+  const roomId = match.online.roomId;
+  onlineGraceTick = setInterval(() => {
+    if (screen !== 'game' || !isOnlineMatch(match) || match.online.roomId !== roomId || match.online.status !== 'playing' || !connected) {
+      clearOnlineGraceTimer();
+      return;
+    }
+    const cur = disconnectedOpponentSeat(match);
+    if (!cur || cur.graceUntil == null) {
+      clearOnlineGraceTimer();
+      renderGame();
+      return;
+    }
+    const leftSec = Math.ceil((cur.graceUntil - Date.now()) / 1000);
+    if (leftSec <= 0) {
+      clearOnlineGraceTimer();
+      renderGame();
+      return;
+    }
+    const el = document.querySelector('.online-banner b');
+    if (el) el.textContent = fmtGrace(leftSec);
+  }, 1000);
+}
+function syncOnlineHoldTimer() {
+  clearOnlineHoldTimer();
+  if (screen !== 'game' || !isOnlineMatch(match) || !onlineHolding(match)) return;
+  const roomId = match.online.roomId;
+  onlineHoldTick = setInterval(() => {
+    if (screen !== 'game' || !isOnlineMatch(match) || match.online.roomId !== roomId || !onlineHolding(match)) {
+      clearOnlineHoldTimer();
+      if (screen === 'game' && match) renderGame();
+      return;
+    }
+    const el = document.querySelector('.visithold b');
+    if (el) el.textContent = onlineHoldLeft(match);
+  }, 250);
+}
+function syncOnlineCorrectTimer() {
+  clearOnlineCorrectTimer();
+  if (screen !== 'game' || !isOnlineMatch(match) || !match.online.pendingCorrection) return;
+  const roomId = match.online.roomId;
+  onlineCorrectTick = setInterval(() => {
+    const pc = match?.online?.pendingCorrection;
+    if (screen !== 'game' || !isOnlineMatch(match) || match.online.roomId !== roomId || !pc) {
+      clearOnlineCorrectTimer();
+      return;
+    }
+    const sec = Math.max(0, Math.ceil((pc.expiresAt - Date.now()) / 1000));
+    const el = document.querySelector('.online-banner .correct-sec');
+    if (el) el.textContent = el.closest('.online-correct-alert') ? `${sec}s` : sec;
+    const inlineEl = document.querySelector('.online-correct-alert .correct-sec-inline');
+    if (inlineEl) inlineEl.textContent = sec;
+    const bar = document.querySelector('.online-correct-bar > span');
+    if (bar) bar.style.width = `${Math.max(0, Math.min(100, Math.round(((pc.expiresAt - Date.now()) / 15000) * 100)))}%`;
+    if (sec <= 0) clearOnlineCorrectTimer();
+  }, 250);
+}
+function commitOnlineBoardEdit(d) {
+  if (!onlineEdit || !isOnlineMatch(match) || onlineEdit.index == null) return;
+  const idx = onlineEdit.index;
+  if (idx < 0 || idx >= match.log.length) { onlineEdit = null; return renderGame(); }
+  const newEv = sanitizeEv({ t: 'dart', seg: d.seg, mult: d.mult, x: d.x, y: d.y, ts: Date.now(), src: 'tap' });
+  const tentativeLog = match.log.map((ev, i) => (i === idx ? newEv : ev));
+  const tentative = compute({ ...match, log: tentativeLog });
+  const finished = tentative.winner != null;
+  const winnerSeat = finished && tentative.winner >= 0 ? tentative.winner : null;
+  const nextSeat = tentative.current;
+  if (onlineEdit.mode === 'edit') {
+    extendShotClock(10);
+    const throwerSeat = match.online.turnSeat ?? 0;
+    const turnEnd = nextSeat !== throwerSeat || finished;
+    const holdMs = turnEnd && !finished ? ONLINE_VISIT_HOLD_MS : 0;
+    online.sendEdit({
+      baseSeq: match.online.seq ?? match.seq ?? 0,
+      index: idx,
+      ev: newEv,
+      turnEnd,
+      nextSeat,
+      finished,
+      winnerSeat,
+      holdMs,
+    });
+  } else if (onlineEdit.mode === 'correct') {
+    online.sendCorrectReq({ index: idx, ev: newEv, nextSeat, finished, winnerSeat });
+  }
+  onlineEdit = null;
+  renderGame();
+}
+export function onlineGameAct(act, dataset = {}) {
+  if (!isOnlineMatch(match)) return;
+  const myId = match.online.myAccountId ?? account.account?.id ?? null;
+  if (act === 'online-edit-slot') {
+    if (!connected || !canOnlineUndo(match.online, myId, match.log.length)) return;
+    const idx = +dataset.idx;
+    const slotNum = +dataset.slot || 1;
+    const ev = match.log[idx];
+    if (!ev || ev.t !== 'dart') return;
+    onlineEdit = onlineEdit?.mode === 'edit' && onlineEdit.index === idx ? null : { mode: 'edit', index: idx, slotNum, ev };
+    return renderGame();
+  }
+  if (act === 'online-edit-cancel') {
+    onlineEdit = null;
+    return renderGame();
+  }
+  if (act === 'online-edit-remove') {
+    const idx = onlineEdit?.index;
+    onlineEdit = null;
+    if (!connected || !canOnlineUndo(match.online, myId, match.log.length) || !Number.isInteger(idx)) {
+      return renderGame();
+    }
+    online.sendUndo({ baseSeq: match.online.seq ?? match.seq ?? 0, index: idx });
+    return renderGame();
+  }
+  if (act === 'online-correct-open') {
+    if (!connected || !canRequestCorrection(match.online, myId, match.log.length)) return;
+    onlineEdit = { mode: 'correct', index: null, slotNum: 0, ev: null };
+    return renderGame();
+  }
+  if (act === 'online-correct-pick') {
+    const idx = +dataset.idx;
+    const slotNum = +dataset.slot || 1;
+    const ev = match.log[idx];
+    if (!ev || ev.t !== 'dart') return;
+    onlineEdit = { mode: 'correct', index: idx, slotNum, ev };
+    return renderGame();
+  }
+  if (act === 'online-correct-remove') {
+    const idx = +dataset.idx;
+    if (!Number.isInteger(idx) || idx < 0 || idx >= match.log.length) return;
+    const tentativeLog = match.log.filter((_, i) => i !== idx);
+    const tentative = compute({ ...match, log: tentativeLog });
+    const nextSeat = match.online.prevVisit?.seat ?? tentative.current;
+    online.sendCorrectReq({ index: idx, ev: null, nextSeat, finished: false, winnerSeat: null });
+    onlineEdit = null;
+    return renderGame();
+  }
+  if (act === 'online-correct-accept' || act === 'online-correct-reject') {
+    const pc = match.online.pendingCorrection;
+    if (!pc) return;
+    online.sendCorrectRes({ reqId: pc.reqId, accept: act === 'online-correct-accept' });
+    return;
+  }
+  if (act === 'online-react') {
+    if (!connected) return;
+    online.sendReact(dataset.code);
+    return;
+  }
+  if (act === 'online-react-mute') {
+    settings.muteReactions = !settings.muteReactions;
+    saveSettings();
+    if (settings.muteReactions) {
+      clearOnlineReaction();
+      online.setChatOpen(false);
+      online.markChatRead();
+    }
+    return renderGame();
+  }
+  if (act === 'online-rtc-mic') {
+    rtc.toggleMic();
+    return;
+  }
+  if (act === 'online-rtc-mute') {
+    rtc.toggleMute();
+    return;
+  }
+  if (act === 'online-rtc-remote-mute') {
+    rtc.toggleRemoteAudioMuted();
+    return;
+  }
+  if (act === 'online-rtc-unlock-audio') {
+    rtc.retryAutoplay();
+    return;
+  }
+  if (act === 'online-rtc-cam') {
+    rtc.toggleCamera('cam');
+    return;
+  }
+  if (act === 'online-rtc-multicam') {
+    rtc.toggleCamera('multicam');
+    return;
+  }
+  if (act === 'online-rtc-video-toggle') {
+    rtc.toggleRemoteVideoCollapsed();
+    return;
+  }
+  if (act === 'online-chat-toggle') {
+    const input = document.getElementById('online-chat-input');
+    if (input) onlineChatDraft = input.value;
+    const nextOpen = online.setChatOpen(!online.chatOpen);
+    renderGame();
+    if (nextOpen) document.getElementById('online-chat-input')?.focus();
+    return;
+  }
+  if (act === 'online-chat-send') {
+    if (!connected) return;
+    const input = document.getElementById('online-chat-input');
+    const raw = input ? input.value : onlineChatDraft;
+    onlineChatDraft = raw;
+    const clean = cleanChatText(raw);
+    if (!clean) return;
+    if (online.sendChat(clean)) {
+      onlineChatDraft = '';
+      if (input) input.value = '';
+      renderGame();
+    }
+    return;
+  }
+  if (act === 'online-chat-mute') {
+    settings.muteReactions = !settings.muteReactions;
+    saveSettings();
+    if (settings.muteReactions) {
+      clearOnlineReaction();
+      online.setChatOpen(false);
+      online.markChatRead();
+    }
+    return renderGame();
+  }
+  if (act === 'online-rematch') {
+    if (!connected || match.online.status !== 'finished') return;
+    online.sendRematch(true);
+    return;
+  }
+  if (act === 'online-rematch-cancel' || act === 'online-rematch-decline') {
+    if (!connected || match.online.status !== 'finished') return;
+    online.sendRematch(false);
+    return;
+  }
+  if (act === 'online-dart-cams') {
+    const hasCameras = hasCameraSeat(match.online, { localCameraActive: connected && cameraCount > 0 });
+    const cur = settings.onlineDartCams == null ? hasCameras : Boolean(settings.onlineDartCams);
+    settings.onlineDartCams = !cur;
+    saveSettings();
+    return renderGame();
+  }
+}
+export function applyOnlineSnap(msg) {
+  if (!match || !isOnlineMatch(match)) return;
+  if (msg?.roomId && msg.roomId !== match.online.roomId) return;
+  if (screen === 'game') renderGame();
+}
+export function applyOnlineState(room) {
+  if (!room) return;
+  const myId = account.account?.id ?? online.getAccountId?.() ?? null;
+  if (room.status === 'playing' || room.status === 'confirming' || room.status === 'finished' || room.status === 'disputed') {
+    const switchedRoom = match?.online?.roomId && match.online.roomId !== room.id;
+    onlineEdit = null;
+    if (switchedRoom) {
+      clearOnlineToast();
+      clearOnlineReaction();
+      revokeAllLocalDartSnaps();
+      onlineChatDraft = '';
+      lastConfirmedKey = '';
+      gameBoard.boardBack = null;
+    } else if (room.status === 'finished' || room.status === 'disputed') {
+      revokeAllLocalDartSnaps();
+    } else {
+      const dartCount = (room.log ?? []).slice(room.visitStart ?? 0).filter(e => e?.t === 'dart').length;
+      if (dartCount === 0 && room.status !== 'confirming') revokeAllLocalDartSnaps();
+      else {
+        for (let i = dartCount; i < DART_SNAP_SLOTS; i++) revokeLocalDartSnap(i);
+      }
+    }
+    const nextMatch = roomToMatch(room, myId);
+    setMatch(nextMatch);
+    store.set('match', nextMatch);
+    maybeConfirmOnline(nextMatch);
+    if (room.status === 'finished') data.sync(true);
+    if (screen === 'online' || screen === 'game') {
+      const wasGame = screen === 'game';
+      renderGame();
+      mark(!wasGame);
+    }
+  }
+}
+export function applyOnlineEvent(msg) {
+  if (!match || !isOnlineMatch(match)) return;
+  if (msg.roomId && msg.roomId !== match.online.roomId) return;
+  const prevTurnSeat = match.online.turnSeat ?? 0;
+  const prevVisitStart = match.online.visitStart ?? match.log.length;
+  onlineEdit = null;
+  match.online.seq = msg.seq;
+  if (msg.turnSeat != null) match.online.turnSeat = msg.turnSeat;
+  if (msg.status != null) match.online.status = msg.status;
+  if (msg.winnerSeat !== undefined) match.online.winnerSeat = msg.winnerSeat;
+  if (msg.holdUntil !== undefined) match.online.holdUntil = msg.holdUntil;
+  if (msg.visitStart !== undefined) match.online.visitStart = msg.visitStart;
+  if (msg.prevVisit !== undefined) match.online.prevVisit = msg.prevVisit ? { ...msg.prevVisit } : null;
+  match.seq = msg.seq;
+  push({ ...msg.ev, _remote: true });
+  match.online.logLen = match.log.length;
+  if (msg.ev?.t === 'dart') {
+    const fromSeat = msg.fromSeat ?? prevTurnSeat;
+    const dartVisitStart = (msg.turnSeat != null && msg.turnSeat !== prevTurnSeat && msg.prevVisit)
+      ? msg.prevVisit.start
+      : prevVisitStart;
+    const visitKey = `${match.online.roomId}:${fromSeat}:${dartVisitStart}`;
+    if (localDartSnapVisitKey && localDartSnapVisitKey !== visitKey) {
+      revokeAllLocalDartSnaps();
+    }
+    const slot = match.log.slice(prevVisitStart).filter(e => e?.t === 'dart').length - 1;
+    const myId = match.online.myAccountId ?? account.account?.id ?? null;
+    if (
+      slot >= 0 && slot < DART_SNAP_SLOTS
+      && match.online.seats?.[fromSeat]?.controllerAccountId === myId
+      && connected && cameraCount > 0
+    ) {
+      captureAndUploadOnlineDartSnap(msg.ev, slot, msg.seq, visitKey).catch(() => {});
+    }
+  } else if ((msg.ev?.t === 'next' || msg.ev?.t === 'bust') && msg.turnSeat != null && msg.turnSeat !== prevTurnSeat) {
+    revokeAllLocalDartSnaps();
+  }
+  store.set('match', match);
+  maybeConfirmOnline(match);
+  if (match.online.status === 'finished') data.sync(true);
+}
+export function applyOnlineCorrectReq(msg) {
+  if (!match || !isOnlineMatch(match)) return;
+  if (msg.roomId && msg.roomId !== match.online.roomId) return;
+  onlineEdit = null;
+  match.online.pendingCorrection = {
+    reqId: msg.reqId,
+    fromSeat: msg.fromSeat,
+    index: msg.index,
+    ev: msg.ev,
+    oldEv: msg.oldEv,
+    expiresAt: msg.expiresAt,
+  };
+  const myId = match.online.myAccountId ?? account.account?.id ?? null;
+  const fromSeat = match.online.seats?.[msg.fromSeat];
+  if (fromSeat?.controllerAccountId !== myId) {
+    if (sfxOn()) sfx.bell();
+    try { navigator.vibrate?.([120, 60, 120]); } catch { /* unsupported */ }
+  }
+  if (screen === 'game') renderGame();
+}
+export function applyOnlineCorrectRes(msg) {
+  if (!match || !isOnlineMatch(match)) return;
+  if (msg.roomId && msg.roomId !== match.online.roomId) return;
+  match.online.pendingCorrection = null;
+  onlineEdit = null;
+  const text = msg.accepted
+    ? t('Correction accepted')
+    : msg.reason === 'timeout'
+      ? t('Correction timed out')
+      : t('Correction rejected');
+  showOnlineToast(text, !msg.accepted);
+}
+export function applyOnlineReact(msg) {
+  if (!match || !isOnlineMatch(match)) return;
+  if (msg.roomId && msg.roomId !== match.online.roomId) return;
+  if (simpleOn() || settings.muteReactions === true) return;
+  const pill = REACTION_PILLS.find(p => p.code === msg.code);
+  if (!pill) return;
+  const fromName = match.online.seats?.[msg.fromSeat]?.displayName ?? match.players?.[msg.fromSeat] ?? t('Player');
+  onlineReaction = {
+    fromName,
+    emoji: pill.emoji,
+    label: pill.label,
+    seq: (onlineReaction?.seq ?? 0) + 1,
+    until: Date.now() + 2500,
+  };
+  clearTimeout(onlineReactionTimer);
+  onlineReactionTimer = setTimeout(() => {
+    if (onlineReaction && Date.now() >= onlineReaction.until) onlineReaction = null;
+    if (screen === 'game' && match) renderGame();
+  }, 2550);
+  if (screen === 'game') renderGame();
+}
+export function applyOnlineChat(msg) {
+  if (!match || !isOnlineMatch(match)) return;
+  if (msg?.roomId && msg.roomId !== match.online.roomId) return;
+  if (settings.muteReactions === true) {
+    online.markChatRead();
+    return;
+  }
+  if (simpleOn()) return;
+  if (screen === 'game') {
+    const game = gameById(match.gameId);
+    const s = compute(match);
+    if (!usingTv(game, s)) renderGame();
+  }
+}
+export function applyOnlineError(msg) {
+  if (!match || !isOnlineMatch(match)) return;
+  const text = msg?.detail || msg?.code || '';
+  if (text) showOnlineToast(text, true);
+}
+export function applyOnlineRematch(msg) {
+  if (!match || !isOnlineMatch(match)) return;
+  if (msg.roomId && msg.roomId !== match.online.roomId) return;
+  match.online.rematch = {
+    votes: Array.isArray(msg.votes) ? [...msg.votes] : [],
+    needed: msg.needed ?? 2,
+    declined: !!msg.declined,
+    fromSeat: msg.fromSeat ?? null,
+    fromAccountId: msg.fromAccountId ?? null,
+  };
+  const myId = match.online.myAccountId ?? account.account?.id ?? null;
+  if (msg.declined && msg.fromAccountId && msg.fromAccountId !== myId) {
+    showOnlineToast(t('Rematch declined'), false);
+    return;
+  }
+  if (screen === 'game') renderGame();
+}
+function onlineReactionToastHtml() {
+  if (!isOnlineMatch(match) || simpleOn() || settings.muteReactions === true) return '';
+  if (!onlineReaction || Date.now() >= onlineReaction.until) return '';
+  return `<div class="banter online-react" data-seq="${onlineReaction.seq}" role="status">
+    <div class="banter-head"><b>${esc(onlineReaction.fromName)}</b><span>${t('Reaction')}</span></div>
+    <div class="banter-text">${onlineReaction.emoji} ${esc(t(onlineReaction.label))}</div>
+  </div>`;
+}
+function onlineReactBarHtml(s, simple) {
+  if (!isOnlineMatch(match) || simple) return '';
+  const status = match.online.status;
+  if (status !== 'playing' && status !== 'confirming' && status !== 'finished') return '';
+  const isMyTurn = isMyOnlineTurn(match, s);
+  const finished = s.winner != null || status === 'finished';
+  if (!finished && isMyTurn) return '';
+  const muted = settings.muteReactions === true;
+  if (!shouldShowReactions({ isOnline: true, simple, muted, isMyTurn, finished })) {
+    return `<div class="online-react-bar muted"><button class="ghost online-react-mute" data-act="online-react-mute">${t('Unmute chat & reactions')}</button></div>`;
+  }
+  const pills = REACTION_PILLS.map(p =>
+    `<button class="online-react-pill" data-act="online-react" data-code="${p.code}" ${connected ? '' : 'disabled'}>${p.emoji} ${esc(t(p.label))}</button>`
+  ).join('');
+  return `<div class="online-react-bar">${pills}<button class="ghost online-react-mute" data-act="online-react-mute">${t('Mute')}</button></div>`;
+}
+function onlineRtcHtml(simple, tv) {
+  if (!isOnlineMatch(match) || !shouldShowRtc({ isOnline: true, simple, tv }) || !rtc?.supported) return '';
+  const status = match.online.status;
+  if (status !== 'playing' && status !== 'confirming' && status !== 'finished') return '';
+  const local = rtc.localState;
+  const peers = rtc.peers;
+  const myId = match.online.myAccountId ?? account.account?.id ?? null;
+  const remotePeers = Object.values(peers).filter(p => p.accountId !== myId);
+  const hasRemoteAudio = remotePeers.some(p => p.audio);
+  const videoPeers = remotePeers.filter(p => p.video);
+  const hasAnyVideo = videoPeers.length > 0 || local.video;
+  const hasMulti = connected && cameraCount > 0;
+  const nameFor = aid => {
+    const seat = (match.online.seats ?? []).find(s => s.controllerAccountId === aid && !s.isGuest)
+      ?? (match.online.seats ?? []).find(s => s.controllerAccountId === aid);
+    return seat?.displayName || t('Player');
+  };
+
+  const micPills = local.audio
+    ? `<button type="button" class="ghost online-rtc-pill ${local.muted ? 'muted' : 'on'}" data-act="online-rtc-mute" aria-pressed="${!local.muted}">${local.muted ? t('Mic muted') : t('Mic on')}</button>
+       <button type="button" class="ghost online-rtc-pill" data-act="online-rtc-mic">${t('Leave voice')}</button>`
+    : `<button type="button" class="ghost online-rtc-pill" data-act="online-rtc-mic" ${connected ? '' : 'disabled'}>${t('Voice chat')}</button>`;
+  const remoteMutePill = hasRemoteAudio
+    ? `<button type="button" class="ghost online-rtc-pill${rtc.remoteAudioMuted ? ' muted' : ''}" data-act="online-rtc-remote-mute" aria-pressed="${rtc.remoteAudioMuted}">${rtc.remoteAudioMuted ? t('Unmute audio') : t('Mute audio')}</button>`
+    : '';
+  const camPill = `<button type="button" class="ghost online-rtc-pill${local.video && local.source === 'cam' ? ' on' : ''}" data-act="online-rtc-cam" aria-pressed="${local.video && local.source === 'cam'}" ${connected ? '' : 'disabled'}>${local.video && local.source === 'cam' ? t('Stop camera') : t('Share camera')}</button>`;
+  const multiPill = hasMulti
+    ? `<button type="button" class="ghost online-rtc-pill${local.video && local.source === 'multicam' ? ' on' : ''}" data-act="online-rtc-multicam" aria-pressed="${local.video && local.source === 'multicam'}">${local.video && local.source === 'multicam' ? t('Stop board cam') : t('Board cam')}</button>`
+    : '';
+  const videoTogglePill = hasAnyVideo
+    ? `<button type="button" class="ghost online-rtc-pill${!rtc.remoteVideoCollapsed ? ' on' : ''}" data-act="online-rtc-video-toggle" aria-expanded="${!rtc.remoteVideoCollapsed}">${t('Video')}</button>`
+    : '';
+
+  const autoplayHtml = rtc.autoplayBlocked
+    ? `<button type="button" class="online-rtc-autoplay" data-act="online-rtc-unlock-audio">${t('Tap to enable audio')}</button>`
+    : '';
+  const errHtml = rtc.error ? `<p class="warn small online-rtc-err" role="alert">${esc(rtc.error)}</p>` : '';
+
+  let tilesHtml = '';
+  if (hasAnyVideo && !rtc.remoteVideoCollapsed) {
+    const remoteTiles = videoPeers.map(p => `<div class="online-rtc-tile${p.speaking ? ' speaking' : ''}" data-rtc-speak="${esc(p.accountId)}">
+      <video data-rtc-peer="${esc(p.accountId)}" autoplay playsinline muted></video>
+      <span class="online-rtc-tile-label">${esc(nameFor(p.accountId))}</span>
+    </div>`).join('');
+    const selfTile = local.video
+      ? `<div class="online-rtc-tile self">
+        <video data-rtc-self="1" autoplay playsinline muted></video>
+        <span class="online-rtc-tile-label">${t('You')}</span>
+      </div>`
+      : '';
+    tilesHtml = `<div class="online-rtc-tiles">${remoteTiles}${selfTile}</div>`;
+  }
+
+  return `<div class="online-rtc in-match">
+    <div class="online-rtc-bar">${micPills}${remoteMutePill}${camPill}${multiPill}${videoTogglePill}</div>
+    ${autoplayHtml}
+    ${errHtml}
+    ${tilesHtml}
+  </div>`;
+}
+function onlineChatHtml(s, simple, tv) {
+  if (!isOnlineMatch(match) || simple || tv) return '';
+  const status = match.online.status;
+  if (status !== 'playing' && status !== 'confirming' && status !== 'finished') return '';
+  const muted = settings.muteReactions === true;
+  const isMyTurn = isMyOnlineTurn(match, s);
+  const finished = s.winner != null || status === 'finished';
+  if (!shouldShowChat({ isOnline: true, simple, tv, muted })) {
+    if (!finished && isMyTurn) {
+      return `<div class="online-chat in-match muted"><div class="online-chat-bar"><button type="button" class="ghost online-chat-mute" data-act="online-chat-mute">${t('Unmute chat & reactions')}</button></div></div>`;
+    }
+    return '';
+  }
+  const open = online.chatOpen;
+  const unread = online.chatUnread;
+  const msgs = online.chat;
+  const myId = match.online.myAccountId ?? account.account?.id ?? null;
+  const badge = !open && unread > 0 ? ` <span class="online-chat-badge">${unread > 99 ? '99+' : unread}</span>` : '';
+  const listHtml = msgs.length
+    ? msgs.map(m => {
+      const mine = myId != null && m.fromAccountId === myId;
+      return `<div class="online-chat-msg ${mine ? 'mine' : 'other'}">
+        <span class="online-chat-sender">${esc(m.fromName || t('Player'))}</span>
+        <span class="online-chat-text">${esc(m.text || '')}</span>
+      </div>`;
+    }).join('')
+    : `<p class="online-chat-empty muted small">${t('No messages yet.')}</p>`;
+  return `<div class="online-chat in-match${open ? ' open' : ''}">
+    <div class="online-chat-bar">
+      <button type="button" class="ghost online-chat-toggle${open ? ' on' : ''}" data-act="online-chat-toggle" aria-expanded="${open}">${t('Chat')}${badge}</button>
+      ${!finished && isMyTurn ? `<button type="button" class="ghost online-chat-mute" data-act="online-chat-mute">${t('Mute')}</button>` : ''}
+    </div>
+    ${open ? `<div class="online-chat-drawer">
+      <div class="online-chat-list" role="log" aria-live="polite" aria-label="${esc(t('Room chat'))}">${listHtml}</div>
+      <div class="online-chat-form">
+        <input id="online-chat-input" class="online-chat-input" type="text" maxlength="${CHAT_MAX_CHARS}" autocomplete="off" placeholder="${esc(t('Send a message…'))}" value="${esc(onlineChatDraft)}" aria-label="${esc(t('Message'))}" ${connected ? '' : 'disabled'}>
+        <button type="button" class="primary" data-act="online-chat-send" ${connected ? '' : 'disabled'}>${t('Send')}</button>
+      </div>
+    </div>` : ''}
+  </div>`;
+}
+function onlineTurnPill(s) {
+  if (!isOnlineMatch(match) || s.winner != null) return '';
+  const status = match.online?.status;
+  if (!connected || status === 'confirming' || status === 'disputed') return '';
+  const curIdx = match.online.turnSeat ?? s.current;
+  if (isMyOnlineTurn(match, s)) {
+    const myId = match.online.myAccountId ?? account.account?.id ?? null;
+    const mySeatCount = (match.online.seats ?? []).filter(seat => seat.controllerAccountId === myId).length;
+    const label = mySeatCount > 1
+      ? t('YOUR THROW · {name}', { name: esc(s.players[curIdx]) })
+      : t('YOUR THROW');
+    return `<span class="online-turn-pill mine">${label}</span>`;
+  }
+  return `<span class="online-turn-pill opp"><i class="online-pulse" aria-hidden="true"></i>${t('{name} throwing…', { name: esc(s.players[curIdx]) })}</span>`;
+}
+function onlineSeatBadge(i) {
+  const seat = match?.online?.seats?.[i];
+  if (!seat) return '';
+  const mode = seat.inputMode === 'multi-cam' ? 'multi-cam' : seat.inputMode === 'phone-beta' ? 'phone-beta' : 'manual';
+  return ` <span class="online-badge ${mode}">${esc(inputBadgeLabel(mode))}</span>`;
+}
 
 // The level of the computer player whose throw it is in the game in progress, or null.
 export const warmupActive = (m = match) => !!m?.warmup && !m.warmup.done;
@@ -105,9 +1098,10 @@ export const simpleOn = () => settings.simple === true;
 const usingCamera = () => autoScoreOn() && ((connected && cameraCount > 0) || phone.scoring());
 export const pullWaiting = () => !!pullWait && pullWait.id === match?.id && pullWait.at === match?.log.length && usingCamera();
 export function onTakeout({ render = true } = {}) {
+  const hadOnlineHold = connected && isOnlineMatch(match) && onlineHolding(match) && isMyOnlineTurn(match);
   const hadFlash = !!flash?.onPull;
   const hadPull = !!pullWait && pullWait.id === match?.id;
-  if (!hadFlash && !hadPull) return false;
+  if (!hadFlash && !hadPull && !hadOnlineHold) return false;
   if (hadFlash) {
     flash = null;
     clearTimeout(flashTimer);
@@ -116,6 +1110,7 @@ export function onTakeout({ render = true } = {}) {
   const s = match ? compute(match) : null;
   const speech = hadPull && s && !s.turn.length && !s.turnOver ? pullWait.sayOnPull : '';
   pullWait = null;
+  if (hadOnlineHold) online.sendHandoff();
   if (speech && screen === 'game' && match) say(speech);
   if (render && screen === 'game' && match) renderGame();
   return true;
@@ -152,6 +1147,8 @@ function buildPullPreview(game, before, after, ev) {
       sets: before.sets,
     });
   }
+  const extra = game.pullPreview?.(before, after, ev);
+  if (extra) Object.assign(preview, extra);
   return preview;
 }
 function visitFlash(game, before, after) {
@@ -192,8 +1189,12 @@ const tvRemainHtml = (game, s, hintText, coClass = '') => {
   const score = coClass && need
     ? `<div class="score-row"><div class="big">${sum.big}</div>${need}</div>`
     : `<div class="big">${sum.big}</div>${need}`;
+  const tvOnlineStrip = isOnlineMatch(match)
+    ? `<div class="tv-online-strip"><span class="tv-link-dot ${connected ? 'ok' : 'bad'}" aria-hidden="true"></span><span>${connected ? t('Online') : t('Reconnecting…')}</span>${onlineSeatBadge(onlineHolding(match) ? (match.online.turnSeat ?? s.current) : s.current)}</div>`
+    : '';
   return `<div class="tvremain" role="status">
-    ${head ? `<div class="name">${head}</div>` : ''}
+    ${head || isOnlineMatch(match) ? `<div class="name">${head}${onlineTurnPill(s)}</div>` : ''}
+    ${tvOnlineStrip}
     ${score}${meta}
   </div>`;
 };
@@ -224,7 +1225,7 @@ const simpleHtml = (game, s, { tv, pad, inSlots, total, noteText, hintText, coCl
   </div>`;
   return `<div class="simple-board">
     <div class="simple-rem" role="status">
-      ${head ? `<div class="name">${head}</div>` : ''}
+      ${head || isOnlineMatch(match) ? `<div class="name">${head}${onlineTurnPill(s)}</div>` : ''}
       <div class="big">${sum.big}</div>
       ${need}${meta}${others}
     </div>
@@ -414,6 +1415,7 @@ function loadArcadeMods() {
 export function unmountArcade() {
   stopRtCountdown();
   stopRtTimer();
+  if (screen !== 'game') revokeAllLocalDartSnaps();
   if (arcadeStage) { arcadeStage.unmount(); arcadeStage = null; }
   arcadeKey = '';
 }
@@ -609,8 +1611,8 @@ export function finishWarmup() {
   renderGame();
 }
 export function push(ev) {
-  if (ev.src !== 'bot' && turnWaiting()) return;
-  if (ev.src === 'cam' && pullWaiting()) return;
+  if (!ev._remote && ev.src !== 'bot' && turnWaiting()) return;
+  if (!ev._remote && ev.src === 'cam' && pullWaiting()) return;
   if (warmupActive(match)) {
     const w = match.warmup;
     if (ev.t === 'dart') {
@@ -635,6 +1637,26 @@ export function push(ev) {
   }
   const before = compute(match);
   if (before.winner != null) return;
+  if (isOnlineMatch(match) && !ev._remote) {
+    if (onlineWait(match, before)) return;
+    if (ev.t === 'next' && !ev.force && before.lastVisit?.auto) return;
+    const cleanEv = sanitizeEv({ ...ev, ts: Date.now() });
+    const tentative = compute({ ...match, log: [...match.log, cleanEv] });
+    const turnEnd = tentative.current !== before.current || tentative.winner != null;
+    const nextSeat = tentative.current;
+    const finished = tentative.winner != null;
+    const winnerSeat = finished && tentative.winner >= 0 ? tentative.winner : null;
+    online.sendAct({
+      baseSeq: match.online.seq ?? match.seq ?? 0,
+      ev: cleanEv,
+      turnEnd,
+      nextSeat,
+      finished,
+      winnerSeat,
+      holdMs: turnEnd && !finished ? ONLINE_VISIT_HOLD_MS : 0,
+    });
+    return;
+  }
   syncRtMatch();
   if (rt.countdown > 0 && ev.t === 'dart') stopRtCountdown();
   if (isRealtimeGame(match)) {
@@ -647,7 +1669,8 @@ export function push(ev) {
   }
   const sheetBefore = achievementsOn() && bases?.id === match.id ? matchSheet(match) : null;
   if (ev.t === 'dart') tracker.entered(match.id, ev); else tracker.moved();
-  match.log.push({ ...ev, ts: Date.now() });
+  const { _remote, ...logEv } = ev;
+  match.log.push({ ...logEv, ts: logEv.ts ?? Date.now() });
   const after = compute(match);
   const earned = sheetBefore ? achieved(before, sheetBefore, after, ev.src === 'cam') : [];  // said after the score: "Sam, Maximum"
   if (after.winner != null) {
@@ -671,7 +1694,8 @@ export function push(ev) {
   // settings. Games with no total to call (Cricket, Killer and the like) call
   // every dart regardless: there the dart is the score.
   const game = gameById(match.gameId);
-  const camEnded = ev.t === 'dart' && ev.src === 'cam' && after.winner == null && (after.turnOver || !after.turn.length) && usingCamera();
+  const mineHere = !isOnlineMatch(match) || isMyOnlineTurn(match, before);
+  const camEnded = mineHere && ev.t === 'dart' && ev.src === 'cam' && after.winner == null && (after.turnOver || !after.turn.length) && usingCamera();
   const deferSay = camEnded && !botUp(after);
   const dart = ev.t === 'dart' && !game.silentDarts && (settings.eachDart || game.showTotal === false) ? spoken(ev) : '';
   const require = left && !after.turn.length
@@ -769,11 +1793,11 @@ export function push(ev) {
   }
   holdVisit(before, after, ev);
   if (after.winner != null) clearTurnWait();
-  else if (match.players.length >= 2 && began && !botUp(after)) startTurnWait();
+  else if (!isOnlineMatch(match) && match.players.length >= 2 && began && !botUp(after)) startTurnWait();
   const f = visitFlash(game, before, after);
   if (f) {
     const camDarts = ev.t === 'dart' && ev.src !== 'bot' && [...before.turn, ev].some(d => d.src === 'cam');
-    const onPull = camDarts && flashHoldOn() && usingCamera();
+    const onPull = mineHere && camDarts && flashHoldOn() && usingCamera();
     flash = { ...f, id: match.id, onPull, until: onPull ? null : Date.now() + Math.max(FLASH_MS, held ? held.until - Date.now() : 0) };
   } else if (ev.t === 'dart' || ev.t === 'visit' || ev.t === 'next' || ev.t === 'bust') {
     flash = null;  // the next visit has begun
@@ -791,6 +1815,14 @@ export function push(ev) {
   renderGame();
 }
 export function undo() {
+  if (isOnlineMatch(match)) {
+    const myId = match.online.myAccountId ?? account.account?.id ?? null;
+    if (!connected || !canOnlineUndo(match.online, myId, match.log.length)) return;
+    onlineEdit = null;
+    extendShotClock(10);
+    online.sendUndo({ baseSeq: match.online.seq ?? match.seq ?? 0 });
+    return;
+  }
   clearTurnWait();
   if (isRealtimeGame(match)) {
     stopRtTimer();
@@ -821,6 +1853,7 @@ export function undo() {
   queueSync();
   if (won && match.opts?.tournament) onMatchUndone(match);  // the winning dart undone: so is the result
   if (won && match.opts?.career) onCareerUndone(match);
+  if (gone) extendShotClock(10);
   renderGame();
 }
 
@@ -852,7 +1885,11 @@ export function askQuit(onDone = null) {
   const careerNote = match.opts?.career ? `<p class="muted small">${t('Quit now and this career match will not count in your career.')}</p>` : '';
   quitAsk = document.body.appendChild(document.createElement('div'));
   quitAsk.className = 'report shareask quitask';
-  quitAsk.innerHTML = `<div class="report-in">${terms ? forfeitHtml(terms, replacing) : replacing ? `
+  quitAsk.innerHTML = `<div class="report-in">${isOnlineMatch(match) ? `
+    <h1>${t('Leave this online match?')}</h1>
+    <p class="muted">${t('You will leave this room and return to Online play.')}</p>
+    <div class="row"><button class="danger" data-quit="yes">${t('Leave match')}</button>
+      <button class="primary" data-quit="no">${t('Keep playing')}</button></div>` : terms ? forfeitHtml(terms, replacing) : replacing ? `
     <h1>${t('You have a game open')}</h1>
     <p class="muted">${t(thrown(match) ? 'Do you want to quit and save your stats?' : 'Do you want to quit it and start a new game?')}</p>
     ${thrown(match) ? `<label class="tick"><input type="checkbox" checked> ${t('Save your stats')}</label>
@@ -885,9 +1922,14 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeQuit(); });
 function quitGame(save, loser = null, onDone = null) {
+  const wasOnline = isOnlineMatch(match);
   if (compute(match).winner == null) gameEvent('game_end', 'left');
-  if (save) data.saveMatch(match);  // as it stands: every dart of it is already queued
-  else data.quitMatch(match);
+  if (wasOnline) {
+    online.leaveRoom().catch(() => {});
+  } else {
+    if (save) data.saveMatch(match);  // as it stands: every dart of it is already queued
+    else data.quitMatch(match);
+  }
   const ofTournament = match.opts?.tournament?.id;
   const ofCareer = match.opts?.career?.playerId;
   if (ofTournament) onMatchQuit(match, loser, save);  // given up: the other goes through
@@ -902,6 +1944,16 @@ function quitGame(save, loser = null, onDone = null) {
   held = null;
   clearInterval(heldTick);
   heldTick = 0;
+  clearOnlineGraceTimer();
+  clearOnlineHoldTimer();
+  clearOnlineCorrectTimer();
+  clearShotClock();
+  clearOnlineReaction();
+  clearOnlineToast();
+  revokeAllLocalDartSnaps();
+  onlineChatDraft = '';
+  onlineEdit = null;
+  lastConfirmedKey = '';
   clearTurnWait();
   clearCough();
   clearTimeout(banterSpeakTimer);
@@ -910,11 +1962,12 @@ function quitGame(save, loser = null, onDone = null) {
   sfx.ambienceStop();
   speech.stop();
   numPad.value = ''; numPad.ask = null; numPad.error = '';
-  data.sync();
+  if (!wasOnline) data.sync();
   if (onDone) {
     if (screen === 'home') renderHome();
     return onDone();
   }
+  if (wasOnline) { openOnline(); return mark(); }
   if (ofCareer != null) { openCareer(ofCareer); return mark(); }
   if (!ofTournament) return goHome();
   openTournament(ofTournament);
@@ -931,7 +1984,7 @@ export const numPad = {
 };
 const usingPad = game => !!game.visit && settings.entry === 'pad';
 export function padKey(key) {
-  if (botUp()) return;
+  if (botUp() || onlineWait()) return;
   numPad.error = '';
   if (key === 'back') numPad.value = numPad.value.slice(0, -1);
   else if (key === 'enter') return padEnter();
@@ -948,21 +2001,21 @@ function padEnter() {
   renderGame();
 }
 export function padQuick(total) {
-  if (botUp() || turnWaiting()) return;
+  if (botUp() || onlineWait() || turnWaiting()) return;
   numPad.error = '';
   numPad.value = String(total);
   padEnter();
 }
 const QUICK_SCORES = [26, 41, 45, 60, 81, 85, 100];
 export function padCommit(total, darts) {
-  if (turnWaiting()) return;
+  if (onlineWait() || turnWaiting()) return;
   numPad.value = ''; numPad.ask = null; numPad.error = '';
   push({ t: 'visit', total, darts });
 }
 export function noScore() {
   if (!match) return;
   const game = gameById(match.gameId), s = compute(match);
-  if (s.winner != null || botUp(s) || turnWaiting() || s.turn.length || s.turnOver) return;
+  if (s.winner != null || botUp(s) || onlineWait(match, s) || turnWaiting() || s.turn.length || s.turnOver) return;
   if (usingPad(game)) {
     if (numPad.ask) return;
     return padCommit(0, 3);
@@ -972,7 +2025,7 @@ export function noScore() {
 export function bustVisit() {
   if (!match) return;
   const game = gameById(match.gameId), s = compute(match);
-  if (s.winner != null || botUp(s) || turnWaiting() || s.turnOver || !game.bust || !game.canBust?.(s)) return;
+  if (s.winner != null || botUp(s) || onlineWait(match, s) || turnWaiting() || s.turnOver || !game.bust || !game.canBust?.(s)) return;
   if (usingPad(game) && (s.turn.length || numPad.ask)) return;
   numPad.value = ''; numPad.ask = null; numPad.error = '';
   push({ t: 'bust' });
@@ -1009,12 +2062,21 @@ export function handleVoice(alts) {
     return;
   }
   if (parsed.kind === 'cmd' && parsed.cmd === 'undo') {
+    if (isOnlineMatch(match)) {
+      const myId = match.online.myAccountId ?? account.account?.id ?? null;
+      if (!connected || !canOnlineUndo(match.online, myId, match.log.length)) {
+        return showMicToast(t('Undo is only available before your turn ends.'), true);
+      }
+      numPad.value = ''; numPad.ask = null; numPad.error = '';
+      undo();
+      return showMicToast(t('"{heard}" → Undo', { heard }));
+    }
     if (!match.log.length) return;
     numPad.value = ''; numPad.ask = null; numPad.error = '';
     undo();
     return showMicToast(t('"{heard}" → Undo', { heard }));
   }
-  if (s.winner != null || botUp(s) || turnWaiting()) return;
+  if (s.winner != null || botUp(s) || onlineWait(match, s) || turnWaiting()) return;
   if (parsed.kind === 'cmd') {
     if (parsed.cmd === 'bust') { bustVisit(); return showMicToast(t('"{heard}" → Bust', { heard })); }
     if (parsed.cmd === 'noscore') { noScore(); return showMicToast(t('"{heard}" → No score', { heard })); }
@@ -1034,7 +2096,7 @@ export function handleVoice(alts) {
     const entered = [];
     for (const d of parsed.darts) {
       const cur = compute(match);
-      if (cur.winner != null || botUp(cur)) break;
+      if (cur.winner != null || botUp(cur) || onlineWait(match, cur)) break;
       push({ t: 'dart', ...d, src: 'voice' });
       entered.push(dartLabel(d));
     }
@@ -1044,13 +2106,13 @@ export function handleVoice(alts) {
 function padHtml(s) {
   const game = gameById(match.gameId);
   const midVisit = s.turn.length && !s.turnOver;
-  const bot = botUp(s);
-  const msg = numPad.error || (bot ? t('{name} is throwing', { name: esc(s.players[s.current]) }) : midVisit ? t('Finish this visit on the board, or undo those darts')
+  const waiting = botUp(s) || onlineWait(match, s);
+  const msg = numPad.error || (waiting ? t('{name} is throwing', { name: esc(s.players[s.current]) }) : midVisit ? t('Finish this visit on the board, or undo those darts')
     : numPad.ask ? t('{total} to finish. How many darts?', { total: numPad.ask.total })
     : s.legWon ? t('{name} won the {unit}', { name: esc(s.players[s.legWon.player]), unit: t(s.legWon.set ? 'set' : 'leg') })
     : s.bust != null ? t('{name} busted', { name: esc(s.players[s.bust]) })
     : s.lastVisit ? t('{name} scored {total}', { name: esc(s.players[s.lastVisit.player]), total: s.lastVisit.total }) : t('Type the visit total'));
-  const off = bot || midVisit || s.winner != null ? 'disabled' : '';
+  const off = waiting || midVisit || s.winner != null ? 'disabled' : '';
   const bustOff = off || !game.canBust?.(s) ? 'disabled' : '';
   const quick = numPad.ask ? ''
     : `<div class="pad-quick">${QUICK_SCORES.map(n => `<button data-quick="${n}" ${off}>${n}</button>`).join('')}</div>
@@ -1133,14 +2195,16 @@ function syncTvPip(bed, title) {
   tick();
 }
 function tvHtml(game, s, simple = false) {
+  const disputed = isOnlineMatch(match) && match.online.status === 'disputed';
+  const curSeat = isOnlineMatch(match) && onlineHolding(match) ? (match.online.turnSeat ?? s.current) : s.current;
   if (game.tv) {
     const rows = s.players.map((p, i) => ({ p, i, ...game.tv(s, i) }));
     const sets = rows[0].sets != null;
     return `<table class="tv"><thead><tr><th class="title">${esc(game.tvTitle(s))}</th>
       ${sets ? `<th>${t('Sets')}</th>` : ''}<th>${t('Legs')}</th><th>${t('Score')}</th>${simple ? '' : `<td class="gap"></td>
       <th>${t('100+')}</th><th>${t('140+')}</th><th>${t('180s')}</th><th>${t('Average')}</th>`}</tr></thead>
-      ${rows.map(r => `<tr class="${s.winner === r.i ? 'win' : s.winner == null && r.i === s.current ? 'cur' : ''}">
-        <td class="name">${playerFlag(r.i)}${esc(r.p)}</td>${sets ? `<td>${r.sets}</td>` : ''}<td>${r.legs}</td><td class="score">${bigOf(r.i, r.score)}</td>
+      ${rows.map(r => `<tr class="${!disputed && s.winner === r.i ? 'win' : s.winner == null && r.i === curSeat ? 'cur' : ''}">
+        <td class="name">${playerFlag(r.i)}${esc(r.p)}${onlineSeatBadge(r.i)}</td>${sets ? `<td>${r.sets}</td>` : ''}<td>${r.legs}</td><td class="score">${bigOf(r.i, r.score)}</td>
         ${simple ? '' : `<td class="gap"></td><td>${r.t100}</td><td>${r.t140}</td><td>${r.t180}</td><td class="avg">${r.average}</td>`}</tr>`).join('')}
     </table>`;
   }
@@ -1148,8 +2212,8 @@ function tvHtml(game, s, simple = false) {
   return `<table class="tv"><thead><tr><th class="title">${esc(title)}</th><th>${t('Score')}</th>${simple ? '' : `<td class="gap"></td><th>${t('Progress')}</th>`}</tr></thead>
     ${s.players.map((p, i) => {
       const v = game.summary(s, i);
-      return `<tr class="${s.winner != null && s.winner >= 0 && s.winner === i ? 'win' : s.winner == null && i === s.current ? 'cur' : ''}">
-        <td class="name">${playerFlag(i)}${esc(p)}</td><td class="score">${bigOf(i, v.big)}</td>
+      return `<tr class="${!disputed && s.winner != null && s.winner >= 0 && s.winner === i ? 'win' : s.winner == null && i === curSeat ? 'cur' : ''}">
+        <td class="name">${playerFlag(i)}${esc(p)}${onlineSeatBadge(i)}</td><td class="score">${bigOf(i, v.big)}</td>
         ${simple ? '' : `<td class="gap"></td><td class="avg">${esc(v.small ?? '')}</td>`}</tr>`;
     }).join('')}
   </table>`;
@@ -1179,15 +2243,45 @@ function playingWith(i) {
 }
 // What the last render showed, so that what changed since can move: a dart that has just come
 // into its slot, a score counting down, the next player's card coming up (moved() below).
-const seen = { id: null, len: 0, turn: 0, current: null, targetKey: null, bigs: [] };
+const seen = { id: null, len: 0, throws: 0, turn: 0, current: null, targetKey: null, bigs: [], pulling: false };
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function dartCamsStageHtml(inSlots, roomId, visitKey) {
+  const snaps = online.visitSnaps ?? [null, null, null];
+  const entries = [0, 1, 2].map(i => {
+    const snap = snaps[i] ?? null;
+    const localUrl = localDartSnapUrls[i] && (!localDartSnapVisitKey || !visitKey || localDartSnapVisitKey === visitKey)
+      ? localDartSnapUrls[i]
+      : null;
+    const dartEv = inSlots[i] ?? (snap && snap.seg != null && snap.mult != null ? { seg: snap.seg, mult: snap.mult } : null);
+    const imgSrc = snap?.snapId ? snapUrlFor(roomId, snap.snapId) : localUrl;
+    return { i, dartEv, imgSrc };
+  });
+  let latestIdx = -1;
+  for (let i = 2; i >= 0; i--) {
+    if (entries[i].dartEv || entries[i].imgSrc) { latestIdx = i; break; }
+  }
+  return entries.map(({ i, dartEv, imgSrc }) => {
+    const bed = dartEv ? dartLabel(dartEv) : '—';
+    const cls = ['dart-cam-card'];
+    if (i === latestIdx) cls.push('latest');
+    if (dartEv || imgSrc) cls.push('landed');
+    const body = imgSrc
+      ? `<img src="${esc(imgSrc)}" alt="${esc(t('Dart {n}', { n: i + 1 }))}: ${esc(bed)}" loading="eager">`
+      : `<div class="dart-cam-empty"><span>${esc(dartEv ? t('No camera snap') : t('Waiting for dart'))}</span></div>`;
+    return `<div class="${cls.join(' ')}" data-slot="${i}">
+      <div class="dart-cam-head"><span class="dart-cam-slot">${t('Dart {n}', { n: i + 1 })}</span><b class="dart-cam-bed">${esc(bed)}</b></div>
+      <div class="dart-cam-media">${body}</div>
+    </div>`;
+  }).join('');
+}
+
 export function renderGame() {
   if (account.locked) return renderLanding();
   menu.rulesOpen = false;  // the menu, when it is next seen, starts from its games
   if (screen !== 'game' || !document.querySelector('.game')) {
     setScreen('game');
     $app.innerHTML = `<div class="game"><div class="arcade-stage" hidden></div><div class="side"></div>
-      <div class="boardwrap"><div class="tvcam-tag" hidden></div><div class="tvpip" hidden><div class="tvpip-head"><span class="dot"></span><b>${t('Camera')}</b><button class="ghost" data-act="tvpip-off" title="${esc(t('Hide camera preview'))}" aria-label="${esc(t('Hide camera preview'))}">×</button></div><img alt="${esc(t('Live camera close-up'))}"></div><svg id="board"></svg><div class="pad"></div><div class="matchstats" hidden></div></div><div class="tvbar"></div></div>`;
+      <div class="boardwrap"><div class="dart-cams-stage" hidden></div><div class="board-stage"><div class="tvcam-tag" hidden></div><div class="tvpip" hidden><div class="tvpip-head"><span class="dot"></span><b>${t('Camera')}</b><button class="ghost" data-act="tvpip-off" title="${esc(t('Hide camera preview'))}" aria-label="${esc(t('Hide camera preview'))}">×</button></div><img alt="${esc(t('Live camera close-up'))}"></div><svg id="board"></svg><div class="pad"></div><div class="matchstats" hidden></div></div></div><div class="tvbar"></div></div>`;
     unmountArcade();
     const onPan = () => {
       tvPanned = true;
@@ -1204,7 +2298,10 @@ export function renderGame() {
       tvPanned = false;
       renderGame();
     });
-    gameBoard.ui = buildBoard(document.getElementById('board'), d => { if (!botUp()) push({ t: 'dart', ...d, src: 'tap' }); }, { onPan });
+    gameBoard.ui = buildBoard(document.getElementById('board'), d => {
+      if (onlineEdit && onlineEdit.index != null && isOnlineMatch(match)) return commitOnlineBoardEdit(d);
+      if (!botUp() && !onlineWait()) push({ t: 'dart', ...d, src: 'tap' });
+    }, { onPan });
   }
   const game = gameById(match.gameId);
   const s = compute(match);
@@ -1227,7 +2324,8 @@ export function renderGame() {
   }, 250);
   const warming = warmupActive(match);
   const w = warming ? match.warmup : null;
-  const view = !warming && pullWaiting() ? pullWait.preview : s;
+  const pulling = !warming && pullWaiting();
+  const view = pulling ? pullWait.preview : s;
   const pad = !warming && usingPad(game);
   // The TV view: the player cards give way to one scoreboard along the bottom.
   const tv = !warming && usingTv(game, s);
@@ -1248,10 +2346,22 @@ export function renderGame() {
   tvBar.toggleAttribute('hidden', !tv);
   tvBar.innerHTML = tv ? tvHtml(game, view, simple) : '';
   const summary = !arcade && statsUp(s);
-  document.getElementById('board').toggleAttribute('hidden', pad || summary);
+  const isOnline = isOnlineMatch(match);
+  const hasCameras = isOnline && hasCameraSeat(match.online, { localCameraActive: connected && cameraCount > 0 });
+  const dartCamsOn = !warming && shouldShowDartCams({
+    isOnline,
+    simple,
+    arcade,
+    enabled: settings.onlineDartCams ?? null,
+    hasCameras,
+    pad,
+    summary,
+  });
+  const forceBoardForEdit = isOnline && !!onlineEdit && onlineEdit.index != null && onlineEdit.ev?.t === 'dart' && !summary;
+  document.getElementById('board').toggleAttribute('hidden', (pad && !forceBoardForEdit) || summary);
   const padBox = document.querySelector('.pad');
-  padBox.toggleAttribute('hidden', !pad || summary);
-  padBox.innerHTML = pad && !summary ? padHtml(view) : '';
+  padBox.toggleAttribute('hidden', !pad || forceBoardForEdit || summary);
+  padBox.innerHTML = pad && !forceBoardForEdit && !summary ? padHtml(view) : '';
   const statsBox = document.querySelector('.matchstats');
   statsBox.toggleAttribute('hidden', !summary);
   statsBox.innerHTML = summary ? `<h2>${t('Match stats')}</h2>${summaryHtml(matchSheet(match))}` : '';
@@ -1259,23 +2369,60 @@ export function renderGame() {
   // new visit; the board keeps the old darts marked until the next one lands,
   // and the old visit is listed in small print under the slots.
   // While a visit is kept up (above), its darts stay in the slots instead.
+  const myId = match?.online?.myAccountId ?? account.account?.id ?? null;
+  const onHold = isOnlineMatch(match) && onlineHolding(match);
+  const onHoldMine = onHold && isMyOnlineTurn(match, s);
+  const curSeat = onHold ? (match.online.turnSeat ?? view.current) : view.current;
+  const visitStart = isOnlineMatch(match) ? (match.online.visitStart ?? match.log.length) : 0;
+  const onlineVisitDarts = [];
+  if (isOnlineMatch(match)) {
+    for (let idx = visitStart; idx < match.log.length; idx++) {
+      if (match.log[idx]?.t === 'dart') onlineVisitDarts.push({ idx, ev: match.log[idx] });
+    }
+  }
   const prev = previousVisit(view);
-  const inSlots = warming ? w.turn : held ? held.darts : view.turn;
-  const shown = warming ? w.turn : held ? held.darts : view.turn.length ? view.turn : view.lastVisit?.darts ?? (view.bust != null ? prev?.darts : null) ?? view.turn;
+  const heldOnlineDarts = onHold ? (onlineVisitDarts.length ? onlineVisitDarts.map(x => x.ev) : (prev?.darts ?? [])) : null;
+  const inSlots = warming ? w.turn : held ? held.darts : onHold ? heldOnlineDarts : view.turn;
+  const shown = warming ? w.turn : held ? held.darts : onHold ? heldOnlineDarts : view.turn.length ? view.turn : view.lastVisit?.darts ?? (view.bust != null ? prev?.darts : null) ?? view.turn;
+  const boardWrap = document.querySelector('.boardwrap');
+  const dartCamsEl = document.querySelector('.dart-cams-stage');
+  if (boardWrap) boardWrap.classList.toggle('dart-cams-on', dartCamsOn);
+  if (dartCamsEl) {
+    dartCamsEl.toggleAttribute('hidden', !dartCamsOn);
+    if (dartCamsOn) {
+      const snapSeat = onlineVisitDarts.length === 0 && match.online.prevVisit ? match.online.prevVisit.seat : curSeat;
+      const snapStart = onlineVisitDarts.length === 0 && match.online.prevVisit ? match.online.prevVisit.start : visitStart;
+      const snapKey = `${match.online.roomId}:${snapSeat}:${snapStart}`;
+      dartCamsEl.innerHTML = dartCamsStageHtml(inSlots, match.online.roomId, snapKey);
+    } else {
+      dartCamsEl.innerHTML = '';
+    }
+  }
   const total = inSlots.reduce((t, d) => t + value(d), 0);
   const same = seen.id === match.id, grew = same && match.log.length > seen.len, shrank = same && match.log.length < seen.len;
+  const pullDone = same && seen.pulling && !pulling && match.log.length === seen.len;
+  const threw = same && s.throws.length > seen.throws;
   // a dart that has just come into its slot drops in; one an Undo has given back fades back in
   const came = i => (grew || shrank) && i >= seen.turn ? (grew ? ' pop' : ' back') : '';
-  const slots = [0, 1, 2].map(i => inSlots[i]
-    ? `<div class="slot${held ? '' : came(i)}"><b>${dartLabel(inSlots[i])}</b><small>${t('Dart {n}', { n: i + 1 })}</small></div>`
-    : `<div class="slot empty${!held && i === view.turn.length && view.winner == null && !view.turnOver ? ' next' : ''}"><b>–</b><small>${t('Dart {n}', { n: i + 1 })}</small></div>`).join('');
+  const canEditOnlineSlots = isOnlineMatch(match) && connected && canOnlineUndo(match.online, myId, match.log.length) && onlineVisitDarts.length > 0;
+  const slots = [0, 1, 2].map(i => {
+    if (inSlots[i]) {
+      if (canEditOnlineSlots && onlineVisitDarts[i]) {
+        const logIdx = onlineVisitDarts[i].idx;
+        const editing = onlineEdit?.mode === 'edit' && onlineEdit.index === logIdx;
+        return `<button type="button" class="slot editable${editing ? ' editing' : ''}${held || onHold ? '' : came(i)}" data-act="online-edit-slot" data-idx="${logIdx}" data-slot="${i + 1}" title="${esc(t('Tap to edit dart'))}"><b>${dartLabel(inSlots[i])}</b><small>${t('Dart {n}', { n: i + 1 })}</small></button>`;
+      }
+      return `<div class="slot${held || onHold ? '' : came(i)}"><b>${dartLabel(inSlots[i])}</b><small>${t('Dart {n}', { n: i + 1 })}</small></div>`;
+    }
+    return `<div class="slot empty${!held && !onHold && i === view.turn.length && view.winner == null && !view.turnOver ? ' next' : ''}"><b>–</b><small>${t('Dart {n}', { n: i + 1 })}</small></div>`;
+  }).join('');
   // A typed visit has no single darts to list (the number pad says what it scored).
   // The last visit: who threw it and its darts, small, on the left; what it scored, large, on the right.
   // A bust says so in place of the score; a game that keeps no totals has no score.
   const lastDarts = prev && prev.darts.map(dartLabel).join('<i> · </i>');
   const lastScore = prev && (prev.bust ? `<b class="warn">${t('Bust')}</b>`
     : game.showTotal === false ? '' : `<b>${prev.darts.reduce((t, d) => t + value(d), 0)}</b>`);
-  const last = prev && !prev.typed && !held ? `<div class="lastvisit"><div><span>${t('Last visit')}${
+  const last = prev && !prev.typed && !held && !onHold ? `<div class="lastvisit"><div><span>${t('Last visit')}${
     s.players.length > 1 ? ` · ${esc(s.players[prev.player])}` : ''}</span><span class="lastdarts">${lastDarts}</span></div>${lastScore}</div>` : '';
   const routine = match.opts?.routine;
   const nextWarmup = routine && WARMUP_STEPS[routine.step + 1];
@@ -1283,9 +2430,10 @@ export function renderGame() {
   const freshTarget = !warming && s.winner == null ? game.freshTarget?.(view) ?? null : null;
   const targetKey = view.results ? `${view.legsPlayed ?? 0}:${view.results[view.current]?.length ?? 0}`
     : view.tried ? String(view.tried[view.current] ?? 0) : '';
+  const onlineDisputed = isOnlineMatch(match) && match.online.status === 'disputed';
   let banner = '';
   if (warming) banner = `<div class="banner">${tp(w.darts - w.thrown[w.current], 'Warm-up · {name} · {n} dart left', 'Warm-up · {name} · {n} darts left', { name: esc(s.players[w.current]) })}</div>`;
-  else if (s.winner != null) banner = `<div class="banner ${s.winner >= 0 ? 'win' : 'over'}">${routine && !nextWarmup ? t('Warm-up complete! ') : ''}${esc(s.capWin ? t('Max darts hit — {name} wins!', { name: s.players[s.winner] }) : game.result?.(s) ?? t('{name} wins!', { name: s.players[s.winner] }))}</div>`;
+  else if (s.winner != null && !onlineDisputed) banner = `<div class="banner ${s.winner >= 0 ? 'win' : 'over'}">${routine && !nextWarmup ? t('Warm-up complete! ') : ''}${esc(s.capWin ? t('Max darts hit — {name} wins!', { name: s.players[s.winner] }) : game.result?.(s) ?? t('{name} wins!', { name: s.players[s.winner] }))}</div>`;
   else if (view.legWon) banner = `<div class="banner win">${view.legWon.cap ? t('Max darts hit — ') : ''}${t('{unit} to {name}!', { unit: t(view.legWon.set ? 'Set' : 'Leg'), name: esc(s.players[view.legWon.player]) })}${
     freshTarget ? ` · ${t('New target: {target}', { target: freshTarget.next })}` : ''}${
     s.players.length > 1 ? t(' {name} throws first', { name: esc(s.players[s.current]) }) : ''}</div>`;
@@ -1318,24 +2466,27 @@ export function renderGame() {
     canTv(game, s) && `<button class="ghost" data-act="tv">${tv ? t('Card view') : t('TV view')}</button>`,
     tv && !pad && !summary && (game.tvCamera || game.target) && `<button class="ghost" data-act="tvcam">${tvCamOn() ? t('Full board') : t('TV camera')}</button>`,
     ((connected && cameraCount > 0) || phone.scoring()) && `<button class="ghost" data-act="report" title="${esc(t('A dart was scored wrongly: save what the cameras saw'))}">${t('Report a dart')}</button>`,
-    s.winner == null && `<button class="ghost" data-act="quit">${t('Quit game')}</button>`,
+    s.winner == null && `<button class="ghost" data-act="quit">${isOnlineMatch(match) ? t('Leave match') : t('Quit game')}</button>`,
   ].filter(Boolean).join('') : [
     s.winner != null && `<button class="ghost" data-act="matchstats">${statsUp(s) ? t('Show the board') : t('Match stats')}</button>`,
     s.winner != null && `<button class="ghost" data-act="sharecard">${t('Share card')}</button>`,
     `<button class="ghost" data-act="simple">${t('Simple mode')}</button>`,
     canTv(game, s) && `<button class="ghost" data-act="tv">${tv ? t('Card view') : t('TV view')}</button>`,
     tv && !pad && !summary && (game.tvCamera || game.target) && `<button class="ghost" data-act="tvcam">${tvCamOn() ? t('Full board') : t('TV camera')}</button>`,
+    isOnline && !arcade && `<button class="ghost${dartCamsOn ? ' on' : ''}" data-act="online-dart-cams" aria-pressed="${dartCamsOn}">${t('Dart cams')}</button>`,
     game.visit && `<button class="ghost" data-act="entry">${pad ? t('Use board') : t('Type scores')}</button>`,
     ((connected && cameraCount > 0) || phone.scoring()) && `<button class="ghost" data-act="cam-toggle">${autoScoreOn() ? t('Pause camera scoring') : t('Resume camera scoring')}</button>`,
     ((connected && cameraCount > 0) || phone.scoring()) && `<button class="ghost" data-act="report" title="${esc(t('A dart was scored wrongly: save what the cameras saw'))}">${t('Report a dart')}</button>`,
-    s.winner == null && `<button class="ghost" data-act="quit">${t('Quit game')}</button>`,
+    s.winner == null && `<button class="ghost" data-act="quit">${isOnlineMatch(match) ? t('Leave match') : t('Quit game')}</button>`,
   ].filter(Boolean).join('');
-  const left = held || view.winner != null || view.turnOver ? '' : tp(3 - view.turn.length, '{n} dart to throw', '{n} darts to throw');
+  const left = held || onHold || view.winner != null || view.turnOver ? '' : tp(3 - view.turn.length, '{n} dart to throw', '{n} darts to throw');
   const noteText = view.note === 'BUST' ? t('Bust') : view.note === 'NO_OUT' ? t("Can't check out") : view.note;
+  const onHoldBust = onHold && (view.bust != null || view.noOut != null);
   const visit = `<div class="visit${grew && view.bust != null ? ' busted' : ''}">
-      ${pad && !view.turn.length && !held ? '' : `<div class="visit-head"><span>${s.players.length > 1 && view.winner == null ? t("{name}'s visit", { name: esc(s.players[held ? held.player : view.current]) }) : t('This visit')}</span><span class="muted">${left}</span></div>
-      <div class="turn">${slots}<div class="slot total ${held?.bust || !held && view.note ? 'bust' : ''}"><b>${held ? (held.bust ? t('Bust') : game.showTotal === false ? '' : total)
-        : noteText || (game.showTotal === false ? '' : total)}</b><small>${!held && view.note || held?.bust ? '' : t('Total')}</small></div></div>`}
+      ${pad && !view.turn.length && !held && !onHold ? '' : `<div class="visit-head"><span>${s.players.length > 1 && view.winner == null ? t("{name}'s visit", { name: esc(s.players[held ? held.player : curSeat]) }) : t('This visit')}</span><span class="muted">${left}</span></div>
+      <div class="turn">${slots}<div class="slot total ${held?.bust || onHoldBust || (!held && !onHold && view.note) ? 'bust' : ''}"><b>${held ? (held.bust ? t('Bust') : game.showTotal === false ? '' : total)
+        : onHold ? (onHoldBust ? t('Bust') : game.showTotal === false ? '' : total)
+        : noteText || (game.showTotal === false ? '' : total)}</b><small>${(!held && !onHold && view.note) || held?.bust || onHoldBust ? '' : t('Total')}</small></div></div>`}
       ${last}</div>`;
   const sfxIcon = sfxOn()
     ? icon('<path d="M11 5L6 9H3v6h3l5 4zM15.5 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/>')
@@ -1356,6 +2507,11 @@ export function renderGame() {
   const coClass = onFinish ? ' checkout-on' : onSetup ? ' checkout-on setup-on' : '';  // checkout or setup suggestion: made to stand out
   const showTvRemain = !simple && tv && !warming && !flashing && view.winner == null;
   const inlineCardCo = !simple && !tv && !warming && !flashing && (onFinish || onSetup) && s.players.length === 1;
+  const prevChatInput = document.getElementById('online-chat-input');
+  const chatWasFocused = !!prevChatInput && document.activeElement === prevChatInput;
+  const chatSelStart = chatWasFocused ? prevChatInput.selectionStart : null;
+  const chatSelEnd = chatWasFocused ? prevChatInput.selectionEnd : null;
+  if (prevChatInput) onlineChatDraft = prevChatInput.value;
   document.querySelector('.side').innerHTML = `
     <div class="top"><button class="ghost" data-act="home">${t('‹ Menu')}</button>
       <span class="title"><b>${t(game.name)}</b>${routineTag} <span class="clock" title="${esc(t('Match time'))}">${clock(elapsed(match, s))}</span></span>
@@ -1366,6 +2522,8 @@ export function renderGame() {
     ${micBar}
     ${!warming && s.winner == null && !autoScoreOn() && ((connected && cameraCount > 0) || phone.scoring())
       ? `<div class="micbar bad pausedbar" role="status">${t('Camera scoring is paused for this game.')}<button data-act="cam-toggle">${t('Resume')}</button></div>` : ''}
+    ${onlineBannerHtml(s)}
+    ${shotClockHtml(s)}
     ${flashing ? `<div class="players${tv ? ' tv-flash' : ''}">${flashHtml(view, game, shown)}</div>`
       : simple ? (view.winner == null ? simpleHtml(game, view, { tv, pad, inSlots, total, noteText, hintText, coClass, left }) : '')
       : showTvRemain ? tvRemainHtml(game, view, hintText, coClass)
@@ -1374,14 +2532,15 @@ export function renderGame() {
       const v = warming
         ? { big: w.thrown[i] >= w.darts ? t('Ready') : w.darts - w.thrown[i], small: w.thrown[i] >= w.darts ? t('warm-up done') : t('warm-up darts left') }
         : game.summary(view, i);
-      const cur = warming ? i === w.current : view.winner == null && i === view.current;
+      const cur = warming ? i === w.current : view.winner == null && i === curSeat;
       const big = inlineCardCo && cur
         ? `<div class="score-row"><div class="big">${v.big}</div><div class="pcard-co${coClass}">${esc(hintText)}</div></div>`
         : `<div class="big">${v.big}</div>`;
-      return `<div class="pcard ${!warming && view.winner != null && view.winner >= 0 && view.winner === i ? 'win' : cur ? 'cur' : ''}${v.out ? ' out' : ''}${warming ? '' : moved(i)}">
-        <div class="name">${playerFlag(i)}${esc(p)}${playingWith(i)}</div>${big}<div class="small">${v.small}</div></div>`;
+      return `<div class="pcard ${!warming && !onlineDisputed && view.winner != null && view.winner >= 0 && view.winner === i ? 'win' : cur ? 'cur' : ''}${v.out ? ' out' : ''}${warming ? '' : moved(i)}">
+        <div class="name">${playerFlag(i)}${esc(p)}${playingWith(i)}${onlineSeatBadge(i)}</div>${cur && !warming ? onlineTurnPill(view) : ''}${big}<div class="small">${v.small}</div></div>`;
     }).join('')}</div>`}
     ${simple ? '' : banterHtml()}
+    ${simple || tv ? '' : onlineReactionToastHtml()}
     ${simple ? '' : (game.panel ? game.panel(view, isRealtimeGame(match) ? rtStatus(s) : null) : '')}
     ${simple ? '' : visit}
     ${!simple && game.hint && !showTvRemain && !inlineCardCo && !(s.players.length === 1 && game.checkoutRoute && !hintText)
@@ -1393,35 +2552,66 @@ export function renderGame() {
       s: `<b>${heldLeft()}</b>`,
     })}</span>
       <button data-act="holdgo">${t('Carry on')}</button></div>` : ''}
+    ${onHoldMine ? `<div class="botwait visithold"><span>${t('{who} stay up for {s}s. Score wrong? Undo it now.', {
+      who: t('Your darts'),
+      s: `<b>${onlineHoldLeft(match)}</b>`,
+    })}</span>
+      <button data-act="holdgo">${t('Carry on')}</button></div>` : ''}
+    ${isOnlineMatch(match) && connected && !onlineEdit && canRequestCorrection(match.online, myId, match.log.length)
+      ? `<div class="botwait online-correct-prompt"><span>${t('Spotted a wrong dart?')}</span><button data-act="online-correct-open">${t('Fix last visit')}</button></div>` : ''}
     ${turnWaiting() ? `<div class="botwait turnwait"><span>${t('{name} throws in {s}s.', { name: esc(s.players[s.current]), s: `<b>${turnWaitLeft()}</b>` })}</span></div>` : ''}
     ${botHolds(s) ? `<div class="botwait"><span>${t('{name} throws in {s}s. Score wrong? Undo it now.', {
       name: esc(s.players[s.current]),
       s: `<b>${botHold?.at === match.log.length ? botHoldLeft() : botHoldSecs()}</b>`,
     })}</span>
       <button data-act="botgo">${t('Throw now')}</button></div>` : ''}
+    ${onlineRtcHtml(simple, tv)}
+    ${tv ? '' : onlineChatHtml(s, simple, tv)}
+    ${tv ? '' : onlineReactBarHtml(s, simple)}
     <div class="actions ${pad && s.winner == null ? 'solo' : ''}">
-      <button data-act="undo" ${(warming ? w.log.length : match.log.length) ? '' : 'disabled'}>${t('Undo')}</button>
+      ${s.winner != null && isOnlineMatch(match) ? '' : `<button data-act="undo" ${(isOnlineMatch(match) ? (!connected || !canOnlineUndo(match.online, myId, match.log.length)) : !(warming ? w.log.length : match.log.length)) ? 'disabled' : ''}>${t('Undo')}</button>`}
       ${warming
         ? `<button data-act="miss">${t('Miss')}</button><button class="primary" data-act="warmup-skip">${t('Start match')}</button>`
         : s.winner != null
-          ? `<button data-act="home">${t('Menu')}</button>${match.opts?.tournament
-            ? `<button class="primary" data-act="tour-back">${t('Back to the tournament')}</button>`
-            : match.opts?.career
-              ? `<button class="primary" data-act="career-back">${t('Back to Career')}</button>`
-              : nextWarmup
-                ? `<button class="primary" data-act="warmup-next">${t('Next: {name} ›', { name: esc(t(nextWarmup.short)) })}</button>`
-                : `<button class="primary" data-act="rematch">${t('Play again')}</button>`}`
-          : pad ? '' : `<button data-act="miss" ${botUp(s) || view.turnOver ? 'disabled' : ''}>${t('Miss')}</button>
-             <button class="${view.turnOver ? 'primary ready ' : ''}end" data-act="next" ${botUp(s) ? 'disabled' : ''}>${t('End turn')}</button>`}
+          ? `<button data-act="home">${t('Menu')}</button>${isOnlineMatch(match)
+            ? (() => {
+              const rematch = match.online.rematch;
+              const iVoted = myId != null && (rematch?.votes ?? []).includes(myId);
+              const canRematch = match.online.status === 'finished' && connected;
+              return `<button data-act="online-back">${t('Back to Online')}</button>${iVoted
+                ? `<button class="primary" data-act="online-rematch-cancel" ${canRematch ? '' : 'disabled'}>${t('Waiting for rematch…')}</button>`
+                : `<button class="primary" data-act="online-rematch" ${canRematch ? '' : 'disabled'}>${t('Rematch')}</button>`}`;
+            })()
+            : match.opts?.tournament
+              ? `<button class="primary" data-act="tour-back">${t('Back to the tournament')}</button>`
+              : match.opts?.career
+                ? `<button class="primary" data-act="career-back">${t('Back to Career')}</button>`
+                : nextWarmup
+                  ? `<button class="primary" data-act="warmup-next">${t('Next: {name} ›', { name: esc(t(nextWarmup.short)) })}</button>`
+                  : `<button class="primary" data-act="rematch">${t('Play again')}</button>`}`
+          : pad ? '' : `<button data-act="miss" ${botUp(s) || onlineWait(match, s) || view.turnOver ? 'disabled' : ''}>${t('Miss')}</button>
+             <button class="${view.turnOver ? 'primary ready ' : ''}end" data-act="next" ${botUp(s) || onlineWait(match, s) ? 'disabled' : ''}>${t('End turn')}</button>`}
     </div>
     ${!simple && !warming && s.winner == null && !pad ? `<div class="quick-acts${game.bust ? '' : ' solo'}">
-      <button data-act="noscore" ${botUp(s) || view.turn.length || view.turnOver ? 'disabled' : ''}>${t('No score')}</button>${
-      game.bust ? `<button class="bust-btn" data-act="bust" ${botUp(s) || view.turnOver || !game.canBust?.(view) ? 'disabled' : ''}>${t('Bust')}</button>` : ''}
+      <button data-act="noscore" ${botUp(s) || onlineWait(match, s) || view.turn.length || view.turnOver ? 'disabled' : ''}>${t('No score')}</button>${
+      game.bust ? `<button class="bust-btn" data-act="bust" ${botUp(s) || onlineWait(match, s) || view.turnOver || !game.canBust?.(view) ? 'disabled' : ''}>${t('Bust')}</button>` : ''}
     </div>` : ''}
+    ${knockedBanner(view.turn.length > 0)}
     ${tools ? `<div class="tools">${tools}</div>` : ''}
     ${!simple && s.winner == null ? `<div class="kbd-hint">${pad
       ? t('Keys: 0–9 type · Enter submit · N no score{bust} · P board · Z undo{voice}', { bust: game.bust ? t(' · B bust') : '', voice: speech.supported() ? t(' · V voice') : '' })
       : t('Keys: M miss · N no score{bust} · Space end turn · Z undo · T TV · P keypad{voice}', { bust: game.bust ? t(' · B bust') : '', voice: speech.supported() ? t(' · V voice') : '' })}</div>` : ''}`;
+  const chatList = document.querySelector('.online-chat-list');
+  if (chatList) chatList.scrollTop = chatList.scrollHeight;
+  if (chatWasFocused) {
+    const nextChatInput = document.getElementById('online-chat-input');
+    if (nextChatInput && !nextChatInput.disabled) {
+      nextChatInput.focus();
+      if (chatSelStart != null && chatSelEnd != null) {
+        try { nextChatInput.setSelectionRange(chatSelStart, chatSelEnd); } catch { /* ignore */ }
+      }
+    }
+  }
   // A score that has changed counts down (or up) to its new figure.
   const cards = [...document.querySelectorAll('.side .pcard .big')];
   if (cards.length) {
@@ -1458,23 +2648,25 @@ export function renderGame() {
       }
       const lastEv = match.log.at(-1);
       const rtMode = isRealtimeGame(match);
-      const newEvents = !grew || shrank ? []
-        : lastEv?.t === 'tick' ? (view.advanceEvents ?? [])
-        : rtMode ? (view.lastEvents ?? [])
-        : !view.turn.length ? [...(view.lastEvents ?? []), ...(view.advanceEvents ?? [])]
-        : (view.lastEvents ?? []);
-      if (grew && !shrank && sfxOn() && newEvents.length) arcadeMods.playArcadeEvents(() => sfx.context(), newEvents);
+      const newEvents = shrank ? []
+        : pullDone ? (view.advanceEvents ?? [])
+        : grew && lastEv?.t === 'tick' ? (view.advanceEvents ?? [])
+        : threw ? (rtMode ? (view.lastEvents ?? [])
+          : !view.turn.length ? [...(view.lastEvents ?? []), ...(view.advanceEvents ?? [])]
+          : (view.lastEvents ?? []))
+        : [];
+      if ((grew || pullDone) && !shrank && sfxOn() && newEvents.length) arcadeMods.playArcadeEvents(() => sfx.context(), newEvents);
       const camActive = usingCamera();
       const openNow = arcadeBoardOpen == null ? !camActive : arcadeBoardOpen;
       gameEl.classList.toggle('arcade-board-open', openNow && s.winner == null);
       syncRtMatch();
       arcadeStage.update(view, {
         match, rt: rtStatus(s), boardOpen: openNow, cameraActive: camActive,
-        sfxEnabled: sfxOn(), getAudioCtx: () => sfx.context(), grew, shrank, newEvents,
+        sfxEnabled: sfxOn(), getAudioCtx: () => sfx.context(), grew: grew || pullDone, shrank, newEvents,
       });
     }
   }
-  Object.assign(seen, { id: match.id, len: match.log.length, turn: view.turn.length, current: view.current, targetKey: targetKey || null });
+  Object.assign(seen, { id: match.id, len: match.log.length, throws: s.throws.length, turn: view.turn.length, current: view.current, targetKey: targetKey || null, pulling });
   gameBoard.ui.showDarts(shown, 5, botFlight && settings.flight !== false && !pad, fresh && !pad);
   gameBoard.ui.showHighlights?.(arcade && s.winner == null ? (game.highlights?.(view) ?? []) : []);
   const target = game.target?.(view) ?? null;
@@ -1523,7 +2715,7 @@ export function renderGame() {
     && ((view.turn.length === 2 && view.turn.every(d => d.seg === 20 && d.mult === 3))
       || ((view.turn.length === 0 || view.turnOver) && view.lastVisit?.total === 180));
   const onCheckout = !pad && !summary && view.winner == null && !view.turnOver && CHECKOUT_GAMES.includes(game.id) && !!tvCam?.finishing && !!tvCam?.target;
-  if (tv && tvCamOn() && tvPipOn() && connected && cameraCount > 0 && (on180 || onCheckout)) {
+  if (!dartCamsOn && tv && tvCamOn() && tvPipOn() && connected && cameraCount > 0 && (on180 || onCheckout)) {
     const pipBed = on180 ? { seg: 20, mult: 3 } : tvCam.target;
     const pipTitle = on180 ? (view.lastVisit?.total === 180 ? '180!' : t('On 180 · T20')) : t('Checkout · {tag}', { tag: tvCam.camTag });
     syncTvPip(pipBed, pipTitle);
@@ -1533,8 +2725,14 @@ export function renderGame() {
   const activeView = tvPanned && tvCam ? (gameBoard.ui.viewBox?.() ?? tvCam.viewBox) : (tvCam?.viewBox ?? null);
   gameBoard.ui.showTarget(target ?? coTarget, { zoom: !!target && !tvCam, viewBox: activeView, glideMs: tvPeek ? 260 : tvCam?.finishing ? 520 : 340 });
   refreshStatus();
+  rtc?.attachVideos?.($app);
+  rtc?.syncSpeakingDom?.($app);
   fit();
   botSoon();
+  syncOnlineGraceTimer();
+  syncOnlineHoldTimer();
+  syncOnlineCorrectTimer();
+  syncShotClock(s);
   syncRtLoop(game, s);
   syncAtmosphere(s);
   publishLive(buildLiveSnapshot(game, view, { flash, tvCam, warming, w, banner }));

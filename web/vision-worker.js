@@ -13,7 +13,7 @@
 
 import { loadPyodide } from './vision/pyodide/pyodide.mjs';
 
-const FILES = ['board', 'calib', 'autocalib', 'detect', 'tracker', 'phonevision', 'report', 'reportsync', 'paths'];
+const FILES = ['board', 'calib', 'autocalib', 'detect', 'tracker', 'camhealth', 'phonevision', 'report', 'reportsync', 'paths'];
 let py = null, vision = null, calibration = null;  // the calibration being watched with, for knock checks
 
 const toJs = proxy => {
@@ -48,7 +48,12 @@ const COMMANDS = {
   calibrate: m => ({ type: 'calibrated', result: toJs(vision.calibrate(picture(m), m.w, m.h, m.twenty ? py.toPy(m.twenty) : null)) }),
   start: m => { vision.start(py.toPy(m.calibration)); return { type: 'started' }; },
   frame: m => ({ type: 'events', events: toJs(vision.feed(picture(m), m.w, m.h)), darts: vision.darts_in() }),
-  check: m => ({ type: 'checked', ok: vision.still_matches(picture(m), m.w, m.h, py.toPy(calibration)) }),
+  check: m => ({ type: 'checked', ...toJs(vision.check_drift(picture(m), m.w, m.h, py.toPy(calibration))) }),
+  realign: m => {
+    const result = toJs(vision.realign(picture(m), m.w, m.h, py.toPy(calibration)));
+    if (result?.ok && result.calibration) calibration = result.calibration;
+    return { type: 'realigned', result };
+  },
   outline: m => ({ type: 'outline', lines: toJs(vision.outline(py.toPy(m.calibration))) }),
   report: m => {
     const made = toJs(vision.report(py.toPy(m.app || {}), m.expected || '', m.note || ''));

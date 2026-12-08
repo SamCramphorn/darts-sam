@@ -4,7 +4,7 @@
 
 /* The phone camera's screen (web/phoneui.js): a sheet over the app, so its
    picture keeps running while the game is played underneath. */
-.phonesheet { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column;
+.phonesheet { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; overflow-y: auto;
   background: var(--bg); color: var(--text); padding: 12px 16px 16px; gap: 12px; }
 /* Put away while the game is played: kept drawn (some phones stop a video that
    isn't), but too small to see or touch. */
@@ -14,6 +14,30 @@
 .ps-top button { margin-left: auto; }
 .ps-view { position: relative; flex: 1 1 auto; min-height: 180px; background: #000; border-radius: var(--round); overflow: hidden; }
 .ps-view video, .ps-view canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.ps-reticle {
+  position: absolute; width: 64px; height: 64px; margin: -32px 0 0 -32px;
+  border: 2px solid var(--accent); border-radius: 50%; pointer-events: none;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(0, 0, 0, .55);
+}
+.ps-reticle[hidden] { display: none; }
+.ps-reticle.active { animation: ps-reticle-pop .35s ease-out; }
+@keyframes ps-reticle-pop {
+  0% { transform: scale(1.35); opacity: .4; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ps-reticle.active { animation: none; }
+}
+.ps-optics { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.ps-optics[hidden] { display: none; }
+.ps-opt { min-height: 40px; padding: 6px 12px; font-size: 16px; }
+.ps-opt-note { font-size: 15px; line-height: 1.35; color: var(--muted); }
+.ps-guide { flex: none; }
+.ps-guide[hidden], .ps-guide-body[hidden] { display: none; }
+.ps-guide-toggle { min-height: 36px; padding: 5px 10px; font-size: 15px; }
+.ps-guide-body { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--round); background: var(--panel); font-size: 15px; line-height: 1.4; }
+.ps-guide-body ul { margin: 6px 0 0; padding-left: 18px; }
+.ps-guide-body li { margin: 4px 0; }
 .phonesheet.tapping canvas { cursor: crosshair; outline: 2px solid var(--accent); outline-offset: -2px; }
 .ps-say { flex: none; font-size: 18px; line-height: 1.4; }
 .ps-say p { margin: 4px 0 10px; }
@@ -27,9 +51,9 @@
 /* "Which bed?" when the phone camera isn't sure (web/ask.js), over the game.
    Some themes' panels are see-through (Chalk's is 5% white), so the page's own
    colour goes under it: the board behind must not show through the words. */
-.askpanel { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; background: linear-gradient(var(--panel), var(--panel)), var(--bg); color: var(--text);
+.askpanel { position: fixed; left: 0; right: 0; bottom: 0; z-index: 67; background: linear-gradient(var(--panel), var(--panel)), var(--bg); color: var(--text);
   border-top: 1px solid var(--line); padding: 14px 16px calc(16px + env(safe-area-inset-bottom)); font-size: 18px; }
-.askpanel[hidden], .asktoast[hidden] { display: none; }
+.askpanel[hidden], .asktoast[hidden], .shiftbanner[hidden], .mountlock[hidden] { display: none; }
 .askpanel p { margin: 2px 0 10px; }
 .askpanel .row button { min-width: 96px; font-size: 21px; }
 .askpanel .pct, .asktoast .pct { margin-left: 8px; font-size: 15px; opacity: .7; }
@@ -37,3 +61,34 @@
 .asktoast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 59;
   display: flex; align-items: center; gap: 14px; background: linear-gradient(var(--panel2), var(--panel2)), var(--bg); color: var(--text);
   border: 1px solid var(--line); border-radius: var(--round); padding: 8px 8px 8px 14px; font-size: 18px; }
+
+/* Non-blocking shift / realign banner at the top of the viewport (never collides
+   with bottom .mountlock-pill, .askpanel or .asktoast). */
+.shiftbanner { position: fixed; left: 50%; transform: translateX(-50%); top: calc(12px + env(safe-area-inset-top)); z-index: 66;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 10px;
+  max-width: calc(100vw - 24px); background: linear-gradient(var(--panel2), var(--panel2)), var(--bg); color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--round); padding: 8px 10px 8px 14px; font-size: 17px; }
+.shiftbanner button { min-height: 36px; padding: 4px 12px; font-size: 16px; }
+
+/* Mount lock: hands-free overlay blocking accidental taps while the phone sits on a stand. */
+.mountlock { position: fixed; inset: 0; z-index: 65; display: flex; align-items: flex-end; justify-content: center;
+  padding: 16px 12px calc(16px + env(safe-area-inset-bottom)); background: rgba(0, 0, 0, .06);
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; }
+.mountlock-pill { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px;
+  max-width: calc(100vw - 24px); background: linear-gradient(var(--panel2), var(--panel2)), var(--bg); color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--round); padding: 8px 10px 8px 14px; font-size: 17px; }
+.ml-unlock { position: relative; overflow: hidden; min-height: 38px; padding: 6px 14px; font-size: 16px;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; }
+.ml-unlock::before { content: ""; position: absolute; inset: 0; background: var(--accent); opacity: .28;
+  transform: scaleX(0); transform-origin: left center; pointer-events: none; }
+.ml-unlock.holding::before { transform: scaleX(1); transition: transform 1.2s linear; }
+.mountlock-pill.ml-nudge { animation: ml-nudge .35s ease; }
+@keyframes ml-nudge {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-6px); }
+  75% { transform: translateX(6px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mountlock-pill.ml-nudge { animation: none; }
+  .ml-unlock.holding::before { transition: none; }
+}

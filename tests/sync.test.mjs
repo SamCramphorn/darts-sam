@@ -91,6 +91,7 @@ function rig(more = {}) {
       if (!(was?.seq >= body.seq)) srv.matches.set(key, { ...body, board: was?.board ?? body.board });
       return { ok: true };
     }
+    if (path === '/rooms/pending') refuse(404, 'Not Found');
     throw new Error('unexpected ' + path);
   }
   const reports = [];
@@ -762,4 +763,91 @@ test('finished co-op match sends winner: null + finished: true and keeps sheet f
   assert.equal(srv.matches.get('z1').winner, null);
   assert.equal(srv.matches.get('z1').finished, true);
   assert.ok(reports.at(-1).pulled);
+});
+
+test('two devices: career reset on device A beats an older offline career on device B, while a newer career started after the reset survives', async () => {
+  const a = rig();
+  const b = { store: rig().store };
+  b.data = createSync({ store: b.store, api: a.api });
+  a.srv.up = true;
+  a.srv.players = [{ id: 1, name: 'Sam' }];
+  a.srv.settings = { settings: { voice: true, careers: { 1: { playerId: 1, season: 1, points: 10, saved: 100 } } } };
+  await a.data.sync(true);
+  await b.data.sync(true);
+
+  // Device A resets player 1 at t=200; Device B plays offline at t=150
+  const sa = a.store.get('settings');
+  a.data.saveSetting('settings', { ...sa, careers: {}, careerResets: { 1: 200 } });
+  const sb = b.store.get('settings');
+  b.data.saveSetting('settings', { ...sb, careers: { 1: { playerId: 1, season: 1, points: 18, saved: 150 } } });
+
+  await a.data.sync(true);
+  await b.data.sync(true);
+  await a.data.sync(true);
+  for (const dev of [a, b]) {
+    assert.deepEqual(dev.store.get('settings').careers, {});
+    assert.deepEqual(dev.store.get('settings').careerResets, { 1: 200 });
+  }
+  assert.deepEqual(a.srv.settings.settings.careers, {});
+  assert.deepEqual(a.srv.settings.settings.careerResets, { 1: 200 });
+
+  // Device B starts a fresh career after the reset (t=250) -> survives on both devices and server
+  const sb2 = b.store.get('settings');
+  const fresh = { playerId: 1, season: 1, points: 0, saved: 250 };
+  b.data.saveSetting('settings', { ...sb2, careers: { 1: fresh } });
+  await b.data.sync(true);
+  await a.data.sync(true);
+  for (const dev of [a, b]) assert.deepEqual(dev.store.get('settings').careers, { 1: fresh });
+  assert.deepEqual(a.srv.settings.settings.careers, { 1: fresh });
+});
+
+test('two devices: undoing a synced career match with a monotonic saved timestamp propagates the undo to the server and second device', async () => {
+  const a = rig();
+  const b = { store: rig().store };
+  b.data = createSync({ store: b.store, api: a.api });
+  a.srv.up = true;
+  a.srv.players = [{ id: 1, name: 'Sam' }];
+  const before = { playerId: 1, season: 1, points: 8, saved: 100 };
+  const after = { playerId: 1, season: 1, points: 16, saved: 200 };
+  a.srv.settings = { settings: { careers: { 1: after } } };
+  await a.data.sync(true);
+  await b.data.sync(true);
+  assert.deepEqual(b.store.get('settings').careers[1], after);
+
+  // Device A undoes the match, stamping a strictly newer monotonic saved timestamp (201 > 200)
+  const undone = { ...before, saved: 201 };
+  a.data.saveSetting('settings', { ...a.store.get('settings'), careers: { 1: undone } });
+  await a.data.sync(true);
+  await b.data.sync(true);
+  assert.deepEqual(a.srv.settings.settings.careers[1], undone);
+  assert.deepEqual(b.store.get('settings').careers[1], undone);
+});
+
+test('guest unnumbered career & reset stay local on sync and never leak to server settings', async () => {
+  const { store, srv, data } = rig();
+  srv.up = true;
+  srv.players = [{ id: 1, name: 'Sam' }];
+  srv.settings = { settings: { voice: true, careers: { 1: { playerId: 1, saved: 50 } } } };
+
+  const guestCareer = { playerId: -1, season: 1, points: 8, saved: 90 };
+  data.saveSetting('settings', {
+    voice: true,
+    careers: { 1: { playerId: 1, saved: 60 }, '-1': guestCareer },
+    careerResets: { '-2': 75 },
+  });
+  assert.equal(await data.sync(true), true);
+
+  // Server never receives negative guest IDs in careers or careerResets
+  assert.deepEqual(srv.settings.settings.careers, { 1: { playerId: 1, saved: 60 } });
+  assert.deepEqual(srv.settings.settings.careerResets, {});
+  // Local device still retains its unnumbered guest career and reset after pull()
+  assert.deepEqual(store.get('settings').careers['-1'], guestCareer);
+  assert.equal(store.get('settings').careerResets['-2'], 75);
+
+  // Subsequent pull-only sync with updated server settings still preserves local unnumbered entries
+  srv.settings.settings = { voice: false, careers: { 1: { playerId: 1, saved: 80 } } };
+  assert.equal(await data.sync(true), true);
+  assert.equal(store.get('settings').voice, false);
+  assert.deepEqual(store.get('settings').careers, { 1: { playerId: 1, saved: 80 }, '-1': guestCareer });
+  assert.deepEqual(store.get('settings').careerResets, { '-2': 75 });
 });
