@@ -232,7 +232,9 @@ def main():
     # never overwrite a calibration the camera already has
     cal = {"0": "old", "usb:0": "new"}
     assert camlist.adopt(cal, ["usb:0"]) is False and cal == {"0": "old", "usb:0": "new"}
-    names_by_identity()
+    import sys
+    if sys.platform != "win32":  # the fake /sys needs ':' in folder names and symlinks; Linux-only code
+        names_by_identity()
     old_names_migrate()
     lineup_flag_in_the_app()
     discover_off_the_pi()
