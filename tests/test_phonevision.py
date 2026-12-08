@@ -260,6 +260,72 @@ def test_still_matches():
     phonevision.stop()
 
 
+def test_check_drift_ok_uncertain_shifted_and_knocked():
+    from server import camhealth, tracker
+    cal = calibrated()
+    # Unmoved empty board -> ok
+    ok = phonevision.check_drift(picture(), W, H, cal)
+    assert ok["ok"] is True and ok["status"] == "ok", ok
+    assert isinstance(ok["shift_mm"], (int, float)) and isinstance(ok["rotation_deg"], (int, float)), ok
+
+    # Moderate shift (~25 px: > MOVED_FRAC and < FAR_FRAC) -> shifted
+    sh = phonevision.check_drift(shifted(picture(), 25, -15), W, H, cal)
+    assert sh["ok"] is False and sh["status"] == "shifted" and sh["reason"] == "moved", sh
+    assert isinstance(sh["shift_mm"], (int, float)) and isinstance(sh["rotation_deg"], (int, float)), sh
+
+    # Large knock (~150 px) or blank frame -> knocked
+    far = phonevision.check_drift(shifted(picture(), 150, -120), W, H, cal)
+    assert far["ok"] is False and far["status"] == "knocked", far
+    blank = np.full((H, W, 4), 90, np.uint8).tobytes()
+    lost = phonevision.check_drift(blank, W, H, cal)
+    assert lost["ok"] is False and lost["status"] == "knocked" and lost["reason"] == "lost", lost
+
+    # Threshold precedence: STEADY_MATCH <= match < CHECK_MATCH must return uncertain even with large frac
+    orig_measure = camhealth.measure
+    try:
+        camhealth.measure = lambda a, f, v: {
+            "match": (tracker.STEADY_MATCH + camhealth.CHECK_MATCH) / 2,
+            "frac": camhealth.FAR_FRAC + 0.1,
+            "shift_mm": 45.0,
+            "rotation_deg": 4.2,
+        }
+        unc = phonevision.check_drift(picture(), W, H, cal)
+        assert unc["ok"] is True and unc["status"] == "uncertain", unc
+    finally:
+        camhealth.measure = orig_measure
+
+    # Fallback when calibration has no anchor
+    no_anchor = {k: v for k, v in cal.items() if k != "anchor"}
+    phonevision.stop()
+    fb_ok = phonevision.check_drift(picture(), W, H, no_anchor)
+    assert fb_ok["ok"] is True and fb_ok["status"] == "ok", fb_ok
+
+
+def test_realign_recovers_shifted_board():
+    cal = calibrated()
+    dx, dy = 25, -18
+    got = phonevision.realign(shifted(picture(), dx, dy), W, H, cal)
+    assert got["ok"] is True, got
+    assert got["calibration"]["anchor"], got["calibration"].keys()
+    assert len(got["lines"]) == 6 + 20, len(got["lines"])
+    json.dumps(got)  # posted from the worker as is
+
+    # Subsequent feed() with a dart in the shifted view scores the exact bed (20)
+    events = []
+    for _ in range(5):
+        events += phonevision.feed(shifted(picture(), dx, dy), W, H)
+    for _ in range(5):
+        events += phonevision.feed(shifted(picture([dart_at(0, 60)]), dx, dy), W, H)
+    darts = [e for e in events if e["type"] == "dart"]
+    assert len(darts) == 1 and darts[0]["seg"] == 20, events
+    phonevision.stop()
+
+    # Blank / obstructed image fails cleanly with a reason
+    blank = np.full((H, W, 4), 90, np.uint8).tobytes()
+    bad = phonevision.realign(blank, W, H, cal)
+    assert bad["ok"] is False and bad["reason"], bad
+
+
 ROOT = Path(__file__).resolve().parent.parent
 
 # The phone's own Python: only the files the server sends it, as a package.
@@ -359,6 +425,8 @@ def main():
     test_outline_sits_on_the_board()
     test_report_replays()
     test_still_matches()
+    test_check_drift_ok_uncertain_shifted_and_knocked()
+    test_realign_recovers_shifted_board()
     test_the_phone_is_sent_the_files_it_fetches()
     test_scores_a_dart_with_only_the_files_a_phone_gets()
     test_a_good_setup_passes_the_checks()

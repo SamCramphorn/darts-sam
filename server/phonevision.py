@@ -17,7 +17,7 @@ import base64
 import cv2
 import numpy as np
 
-from . import autocalib, board, calib, tracker
+from . import autocalib, board, calib, camhealth, tracker
 
 CAMERA = 0  # its number, as the cameras' computer numbers them: reports say "Camera 1" (report.py)
 MOVED_PX = 3.0   # rings' edges further than this from where the calibration puts them: the phone moved
@@ -168,6 +168,49 @@ def still_matches(rgba, w: int, h: int, calibration: dict) -> bool:
         return False
     expected = autocalib._apply(np.linalg.inv(view.H), mm)
     return float(np.sqrt(np.mean(np.sum((expected - px) ** 2, axis=1)))) < MOVED_PX
+
+
+def check_drift(rgba, w: int, h: int, calibration: dict) -> dict:
+    """Measure how far the empty board has drifted from the calibration's anchor
+    picture, using the same ECC thresholds as server/camhealth.py."""
+    anchor = _anchor(calibration)
+    if anchor is None:
+        ok = still_matches(rgba, w, h, calibration)
+        return {
+            "ok": ok,
+            "status": "ok" if ok else "knocked",
+            "reason": None if ok else "lost",
+            "shift_mm": None,
+            "rotation_deg": None,
+            "frac": None,
+        }
+    img = _picture(rgba, w, h)
+    got = camhealth.measure(anchor, img, calib.view(calibration))
+    if got is None or got["match"] < tracker.STEADY_MATCH:
+        return {"ok": False, "status": "knocked", "reason": "lost", "shift_mm": None, "rotation_deg": None, "frac": None}
+    if got["match"] < camhealth.CHECK_MATCH:
+        return {"ok": True, "status": "uncertain", "shift_mm": got["shift_mm"], "rotation_deg": got["rotation_deg"], "frac": got["frac"]}
+    if got["frac"] > camhealth.FAR_FRAC:
+        return {"ok": False, "status": "knocked", "reason": "moved_far", "shift_mm": got["shift_mm"], "rotation_deg": got["rotation_deg"], "frac": got["frac"]}
+    if got["frac"] > camhealth.MOVED_FRAC or abs(got["rotation_deg"]) > camhealth.MOVED_DEG:
+        return {"ok": False, "status": "shifted", "reason": "moved", "shift_mm": got["shift_mm"], "rotation_deg": got["rotation_deg"], "frac": got["frac"]}
+    return {"ok": True, "status": "ok", "shift_mm": got["shift_mm"], "rotation_deg": got["rotation_deg"], "frac": got["frac"]}
+
+
+def realign(rgba, w: int, h: int, calibration: dict) -> dict:
+    """Re-find the empty board automatically after a small shift, using the
+    previous calibration's outer single-20 position so the player does not need
+    to tap the 20 again."""
+    img = _picture(rgba, w, h)
+    try:
+        approx_twenty = tuple(float(v) for v in calib.view(calibration).to_picture([board.polar(0, 130)])[0])
+        found = autocalib.detect(img, approx_twenty)
+    except (autocalib.Failed, KeyError, TypeError, ValueError, cv2.error) as e:
+        return {"ok": False, "reason": str(e)}
+    ok, jpg = cv2.imencode(".jpg", tracker.small_grey(img), [cv2.IMWRITE_JPEG_QUALITY, 80])
+    new_cal = {**found.saved(), **({"anchor": base64.b64encode(jpg.tobytes()).decode()} if ok else {})}
+    start(new_cal)
+    return {"ok": True, "calibration": new_cal, "lines": outline(new_cal)}
 
 
 def outline(calibration: dict) -> list[list[list[float]]]:

@@ -64,6 +64,25 @@ def main():
         assert len(c.get("/api/boards", headers=B).json()) == 1
         assert c.delete("/api/matches/m1", headers=B).json()["deleted"] is False
         assert c.delete("/api/matches/m1", headers=A).json()["deleted"] is True
+
+        # co-op finished match with winner=None saves cleanly via MatchIn and stats return won == 0 (never None)
+        bob = c.post("/api/players", json={"name": "Bob"}, headers=A).json()
+        coop = {
+            "seq": 2, "game_id": "zombies", "game_name": "Zombie Siege",
+            "opts": {"mode": "coop", "pace": "turn", "diff": "normal", "seed": 7},
+            "log": [{"t": "dart", "seg": 20, "mult": 1, "ts": 1000}],
+            "started": 1000, "players": [ann["id"], bob["id"]],
+            "winner": None, "finished": True, "duration": 30000,
+            "throws": [{"player": 0, "round": 1, "seg": 20, "mult": 1, "ts": 1000}],
+        }
+        assert c.put("/api/matches/coop1", json=coop, headers=A).json()["saved"] is True
+        matches = c.get("/api/matches", headers=A).json()
+        coop_row = next(x for x in matches if x["id"] == "coop1")
+        assert coop_row["winner"] is None
+        ann_stats = c.get(f"/api/players/{ann['id']}/stats", headers=A).json()
+        z_game = next(g for g in ann_stats["games"] if g["game"] == "Zombie Siege")
+        assert z_game["played"] == 1
+        assert z_game["won"] == 0 and isinstance(z_game["won"], int)
     print("OK")
 
 

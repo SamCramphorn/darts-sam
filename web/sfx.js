@@ -523,5 +523,26 @@ export function createSfx() {
       noiseBurst(c, { start: 0.04, dur: 0.8, freq: 620, toFreq: 300, q: 1.8, attack: 0.09, gain: 0.42 * scale }, crowdOut(c));
       tone(c, { freq: 260, to: 170, type: 'sine', start: 0.05, dur: 0.6, gain: 0.12 * scale }, crowdOut(c));
     },
+    // Crisp service-bell chime when an incoming online correction request needs attention.
+    bell() {
+      const c = audio();
+      if (!c) return;
+      tone(c, { freq: 1046.5, type: 'sine', start: 0, dur: 0.55, gain: 0.22 });
+      tone(c, { freq: 2093, type: 'sine', start: 0, dur: 0.35, gain: 0.11 });
+      tone(c, { freq: 3136, type: 'sine', start: 0.005, dur: 0.2, gain: 0.05 });
+    },
+    // Short countdown tick for the final 5 seconds of a shot clock.
+    shotTick() {
+      const c = audio();
+      if (!c) return;
+      tone(c, { freq: 880, to: 740, type: 'triangle', start: 0, dur: 0.06, gain: 0.14 });
+    },
+    // Low double-tone buzzer when the shot clock expires and auto-misses remaining darts.
+    shotBuzzer() {
+      const c = audio();
+      if (!c) return;
+      tone(c, { freq: 320, to: 220, type: 'sawtooth', start: 0, dur: 0.22, gain: 0.14 });
+      tone(c, { freq: 240, to: 180, type: 'sawtooth', start: 0.18, dur: 0.24, gain: 0.12 });
+    },
   };
 }

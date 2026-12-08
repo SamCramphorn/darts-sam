@@ -208,7 +208,7 @@ function simulateSlot(t, i) {
 }
 
 // ---------- setting one up ----------
-const newSetup = () => ({ name: suggestName(new Date()), ids: [], bots: [], start: 501, out: 'double', rounds: defaultRounds(0), draw: null });
+const newSetup = () => ({ name: suggestName(new Date()), ids: [], bots: [], start: 501, out: 'double', shotTimer: 30, rounds: defaultRounds(0), draw: null });
 const cleanTourName = name => String(name).trim().split(/\s+/).join(' ');
 const count = st => st.ids.length + st.bots.length;
 // Why Draw can't be pressed, or ''.
@@ -291,6 +291,7 @@ function setupHtml(st) {
     <h3 class="group">${tr('Game')}</h3>
     <div class="opt"><span>${tr('Start')}</span>${choices('start', x01().options.find(o => o.key === 'start').choices)}</div>
     <div class="opt"><span>${tr('Out')}</span>${choices('out', [['double', tr('Double out')], ['straight', tr('Straight out')]])}</div>
+    <div class="opt"><span>${tr('Shot timer')}</span>${choices('shotTimer', [[0, tr('Off')], [20, '20s'], [30, '30s'], [45, '45s'], [60, '60s']])}</div>
     <h3 class="group">${tr('Matches: first to how many legs')}</h3>
     ${rounds}
     ${why ? `<p class="warn small">${esc(why)}</p>` : ''}
@@ -313,7 +314,7 @@ function draw() {
   st.draw = makeDraw({
     id: st.draw?.id ?? Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
     name: cleanTourName(st.name), entrants: [...people, ...robots],
-    opts: { start: st.start, out: st.out }, rounds: st.rounds.map(r => ({ ...r })),
+    opts: { start: st.start, out: st.out, shotTimer: st.shotTimer ?? 30 }, rounds: st.rounds.map(r => ({ ...r })),
   });
   shown.reveal = true;  // the draw is under the form: it and Start are brought into view
   renderTournament();
@@ -628,7 +629,7 @@ export function tourAct(act, d) {
       if (level != null) st.bots = st.bots.map((b, j) => (j === k ? level : b));
       return changed();
     }
-    case 'tour-opt': st[d.field] = d.field === 'start' ? +d.val : d.val; return changed();
+    case 'tour-opt': st[d.field] = (d.field === 'start' || d.field === 'shotTimer') ? +d.val : d.val; return changed();
     case 'tour-legs': {
       const lo = legsOpt(), r = st.rounds[+d.i];
       r.legs = Math.min(lo.max, Math.max(lo.min, r.legs + +d.by));
@@ -644,7 +645,7 @@ export function tourAct(act, d) {
       if (!tourPlayable(t).includes(i) || slotInPlay(t) != null) return renderTournament();
       return confirmNewGame(() => askFirst('start', {
         gameId: 'x01', ids: [s.a, s.b],
-        opts: { start: t.data.opts.start, out: t.data.opts.out, legs: t.data.rounds[s.round].legs, sets: 1 },
+        opts: { start: t.data.opts.start, out: t.data.opts.out, legs: t.data.rounds[s.round].legs, sets: 1, shotTimer: t.data.opts.shotTimer || 0 },
         tournament: { id: t.id, slot: i },
       }));
     }

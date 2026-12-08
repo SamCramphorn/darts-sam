@@ -36,6 +36,7 @@
 import { gameById, compute, elapsed } from './engine.js';
 import { mergeCareers, numbered, unnumbered } from './career.js';
 import { remapIds } from './tournament.js';
+import { roomToMatch } from './online.js';
 
 export const cleanName = name => String(name).trim().split(/\s+/).join(' ');
 
@@ -582,6 +583,94 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
     return cupsChanged;
   }
 
+  async function pullOnlinePending(report) {
+    let res;
+    try {
+      res = await api('/rooms/pending');
+    } catch (e) {
+      if (refused(e)) return;  // home server or older host without online rooms
+      throw e;
+    }
+    const list = Array.isArray(res?.rooms) ? res.rooms : [];
+    if (!list.length) return;
+    let persisted = 0;
+    let createdAny = false;
+    for (const room of list) {
+      if (!room?.id) continue;
+      if (!Array.isArray(room.log) || room.log.length === 0 || room.status === 'disputed') {
+        try { await api(`/rooms/${encodeURIComponent(room.id)}/ack`, 'POST'); } catch (e) { if (!refused(e)) throw e; }
+        continue;
+      }
+      const seats = Array.isArray(room.seats) ? room.seats : [];
+      const usedIds = new Set();
+      const seatIds = [];
+      let addedHere = false;
+      for (const seat of seats) {
+        const base = cleanName(seat?.displayName || 'Player').slice(0, 16) || 'Player';
+        let chosenId = null;
+        for (let n = 1; n <= 20; n++) {
+          const suffix = n === 1 ? '' : ` ${n}`;
+          const cand = `${base.slice(0, 16 - suffix.length).trim()}${suffix}`.trim() || `Player ${n}`;
+          const existing = get('players', []).find(p => same(p.name, cand));
+          if (existing) {
+            if (!existing.bot && !usedIds.has(existing.id)) {
+              chosenId = existing.id;
+              break;
+            }
+            continue;
+          }
+          const created = addPlayer(cand);
+          chosenId = created.id;
+          addedHere = true;
+          createdAny = true;
+          break;
+        }
+        if (chosenId == null) break;
+        usedIds.add(chosenId);
+        seatIds.push(chosenId);
+      }
+      if (seatIds.length !== seats.length) continue;
+      if (addedHere) await pushPlayers(report);
+      const remapped = new Map(report.remapped);
+      const resolvedIds = seatIds.map(id => {
+        let cur = id;
+        while (remapped.has(cur)) cur = remapped.get(cur);
+        return cur;
+      });
+      if (resolvedIds.some(id => id < 0)) continue;
+      const m = roomToMatch(room);
+      m.playerIds = resolvedIds;
+      m.seq = Math.max(1, room.seq || 0);
+      m.opts = {
+        ...(m.opts ?? {}),
+        onlineRoomId: room.id,
+        onlineSeats: seats.map(s => ({
+          seat: s.seat,
+          displayName: s.displayName,
+          inputMode: s.inputMode,
+          isGuest: !!s.isGuest,
+        })),
+      };
+      const body = matchBody(m);
+      try {
+        await api(`/matches/${encodeURIComponent(room.id)}`, 'PUT', body);
+        persisted++;
+        report.sent++;
+      } catch (e) {
+        if (!refused(e)) throw e;
+      }
+      try {
+        await api(`/rooms/${encodeURIComponent(room.id)}/ack`, 'POST');
+      } catch (e) {
+        if (!refused(e)) throw e;
+      }
+    }
+    if (persisted > 0) {
+      set('recent', await api('/matches?limit=8'));
+      if (createdAny && !get('ops', []).length) set('players', await api('/players'));
+    }
+  }
+
   // One sync runs at a time; asking again while one is running queues another
   // straight after it. Resolves true if the server was reached and took everything.
   let running = null, again = false, wantPull = false;
@@ -598,7 +687,11 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
         await pushSettings();
         await pushMatches(report);
         await pushTournaments();
-        if (report.pull) { report.tournaments = await pull(); report.pulled = true; }
+        if (report.pull) {
+          report.tournaments = await pull();
+          await pullOnlinePending(report);
+          report.pulled = true;
+        }
         return true;
       } catch {
         wantPull ||= report.pull;  // still owed, next time the server answers

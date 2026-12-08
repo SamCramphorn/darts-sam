@@ -166,6 +166,16 @@ function heatPicture(points) {
 }
 
 // Builds the board into an <svg>. onHit({seg, mult, x, y}) fires on tap.
+// Client pixels -> board mm {x, y} (y up), from the svg's on-screen box (transform included)
+// and its viewBox of -226 -226 452 452, fitted and centred like preserveAspectRatio "meet".
+export function pointToMm(cx, cy, rect) {
+  const side = Math.min(rect.width, rect.height) || 1;
+  const k = 452 / side;
+  return {
+    x: (cx - (rect.left + rect.width / 2)) * k,
+    y: -(cy - (rect.top + rect.height / 2)) * k,
+  };
+}
 export function buildBoard(svg, onHit, { onPan } = {}) {  // leave onHit out for a display-only board
   svg.setAttribute('viewBox', '-226 -226 452 452');
   svg.append(el('circle', { r: 224, class: 'b-surround' }));  // 224 + half its 2 mm ring = 225
@@ -251,10 +261,9 @@ export function buildBoard(svg, onHit, { onPan } = {}) {  // leave onHit out for
     const aim = el('g', { class: 'b-aim', hidden: '' });
     aim.append(el('path', { d: 'M-9 0H-3M3 0H9M0 -9V-3M0 3V9' }), ring, tag);
     svg.append(aim);
-    const at = e => {
-      const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
-      return { x: p.x, y: -p.y };
-    };
+    // Safari (iPad) leaves the CSS transform of the outermost <svg> (look(), the TV view's zoom)
+    // out of getScreenCTM(), so a tap came out far from the finger; the bounding box does include it.
+    const at = e => pointToMm(e.clientX, e.clientY, svg.getBoundingClientRect());
     let press = null, top = home[1];  // top: upper edge of what is in view
     const moveAim = e => {
       const p = at(e);

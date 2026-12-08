@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  PROS, TIERS, canPromote, careerMatchSummary, careerUndoKeep, mergeCareers, moveCareers, newCareer, nextCareerMatch,
+  PROS, TIERS, canPromote, careerMatchSummary, careerUndoKeep, dropUnnumberedResets, mergeCareers, moveCareers, newCareer, nextCareerMatch,
   orderOfMerit, recommendedTier, recordCareerResult, seasonComplete, seasonReview, startNextSeason
 } from '../web/career.js';
 
@@ -226,4 +226,152 @@ test('career: two copies of the careers meet: newest wins, a tie keeps mine, a r
   assert.deepEqual(moved, { 7: c(7, 0) });
   assert.deepEqual(mergeCareers({ careers: moved }, { careers: { 7: c(7, 3) } }).careers, { 7: c(7, 3) });
   assert.deepEqual(mergeCareers({ careers: moved }, {}).careers, { 7: c(7, 0) });
+});
+
+test('career: season rollover at World Championship (tier 4) keeps tier, trophies, and points', () => {
+  const rand = seeded(101);
+  let c = newCareer(1, { startTier: 4, random: rand });
+  assert.equal(TIERS[4].promotePts, null);
+  assert.equal(canPromote(c), false);
+  // Win all 3 league fixtures and all 3 cup rounds (QF, SF, Final)
+  for (let i = 0; i < 6; i++) {
+    c = recordCareerResult(c, { won: true, legs: [3, 1], avg: 98.5, now: 1000 + i, random: rand });
+  }
+  assert.equal(seasonComplete(c), true);
+  assert.equal(canPromote(c), false);
+  assert.equal(c.trophies.length, 1);
+  const ptsBefore = c.points;
+
+  const s2 = startNextSeason(c, { tierIndex: 99, random: rand });
+  assert.equal(s2.season, 2);
+  assert.equal(s2.tier, 4);
+  assert.equal(s2.unlockedTier, 4);
+  assert.equal(s2.points, ptsBefore);
+  assert.equal(s2.trophies.length, 1);
+  assert.equal(s2.stage, 'league');
+  assert.equal(s2.cup, null);
+  assert.equal(s2.fixtures.length, TIERS[4].leagueCount);
+  assert.ok(s2.fixtures.every(f => !f.played));
+});
+
+test('career: cup win promotes below promotePts, points promote after cup exit, and locked tier clamps', () => {
+  // 1. Cup win promotes even when league losses leave points below promotePts
+  const rand1 = seeded(202);
+  let c1 = newCareer(1, { startTier: 1, random: rand1 }); // County Circuit: startPts 30, promotePts 95
+  for (let i = 0; i < TIERS[1].leagueCount; i++) {
+    c1 = recordCareerResult(c1, { won: false, legs: [0, 3], avg: 42, now: i, random: rand1 });
+  }
+  // Win QF, SF, Final (30 + 4*3 + 10 + 10 + 10 + 35 = 107? Wait: use Pub League where startPts 0, promotePts 25, or verify before/after)
+  // Actually in Pub League: 3 losses = 6 pts; SF win = +6 (12); Final win = +6+20 = 38.
+  // In Pro Tour (tier 3): startPts 220, promotePts 380. 4 losses = +24 (244). QF+SF = +48 (292). Final = +104 (396).
+  // Even clearer: check that unlockedTier jumps to tier+1 on cup win even if points < promotePts before promotion.
+  const lowCup = {
+    ...newCareer(1, { startTier: 2, random: rand1 }),
+    points: 110, // well below Challenge Tour promotePts (210)
+    unlockedTier: 2,
+    stage: 'cup',
+    cup: {
+      name: TIERS[2].cupName, size: 2, rounds: 1, winner: null, finished: false,
+      slots: [{ round: 0, a: 'YOU', b: 'p13', winner: null, score: null }],
+    },
+  };
+  const wonLowCup = recordCareerResult(lowCup, { won: true, legs: [5, 2], avg: 68, now: 50, random: rand1 });
+  assert.ok(wonLowCup.points < TIERS[2].promotePts); // 110 + 16 + 55 = 181 < 210
+  assert.equal(wonLowCup.unlockedTier, 3);
+  assert.equal(canPromote(wonLowCup), true);
+  const promotedLow = startNextSeason(wonLowCup, { tierIndex: 3, random: rand1 });
+  assert.equal(promotedLow.tier, 3);
+  assert.equal(promotedLow.points, TIERS[3].startPts); // lifted from 181 to 220
+
+  // 2. Points promotion works even after cup elimination, including legacy career where unlockedTier === tier
+  const rand2 = seeded(203);
+  let c2 = newCareer(1, { startTier: 0, random: rand2 });
+  for (let i = 0; i < 3; i++) c2 = recordCareerResult(c2, { won: true, legs: [2, 0], avg: 50, now: i, random: rand2 });
+  // 24 pts; lose in SF (+2 = 26 >= 25)
+  c2 = recordCareerResult(c2, { won: false, legs: [1, 2], avg: 48, now: 10, random: rand2 });
+  assert.equal(seasonComplete(c2), true);
+  assert.notEqual(c2.cup.winner, 'YOU');
+  assert.equal(canPromote(c2), true);
+  assert.equal(seasonReview(c2).promoteTo, 1);
+
+  // Legacy career with points >= promotePts but unlockedTier still at tier 0
+  const legacy = { ...c2, unlockedTier: 0 };
+  assert.equal(canPromote(legacy), true);
+  const fromLegacy = startNextSeason(legacy, { tierIndex: 1, random: rand2 });
+  assert.equal(fromLegacy.tier, 1);
+  assert.equal(fromLegacy.unlockedTier, 1);
+
+  // 3. Locked tier index is clamped to unlockedTier
+  const clamped = startNextSeason(legacy, { tierIndex: 4, random: rand2 });
+  assert.equal(clamped.tier, 1);
+});
+
+test('career: losing in the Cup Final awards the AI champion both cupRound and cupWin points', () => {
+  const rand = seeded(303);
+  let c = newCareer(1, { startTier: 0, random: rand });
+  for (let i = 0; i < 3; i++) c = recordCareerResult(c, { won: true, legs: [2, 0], avg: 50, now: i, random: rand });
+  // Win SF to reach the Final
+  c = recordCareerResult(c, { won: true, legs: [2, 0], avg: 52, now: 10, random: rand });
+  const fin = nextCareerMatch(c);
+  assert.equal(fin.kind, 'cup');
+  const oppBefore = c.proPoints[fin.pro.id];
+  // Lose the Cup Final
+  c = recordCareerResult(c, { won: false, legs: [1, 3], avg: 49, now: 20, random: rand });
+  assert.equal(seasonComplete(c), true);
+  assert.equal(c.cup.winner, fin.pro.id);
+  assert.equal(c.proPoints[fin.pro.id], oppBefore + TIERS[0].pts.cupRound + TIERS[0].pts.cupWin);
+});
+
+test('career: careerUndoKeep across reload, clear(), matchId mismatch, and sign-in remap (saved: 0)', () => {
+  const kept = new Map();
+  const store = { get: (k, d) => kept.has(k) ? JSON.parse(kept.get(k)) ?? d : d, set: (k, v) => kept.set(k, JSON.stringify(v)) };
+  const before = { ...newCareer(1, { startTier: 0, random: seeded(11) }), saved: 100 };
+  const after = { ...recordCareerResult(before, { won: true, legs: [2, 0], avg: 50, now: 1, random: seeded(12) }), saved: 200 };
+
+  careerUndoKeep(store).record('m1', 1, before, after);
+  // After sign-in remap, moveCareers sets saved: 0 -> Undo must refuse
+  assert.equal(careerUndoKeep(store).take('m1', { ...after, saved: 0 }), null);
+  // Mismatched matchId -> refuses and keeps snap intact
+  assert.equal(careerUndoKeep(store).take('other', after), null);
+  assert.ok(careerUndoKeep(store).find('m1'));
+  // clear() wipes pending undo (e.g. when starting next match)
+  careerUndoKeep(store).clear();
+  assert.equal(careerUndoKeep(store).find('m1'), null);
+  assert.equal(careerUndoKeep(store).take('m1', after), null);
+});
+
+test('career: careerResets boundary equality, max-timestamp merge, and dropUnnumberedResets', () => {
+  const c = (pid, saved) => ({ playerId: pid, saved });
+  // Exact equality (saved === resetAt) drops the career; strictly newer survives
+  assert.deepEqual(mergeCareers({ careers: { 1: c(1, 200) } }, { careerResets: { 1: 200 } }).careers, {});
+  assert.deepEqual(mergeCareers({ careers: { 1: c(1, 201) } }, { careerResets: { 1: 200 } }).careers, { 1: c(1, 201) });
+  // Max timestamp kept when both devices hold resets
+  assert.deepEqual(
+    mergeCareers({ careerResets: { 1: 150, 2: 300 } }, { careerResets: { 1: 250, 2: 100 } }).careerResets,
+    { 1: 250, 2: 300 },
+  );
+  // dropUnnumberedResets removes remapped negative guest IDs without touching numbered account resets
+  const resets = { '-1': 500, '-2': 600, 1: 100, 2: 200 };
+  const cleaned = dropUnnumberedResets(resets, [[-1, 1], [-3, 3]]);
+  assert.deepEqual(cleaned, { '-2': 600, 1: 100, 2: 200 });
+  // Returns original object reference when nothing changes
+  assert.equal(dropUnnumberedResets(cleaned, [[-1, 1], [1, 9]]), cleaned);
+  assert.equal(dropUnnumberedResets(undefined, [[-1, 1]]), undefined);
+});
+
+test('career: history caps at 50 entries while cumulative stats remain exact', () => {
+  const rand = seeded(505);
+  let c = newCareer(1, { startTier: 0, random: rand });
+  let played = 0, won = 0, lost = 0;
+  for (let i = 0; i < 60; i++) {
+    if (seasonComplete(c)) c = startNextSeason(c, { tierIndex: c.tier, random: rand });
+    const win = i % 3 !== 0;
+    c = recordCareerResult(c, { won: win, legs: win ? [2, 0] : [0, 2], avg: 45, now: 1000 + i, random: rand });
+    played++;
+    if (win) won++; else lost++;
+  }
+  assert.equal(c.history.length, 50);
+  assert.equal(c.stats.played, played);
+  assert.equal(c.stats.won, won);
+  assert.equal(c.stats.lost, lost);
 });

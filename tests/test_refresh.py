@@ -55,6 +55,7 @@ def main():
         return list(plugged)
 
     app.cameras.Camera, app.cameras.discover = FakeCamera, discover
+    app.camlist.SYSFS = "/nonexistent"  # named by number, whatever cameras this computer has
     app.config.update(devices=None, added=[], off=[], calibration={"0": PTS})
     app.save_config = lambda: None
 
@@ -111,6 +112,8 @@ def main():
     assert app.config["calibration"] == {"usb:0": PTS}
     s = app.status()
     assert s["cameras"][0] == {"id": 0, "ok": True, "points": PTS,
+                               "needs_lineup": False, "health": None,
+                               "diagnostics": {"swap": None, "fps": None, "accuracy": None},
                                "name": "usb:0", "label": "USB camera 1", "kind": "usb"}
     assert s["off"] == [] and s["fixed"] is False
     assert app.key(0) == "usb:0" and app.calibration_by_id() == {"0": PTS}
@@ -148,7 +151,7 @@ def main():
     app.config["off"] = ["usb:2"]
     r = app.refresh_cameras()
     assert [c["name"] for c in r["cameras"]] == ["http://phone/video"]
-    assert r["off"] == [{"name": "usb:2", "label": "USB camera 3", "kind": "usb"}]
+    assert r["off"] == [{"name": "usb:2", "label": "USB camera 1", "kind": "usb"}]
 
     # calibration for a camera that isn't there is kept, and counts for nothing
     app.config.update(added=[], off=[])

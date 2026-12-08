@@ -86,6 +86,7 @@ def main():
         old_cfg_path = app.CONFIG_PATH
         old_camera_cls = app.cameras.Camera
         old_discover = app.cameras.discover
+        old_sysfs = app.camlist.SYSFS
         old_cams = dict(app.cams)
         old_config = json.loads(json.dumps(app.config))
         try:
@@ -95,6 +96,7 @@ def main():
             app.config["camera_controls"] = {}
             app.cameras.Camera = DummyCam
             app.cameras.discover = lambda: [0]
+            app.camlist.SYSFS = "/nonexistent"  # named by number, whatever cameras this computer has
             app.cameras_on = True
             app.sources = None
             app.start_cameras()
@@ -176,6 +178,7 @@ def main():
             app.CONFIG_PATH = old_cfg_path
             app.cameras.Camera = old_camera_cls
             app.cameras.discover = old_discover
+            app.camlist.SYSFS = old_sysfs
             app.cams = old_cams
             app.config = old_config
 

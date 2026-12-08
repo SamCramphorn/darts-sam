@@ -437,6 +437,23 @@ function detonateBarrel(s, barrel, p) {
   }
 }
 
+function cloneBattlefield(s) {
+  return {
+    wave: s.wave,
+    day: s.day,
+    dayTime: s.dayTime,
+    hp: s.hp,
+    barricade: s.barricade,
+    freeze: s.freeze,
+    score: s.score,
+    chopper: s.chopper,
+    speedMult: s.speedMult,
+    zombies: s.zombies.map(z => ({ ...z, ...(z.seq ? { seq: z.seq.slice() } : {}) })),
+    items: s.items.map(it => ({ ...it })),
+    barrel: s.barrel ? { ...s.barrel } : null,
+  };
+}
+
 function cloneForTick(s) {
   return {
     ...s,
@@ -619,6 +636,7 @@ export default {
       nextId: 1,
       lastEvents: [],
       advanceEvents: [],
+      preAdvance: null,
     };
   },
 
@@ -642,6 +660,7 @@ export default {
 
     if (isRealtime(s.opts)) return;
 
+    s.preAdvance = { ...cloneBattlefield(s), advanceEvents: [] };
     s.advanceEvents = [];
     const wasFrozen = s.freeze > 0;
     if (wasFrozen) {
@@ -683,6 +702,7 @@ export default {
   },
 
   dart(s, d) {
+    s.preAdvance = null;
     s.lastEvents = [];
     const cfg = cfgOf(s.opts);
     const p = s.current;
@@ -778,6 +798,11 @@ export default {
 
     resetStreak(s, p);
     s.lastEvents.push({ type: 'miss', seg: d.seg });
+  },
+
+  pullPreview(before, after) {
+    if (isRealtime(after.opts) || !after.preAdvance) return null;
+    return { ...cloneBattlefield(after.preAdvance), advanceEvents: [], preAdvance: null };
   },
 
   highlights(s) {

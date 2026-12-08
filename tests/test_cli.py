@@ -15,7 +15,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from server import app, cameras, cli, desktop
+from server import app, cameras, camlist, cli, desktop
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -57,6 +57,7 @@ app.CONFIG_PATH = tmp / "config.json"
 app.config.update({**app.DEFAULTS, "calibration": {}, "camera_controls": {}, "camera_levels": {}})
 app.extra_hosts = ["darts.example.com"]
 app.cameras.Camera = FakeCamera
+app.camlist.SYSFS = str(tmp / "no-sysfs")  # names by number, whatever cameras this computer has
 def discover(max_index=10):
     flag = tmp / "plug2"
     return [0, 2] if flag.exists() else [0]
@@ -76,7 +77,8 @@ def run_cli(*argv: str) -> tuple[int, str, str]:
 
 
 def test_probe():
-    real_discover = cameras.discover
+    real_discover, real_sysfs = cameras.discover, camlist.SYSFS
+    camlist.SYSFS = "/nonexistent"  # names by number, whatever cameras this computer has
     try:
         cameras.discover = lambda max_index=10: []
         rc, out, err = run_cli("cameras", "probe")
@@ -89,11 +91,11 @@ def test_probe():
         assert data == {
             "usb": [
                 {"index": 0, "name": "usb:0", "label": "USB camera 1"},
-                {"index": 2, "name": "usb:2", "label": "USB camera 3"},
+                {"index": 2, "name": "usb:2", "label": "USB camera 2"},
             ]
         }, data
     finally:
-        cameras.discover = real_discover
+        cameras.discover, camlist.SYSFS = real_discover, real_sysfs
 
 
 def test_serve_forwards():

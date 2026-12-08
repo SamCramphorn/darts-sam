@@ -37,6 +37,8 @@ const state = {
   settings: { voice: false, sfx: false, entry: 'board' },
   storeData: new Map(),
   said: [],
+  arcadeUpdates: [],
+  arcadeSfx: [],
 };
 
 globalThis.__flashHoldState = state;
@@ -73,6 +75,20 @@ export async function load(url, ctx, next) {
   const src = readFileSync(from, 'utf8');
   const m = [...src.matchAll(/^import\\s*\\{([^}]*)\\}\\s*from\\s*'([^']+)';/gm)].find(x => x[2] === spec);
   const names = m ? m[1].split(',').map(s => s.trim()).filter(Boolean) : [];
+  if (spec === '../arcade/zombies-stage.js') {
+    return {
+      format: 'module',
+      source: 'export const createZombiesStage = () => ({ mount() {}, unmount() {}, update(view, opts) { globalThis.__flashHoldState.arcadeUpdates.push({ wave: view.wave, zombies: view.zombies.map(z => ({ id: z.id, y: z.y })), advanceEvents: [...(view.advanceEvents ?? [])], grew: opts.grew, shrank: opts.shrank, newEvents: [...(opts.newEvents ?? [])] }); } });',
+      shortCircuit: true,
+    };
+  }
+  if (spec === '../arcade/sfx.js') {
+    return {
+      format: 'module',
+      source: 'export const playArcadeEvents = (_ctx, evs) => { globalThis.__flashHoldState.arcadeSfx.push(...evs); }; export const playCountdownBeep = () => {};',
+      shortCircuit: true,
+    };
+  }
   if (spec === '../board.js') {
     const realBoard = new URL('../board.js', u.searchParams.get('from')).href;
     return {
@@ -109,8 +125,8 @@ export async function load(url, ctx, next) {
       setScreen: 's => { globalThis.__flashHoldState.screen = s; }',
       setsOf: '() => []',
       settings: 'globalThis.__flashHoldState.settings',
-      sfx: '{ dart() {}, win() {}, bust() {}, ton() {}, ambienceStop() {} }',
-      sfxOn: '() => false',
+      sfx: '{ dart() {}, win() {}, bust() {}, ton() {}, ambienceStop() {}, context() { return null; } }',
+      sfxOn: '() => globalThis.__flashHoldState.settings.sfx === true',
       speech: '{ active: () => false, supported: () => false, stop() {} }',
       store: '{ get: (k, d) => globalThis.__flashHoldState.storeData.get(k) ?? d, set: (k, v) => globalThis.__flashHoldState.storeData.set(k, v) }',
       tracker: '{ entered() {}, moved() {}, undone() {} }',
@@ -793,4 +809,91 @@ test('setup suggestion shows inline like checkout and highlights the bed on the 
 
   delete state.settings.checkouts;
   delete state.settings.checkoutHighlight;
+});
+
+test('zombies turn-based camera Dart 3 holds pre-advance wave/highlights until takeout, then fires advanceEvents once', async () => {
+  appStub.__setCam(true, 2);
+  state.autoScore = true;
+  state.settings.sfx = true;
+  state.arcadeUpdates = [];
+  state.arcadeSfx = [];
+
+  let highlights = [];
+  const m = setupMatch(['Sam'], null, 'zombies', { diff: 'normal', pace: 'turn', mode: 'coop', seed: 12345 });
+  game.gameBoard.ui = {
+    showDarts() {},
+    showTarget() {},
+    showHighlights(list) { highlights = list; },
+    viewBox: () => [0, 0, 100, 100],
+  };
+
+  // Initial render triggers async loadArcadeMods(); wait for the loader thread to finish mounting arcadeStage
+  game.renderGame();
+  for (let i = 0; i < 100 && !state.arcadeUpdates.length; i++) {
+    await new Promise(r => setTimeout(r, 5));
+  }
+  assert.ok(state.arcadeUpdates.length > 0, 'arcadeStage mounted and received initial update');
+  const wave1Hl = highlights.slice();
+  assert.ok(wave1Hl.length >= 1, 'Wave 1 highlights rendered');
+
+  // Dart 1 & Dart 2 (misses): still Wave 1
+  game.push({ t: 'dart', seg: 0, mult: 0, src: 'cam' });
+  game.push({ t: 'dart', seg: 0, mult: 0, src: 'cam' });
+  assert.equal(game.pullWaiting(), false);
+
+  // Dart 3: engine computes Wave 2, but pullWaiting holds pre-advance Wave 1 until takeout
+  state.arcadeUpdates = [];
+  state.arcadeSfx = [];
+  game.push({ t: 'dart', seg: 0, mult: 0, src: 'cam' });
+  assert.equal(game.pullWaiting(), true);
+  assert.equal(compute(m).wave, 2);
+  assert.ok(sideEl.innerHTML.includes('Wave 1'), 'side card stays on Wave 1 during pullWait');
+  assert.ok(!sideEl.innerHTML.includes('Wave 2'), 'Wave 2 hidden until takeout');
+  assert.deepEqual(highlights, wave1Hl, 'board highlights stay on pre-advance targets');
+  const d3Update = state.arcadeUpdates.at(-1);
+  assert.equal(d3Update.wave, 1);
+  assert.equal(d3Update.zombies[0].y, 0);
+  assert.deepEqual(d3Update.advanceEvents, []);
+  assert.ok(!d3Update.newEvents.some(e => e.type === 'wave-advance'), 'wave-advance deferred until takeout');
+  assert.ok(!state.arcadeSfx.some(e => e.type === 'wave-advance'), 'wave-advance SFX deferred until takeout');
+
+  // Pulling darts out transitions to Wave 2 and fires advanceEvents SFX/FX once
+  state.arcadeUpdates = [];
+  state.arcadeSfx = [];
+  assert.equal(game.onTakeout(), true);
+  assert.equal(game.pullWaiting(), false);
+  assert.ok(sideEl.innerHTML.includes('Wave 2'));
+  const takeoutUpdate = state.arcadeUpdates.at(-1);
+  assert.equal(takeoutUpdate.wave, 2);
+  assert.ok(takeoutUpdate.zombies[0].y > 0);
+  assert.equal(takeoutUpdate.grew, true);
+  assert.ok(takeoutUpdate.newEvents.some(e => e.type === 'wave-advance'));
+  assert.ok(state.arcadeSfx.some(e => e.type === 'wave-advance'));
+
+  // Unrelated re-render does not replay advanceEvents
+  state.arcadeUpdates = [];
+  state.arcadeSfx = [];
+  game.renderGame();
+  assert.deepEqual(state.arcadeUpdates.at(-1).newEvents, []);
+  assert.deepEqual(state.arcadeSfx, []);
+
+  // Undo during pullWaiting clears pullWait and restores pre-advance wave cleanly
+  game.push({ t: 'dart', seg: 0, mult: 0, src: 'cam' });
+  game.push({ t: 'dart', seg: 0, mult: 0, src: 'cam' });
+  game.push({ t: 'dart', seg: 0, mult: 0, src: 'cam' });
+  assert.equal(game.pullWaiting(), true);
+  assert.equal(compute(m).wave, 3);
+  state.arcadeUpdates = [];
+  state.arcadeSfx = [];
+  game.undo();
+  assert.equal(game.pullWaiting(), false);
+  assert.equal(compute(m).wave, 2);
+  assert.equal(m.log.length, 5);
+  assert.equal(state.arcadeUpdates.at(-1).shrank, true);
+  assert.deepEqual(state.arcadeUpdates.at(-1).newEvents, []);
+  assert.deepEqual(state.arcadeSfx, []);
+
+  game.unmountArcade?.();
+  state.settings.sfx = false;
+  appStub.__setCam(false, 0);
 });

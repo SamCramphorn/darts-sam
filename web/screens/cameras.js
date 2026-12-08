@@ -23,6 +23,7 @@ import { guestWall } from './guest.js';
 // Adding a camera is a step aside from both.
 export const camScreen = {
   calib: {},  // camera id -> points tapped so far
+  calibSel: null,  // selected point index during manual 4-point calibration
   autoCal: null,  // camera id waiting for a tap on the 20, for auto-calibration
   number: 20,  // ...or on this number, when that camera can't see the 20
   calibNote: '',  // how the last calibration went
@@ -59,7 +60,7 @@ export function drawCameras(status) {
   const cams = status?.cameras ?? [];
   const cam = cams.find(c => c.id === camScreen.shown) ?? cams[0];
   const wait = text => `<p class="dim camwait">${text}</p>`;
-  if (status) camStatus = status;
+  if (status) { camStatus = status; syncKnocked(status); }
   $app.innerHTML = `<div class="page">
     ${pageHead('cameras')}
     ${camSearch ? wait(t('Looking for cameras…'))
@@ -76,6 +77,94 @@ export function drawCameras(status) {
   liveTiles();
 }
 
+// Startup USB swap banner shown when any camera's picture matches another camera's saved anchor.
+export function swapBanner(cams) {
+  const swapped = (cams ?? []).filter(c => c.diagnostics?.swap);
+  if (!swapped.length) return '';
+  return `<div class="camswap"><p class="warn">${t('Some USB cameras appear swapped since their last line-up. Check each picture and line them up again if needed.')}</p></div>`;
+}
+
+// Compact per-camera diagnostic strip on grid tiles (FPS + dart agreement once warmed up).
+export function camDiagStrip(c) {
+  if (!c?.ok || !c.diagnostics) return '';
+  const { fps, accuracy } = c.diagnostics;
+  const parts = [];
+  if (fps) {
+    const cls = fps.status === 'bad' ? 'bad' : fps.status === 'warn' ? 'warn' : '';
+    parts.push(`<span class="${cls}">${esc(t('{fps} fps', { fps: fps.actual }))}</span>`);
+  }
+  if (accuracy && accuracy.status !== 'warming') {
+    const cls = accuracy.status === 'bad' ? 'bad' : accuracy.status === 'warn' ? 'warn' : '';
+    const label = accuracy.agree_pct != null
+      ? t('{pct}% agree', { pct: accuracy.agree_pct })
+      : t('{pct}% seen', { pct: accuracy.seen_pct });
+    parts.push(`<span class="${cls}">${esc(label)}</span>`);
+  }
+  return parts.length ? `<div class="camdiag">${parts.join('<span class="sep"> · </span>')}</div>` : '';
+}
+
+// Ledger-style per-camera health block in single-camera view.
+export function camHealthPanel(cam, cams) {
+  if (!cam?.ok) return '';
+  const d = cam.diagnostics ?? {};
+  const multi = (cams ?? []).filter(c => c.points).length >= 2;
+  // Frame rate
+  let fpsVal = t('Measuring…'), fpsCls = '', fpsHint = '';
+  if (d.fps) {
+    fpsVal = t('{actual} / {target} fps', { actual: d.fps.actual, target: d.fps.target });
+    fpsCls = d.fps.status === 'ok' ? 'ok' : d.fps.status;
+    if (d.fps.status === 'bad' && d.fps.reason === 'usb_bandwidth') {
+      fpsHint = t('Too slow for reliable scoring. Try plugging cameras into separate USB ports instead of one hub.');
+    } else if (d.fps.status === 'bad' || d.fps.status === 'warn') {
+      fpsHint = t('Frame rate is below target. Check lighting or USB connection.');
+    }
+  }
+  // Dart agreement
+  let accVal = t('No darts yet'), accCls = '', accHint = '';
+  if (!multi) {
+    accVal = t('Needs 2+ cameras');
+  } else if (d.accuracy) {
+    if (d.accuracy.status === 'warming') {
+      accVal = t('Warming up ({n}/5)', { n: d.accuracy.darts });
+    } else {
+      accVal = d.accuracy.agree_pct != null
+        ? t('{agree}% agree · {seen}% seen', { agree: d.accuracy.agree_pct, seen: d.accuracy.seen_pct })
+        : t('{seen}% seen', { seen: d.accuracy.seen_pct });
+      if (d.accuracy.mean_err_mm != null) accVal += ` (${t('{mm} mm avg', { mm: d.accuracy.mean_err_mm })})`;
+      accCls = d.accuracy.status === 'ok' ? 'ok' : d.accuracy.status;
+      if (d.accuracy.status === 'bad' || d.accuracy.status === 'warn') {
+        accHint = t('This camera often disagrees with the others. Check focus, lighting, or line it up again.');
+      }
+    }
+  }
+  // Alignment
+  let alignVal = t('Not lined up'), alignCls = '', alignHint = '';
+  if (d.swap) {
+    alignVal = t('Swapped');
+    alignCls = 'bad';
+    alignHint = t('Matches {other} from the last line-up.', { other: d.swap.matched_label || d.swap.matched_name });
+  } else if (cam.health) {
+    alignVal = cam.health.reason === 'moved_far' ? t('Moved far') : t('Knocked');
+    alignCls = 'bad';
+    if (cam.health.shift_mm != null) alignHint = t('Shifted about {mm} mm.', { mm: cam.health.shift_mm });
+  } else if (cam.needs_lineup) {
+    alignVal = t('Needs check');
+    alignCls = 'warn';
+  } else if (cam.points) {
+    alignVal = t('Steady');
+    alignCls = 'ok';
+  }
+  const row = (label, val, cls, hint) => `<div class="camhealth-row">
+    <div class="camhealth-line"><span class="dim">${esc(label)}</span><b class="${cls}">${esc(val)}</b></div>
+    ${hint ? `<p class="camhealth-hint ${cls}">${esc(hint)}</p>` : ''}
+  </div>`;
+  return `<div class="camhealth">
+    ${row(t('Frame rate'), fpsVal, fpsCls, fpsHint)}
+    ${row(t('Dart agreement'), accVal, accCls, accHint)}
+    ${row(t('Alignment'), alignVal, alignCls, alignHint)}
+  </div>`;
+}
+
 // Side by side: every camera's picture, kept fresh while it shows.
 function camGrid(status, cams) {
   const all = [...cams.map(c => ({ name: c.name, label: c.label })), ...(status.off ?? [])];
@@ -85,15 +174,21 @@ function camGrid(status, cams) {
       <option value="">${t('None (switch it off)')}</option></select></label>`;
   const tile = c => {
     const busy = camScreen.finding === c.id;
+    const sw = c.diagnostics?.swap;
+    const fpsBad = c.diagnostics?.fps?.status === 'bad';
     const [look, text] = !c.ok ? ['bad', status.resting ? t('Resting. Waking up…') : t('No picture. Check it is plugged in.')]
       : busy ? ['', t('Looking for the board…')]
+      : sw ? ['bad', t('Looks swapped with {other}', { other: esc(sw.matched_label || sw.matched_name) })]
+      : c.health ? ['bad', c.health.reason === 'moved_far' ? t('Moved a long way: line it up again') : t('Looks knocked: line it up again')]
+      : c.points && c.needs_lineup ? ['now', t('Line it up again: tap the 20')]
+      : fpsBad ? ['bad', c.diagnostics.fps.reason === 'usb_bandwidth' ? t('Very low frame rate — check USB hub') : t('Very low frame rate')]
       : c.points ? ['ok', t('Ready to score')] : ['now', t('Not lined up yet: tap the picture')];
     return `<div class="camtile ${look}">
       <button class="camshot" data-showcam="${c.id}" title="${esc(t('Open this camera by itself'))}">${c.ok
         ? `<img data-live="${c.id}" src="/api/cameras/${c.id}/snapshot.jpg?overlay=1&t=${Date.now()}" alt="${esc(c.label)}">`
         : `<span class="dim">${t('No picture')}</span>`}</button>
       <div class="camtilebar">${place(c)}${c.ok && !calibBusy ? `<button data-autocal="${c.id}">${t('Find the board')}</button>` : ''}</div>
-      <p class="dim">${text}</p></div>`;
+      <p class="dim">${text}</p>${camDiagStrip(c)}</div>`;
   };
   const set = status.settings, ch = status.choices;
   const pick = (label, key, options) => `<label class="pick"><span>${label}</span><select data-camset="${key}">${options}</select></label>`;
@@ -107,6 +202,7 @@ function camGrid(status, cams) {
     </div>`;
   const lined = cams.filter(c => c.ok && c.points).length;
   return `
+    ${swapBanner(cams)}
     ${camScreen.note ? `<p class="warn">${esc(camScreen.note)}</p>` : ''}
     <div class="camgrid">${cams.map(tile).join('')}</div>
     ${camScreen.calibNote ? `<p class="${camScreen.calibFailed ? 'warn' : 'dim'} camgridnote">${esc(camScreen.calibNote)}</p>` : ''}
@@ -255,11 +351,22 @@ export const resetCameraControls = camId => sendControls(camId, { reset: true })
 // One camera: which one, its picture, and what to do about it.
 function camPanel(status, cams, cam) {
   const pts = camScreen.calib[cam.id];
+  const sel = pts?.length ? (camScreen.calibSel != null && camScreen.calibSel < pts.length ? camScreen.calibSel : pts.length - 1) : null;
   const wantTwenty = camScreen.autoCal === cam.id;
   const lined = !!cam.points;
   const another = cams.find(c => c.id !== cam.id && c.ok && !c.points);  // one still to be lined up
   const auto = (label, cls = '') => `<button class="${cls}" data-autocal="${cam.id}">${label}</button>`;
   const byHand = `<button data-calib="${cam.id}">${t('Mark it by hand')}</button>`;
+  const nudgeRow = pts?.length ? `<div class="camnudge">
+    <span class="dim">${t('Nudge point {n}', { n: sel + 1 })}</span>
+    <div class="camnudge-btns">
+      <button type="button" data-calib-nudge="-1,0" aria-label="${esc(t('Nudge left'))}">←</button>
+      <button type="button" data-calib-nudge="0,-1" aria-label="${esc(t('Nudge up'))}">↑</button>
+      <button type="button" data-calib-nudge="0,1" aria-label="${esc(t('Nudge down'))}">↓</button>
+      <button type="button" data-calib-nudge="1,0" aria-label="${esc(t('Nudge right'))}">→</button>
+    </div>
+  </div>` : '';
+  const sw = cam.diagnostics?.swap;
   // [how it looks, the headline, what to do, the buttons]: the first that applies
   const [look, head, text, acts] =
     !cam.ok ? ['bad', t('No picture'), cam.kind === 'added'
@@ -272,13 +379,23 @@ function camPanel(status, cams, cam) {
         ${[20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5].map(n =>
           `<option value="${n}" ${n === camScreen.number ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`,
       `<button data-autocal="${cam.id}">${t('Cancel')}</button>`]
+    : pts && pts.length === 4 ? ['now', t('All 4 points placed'),
+      `${t('Tap a point to select it and nudge with the arrows, or press Save line-up.')}${nudgeRow}`,
+      `<button class="primary" data-act="calib-save">${t('Save line-up')}</button><button data-act="calib-undo">${t('Undo point')}</button><button data-calib="${cam.id}">${t('Cancel')}</button>`]
     : pts ? ['now', t('Point {n} of 4', { n: pts.length + 1 }),
-      t('Tap the picture where the <b>outer double wire</b> meets the wire between <b>{pair}</b>.', { pair: esc(status.targets[pts.length]) }),
-      `<button data-calib="${cam.id}">${t('Cancel')}</button>`]
+      `${t('Tap the picture where the <b>outer double wire</b> meets the wire between <b>{pair}</b>.', { pair: esc(status.targets[pts.length]) })}${nudgeRow}`,
+      `${pts.length ? `<button data-act="calib-undo">${t('Undo point')}</button>` : ''}<button data-calib="${cam.id}">${t('Cancel')}</button>`]
     : camScreen.calibFailed ? ['bad', t("Couldn't find the board"), `${esc(camScreen.calibNote)} ${t('Check the whole board is in the picture and well lit, with no darts in it.')}`,
       auto(t('Try again'), 'primary') + byHand]
     : !lined ? ['now', t('Line it up with the board'), t('Point the camera so the whole board is in the picture. Take the darts out, then press <b>Find the board</b>.'),
       auto(t('Find the board'), 'primary') + byHand]
+    : cam.needs_lineup ? ['now', t('Line it up again'), t('Cameras are now told apart in a new way, so please check this one: press <b>Line it up again</b> and tap the 20. It keeps scoring until you do.'),
+      auto(t('Line it up again'), 'primary') + byHand]
+    : sw ? ['bad', t('Camera looks swapped'), t('This picture matches {other} from the last line-up. Check the USB cables or tap <b>Find the board</b> to line it up again.', { other: esc(sw.matched_label || sw.matched_name) }),
+      auto(t('Find the board'), 'primary') + byHand]
+    : cam.health ? ['bad', cam.health.reason === 'moved_far' ? t('Camera moved a long way') : t('Camera looks knocked'),
+      t('The board has shifted since this camera was lined up. Take the darts out, then line it up again.'),
+      auto(t('Line it up again'), 'primary') + byHand]
     : ['ok', t('Ready to score'), t("The green lines should sit on the board's wires, with the green 20 in the 20. If they don't, find the board again."),
       (another ? `<button class="primary" data-showcam="${another.id}">${t('Next camera')}</button>` : `<button class="primary" data-act="home">${t('Done')}</button>`)
         + auto(t('Find the board again')) + byHand];
@@ -288,17 +405,19 @@ function camPanel(status, cams, cam) {
     <div class="row camtabs"><button class="ghost" data-act="camgrid">${t('‹ All cameras')}</button>${cams.map(c => `<button class="${c.id === cam.id ? 'on' : ''}" data-showcam="${c.id}"
         title="${esc(t(!c.ok ? 'No picture' : c.points ? 'Ready to score' : 'Not lined up yet'))}"><span class="dot ${c.ok && c.points ? 'ok' : ''}"></span>${esc(c.label)}</button>`).join('')}
       ${status.fixed ? '' : `<button class="ghost camnew" data-act="camadd">${t('+ Add a camera')}</button>`}</div>
+    ${swapBanner(cams)}
     ${camScreen.note ? `<p class="warn">${esc(camScreen.note)}</p>` : ''}
     <div class="cambody fill">
-      <div class="camstage">${cam.ok ? `<div class="camview ${pts || wantTwenty ? 'tapping' : ''}" data-cam="${cam.id}">
+      <div class="camstage">${cam.ok ? `<div class="camview ${(pts && pts.length < 4) || wantTwenty ? 'tapping' : ''}" data-cam="${cam.id}">
         <img ${!quiet && camScreen.controlsOpen && !pts && !wantTwenty ? `data-live="${cam.id}"` : ''} src="/api/cameras/${cam.id}/snapshot.jpg?overlay=${pts || wantTwenty ? 0 : 1}&t=${Date.now()}" alt="">
-        ${(pts ?? []).map(p => `<i style="left:${p.fx * 100}%;top:${p.fy * 100}%"></i>`).join('')}
+        ${(pts ?? []).map((p, i) => `<button type="button" class="campt ${i === sel ? 'sel' : ''}" data-calib-pt="${i}" style="left:${p.fx * 100}%;top:${p.fy * 100}%" aria-label="${esc(t('Point {n}', { n: i + 1 }))}">${i + 1}</button>`).join('')}
       </div>` : `<span class="dim">${t('No picture')}</span>`}</div>
       <div class="camside">
         <div class="camstate ${look}"><b>${head}</b><p>${text}</p>
           ${acts ? `<div class="row">${acts}</div>` : ''}
           ${camScreen.calibNote && !camScreen.calibFailed && look === 'ok' ? `<p class="dim">${esc(camScreen.calibNote)}</p>` : ''}</div>
-        ${quiet ? '' : `${lined && cam.ok ? extra(t('Scoring stuck, or darts missed? Take the darts out, then press:'), `<button data-act="reset">${t('Board is empty now')}</button>`) : ''}
+        ${quiet ? '' : `${cam.ok ? camHealthPanel(cam, cams) : ''}
+        ${lined && cam.ok ? extra(t('Scoring stuck, or darts missed? Take the darts out, then press:'), `<button data-act="reset">${t('Board is empty now')}</button>`) : ''}
         ${cam.ok ? camControlsPanel(status, cam) : ''}
         ${status.fixed ? '' : extra(t(cam.kind === 'added' ? 'Not using this camera any more?' : "Not for the board (a laptop's own webcam, say)?"),
           `<button data-camoff="${esc(cam.name)}">${t('Switch off')}</button>${cam.kind === 'added' ? `<button class="danger" data-camremove="${esc(cam.name)}">${t('Remove')}</button>` : ''}`)}
@@ -495,7 +614,7 @@ export const refreshCameras = () => changeCameras('/cameras/refresh');
 export async function changeCameras(path, body) {
   if (camSearch) return;
   // camera numbers are about to change: drop anything that refers to them
-  camSearch = true; camScreen.calib = {}; camScreen.autoCal = null; camScreen.calibNote = camScreen.note = ''; camScreen.calibFailed = false; camScreen.shown = 0;
+  camSearch = true; camScreen.calib = {}; camScreen.calibSel = null; camScreen.autoCal = null; camScreen.calibNote = camScreen.note = ''; camScreen.calibFailed = false; camScreen.shown = 0;
   camAddress = body?.address ?? '';
   drawCameras(null);
   let status = null;
@@ -516,6 +635,74 @@ export async function changeCameras(path, body) {
 
 export function addCamera() {
   return changeCameras('/cameras', { address: document.getElementById('cam-address').value });
+}
+
+// ---------- a camera that looks knocked ----------
+// The server says so (camhealth.py: an "camera_health" event, and "health" in /api/status) once a
+// still, empty board shows a camera has moved since it was lined up. The game offers to line it up
+// again (knockedBanner), after the visit and never in the middle of one. Nothing is corrected
+// meanwhile: the camera keeps scoring as it was lined up.
+export const knocked = {
+  flags: {},  // camera id -> {reason: 'moved' | 'moved_far', shift_mm, rotation_deg}
+  busy: null,  // the camera id being lined up
+  note: '',  // what went wrong with the last try
+  failed: false,  // ...and it is not the darts: the board could not be found
+  hidden: {},  // camera id -> the player said "not now"
+};
+export function cameraKnocked(ev) {
+  knocked.flags[ev.camera] = ev; knocked.hidden[ev.camera] = false; knocked.note = ''; knocked.failed = false;
+}
+// What /api/status says: the cameras that look swapped or knocked. Without a status, nothing changes.
+export function syncKnocked(status) {
+  if (!status?.cameras) return;
+  knocked.flags = Object.fromEntries(
+    status.cameras
+      .filter(c => c.diagnostics?.swap || c.health)
+      .map(c => {
+        const flag = c.diagnostics?.swap ?? c.health;
+        return [c.id, { ...flag, camera: c.id }];
+      })
+  );
+}
+export async function checkKnocked() {
+  syncKnocked(await api('/status', 'GET', undefined, 6000).catch(() => null));
+}
+// The banner for a game's side panel: '' when no camera looks knocked/swapped, or darts are in this visit.
+export function knockedBanner(visitStarted) {
+  const id = Object.keys(knocked.flags).find(k => !knocked.hidden[k]);
+  if (id === undefined || visitStarted) return '';
+  const flag = knocked.flags[id], n = +id + 1;
+  if (flag.reason === 'swapped') {
+    const other = flag.matched_label || flag.matched_name || t('another camera');
+    const text = t('Camera {n} looks swapped with {other}', { n, other });
+    const buttons = `<button class="primary" data-act="knocked-cams">${t('Check cameras')}</button>`
+      + `<button class="ghost" data-act="knocked-later" data-cam="${id}">${t('Not now')}</button>`;
+    return `<div class="knocked"><p class="warn">${esc(text)}</p><div class="row">${buttons}</div></div>`;
+  }
+  const far = flag.reason === 'moved_far';
+  const text = knocked.busy !== null ? t('Finding the board again…')
+    : knocked.note || (far ? t('Camera {n} has moved a long way', { n }) : t('Camera {n} looks knocked', { n }));
+  const buttons = knocked.busy !== null ? ''
+    : (knocked.failed ? `<button data-act="knocked-hand" data-cam="${id}">${t('Mark it by hand')}</button>` : '')
+      + `<button class="primary" data-act="knocked-fix" data-cam="${id}">${t('Line it up again')}</button>`
+      + `<button class="ghost" data-act="knocked-later" data-cam="${id}">${t('Not now')}</button>`;
+  return `<div class="knocked"><p class="warn">${esc(text)}</p><div class="row">${buttons}</div></div>`;
+}
+// Empty board needed (the server says 409 otherwise); it finds the board where the old line-up's 20 was.
+export async function lineUpKnocked(camId, redraw) {
+  knocked.busy = camId; knocked.note = ''; knocked.failed = false;
+  redraw();
+  try {
+    const r = await api(`/cameras/${camId}/autocalibration`, 'POST', { idle: true }, 30000);
+    delete knocked.flags[camId];
+    tracker.track('calibrated', { ok: true, how: 'knocked', joins: r.joins, rms_px: r.rms_px, tapped: false });
+  } catch (err) {
+    knocked.failed = err.status !== 409;
+    knocked.note = err.status === 409 ? t('Take the darts out of the board first, then try again.') : t("Couldn't find the board");
+    if (err.status !== 409) tracker.track('calibrated', { ok: false, how: 'knocked', why: err.message, tapped: false });
+  }
+  knocked.busy = null;
+  redraw();
 }
 
 // Auto-calibrate one camera. `twenty` is a tapped pixel in the 20 segment; left
@@ -588,19 +775,60 @@ export async function calibTap(camId, img, e) {
   const r = img.getBoundingClientRect();
   const fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
   if (camScreen.autoCal === camId) return autoCalibrate(camId, [fx * img.naturalWidth, fy * img.naturalHeight]);
-  if (!pts) return;
-  pts.push({ fx, fy, x: fx * img.naturalWidth, y: fy * img.naturalHeight });
-  if (pts.length === 4) {
-    delete camScreen.calib[camId];
-    await fetch(`/api/cameras/${camId}/calibration`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ points: pts.map(p => [p.x, p.y]) }),
-    });
+  if (!pts || pts.length >= 4) return;
+  const w = img.naturalWidth || 1280, h = img.naturalHeight || 720;
+  const x = Math.min(w - 1, Math.max(0, fx * w)), y = Math.min(h - 1, Math.max(0, fy * h));
+  pts.push({ fx: x / w, fy: y / h, x, y, w, h });
+  camScreen.calibSel = pts.length - 1;
+  if (onCamerasTab()) (camStatus ? drawCameras(camStatus) : renderCameras());
+}
+
+export function selectCalibPoint(camId, idx) {
+  const pts = camScreen.calib[camId];
+  if (!pts || idx < 0 || idx >= pts.length) return false;
+  camScreen.calibSel = idx;
+  if (onCamerasTab() && camStatus) drawCameras(camStatus);
+  return true;
+}
+
+export function nudgeCalibPoint(camId, dx, dy) {
+  const pts = camScreen.calib[camId];
+  if (!pts?.length) return false;
+  const idx = camScreen.calibSel != null && camScreen.calibSel < pts.length ? camScreen.calibSel : pts.length - 1;
+  camScreen.calibSel = idx;
+  const p = pts[idx];
+  const w = p.w || 1280, h = p.h || 720;
+  p.x = Math.min(w - 1, Math.max(0, p.x + dx));
+  p.y = Math.min(h - 1, Math.max(0, p.y + dy));
+  p.fx = p.x / w;
+  p.fy = p.y / h;
+  if (onCamerasTab() && camStatus) drawCameras(camStatus);
+  return true;
+}
+
+export function undoCalibPoint(camId) {
+  const pts = camScreen.calib[camId];
+  if (!pts?.length) return false;
+  pts.pop();
+  camScreen.calibSel = pts.length ? Math.min(camScreen.calibSel ?? pts.length - 1, pts.length - 1) : null;
+  if (onCamerasTab() && camStatus) drawCameras(camStatus);
+  return true;
+}
+
+export async function saveManualCalib(camId) {
+  const pts = camScreen.calib[camId];
+  if (!pts || pts.length !== 4) return;
+  delete camScreen.calib[camId];
+  camScreen.calibSel = null;
+  try {
+    await api(`/cameras/${camId}/calibration`, 'POST', { points: pts.map(p => [p.x, p.y]) });
     setCameraCount(Math.max(cameraCount, 1));
     camScreen.calibNote = ''; camScreen.calibFailed = false;
     tracker.track('calibrated', { ok: true, how: 'manual' });
+  } catch (err) {
+    camScreen.calibNote = err.message; camScreen.calibFailed = true;
   }
-  renderCameras();
+  if (onCamerasTab()) renderCameras();
 }
 
 // The tracker is told the board is empty as it stands: what it takes to be darts is forgotten.

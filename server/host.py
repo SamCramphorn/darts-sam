@@ -11,6 +11,7 @@ each signs in with Google, Apple, Facebook or a code sent by email and has their
 no cameras and must run without OpenCV installed. See docs/hosting.md.
 """
 import argparse
+import asyncio
 import hmac
 import ipaddress
 import json
@@ -19,6 +20,7 @@ import shutil
 import sqlite3
 import sys
 import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -27,7 +29,7 @@ from fastapi import FastAPI, HTTPException, Query, Request, Response, WebSocket,
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import admin, auth, build, data_api, db, hoststore, limits, mail, reportsync, seo
+from . import admin, auth, build, data_api, db, hoststore, limits, mail, reportsync, rooms, seo
 from .relay import FORGOTTEN, NoHelper, Relay, TimedOut
 from .version import WebFiles, vision_files, web_version
 
@@ -98,11 +100,68 @@ class Hello(BaseModel):
     calibrated: int | None = None
 
 
+class RoomCreate(BaseModel):
+    gameId: str
+    opts: dict | None = None
+    displayName: str | None = None
+    inputMode: str | None = None
+
+
+class RoomJoin(BaseModel):
+    code: str
+    displayName: str | None = None
+    inputMode: str | None = None
+
+
+class RoomSeats(BaseModel):
+    action: str
+    displayName: str | None = None
+    seat: int | None = None
+
+
+class RoomInvite(BaseModel):
+    accountId: str
+
+
 MATCH_MOST = 4 * 2**20  # bytes in one game sent by an install
 ACCOUNT_MOST = 256 * 2**20  # bytes one account's (or install's) games may fill; past it nothing more is saved
 REPORTS_KEPT_MS = 60 * 24 * 3600 * 1000  # problem reports are deleted after 60 days
 REVIEW_WRONG = 50  # wrong codes for the reviewers' address before it stops working until a restart
 TALLY_KEPT = 60  # seconds the welcome page's totals stand before they are counted again
+ROOM_SWEEP_SECONDS = 300  # seconds between idle lobby & expired room sweeps
+WS_SILENCE_SECONDS = 45.0  # seconds of silence on /ws before the host closes the socket
+DEFAULT_ICE_SERVERS = [
+    {"urls": ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"]},
+]
+_ICE_URL_PREFIXES = ("stun:", "stuns:", "turn:", "turns:")
+
+
+def _parse_ice_servers(raw) -> list[dict]:
+    if raw is None or raw == []:
+        return [{"urls": list(s["urls"])} for s in DEFAULT_ICE_SERVERS]
+    if not isinstance(raw, list) or len(raw) > 8:
+        raise ValueError('"ice_servers" in the settings must be a list of at most 8 ICE server objects.')
+    out = []
+    for entry in raw:
+        if not isinstance(entry, dict):
+            raise ValueError('"ice_servers" entries must be objects with a "urls" key.')
+        urls = entry.get("urls")
+        if isinstance(urls, str):
+            if not urls or not urls.startswith(_ICE_URL_PREFIXES):
+                raise ValueError('"ice_servers" "urls" must start with stun:, stuns:, turn:, or turns:.')
+            clean_urls = urls
+        elif isinstance(urls, list) and urls and all(isinstance(u, str) and u.startswith(_ICE_URL_PREFIXES) for u in urls):
+            clean_urls = list(urls)
+        else:
+            raise ValueError('"ice_servers" "urls" must be a non-empty STUN/TURN URL string or list of strings.')
+        clean: dict = {"urls": clean_urls}
+        for key in ("username", "credential"):
+            if key in entry and entry[key] is not None:
+                if not isinstance(entry[key], str):
+                    raise ValueError(f'"ice_servers" "{key}" must be a string.')
+                clean[key] = entry[key]
+        out.append(clean)
+    return out
 
 
 class Tries:
@@ -119,7 +178,12 @@ class Tries:
 
 
 def create(folder: Path, settings: dict, check_google=auth.check_google, check_apple=auth.check_apple,
-           send_email=None, check_facebook=auth.check_facebook) -> FastAPI:
+           send_email=None, check_facebook=auth.check_facebook, ws_silence: float = WS_SILENCE_SECONDS,
+           room_grace: float = rooms.GRACE_SECONDS, room_confirm: float = rooms.CONFIRM_SECONDS,
+           room_correct: float = rooms.CORRECT_SECONDS, room_react_cooldown: float = rooms.REACT_COOLDOWN_SECONDS,
+           room_chat_rate: int = rooms.CHAT_RATE_LIMIT, room_chat_window: float = rooms.CHAT_RATE_WINDOW,
+           room_rtc_rate: int = rooms.RTC_RATE_LIMIT, room_rtc_window: float = rooms.RTC_RATE_WINDOW,
+           room_snap_rate: int = rooms.SNAP_RATE_LIMIT, room_snap_window: float = rooms.SNAP_RATE_WINDOW) -> FastAPI:
     """The host, keeping everything under `folder`. settings: "google_client_id";
     "apple_client_id", the Services ID for "Sign in with Apple" (left out: no Apple
     button); "facebook_app_id", the Meta app's App ID for "Continue with Facebook" (left out: no
@@ -146,10 +210,47 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
     plain http."""
     store = hoststore.Store(folder)
     relay = Relay()
-    app = FastAPI()
-    app.state.store, app.state.relay = store, relay
+    hub = rooms.RoomsHub(
+        store,
+        relay,
+        grace_seconds=room_grace,
+        confirm_seconds=room_confirm,
+        correct_seconds=room_correct,
+        react_cooldown=room_react_cooldown,
+        chat_rate=room_chat_rate,
+        chat_window=room_chat_window,
+        rtc_rate=room_rtc_rate,
+        rtc_window=room_rtc_window,
+        snap_rate=room_snap_rate,
+        snap_window=room_snap_window,
+    )
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        await hub.sweep_idle()
+
+        async def _sweep_loop():
+            while True:
+                await asyncio.sleep(ROOM_SWEEP_SECONDS)
+                await hub.sweep_idle()
+
+        task = asyncio.create_task(_sweep_loop())
+        try:
+            yield
+        finally:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+            await hub.close()
+
+    app = FastAPI(lifespan=lifespan)
+    app.state.store, app.state.relay, app.state.rooms = store, relay, hub
     store.expire_reports(REPORTS_KEPT_MS)
     code_tries, pairings, emails, installs = Tries(5), Tries(20), Tries(30), Tries(10)
+    room_creates, room_joins = Tries(10), Tries(20)
+    friend_requests, friend_rotates = Tries(10), Tries(10)
     guest_games = Tries(60)  # everyone's together: nothing is kept of who sent one, not even for a minute
     send_email = send_email or mail.sender(settings)
     review = settings.get("review") or {}
@@ -178,6 +279,7 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
     cast_app_id = str(settings.get("cast_app_id") or "").strip().upper() or None
     if cast_app_id and not re.fullmatch(r"[0-9A-F]{8}", cast_app_id):
         raise ValueError('"cast_app_id" should be an 8-character hex Google Cast Application ID, like A1B2C3D4')
+    ice_servers = _parse_ice_servers(settings.get("ice_servers"))
     counters = beacon + (f"<script defer src='consent.js' data-ga='{google}'></script>\n" if google else "")
     try:
         skipped = [ipaddress.ip_network(str(a).strip(), strict=False) for a in settings.get("analytics_skip_ips", [])]
@@ -353,6 +455,7 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
         who = account(request)
         return {"hosted": True, "google_client_id": client_id, "apple_client_id": apple_id, "facebook_app_id": facebook_id, "email": bool(send_email),
                 "cast_app_id": cast_app_id,
+                "ice_servers": ice_servers if who else [],
                 "home": home, "app": site if home else None,  # the two addresses, when the home page has its own
                 "account": who, "helper": who and helper_of(who["id"])}
 
@@ -381,8 +484,10 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
     async def delete(request: Request, response: Response):
         """Everything of the account's goes: its games, its sign-ins, its record."""
         account_id = signed_in(request)["id"]
+        former_friends = store.accepted_friend_ids(account_id)
         store.delete_account(account_id)
         await relay.drop_helper(account_id)
+        await hub.account_deleted(account_id, former_friends)
         response.delete_cookie(COOKIE)
         return {"ok": True}
 
@@ -578,24 +683,252 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
 
     app.include_router(data_api.make_router(account_file))
 
+    # ---------- online play rooms (server/rooms.py) ----------
+    def room_http_error(e: rooms.RoomError) -> HTTPException:
+        if isinstance(e, rooms.RoomNotFound):
+            return HTTPException(404, str(e))
+        if isinstance(e, rooms.RoomForbidden):
+            return HTTPException(403, str(e))
+        if isinstance(e, rooms.RoomConflict):
+            return HTTPException(409, str(e))
+        if isinstance(e, rooms.RoomPayloadTooLarge):
+            return HTTPException(413, str(e))
+        if isinstance(e, rooms.RoomRateLimited):
+            return HTTPException(429, str(e))
+        return HTTPException(400, str(e))
+
+    @app.post("/api/rooms")
+    async def room_create(request: Request, body: RoomCreate):
+        who = signed_in(request)
+        if settings.get("online_admin_only") and not who.get("admin"):
+            raise HTTPException(403, "Creating online rooms is currently invite-only.")
+        if not room_creates.another(who["id"]):
+            raise HTTPException(429, "Too many rooms created. Try again in a minute.")
+        try:
+            room = await hub.create_room(who, body.gameId, body.opts, body.displayName, body.inputMode)
+        except rooms.RoomError as e:
+            raise room_http_error(e)
+        return {"id": room["id"], "code": room["code"], "room": room}
+
+    @app.post("/api/rooms/join")
+    async def room_join(request: Request, body: RoomJoin):
+        who = signed_in(request)
+        if not room_joins.another(who["id"]):
+            raise HTTPException(429, "Too many join attempts. Try again in a minute.")
+        try:
+            room = await hub.join_room(who, body.code, body.displayName, body.inputMode)
+        except rooms.RoomError as e:
+            raise room_http_error(e)
+        return {"room": room}
+
+    @app.get("/api/rooms/active")
+    async def rooms_active(request: Request):
+        who = signed_in(request)
+        active = store.active_room_for(who["id"])
+        if active is None:
+            return {"room": None}
+        try:
+            room = await hub.get_room(who["id"], active["id"])
+        except rooms.RoomError:
+            return {"room": None}
+        return {"room": room}
+
+    @app.get("/api/rooms/pending")
+    async def rooms_pending(request: Request):
+        who = signed_in(request)
+        return {"rooms": await hub.pending_rooms(who["id"])}
+
+    @app.get("/api/rooms/{room_id}")
+    async def room_get(request: Request, room_id: str):
+        who = signed_in(request)
+        try:
+            room = await hub.get_room(who["id"], room_id)
+        except rooms.RoomError as e:
+            raise room_http_error(e)
+        return {"room": room}
+
+    @app.post("/api/rooms/{room_id}/ack")
+    async def room_ack(request: Request, room_id: str):
+        who = signed_in(request)
+        try:
+            room = await hub.ack_room(who["id"], room_id)
+        except rooms.RoomError as e:
+            raise room_http_error(e)
+        return {"ok": True, "room": room}
+
+    @app.post("/api/rooms/{room_id}/seats")
+    async def room_seats(request: Request, room_id: str, body: RoomSeats):
+        who = signed_in(request)
+        try:
+            room = await hub.manage_seats(who, room_id, body.action, body.displayName, body.seat)
+        except rooms.RoomError as e:
+            raise room_http_error(e)
+        return {"room": room}
+
+    @app.post("/api/rooms/{room_id}/start")
+    async def room_start(request: Request, room_id: str):
+        who = signed_in(request)
+        try:
+            room = await hub.start_room(who["id"], room_id)
+        except rooms.RoomError as e:
+            raise room_http_error(e)
+        return {"room": room}
+
+    @app.post("/api/rooms/{room_id}/leave")
+    async def room_leave(request: Request, room_id: str):
+        who = signed_in(request)
+        try:
+            room = await hub.leave_room(who["id"], room_id)
+        except rooms.RoomError as e:
+            raise room_http_error(e)
+        return {"ok": True, "room": room}
+
+    @app.post("/api/rooms/{room_id}/invite")
+    async def room_invite(request: Request, room_id: str, body: RoomInvite):
+        who = signed_in(request)
+        try:
+            await hub.invite_friend(who, room_id, body.accountId)
+        except rooms.RoomError as e:
+            raise room_http_error(e)
+        return {"ok": True}
+
+    @app.post("/api/rooms/{room_id}/snap")
+    async def room_snap_upload(
+        request: Request,
+        room_id: str,
+        slot: int = Query(...),
+        seq: int | None = Query(None),
+        seg: int | None = Query(None),
+        mult: int | None = Query(None),
+        x: float | None = Query(None),
+        y: float | None = Query(None),
+    ):
+        who = signed_in(request)
+        body = await request.body()
+        if len(body) > rooms.SNAP_MAX_BYTES:
+            raise HTTPException(413, "Snapshot exceeds 60 KB limit.")
+        try:
+            meta = await hub.store_snap(
+                who["id"],
+                room_id,
+                body,
+                slot=slot,
+                seq=seq,
+                seg=seg,
+                mult=mult,
+                x=x,
+                y=y,
+            )
+        except rooms.RoomError as e:
+            raise room_http_error(e)
+        return {"snap": meta}
+
+    @app.get("/api/rooms/{room_id}/snap/{snap_id}")
+    async def room_snap_get(request: Request, room_id: str, snap_id: str):
+        who = signed_in(request)
+        try:
+            jpg = hub.get_snap(who["id"], room_id, snap_id)
+        except rooms.RoomError as e:
+            raise room_http_error(e)
+        return Response(content=jpg, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=300"})
+
+    # ---------- friends & rotatable friend codes ----------
+    @app.get("/api/friends")
+    def friends_list(request: Request):
+        who = signed_in(request)
+        data = store.list_friends(who["id"])
+        for f in data["accepted"]:
+            f["presence"] = hub.presence_of(f["accountId"])
+        return data
+
+    @app.post("/api/friends/code/rotate")
+    def friends_code_rotate(request: Request):
+        who = signed_in(request)
+        if not friend_rotates.another(who["id"]):
+            raise HTTPException(429, "Too many code rotations. Try again in a minute.")
+        return {"code": store.rotate_friend_code(who["id"])}
+
+    @app.post("/api/friends/request")
+    async def friends_request(request: Request, body: Code):
+        who = signed_in(request)
+        if not friend_requests.another(who["id"]):
+            raise HTTPException(429, "Too many friend requests. Try again in a minute.")
+        try:
+            status, target_id = store.request_friend(who["id"], body.code)
+        except ValueError as e:
+            msg = str(e)
+            if "No player found" in msg:
+                raise HTTPException(404, msg)
+            if "Unblock" in msg:
+                raise HTTPException(409, msg)
+            raise HTTPException(400, msg)
+        if status == "dropped":
+            return {"ok": True, "status": "pending"}
+        if status == "accepted" and target_id:
+            await hub.notify_friends_accepted(who["id"], target_id)
+        return {"ok": True, "status": status}
+
+    @app.post("/api/friends/{other_id}/accept")
+    async def friends_accept(request: Request, other_id: str):
+        who = signed_in(request)
+        if not store.accept_friend(who["id"], other_id):
+            raise HTTPException(404, "Friend request not found.")
+        await hub.notify_friends_accepted(who["id"], other_id)
+        return {"ok": True}
+
+    @app.post("/api/friends/{other_id}/decline")
+    def friends_decline(request: Request, other_id: str):
+        who = signed_in(request)
+        if not store.decline_friend(who["id"], other_id):
+            raise HTTPException(404, "Friend request not found.")
+        return {"ok": True}
+
+    @app.post("/api/friends/{other_id}/block")
+    async def friends_block(request: Request, other_id: str):
+        who = signed_in(request)
+        try:
+            ok = store.block_friend(who["id"], other_id)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        if not ok:
+            raise HTTPException(404, "Player not found.")
+        await hub.notify_friend_removed(who["id"], other_id)
+        return {"ok": True}
+
+    @app.delete("/api/friends/{other_id}")
+    async def friends_remove(request: Request, other_id: str):
+        who = signed_in(request)
+        if not store.remove_friend(who["id"], other_id):
+            raise HTTPException(404, "Friendship not found.")
+        await hub.notify_friend_removed(who["id"], other_id)
+        return {"ok": True}
+
     @app.websocket("/ws")
     async def ws_endpoint(ws: WebSocket):
         """An app's live line: a hello (which also lets an open app see its files
-        have changed), then, for someone signed in, their cameras' darts."""
+        have changed), then, for someone signed in, their cameras' darts and online rooms."""
         await ws.accept()
         who = store.session_account(ws.cookies.get(COOKIE))
         if who is None:
             await ws.send_json({"type": "hello", "cameras": 0, "helper": False, "version": web_version(WEB)})
         else:
             await relay.app_joined(who["id"], ws, web_version(WEB))
+            await hub.socket_joined(who["id"], ws)
         try:
             while True:
-                await ws.receive_text()  # keep-alive pings from the app
+                try:
+                    text = await asyncio.wait_for(ws.receive_text(), timeout=ws_silence)
+                except asyncio.TimeoutError:
+                    await ws.close(code=1001)
+                    break
+                if who is not None:
+                    await hub.handle_message(who["id"], ws, text)
         except WebSocketDisconnect:
             pass
         finally:
             if who:
                 relay.app_left(who["id"], ws)
+                await hub.socket_left(who["id"], ws)
 
     # ---------- the totals on the welcome page (no signing in needed) ----------
     app.state.tally = None  # (when counted, the totals)

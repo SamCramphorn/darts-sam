@@ -7,6 +7,7 @@ IP-webcam app. One background thread per camera keeps the newest frame."""
 import sys
 import threading
 import time
+from collections import deque
 
 import cv2
 
@@ -188,8 +189,21 @@ class Camera:
         self._stop = False
         self._awake = threading.Event()  # cleared: resting (standby), the device let go
         self._awake.set()
+        self._ts: deque[float] = deque(maxlen=30)
+        self._ts_lock = threading.Lock()
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
+
+    @property
+    def fps(self) -> float | None:
+        """Actual frame rate measured from recent capture timestamps."""
+        if not self.ok:
+            return 0.0
+        with self._ts_lock:
+            ts = tuple(self._ts)
+        if len(ts) < 2 or ts[-1] - ts[0] <= 0.1:
+            return None
+        return round((len(ts) - 1) / (ts[-1] - ts[0]), 1)
 
     def set_controls(self, controls: dict | None):
         """New picture settings, from the next picture on. One that has been
@@ -243,6 +257,8 @@ class Camera:
                     cap.release()
                     cap = None
                 self.frame, self.ok = None, False
+                with self._ts_lock:
+                    self._ts.clear()
                 self._awake.wait(1)
                 continue
             opened = cap is None or not cap.isOpened()
@@ -258,9 +274,13 @@ class Camera:
                     frame = cv2.resize(frame, (w, h))
                 self.frame, self.ok = apply_crop(frame, controls), True
                 self.seq += 1
+                with self._ts_lock:
+                    self._ts.append(time.monotonic())
                 self._shown = self._set
             else:
                 self.ok = False
+                with self._ts_lock:
+                    self._ts.clear()
                 cap.release()
                 cap = None
                 time.sleep(2)  # unplugged? keep retrying
@@ -270,6 +290,8 @@ class Camera:
     def sleep(self):
         """Rest: let go of the camera until wake()."""
         self._awake.clear()
+        with self._ts_lock:
+            self._ts.clear()
 
     def wake(self):
         self._awake.set()

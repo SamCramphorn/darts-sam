@@ -80,6 +80,8 @@ class Tracker:
         self.since_low = 0   # darts scored since then
         self.warps = {}      # cam id -> how this still spell's pictures lie over the anchor (None: they don't)
         self.anchors = dict(self.given)
+        self.calm = False    # still for stable_frames, and not too much changed: a time to look at the cameras
+                             # themselves (camhealth). Read-only for others; nothing here depends on it.
 
     def _look(self, frames, masks, sightings, outcome=None):
         look = {"ts": time.time(), "before": self.ref, "after": dict(frames), "masks": masks,
@@ -240,9 +242,11 @@ class Tracker:
             self.stable = 0
             self.noted = False
             self.warps = {}
+            self.calm = False
             return []
         self.stable += 1
         if self.stable < self.stable_frames:
+            self.calm = False
             return []
         if self.steady:
             if self.stable % STEADY_AGAIN == 0:
@@ -254,6 +258,7 @@ class Tracker:
             self.ref = self.empty = dict(frames)
             for c, f in frames.items():
                 self.anchors.setdefault(c, small_grey(f))
+            self.calm = True
             return []
 
         masks = {c: self._diff(c, self.ref[c], f)
@@ -264,9 +269,11 @@ class Tracker:
         if biggest > detect.MAX_DART_FRACTION:
             # Someone is standing still in view, or the lights changed.
             self._unseen(frames, masks, "too much changed")
+            self.calm = False
             if self.stable > STUCK_FRAMES:
                 self.reset()
             return []
+        self.calm = True
 
         # A phone has one camera, so the tip is all it has: follow the thin point.
         sightings = {c: (detect.find_dart(m, self.H[c], detect.diff_strength(self.ref[c], frames[c]) if self.steady else None,

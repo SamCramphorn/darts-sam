@@ -25,7 +25,7 @@ export const DEVICE_KEYS = ['players', 'ops', 'pending', 'dirty', 'recent', 'set
 // store: {get(key, fallback), set(key, value)}.  onChange(): signed in or out.
 // origin: the address the page is at.
 export function createAccount({ request, store, onChange = () => {}, origin = globalThis.location?.origin }) {
-  let hosted = false, account = null, clientId = null, appleId = null, facebookId = null, email = false, helper = null, castAppId = null;
+  let hosted = false, account = null, clientId = null, appleId = null, facebookId = null, email = false, helper = null, castAppId = null, iceServers = [];
   let home = store.get('home', null);  // kept from last time, like the rest
   let app = store.get('front', null);  // kept from last time at the home page's address: where the app is
   let front = !!app;
@@ -47,6 +47,7 @@ export function createAccount({ request, store, onChange = () => {}, origin = gl
   const entered = () => !!home || !!store.get('guest', null);
   function now(acc) {
     account = acc;
+    if (!acc) iceServers = [];
     if (acc) asking = false;
     onChange();
   }
@@ -58,6 +59,7 @@ export function createAccount({ request, store, onChange = () => {}, origin = gl
     get facebookId() { return facebookId; },  // null: no "Continue with Facebook" on this site
     get appleId() { return appleId; },  // null: no "Sign in with Apple" on this site
     get castAppId() { return castAppId; },  // null: no Google Cast receiver configured
+    get iceServers() { return account ? iceServers : []; },  // STUN/TURN servers for online WebRTC (signed-in only)
     get email() { return email; },      // false: no signing in by email on this site
     get home() { return home; },        // the home page's address, when it is not the app's (else null)
     get app() { return app; },          // and the app's (null too when they are the same)
@@ -94,6 +96,7 @@ export function createAccount({ request, store, onChange = () => {}, origin = gl
       appleId = me.apple_client_id ?? null;
       facebookId = me.facebook_app_id ?? null;
       castAppId = me.cast_app_id ?? null;
+      iceServers = Array.isArray(me.ice_servers) ? me.ice_servers : [];
       email = !!me.email;
       helper = me.helper ?? null;
       home = me.home ?? null;
@@ -108,6 +111,7 @@ export function createAccount({ request, store, onChange = () => {}, origin = gl
       const me = await request('/api/me');
       if (front) return;
       helper = me.helper ?? null;
+      iceServers = Array.isArray(me.ice_servers) ? me.ice_servers : [];
       if ((me.account?.id ?? null) !== (account?.id ?? null)) now(me.account ?? null);
     },
     // The server said "not signed in" to something: the session has run out.

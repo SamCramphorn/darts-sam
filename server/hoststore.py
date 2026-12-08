@@ -48,6 +48,13 @@ INSTALLS_REPORT_ROOM = 4 * 2**30   # ...and for all the installs together
 INSTALLS_A_DAY = 200  # new installs in any 24 hours
 DAY_MS = 24 * 3600 * 1000
 REPORT_ID = re.compile(r"^[\w-]+$")
+ROOM_ID = re.compile(r"^[0-9a-f]{16}$")
+ROOM_LOG_MAX = 64 * 1024
+ROOM_OPTS_MAX = 8 * 1024
+ROOM_IDLE_MS = 30 * 60 * 1000
+ROOM_RETENTION_MS = 7 * 24 * 3600 * 1000
+ACTIVE_ROOM_STATUSES = ("lobby", "playing", "confirming")
+_UNSET = object()
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
@@ -126,6 +133,41 @@ CREATE TABLE IF NOT EXISTS guest_games (
   legs       INTEGER NOT NULL,
   darts      INTEGER NOT NULL
 );
+-- Online play rooms: one row per room, kept while active and for 7 days after it ends.
+CREATE TABLE IF NOT EXISTS online_matches (
+  id                   TEXT PRIMARY KEY,     -- 16-hex
+  code                 TEXT UNIQUE,          -- 6-char CODE_LETTERS (NULL once finished/abandoned)
+  host_id              TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  status               TEXT NOT NULL,        -- 'lobby' | 'playing' | 'confirming' | 'finished' | 'abandoned' | 'disputed'
+  game_id              TEXT NOT NULL,
+  opts_json            TEXT NOT NULL,        -- JSON object (max 8 KB; includes locked seed at start)
+  seats_json           TEXT NOT NULL,        -- [{seat, controllerAccountId, displayName, isGuest, inputMode, ready, connected}]
+  log_json             TEXT NOT NULL,        -- engine.js log array (max 64 KB)
+  seq                  INTEGER NOT NULL DEFAULT 0,
+  turn_seat            INTEGER NOT NULL DEFAULT 0,
+  winner_seat          INTEGER,              -- NULL if void/coop/in-progress
+  synced_accounts_json TEXT NOT NULL DEFAULT '[]',
+  created              INTEGER NOT NULL,
+  updated              INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS online_matches_status ON online_matches(status, updated);
+CREATE INDEX IF NOT EXISTS online_matches_host ON online_matches(host_id, status);
+-- Rotatable 6-char friend codes (zero email/sub exposure).
+CREATE TABLE IF NOT EXISTS friend_codes (
+  account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+  code       TEXT NOT NULL UNIQUE            -- 6-char CODE_LETTERS, rotatable
+);
+-- Friendships & block controls: invariant a_id < b_id.
+CREATE TABLE IF NOT EXISTS friendships (
+  a_id         TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  b_id         TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  requester_id TEXT NOT NULL,                -- who sent the request, or who initiated the block
+  status       TEXT NOT NULL,                -- 'pending' | 'accepted' | 'blocked'
+  updated      INTEGER NOT NULL,
+  PRIMARY KEY (a_id, b_id)
+);
+CREATE INDEX IF NOT EXISTS friendships_a ON friendships(a_id, status);
+CREATE INDEX IF NOT EXISTS friendships_b ON friendships(b_id, status);
 """
 
 
@@ -532,9 +574,382 @@ class Store:
             shutil.rmtree(self.report_folder(r["account_id"], r["id"]), ignore_errors=True)
         return len(old)
 
+    # ---------- online rooms ----------
+    def create_room(self, host_id: str, game_id: str, opts: dict, seats: list[dict]) -> dict:
+        """Create a new online room in 'lobby' status with a 16-hex id and unique 6-char code."""
+        opts_json = json.dumps(opts, separators=(",", ":"))
+        if len(opts_json.encode("utf-8")) > ROOM_OPTS_MAX:
+            raise ValueError("Room options are too large.")
+        seats_json = json.dumps(seats, separators=(",", ":"))
+        room_id, now = secrets.token_hex(8), db.now_ms()
+        with self.connect() as c:
+            while True:
+                code = "".join(secrets.choice(CODE_LETTERS) for _ in range(6))
+                if not c.execute("SELECT 1 FROM online_matches WHERE code = ?", (code,)).fetchone():
+                    break
+            c.execute("""INSERT INTO online_matches
+                         (id, code, host_id, status, game_id, opts_json, seats_json, log_json,
+                          seq, turn_seat, winner_seat, synced_accounts_json, created, updated)
+                         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                      (room_id, code, host_id, "lobby", game_id, opts_json, seats_json, "[]",
+                       0, 0, None, "[]", now, now))
+            return _room(c.execute("SELECT * FROM online_matches WHERE id = ?", (room_id,)).fetchone())
+
+    def room(self, room_id: str) -> dict | None:
+        if not isinstance(room_id, str) or not ROOM_ID.match(room_id):
+            return None
+        with self.connect() as c:
+            return _room(c.execute("SELECT * FROM online_matches WHERE id = ?", (room_id,)).fetchone())
+
+    def room_by_code(self, code: str) -> dict | None:
+        cleaned = clean_code(code) if isinstance(code, str) else ""
+        if not cleaned:
+            return None
+        with self.connect() as c:
+            return _room(c.execute("SELECT * FROM online_matches WHERE code = ?", (cleaned,)).fetchone())
+
+    def active_room_for(self, account_id: str) -> dict | None:
+        """The active room ('lobby', 'playing', 'confirming') this account hosts or has a seat in."""
+        placeholders = ",".join("?" for _ in ACTIVE_ROOM_STATUSES)
+        with self.connect() as c:
+            row = c.execute(f"SELECT * FROM online_matches WHERE host_id = ? AND status IN ({placeholders}) ORDER BY updated DESC LIMIT 1",
+                            (account_id, *ACTIVE_ROOM_STATUSES)).fetchone()
+            if row is not None:
+                return _room(row)
+            rows = c.execute(f"SELECT * FROM online_matches WHERE status IN ({placeholders}) ORDER BY updated DESC",
+                             ACTIVE_ROOM_STATUSES).fetchall()
+            for r in rows:
+                for seat in _json_list(r["seats_json"]):
+                    if isinstance(seat, dict) and seat.get("controllerAccountId") == account_id:
+                        return _room(r)
+        return None
+
+    def update_room(self, room_id: str, *, status=_UNSET, code=_UNSET, opts=_UNSET, seats=_UNSET,
+                    log=_UNSET, seq=_UNSET, turn_seat=_UNSET, winner_seat=_UNSET, updated=_UNSET) -> dict | None:
+        """Update selected columns of a room and return the updated record (or None if missing)."""
+        if not isinstance(room_id, str) or not ROOM_ID.match(room_id):
+            return None
+        sets, params = [], []
+        if status is not _UNSET:
+            sets.append("status = ?")
+            params.append(status)
+        if code is not _UNSET:
+            sets.append("code = ?")
+            params.append(code)
+        if opts is not _UNSET:
+            opts_json = json.dumps(opts, separators=(",", ":"))
+            if len(opts_json.encode("utf-8")) > ROOM_OPTS_MAX:
+                raise ValueError("Room options are too large.")
+            sets.append("opts_json = ?")
+            params.append(opts_json)
+        if seats is not _UNSET:
+            sets.append("seats_json = ?")
+            params.append(json.dumps(seats, separators=(",", ":")))
+        if log is not _UNSET:
+            log_json = json.dumps(log, separators=(",", ":"))
+            if len(log_json.encode("utf-8")) > ROOM_LOG_MAX:
+                raise ValueError("Match log is full.")
+            sets.append("log_json = ?")
+            params.append(log_json)
+        if seq is not _UNSET:
+            sets.append("seq = ?")
+            params.append(seq)
+        if turn_seat is not _UNSET:
+            sets.append("turn_seat = ?")
+            params.append(turn_seat)
+        if winner_seat is not _UNSET:
+            sets.append("winner_seat = ?")
+            params.append(winner_seat)
+        sets.append("updated = ?")
+        params.append(db.now_ms() if updated is _UNSET else updated)
+        params.append(room_id)
+        with self.connect() as c:
+            cur = c.execute(f"UPDATE online_matches SET {', '.join(sets)} WHERE id = ?", params)
+            if cur.rowcount == 0:
+                return None
+            return _room(c.execute("SELECT * FROM online_matches WHERE id = ?", (room_id,)).fetchone())
+
+    def expire_rooms(self, now_ms: int | None = None, idle_ms: int = ROOM_IDLE_MS,
+                     retention_ms: int = ROOM_RETENTION_MS) -> dict:
+        """Abandon lobbies idle past idle_ms (freeing their join code) and delete ended rooms past retention_ms."""
+        now = db.now_ms() if now_ms is None else now_ms
+        idle_cutoff = now - idle_ms
+        retention_cutoff = now - retention_ms
+        with self.connect() as c:
+            idle_rows = c.execute("SELECT id FROM online_matches WHERE status = 'lobby' AND updated < ?",
+                                  (idle_cutoff,)).fetchall()
+            abandoned = [r["id"] for r in idle_rows]
+            if abandoned:
+                c.execute("UPDATE online_matches SET status = 'abandoned', code = NULL, updated = ? "
+                          "WHERE status = 'lobby' AND updated < ?", (now, idle_cutoff))
+            deleted = c.execute("DELETE FROM online_matches "
+                                "WHERE status IN ('finished', 'abandoned', 'disputed') AND updated < ?",
+                                (retention_cutoff,)).rowcount
+        return {"abandoned": abandoned, "deleted": deleted}
+
+    def pending_rooms_for(self, account_id: str, now_ms: int | None = None,
+                          retention_ms: int = ROOM_RETENTION_MS) -> list[dict]:
+        """Ended rooms with events in the retention window that this account has not acked yet."""
+        now = db.now_ms() if now_ms is None else now_ms
+        cutoff = now - retention_ms
+        with self.connect() as c:
+            rows = c.execute(
+                "SELECT * FROM online_matches WHERE status IN ('finished', 'abandoned') AND updated >= ? ORDER BY updated ASC",
+                (cutoff,),
+            ).fetchall()
+        out = []
+        for r in rows:
+            room = _room(r)
+            is_member = room["hostId"] == account_id or any(
+                isinstance(s, dict) and s.get("controllerAccountId") == account_id for s in room["seats"]
+            )
+            if is_member and account_id not in room["syncedAccounts"] and len(room["log"]) > 0:
+                out.append(room)
+        return out
+
+    def ack_room(self, room_id: str, account_id: str) -> dict | None:
+        """Record that this account has synced the ended room (idempotent; preserves updated)."""
+        if not isinstance(room_id, str) or not ROOM_ID.match(room_id):
+            return None
+        with self.connect() as c:
+            row = c.execute("SELECT * FROM online_matches WHERE id = ?", (room_id,)).fetchone()
+            if row is None:
+                return None
+            synced = _json_list(row["synced_accounts_json"])
+            if account_id not in synced:
+                synced.append(account_id)
+                c.execute(
+                    "UPDATE online_matches SET synced_accounts_json = ? WHERE id = ?",
+                    (json.dumps(synced, separators=(",", ":")), room_id),
+                )
+                row = c.execute("SELECT * FROM online_matches WHERE id = ?", (room_id,)).fetchone()
+            return _room(row)
+
+    # ---------- friends & rotatable friend codes ----------
+    @staticmethod
+    def _pair(id1: str, id2: str) -> tuple[str, str]:
+        return (id1, id2) if id1 < id2 else (id2, id1)
+
+    @staticmethod
+    def _new_friend_code(c, exclude: str | None = None) -> str:
+        while True:
+            code = "".join(secrets.choice(CODE_LETTERS) for _ in range(6))
+            if code == exclude:
+                continue
+            if not c.execute("SELECT 1 FROM friend_codes WHERE code = ?", (code,)).fetchone():
+                return code
+
+    def friend_code(self, account_id: str) -> str:
+        """Return this account's 6-char friend code, creating one lazily on first use."""
+        with self.connect() as c:
+            row = c.execute("SELECT code FROM friend_codes WHERE account_id = ?", (account_id,)).fetchone()
+            if row is not None:
+                return row["code"]
+            code = self._new_friend_code(c)
+            c.execute("INSERT INTO friend_codes (account_id, code) VALUES (?,?)", (account_id, code))
+            return code
+
+    def rotate_friend_code(self, account_id: str) -> str:
+        """Replace this account's 6-char friend code with a fresh unique code."""
+        with self.connect() as c:
+            row = c.execute("SELECT code FROM friend_codes WHERE account_id = ?", (account_id,)).fetchone()
+            old = row["code"] if row is not None else None
+            code = self._new_friend_code(c, exclude=old)
+            c.execute(
+                "INSERT INTO friend_codes (account_id, code) VALUES (?,?) "
+                "ON CONFLICT (account_id) DO UPDATE SET code = excluded.code",
+                (account_id, code),
+            )
+            return code
+
+    def account_by_friend_code(self, code: str) -> dict | None:
+        """Look up an account by its 6-char friend code (never exposes sub or email)."""
+        cleaned = clean_code(code) if isinstance(code, str) else ""
+        if len(cleaned) != 6:
+            return None
+        with self.connect() as c:
+            row = c.execute(
+                "SELECT a.* FROM friend_codes fc JOIN accounts a ON a.id = fc.account_id WHERE fc.code = ?",
+                (cleaned,),
+            ).fetchone()
+            return _account(row)
+
+    def friendship(self, id1: str, id2: str) -> dict | None:
+        if not isinstance(id1, str) or not isinstance(id2, str) or id1 == id2:
+            return None
+        a_id, b_id = self._pair(id1, id2)
+        with self.connect() as c:
+            row = c.execute("SELECT * FROM friendships WHERE a_id = ? AND b_id = ?", (a_id, b_id)).fetchone()
+            return dict(row) if row is not None else None
+
+    def are_friends(self, id1: str, id2: str) -> bool:
+        rel = self.friendship(id1, id2)
+        return bool(rel and rel["status"] == "accepted")
+
+    def accepted_friend_ids(self, account_id: str) -> list[str]:
+        with self.connect() as c:
+            rows = c.execute(
+                "SELECT a_id, b_id FROM friendships WHERE (a_id = ? OR b_id = ?) AND status = 'accepted'",
+                (account_id, account_id),
+            ).fetchall()
+            return [r["b_id"] if r["a_id"] == account_id else r["a_id"] for r in rows]
+
+    def list_friends(self, account_id: str) -> dict:
+        """Return {code, accepted, pendingIn, pendingOut, blocked} with zero email/sub exposure."""
+        code = self.friend_code(account_id)
+        accepted, pending_in, pending_out, blocked = [], [], [], []
+        with self.connect() as c:
+            rows = c.execute(
+                """SELECT f.a_id, f.b_id, f.requester_id, f.status, f.updated,
+                          a.id AS other_id, a.nickname AS other_nickname
+                   FROM friendships f
+                   JOIN accounts a ON a.id = CASE WHEN f.a_id = ? THEN f.b_id ELSE f.a_id END
+                   WHERE f.a_id = ? OR f.b_id = ?
+                   ORDER BY f.updated DESC""",
+                (account_id, account_id, account_id),
+            ).fetchall()
+        for r in rows:
+            item = {"accountId": r["other_id"], "nickname": r["other_nickname"], "updated": r["updated"]}
+            status = r["status"]
+            if status == "accepted":
+                accepted.append(item)
+            elif status == "pending":
+                if r["requester_id"] == account_id:
+                    pending_out.append(item)
+                else:
+                    pending_in.append(item)
+            elif status == "blocked" and r["requester_id"] == account_id:
+                blocked.append(item)
+        return {
+            "code": code,
+            "accepted": accepted,
+            "pendingIn": pending_in,
+            "pendingOut": pending_out,
+            "blocked": blocked,
+        }
+
+    def request_friend(self, requester_id: str, code: str) -> tuple[str, str | None]:
+        """Send a friend request by 6-char code. Silently drops if blocked by target."""
+        target = self.account_by_friend_code(code)
+        if target is None:
+            raise ValueError("No player found with that friend code.")
+        target_id = target["id"]
+        if target_id == requester_id:
+            raise ValueError("You cannot add yourself.")
+        a_id, b_id = self._pair(requester_id, target_id)
+        now = db.now_ms()
+        with self.connect() as c:
+            row = c.execute("SELECT * FROM friendships WHERE a_id = ? AND b_id = ?", (a_id, b_id)).fetchone()
+            if row is not None:
+                status = row["status"]
+                if status == "blocked":
+                    if row["requester_id"] != requester_id:
+                        return ("dropped", None)
+                    raise ValueError("Unblock this player first.")
+                if status == "accepted":
+                    return ("accepted", target_id)
+                if status == "pending":
+                    if row["requester_id"] != requester_id:
+                        c.execute(
+                            "UPDATE friendships SET status = 'accepted', updated = ? WHERE a_id = ? AND b_id = ?",
+                            (now, a_id, b_id),
+                        )
+                        return ("accepted", target_id)
+                    return ("pending", target_id)
+            c.execute(
+                "INSERT INTO friendships (a_id, b_id, requester_id, status, updated) VALUES (?,?,?,?,?)",
+                (a_id, b_id, requester_id, "pending", now),
+            )
+            return ("pending", target_id)
+
+    def accept_friend(self, account_id: str, other_id: str) -> bool:
+        if not isinstance(other_id, str) or other_id == account_id:
+            return False
+        a_id, b_id = self._pair(account_id, other_id)
+        with self.connect() as c:
+            cur = c.execute(
+                "UPDATE friendships SET status = 'accepted', updated = ? "
+                "WHERE a_id = ? AND b_id = ? AND status = 'pending' AND requester_id != ?",
+                (db.now_ms(), a_id, b_id, account_id),
+            )
+            return cur.rowcount == 1
+
+    def decline_friend(self, account_id: str, other_id: str) -> bool:
+        if not isinstance(other_id, str) or other_id == account_id:
+            return False
+        a_id, b_id = self._pair(account_id, other_id)
+        with self.connect() as c:
+            cur = c.execute(
+                "DELETE FROM friendships WHERE a_id = ? AND b_id = ? AND status = 'pending'",
+                (a_id, b_id),
+            )
+            return cur.rowcount == 1
+
+    def block_friend(self, account_id: str, other_id: str) -> bool:
+        if other_id == account_id:
+            raise ValueError("You cannot block yourself.")
+        if not isinstance(other_id, str) or not ACCOUNT_ID.match(other_id):
+            return False
+        a_id, b_id = self._pair(account_id, other_id)
+        now = db.now_ms()
+        with self.connect() as c:
+            if not c.execute("SELECT 1 FROM accounts WHERE id = ?", (other_id,)).fetchone():
+                return False
+            row = c.execute("SELECT requester_id, status FROM friendships WHERE a_id = ? AND b_id = ?", (a_id, b_id)).fetchone()
+            if row is not None and row["status"] == "blocked" and row["requester_id"] != account_id:
+                return True  # preserve the other user's block so blocked user cannot gain unblock control
+            c.execute(
+                "INSERT INTO friendships (a_id, b_id, requester_id, status, updated) VALUES (?,?,?,?,?) "
+                "ON CONFLICT (a_id, b_id) DO UPDATE SET requester_id = excluded.requester_id, "
+                "status = excluded.status, updated = excluded.updated",
+                (a_id, b_id, account_id, "blocked", now),
+            )
+            return True
+
+    def remove_friend(self, account_id: str, other_id: str) -> bool:
+        if not isinstance(other_id, str) or other_id == account_id:
+            return False
+        a_id, b_id = self._pair(account_id, other_id)
+        with self.connect() as c:
+            cur = c.execute(
+                "DELETE FROM friendships WHERE a_id = ? AND b_id = ? "
+                "AND (status IN ('accepted', 'pending') OR (status = 'blocked' AND requester_id = ?))",
+                (a_id, b_id, account_id),
+            )
+            return cur.rowcount == 1
+
+
+def _room(row) -> dict | None:
+    if row is None:
+        return None
+    return {
+        "id": row["id"],
+        "code": row["code"],
+        "hostId": row["host_id"],
+        "status": row["status"],
+        "gameId": row["game_id"],
+        "opts": _json(row["opts_json"]),
+        "seats": _json_list(row["seats_json"]),
+        "log": _json_list(row["log_json"]),
+        "seq": row["seq"],
+        "turnSeat": row["turn_seat"],
+        "winnerSeat": row["winner_seat"],
+        "syncedAccounts": _json_list(row["synced_accounts_json"]),
+        "created": row["created"],
+        "updated": row["updated"],
+    }
+
 
 def _json(text: str):
     try:
         return json.loads(text)
     except ValueError:
         return {}
+
+
+def _json_list(text: str) -> list:
+    try:
+        v = json.loads(text)
+        return v if isinstance(v, list) else []
+    except ValueError:
+        return []

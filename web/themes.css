@@ -41,14 +41,21 @@
 .t-stage body { font-size: 20px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
 .t-stage h1 { font-family: var(--display); font-weight: 400; font-size: 40px; letter-spacing: .02em; }
 .t-stage h2 { font-size: 17px; font-weight: 700; }
-.t-stage p, .t-stage .game-card span, .t-stage input, .t-stage .resume-main small { text-transform: none; letter-spacing: 0; }
+.t-stage p, .t-stage .game-card span, .t-stage input, .t-stage .resume-main small,
+.t-stage .ps-opt-note, .t-stage .ps-guide-body,
+.t-stage .career-taunt, .t-stage .banter-text, .t-stage .tier-card .muted { text-transform: none; letter-spacing: 0; }
 .t-stage .rules-box, .t-stage .opt-help { font-size: 17px; line-height: 1.3; }  /* a narrow face: a size up to read as easily */
 .t-stage button, .t-stage select { border-width: 2px; border-radius: 2px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
 .t-stage button.primary { background: var(--text); border-color: var(--text); }
 .t-stage button.on { border-color: var(--accent); }
+.t-stage .online-tabs button.on, .t-stage .online-step.cur { border-color: var(--accent); color: var(--accent); }
+.t-stage .online-no-opts { text-transform: none; letter-spacing: 0; }
+.t-stage .online-chat-toggle.on, .t-stage .online-rtc-pill.on { border-color: var(--accent); color: var(--accent); }
+.t-stage .online-chat-msg, .t-stage .online-chat-input, .t-stage .online-rtc-err { text-transform: none; letter-spacing: 0; }
+.t-stage .online-rtc-tile { border-radius: 0; }
 .t-stage :is(input[type=text], input[type=number], input[type=date]), .t-stage .tile, .t-stage .banner, .t-stage table.cricket { border-radius: 0; }
 .t-stage .chip i { border-radius: 0; }
-.t-stage .camstate, .t-stage .camoff { border-radius: 0; }
+.t-stage .camstate, .t-stage .camoff, .t-stage .camhealth, .t-stage .camswap { border-radius: 0; }
 .t-stage .setgroup { background: #121216; border-radius: 2px; }
 .t-stage .page .setgroup-head { font-size: 18px; letter-spacing: .04em; }
 .t-stage .chart-tip { border-color: var(--accent); }
@@ -152,7 +159,7 @@
   background: var(--bg) repeating-linear-gradient(90deg, transparent 0 117px, rgba(0, 0, 0, .28) 117px 119px);
 }
 /* the board in its wooden frame: every screen, the score panel, the number pad, the report and the site's pages */
-.t-chalk .page, .t-chalk .side, .t-chalk .report, .t-chalk .boardwrap:has(.pad:not([hidden])), .t-chalk .site, .t-chalk .askpanel, .t-chalk .asktoast {
+.t-chalk .page, .t-chalk .side, .t-chalk .report, .t-chalk .boardwrap:has(.pad:not([hidden])), .t-chalk .site, .t-chalk .askpanel, .t-chalk .asktoast, .t-chalk .shiftbanner, .t-chalk .mountlock-pill {
   background: var(--dust), var(--board); border: var(--frame); border-radius: 4px; box-shadow: inset 0 0 0 2px rgba(0, 0, 0, .3);
 }
 .t-chalk .side { padding: 12px 16px 16px; }
@@ -176,6 +183,31 @@
 .t-chalk h3 { font: 400 var(--sz-pick)/1.3 var(--font); color: var(--accent); }
 .t-chalk .page .sethead3 { font-size: var(--sz-head); font-weight: 700; color: var(--text); }
 .t-chalk .setgroup { background: var(--sunk); border: 0; border-radius: var(--wobble); padding: 14px 16px; }
+.t-chalk .online-card { background: var(--sunk); border: 0; border-radius: var(--wobble); }
+.t-chalk .online-seat { background: var(--raised); border: 0; border-radius: var(--wobble); }
+.t-chalk .online-code-big { font-size: var(--sz-title); font-weight: 700; }
+.t-chalk .online-badge, .t-chalk .online-turn-pill, .t-chalk .online-host, .t-chalk .online-tab-badge { font-family: var(--plain); font-size: var(--sz-fine); }
+.t-chalk .online-tabs { background: var(--sunk); border: 0; border-radius: var(--wobble); }
+.t-chalk .online-tabs button { background: none; border: 0; color: var(--muted); font-size: var(--sz-body); }
+.t-chalk .online-tabs button.on { background: var(--raised); color: var(--accent); box-shadow: inset 0 -3px var(--accent); }
+.t-chalk .online-step { background: var(--raised); border: 0; border-radius: var(--wobble); font-size: var(--sz-small); }
+.t-chalk .online-step.cur { background: var(--raised); color: var(--accent); box-shadow: inset 0 -3px var(--accent); }
+.t-chalk .online-step.done { color: var(--text); }
+.t-chalk .online-step-num { font-family: var(--plain); font-size: var(--sz-fine); background: var(--sunk); border: 0; }
+.t-chalk .online-wizard-summary, .t-chalk .online-no-opts { background: var(--raised); border: 0; border-radius: var(--wobble); }
+.t-chalk .online-wizard-summary-main b { font-size: var(--sz-pick); }
+.t-chalk .online-wizard-nav { border-top-color: var(--hair); }
+.t-chalk .online-chat-toggle, .t-chalk .online-rtc-pill { background: var(--raised); border: 0; border-radius: var(--wobble); font-size: var(--sz-small); }
+.t-chalk .online-chat-toggle.on, .t-chalk .online-rtc-pill.on { color: var(--accent); box-shadow: inset 0 -3px var(--accent); }
+.t-chalk .online-rtc-speaking { background: var(--raised); border: 0; border-radius: var(--wobble); font-family: var(--plain); }
+.t-chalk .online-rtc-autoplay { background: var(--raised); border: 0; border-radius: var(--wobble); box-shadow: inset 0 -3px var(--accent); }
+.t-chalk .online-rtc-tile { border-radius: var(--wobble); }
+.t-chalk .online-chat-badge { font-family: var(--plain); font-size: var(--sz-fine); }
+.t-chalk .online-chat-drawer { background: var(--sunk); border: 0; border-radius: var(--wobble); }
+.t-chalk .online-chat-msg { background: var(--raised); border: 0; border-radius: var(--wobble); font-family: var(--plain); }
+.t-chalk .online-chat-msg.mine { background: color-mix(in srgb, var(--accent) 18%, var(--raised)); }
+.t-chalk .online-chat-input { background: var(--raised); border: 0; border-radius: var(--wobble); font-family: var(--plain); }
+.t-chalk .page .nav.foot button { font-family: var(--plain); font-size: var(--sz-fine); }
 .t-chalk .page .setgroup-head { font-size: var(--sz-head); font-weight: 700; color: var(--accent); border-bottom-color: var(--hair); }
 /* what is picked out, wherever it is: pressed harder */
 .t-chalk :is(b, strong, dt), .t-chalk button.primary, .t-chalk .actions button, .t-chalk .slot, .t-chalk .pcard .big,
@@ -187,16 +219,21 @@
 .t-chalk .small, .t-chalk .muted, .t-chalk .conn, .t-chalk .clock, .t-chalk .totals, .t-chalk .game-card span,
 .t-chalk .tile span, .t-chalk .pcard .small, .t-chalk .heatkey, .t-chalk .pad-msg, .t-chalk .report figcaption,
 .t-chalk .report label, .t-chalk table.plain th, .t-chalk table.plain td, .t-chalk table.cricket th,
-.t-chalk .picks .pick span, .t-chalk .sheet .legrow td, .t-chalk .dim, .t-chalk .lastvisit, .t-chalk .pick .tourline span {
+.t-chalk .picks .pick span, .t-chalk .sheet .legrow td, .t-chalk .dim, .t-chalk .lastvisit, .t-chalk .pick .tourline span, .t-chalk .ps-opt-note, .t-chalk .ps-guide-body {
   font-family: var(--plain); font-weight: 400; font-size: var(--sz-small); line-height: 1.4; letter-spacing: 0;
 }
+.t-chalk .ps-guide-body { background: var(--sunk); border: 0; border-radius: var(--wobble); }
+.t-chalk .ps-guide-toggle { font-size: var(--sz-small); }
 .t-chalk .picks .pick span, .t-chalk .totals, .t-chalk .chip i { font-size: var(--sz-fine); text-transform: none; }
 .t-chalk .sheet .legrow td { text-transform: none; }
 .t-chalk .muted b { color: var(--text); }
 .t-chalk .report label.tick { font-size: var(--sz-body); }  /* a question to answer, not small print */
 /* what is picked out is also written a size up */
 .t-chalk .game-card b, .t-chalk .top b, .t-chalk .srow b, .t-chalk .who-head b, .t-chalk .step-head b, .t-chalk .camstate > b,
-.t-chalk .actions button, .t-chalk .banner, .t-chalk .hint { font-size: var(--sz-pick); }
+.t-chalk .actions button, .t-chalk .banner, .t-chalk .hint, .t-chalk .career-banner, .t-chalk .career-vs { font-size: var(--sz-pick); }
+.t-chalk .career-taunt, .t-chalk .career-prog .row, .t-chalk .cup-slot, .t-chalk .banter, .t-chalk .career-earned { font-size: var(--sz-small); }
+.t-chalk .cup-col h4, .t-chalk .banter-head, .t-chalk .badge { font-size: var(--sz-fine); }
+.t-chalk .career-taunt, .t-chalk .banter-text { font-style: normal; }
 /* a figure, and what goes with one, is the size of a heading */
 .t-chalk .tile b, .t-chalk .stepper b, .t-chalk .stepper button, .t-chalk .start, .t-chalk .banner.win,
 .t-chalk .bullup .pcard .big small { font-size: var(--sz-head); }
@@ -251,12 +288,22 @@
 .t-chalk .chart-tip .tip-val { font-weight: var(--bold); }
 .t-chalk .h2h-row { background: var(--sunk); border: 0; border-radius: var(--wobble); }
 .t-chalk .wthemes { border-top-color: var(--hair); }
-.t-chalk .camstate, .t-chalk .camoff { background: var(--sunk); border: 0; border-radius: var(--wobble); }  /* cut in: their buttons stand proud */
+.t-chalk .camstate, .t-chalk .camoff, .t-chalk .camhealth, .t-chalk .camswap { background: var(--sunk); border: 0; border-radius: var(--wobble); }  /* cut in: their buttons stand proud */
+.t-chalk .camhealth-row + .camhealth-row, .t-chalk .camnudge { border-top-color: var(--hair); }
+.t-chalk .camdiag, .t-chalk .camhealth-hint { font-family: var(--plain); font-size: var(--sz-fine); }
+.t-chalk .camhealth-line { font-family: var(--plain); font-size: var(--sz-small); }
 .t-chalk .camextra, .t-chalk .camside .camlink { border-top-color: var(--hair); }
 .t-chalk .banner { background: var(--sunk); border: 0; border-radius: var(--wobble); }
 .t-chalk .banner.win { background: none; border: 2px dashed var(--gold); }
 .t-chalk .banner.target { background: none; border: 2px dashed var(--accent); color: var(--accent); }
 .t-chalk :is(.install, .consent) { background: var(--raised); border: 0; border-radius: var(--wobble); }
+.t-chalk .career-next, .t-chalk .fixture, .t-chalk .cup-slot, .t-chalk .banter, .t-chalk .career-earned { background: var(--sunk); border: 0; border-radius: var(--wobble); }
+.t-chalk .fixture.next, .t-chalk .fixture.won, .t-chalk .banter { border-left: 3px solid var(--accent); }
+.t-chalk .fixture.lost, .t-chalk .banter.cough { border-left: 3px solid var(--warn); }
+.t-chalk .banter.hot, .t-chalk .career-earned { border-left: 3px solid var(--gold); }
+.t-chalk .career-next.won { box-shadow: inset 0 0 0 2px var(--gold); }
+.t-chalk .cup-slot.mine { box-shadow: inset 0 0 0 2px var(--accent); }
+.t-chalk .tier-card.on { background: var(--raised); color: var(--text); box-shadow: inset 0 0 0 2px var(--accent); }
 
 /* chosen things */
 /* a setting, a tab: raised, with a gold stroke under it */
@@ -319,7 +366,9 @@
   --led: inset 0 0 18px #000; --round: 8px;
 }
 .t-arcade body { font-size: 16px; text-transform: uppercase; letter-spacing: .04em; }
-.t-arcade p, .t-arcade .game-card span, .t-arcade .rules-box, .t-arcade .pick .tourline span, .t-arcade .resume-main small { text-transform: none; letter-spacing: 0; font-family: system-ui, sans-serif; }
+.t-arcade p, .t-arcade .game-card span, .t-arcade .rules-box, .t-arcade .pick .tourline span, .t-arcade .resume-main small,
+.t-arcade .ps-opt-note, .t-arcade .ps-guide-body,
+.t-arcade .career-taunt, .t-arcade .banter-text, .t-arcade .tier-card .muted { text-transform: none; letter-spacing: 0; font-family: system-ui, sans-serif; }
 .t-arcade h1 {
   font-family: 'Bungee', var(--font); font-weight: 400; font-size: 26px; letter-spacing: .02em; color: #f6c61a;
   background: #d8261f; border: 3px solid #f6c61a; border-radius: 10px; padding: 4px 14px;
@@ -329,6 +378,16 @@
 .t-arcade button:active { transform: translateY(3px); box-shadow: 0 1px 0 #000; }
 .t-arcade button.primary { background: #e3271f; border-color: #7d0f0a; color: #fff; font-weight: 400; }
 .t-arcade button.on { border-color: var(--accent); box-shadow: 0 4px 0 #000, 0 0 12px rgba(56, 242, 107, .4); }
+.t-arcade .online-tabs { background: var(--panel); border: 2px solid var(--line); }
+.t-arcade .online-tabs button { box-shadow: none; border-color: transparent; }
+.t-arcade .online-tabs button.on { background: var(--panel2); border-color: var(--accent); color: var(--accent); box-shadow: 0 0 10px rgba(56, 242, 107, .3); }
+.t-arcade .online-step { box-shadow: none; }
+.t-arcade .online-step.cur { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 10px rgba(56, 242, 107, .3); }
+.t-arcade .online-no-opts { text-transform: none; letter-spacing: 0; font-family: system-ui, sans-serif; }
+.t-arcade .online-chat-toggle, .t-arcade .online-rtc-pill { box-shadow: none; }
+.t-arcade .online-chat-toggle.on, .t-arcade .online-rtc-pill.on { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 10px rgba(56, 242, 107, .3); }
+.t-arcade .online-chat-drawer { border: 2px solid var(--line); }
+.t-arcade .online-chat-msg, .t-arcade .online-chat-input, .t-arcade .online-rtc-err { text-transform: none; letter-spacing: 0; font-family: system-ui, sans-serif; }
 .t-arcade button.resume { border-color: #7a5200; background: var(--gold); color: #0a0a0b; box-shadow: 0 4px 0 #000, 0 0 16px rgba(255, 178, 26, .45); }
 .t-arcade button.ghost { background: var(--panel2); }
 .t-arcade :is(input[type=text], input[type=number], input[type=date]) {
@@ -342,6 +401,8 @@
 .t-arcade .tile span { display: block; font-size: 12px; }
 .t-arcade .tile.tap::after { top: 14px; right: 10px; }
 .t-arcade .tile b { font-size: 46px; line-height: 1; font-weight: 400; color: var(--gold); text-shadow: 0 0 12px rgba(255, 178, 26, .7); }
+.t-arcade .career-tiles .tile b { font-size: clamp(20px, 5vw, 30px); line-height: 1.1; }
+.t-arcade .career-next, .t-arcade .cup-slot, .t-arcade .banter { border-width: 2px; box-shadow: var(--led); }
 .t-arcade .boardwrap { background: #111114; border: 3px solid var(--line); border-radius: 18px; }
 .t-arcade .pcard { border: 4px solid var(--line); border-radius: 10px; box-shadow: var(--led); opacity: 1; padding: 8px 12px; }
 .t-arcade .pcard .name, .t-arcade .pcard .small { font-size: 14px; }
@@ -405,7 +466,9 @@
 .t-sheet .game { padding-top: 22px; }
 .t-sheet .page { padding-top: 32px; }
 .t-sheet p, .t-sheet .small, .t-sheet .muted, .t-sheet .game-card span, .t-sheet .tile span, .t-sheet .totals,
-.t-sheet table.plain td, .t-sheet .rules-box, .t-sheet .pick .tourline span { font-family: var(--type); font-weight: 400; font-size: 15px; }
+.t-sheet table.plain td, .t-sheet .rules-box, .t-sheet .pick .tourline span, .t-sheet .ps-opt-note, .t-sheet .ps-guide-body { font-family: var(--type); font-weight: 400; font-size: 15px; }
+.t-sheet .ps-guide-body { border: 2px solid var(--text); }
+.t-sheet .ps-guide-body b { font-family: var(--font); font-weight: 700; }
 .t-sheet .rules-box b { font-family: var(--font); font-weight: 700; }  /* typed, with what is picked out set in the heading's face */
 .t-sheet h1 { font-weight: 800; font-size: 40px; letter-spacing: -.01em; }
 .t-sheet h2 { font-size: 16px; font-weight: 700; color: var(--text); border-bottom: 2px solid var(--text); padding-bottom: 2px; text-transform: uppercase; letter-spacing: .08em; }
@@ -420,6 +483,22 @@
 .t-sheet button.ghost { border-color: transparent; }
 .t-sheet .game-card.on b { color: var(--bg); }
 .t-sheet .game-card.on span { color: #d8ccb0; }
+.t-sheet .online-tabs { border: 2px solid var(--text); border-radius: 0; }
+.t-sheet .online-tabs button { border: 0; padding-top: 8px; }
+.t-sheet .online-tabs button.on { background: var(--text); color: var(--bg); }
+.t-sheet .online-tabs button.on .online-tab-badge { background: var(--bg); color: var(--text); }
+.t-sheet .online-step { border: 2px solid var(--text); border-radius: 0; padding-top: 8px; }
+.t-sheet .online-step.cur { background: var(--text); color: var(--bg); border-color: var(--text); }
+.t-sheet .online-step.cur .online-step-num { background: var(--bg); color: var(--text); border-color: var(--bg); }
+.t-sheet .online-wizard-summary, .t-sheet .online-no-opts { border: 2px solid var(--text); border-radius: 0; }
+.t-sheet .online-chat-toggle, .t-sheet .online-rtc-pill, .t-sheet .online-rtc-autoplay { border: 2px solid var(--text); border-radius: 0; }
+.t-sheet .online-chat-toggle.on, .t-sheet .online-rtc-pill.on { background: var(--text); color: var(--bg); }
+.t-sheet .online-chat-toggle.on .online-chat-badge { background: var(--bg); color: var(--text); }
+.t-sheet .online-chat-drawer, .t-sheet .online-chat-msg, .t-sheet .online-chat-input, .t-sheet .online-rtc-tile, .t-sheet .online-rtc-speaking { border: 2px solid var(--text); border-radius: 0; }
+.t-sheet .tier-card.on :is(.muted, .career-atm) { color: #d8ccb0; }
+.t-sheet .tier-card :is(.muted, .career-atm), .t-sheet .career-taunt, .t-sheet .banter-text { text-transform: none; letter-spacing: 0; }
+.t-sheet .career-next, .t-sheet .cup-slot, .t-sheet .banter { border: 2px solid var(--text); border-radius: 0; }
+.t-sheet .fixture { border-bottom: 1px solid var(--text); border-radius: 0; }
 .t-sheet .chip i { background: var(--bg); color: var(--text); border-radius: 0; line-height: 24px; }
 .t-sheet :is(input[type=text], input[type=number], input[type=date]) { background: none; border: 2px solid var(--text); border-radius: 0; font-family: var(--type); font-weight: 400; }
 .t-sheet .banner { border: 2px solid var(--text); }
@@ -478,6 +557,10 @@
 .t-classic { --go: #23804a; }
 .t-classic button.primary { background: var(--go); border-color: var(--go); color: #fff; }
 .t-classic button.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.t-classic .online-tabs button.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.t-classic .online-tabs button.on .online-tab-badge { background: var(--on-accent); color: var(--accent); }
+.t-classic .online-chat-toggle.on, .t-classic .online-rtc-pill.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.t-classic .online-chat-toggle.on .online-chat-badge { background: var(--on-accent); color: var(--accent); }
 .t-classic .game-card.on b, .t-classic .pickrow.on u { color: var(--on-accent); }
 .t-classic button.on :is(span, small, .muted) { color: inherit; }
 .t-classic button.on :is(small, .muted), .t-classic .game-card.on span { opacity: .75; }
@@ -486,6 +569,7 @@
 .t-classic [aria-checked=true] > .switch::after { background: #fff; }
 .t-classic .signin button.mail { background: var(--go); border-color: var(--go); color: #fff; }
 .t-classic .top .soundbtn.on { color: var(--on-accent); }
+.t-classic .tier-card.on .career-atm { color: var(--on-accent); }
 
 /* ================= the site's pages, in each theme ================= */
 /* What style.css's .site needs changing for a theme. #app, as there: to outrank the headings. */
@@ -561,3 +645,17 @@
 .t-sheet .site :is(b, dt, tbody th) { font-weight: 800; }
 .t-sheet .site-nav { font-weight: 700; text-transform: uppercase; letter-spacing: .04em; font-size: 15px; }
 .t-sheet .signin-box { background: none; border-width: 2px; }
+
+/* 3-dart live camera close-up stage across all 5 themes (ONL-15) */
+.t-stage .dart-cam-card { background: rgba(16, 16, 22, .88); border-color: rgba(255, 255, 255, .14); }
+.t-stage .dart-cam-card.latest { border-color: var(--gold); box-shadow: 0 0 18px color-mix(in srgb, var(--gold) 28%, transparent); }
+.t-chalk .dart-cam-card { background: #1d2a20; border: 2px solid #4c3b29; }
+.t-chalk .dart-cam-card.latest { border-color: var(--gold); }
+.t-chalk .dart-cam-media { background: #131c15; }
+.t-arcade .dart-cam-card { background: #181822; border: 2px solid var(--line); border-radius: 12px; }
+.t-arcade .dart-cam-card.latest { border-color: var(--gold); box-shadow: 0 0 14px color-mix(in srgb, var(--gold) 35%, transparent); }
+.t-sheet .dart-cam-card { background: #f4ecd6; border: 2px solid var(--line); }
+.t-sheet .dart-cam-media { background: #e5dac0; }
+.t-sheet .dart-cam-card.latest { border-color: var(--accent); box-shadow: none; }
+.t-sheet .dart-cam-card.latest .dart-cam-bed { color: var(--accent); }
+.t-classic .dart-cam-card { background: var(--panel); border-color: var(--line); }
