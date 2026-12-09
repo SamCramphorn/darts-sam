@@ -1383,6 +1383,23 @@ body:has(.site) {
 .t-chalk #app > .game button.primary:hover {
   background: var(--s-yellow-hover);
 }
+.t-chalk #app > .game .side .tools {
+  gap: 2px 4px;
+}
+.t-chalk #app > .game .side .tools button {
+  background: none;
+  border: 0;
+  padding: 6px 10px;
+  color: var(--s-muted);
+  white-space: nowrap;
+}
+.t-chalk #app > .game .side .tools button:hover {
+  background: rgba(239, 234, 219, 0.06);
+  color: var(--s-cream);
+}
+.t-chalk #app > .game .side .tools button.on {
+  color: var(--s-yellow);
+}
 .t-chalk #app > .game .tvbar {
   background: var(--s-charcoal-0);
   border: 1px solid var(--s-hair-strong);
