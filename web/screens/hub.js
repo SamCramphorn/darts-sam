@@ -149,7 +149,7 @@ function loadHubData(player) {
   const cached = hubCache.get(player.id);
   if (cached && Date.now() - cached.at < HUB_FRESH) return;
   hubCache.set(player.id, { ...(cached ?? {}), at: Date.now(), loading: true });
-  loadStats(statsPath(player.id, 'all'), connected ? 8000 : 2500).then(st => {
+  loadStats(statsPath(player.id), connected ? 8000 : 2500).then(st => {
     const summary = summarizeHubStats(st?.matches ?? []);
     hubCache.set(player.id, { at: Date.now(), loading: false, summary });
     if (screen === 'hub') redraw(renderHub);

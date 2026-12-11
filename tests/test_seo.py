@@ -28,7 +28,7 @@ def main():
 
         # / at the home address is home.html, with its head lines; at the app address it is the app
         r = front.get("/")
-        assert r.status_code == 200 and "free darts autoscorer" in r.text.lower() and 'id="signin"' in r.text, r.text[:300]
+        assert r.status_code == 200 and "free darts scorer" in r.text.lower() and 'id="signin"' in r.text, r.text[:300]
         assert '<link rel="canonical" href="https://darts.example/">' in r.text
         assert '<meta property="og:image" content="https://darts.example/shots/share.jpg">' in r.text
         assert '<meta property="og:locale" content="en_GB">' in r.text
@@ -37,6 +37,7 @@ def main():
         ld = json.loads(r.text.split('<script type="application/ld+json">')[1].split("</script>")[0])
         types = {item["@type"]: item for item in ld["@graph"]}
         assert "WebSite" in types and "SoftwareApplication" in types
+        assert types["SoftwareApplication"]["screenshot"] == "https://darts.example/shots/live-mac.webp"
         assert "Darts SAM" in types["WebSite"]["alternateName"]
         assert "https://github.com/SamCramphorn/darts-sam" in types["SoftwareApplication"]["sameAs"]
         assert "x-robots-tag" not in r.headers
@@ -52,6 +53,8 @@ def main():
         assert '<link rel="canonical" href="https://darts.example/faq.html">' in r.text
         assert '<meta property="og:title" content="Darts S.A.M · questions and answers">' in r.text
         assert 'property="og:description"' in r.text and 'name="twitter:card" content="summary_large_image"' in r.text
+        crumb = json.loads(r.text.split('<script type="application/ld+json">')[1].split("</script>")[0])
+        assert crumb["@type"] == "BreadcrumbList" and crumb["itemListElement"][1]["item"] == "https://darts.example/faq.html"
         assert appc.get("/faq.html").headers["x-robots-tag"] == "noindex"
         assert front.get("/index.html").text.count('rel="canonical" href="https://darts.example/"') == 1
 
@@ -67,6 +70,8 @@ def main():
             assert f"<loc>https://darts.example/{page}</loc><lastmod>" in r.text, page
             assert page == "" or (host.WEB / page).is_file(), page  # no page listed that isn't there
         assert appc.get("/sitemap.xml").status_code == 404
+        titles = [seo._texts(host.WEB / (p or "home.html"))[0] for p in seo.PAGES]
+        assert all(titles) and len(set(titles)) == len(titles), titles  # every listed page has its own title
 
         # "Open the app" from the home page
         r = front.get("/play", follow_redirects=False)

@@ -5,3 +5,6 @@
 // Stand-in for web/screens/game.js: the game is only said to be on screen.
 import { setScreen } from './app.mjs';
 export const BOT_WAIT = 2200, gameBoard = {}, renderGame = () => setScreen('game'), confirmNewGame = fn => fn();
+// quitGame: the open match is ended (saved or not); the calls are kept for tests to read.
+export const quits = [], thrown = m => m.log.some(e => e.t === 'dart' || e.t === 'visit');
+export const quitGame = save => quits.push(save);

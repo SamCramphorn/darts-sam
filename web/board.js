@@ -176,6 +176,16 @@ export function pointToMm(cx, cy, rect) {
     y: -(cy - (rect.top + rect.height / 2)) * k,
   };
 }
+// Where the svg's box will be once a running glide ends. rect: its box now; m: its computed CSS
+// matrix now {a, e, f} (uniform scale, px shift); view: the target [left, top, width] in mm.
+// The layout box is the current one with that matrix taken off; the target adds its own
+// (scale(s) translate(tx%, ty%) shifts the box by s * t% of its layout width).
+export function settledBox(rect, m, view) {
+  const W = rect.width / (m.a || 1), s = 452 / view[2];
+  const cx = rect.left + rect.width / 2 - m.e, cy = rect.top + rect.height / 2 - m.f;
+  const ex = -s * (view[0] + view[2] / 2) / 452 * W, ey = -s * (view[1] + view[2] / 2) / 452 * W;
+  return { left: cx + ex - W * s / 2, top: cy + ey - W * s / 2, width: W * s, height: W * s };
+}
 export function buildBoard(svg, onHit, { onPan } = {}) {  // leave onHit out for a display-only board
   svg.setAttribute('viewBox', '-226 -226 452 452');
   svg.append(el('circle', { r: 224, class: 'b-surround' }));  // 224 + half its 2 mm ring = 225
@@ -228,7 +238,7 @@ export function buildBoard(svg, onHit, { onPan } = {}) {  // leave onHit out for
   // GPU-composited percentage CSS transform on `<svg>` (which is a 100cqmin square
   // inside `.boardwrap`, so percentages match board mm at every size with zero JS resize).
   const FULL = [-226, -226, 452];
-  let home = FULL, shown = FULL, aimed = '', hlKey = '';
+  let home = FULL, shown = FULL, aimed = '', hlKey = '', glideEnd = 0;  // glideEnd: when the running glide settles
   const clampView = (x, y, w) => [
     Math.min(226 - w, Math.max(-226, x)),
     Math.min(226 - w, Math.max(-226, y)),
@@ -240,6 +250,7 @@ export function buildBoard(svg, onHit, { onPan } = {}) {  // leave onHit out for
     const tx = -(v[0] + v[2] / 2) / 452 * 100;
     const ty = -(v[1] + v[2] / 2) / 452 * 100;
     const still = !ms || matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    glideEnd = still ? 0 : performance.now() + ms;
     svg.classList.toggle('pannable', !!onHit && v[2] < 451);
     svg.style.transition = still ? 'none' : `transform ${ms}ms cubic-bezier(.22, 1, .36, 1)`;
     svg.style.transform = Math.abs(s - 1) < 0.001 && Math.abs(tx) < 0.01 && Math.abs(ty) < 0.01
@@ -263,7 +274,16 @@ export function buildBoard(svg, onHit, { onPan } = {}) {  // leave onHit out for
     svg.append(aim);
     // Safari (iPad) leaves the CSS transform of the outermost <svg> (look(), the TV view's zoom)
     // out of getScreenCTM(), so a tap came out far from the finger; the bounding box does include it.
-    const at = e => pointToMm(e.clientX, e.clientY, svg.getBoundingClientRect());
+    // While the camera glides (look() with a duration) the box is moving under the finger, so the same
+    // pixel scored a different bed from one millisecond to the next: map against where the glide ends.
+    const at = e => {
+      let rect = svg.getBoundingClientRect();
+      if (performance.now() < glideEnd) {
+        const m = new DOMMatrixReadOnly(getComputedStyle(svg).transform);
+        rect = settledBox(rect, { a: m.a, e: m.e, f: m.f }, shown);
+      }
+      return pointToMm(e.clientX, e.clientY, rect);
+    };
     let press = null, top = home[1];  // top: upper edge of what is in view
     const moveAim = e => {
       const p = at(e);

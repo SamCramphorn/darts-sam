@@ -6,7 +6,7 @@
 // (Google, Apple, or a code sent by email).
 
 import { LISTED_GAMES } from '../games/index.js';
-import { camScreen, pairing } from './cameras.js';
+import { pairing } from './cameras.js';
 import { $app, SOURCE, THEMES, account, data, esc, liveLine, screen, setScreen, store, tracker } from '../app.js';
 import { renderWelcome } from './welcome.js';
 import { getLang, langPickerHtml, localeFor, t, tp } from '../i18n.js';
@@ -29,8 +29,8 @@ const MAIL_LOGO = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="
 // what is new, open source and what is stored about you.
 // The same lines are written out at the top and bottom of web/howto.html, web/faq.html, web/rules.html, web/download.html,
 // web/releases.html, web/opensource.html, web/privacy.html, web/autoscoring.html, web/obs.html, web/compare.html and web/about.html: change one, change them all.
-const SITE_PLACES = [['./', 'Home'], ['download.html', 'Download'], ['howto.html', 'How to'], ['compare.html', 'Compare']];
-const FOOT_PLACES = [['about.html', 'About'], ['faq.html', 'FAQ'], ['rules.html', 'Rules'], ['autoscoring.html', 'How autoscoring works'],
+const SITE_PLACES = [['./', 'Home'], ['download.html', 'Download'], ['howto.html', 'How to'], ['compare.html', 'Compare'], ['rules.html', 'Rules'], ['faq.html', 'FAQ']];
+const FOOT_PLACES = [['about.html', 'About'], ['faq.html', 'FAQ'], ['rules.html', 'Rules'], ['free-darts-scorer.html', 'Free online darts scorer'], ['autoscoring.html', 'How autoscoring works'],
   ['obs.html', 'OBS overlay'], ['releases.html', "What's new"], ['opensource.html', 'Open source']];
 const BRAND = '<b class="wordmark">Darts S.A.M</b><span class="strap"><b>S</b>coring <b>A</b>ssisted <b>M</b>arker</span>';
 const NAV_ICONS = '<svg class="nav-ico-menu" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 5h14M3 10h14M3 15h14"/></svg><svg class="nav-ico-close" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 5l10 10M15 5 5 15"/></svg>';
@@ -206,8 +206,8 @@ export function renderLanding() {
     <main>
     <div class="intro">
       <div>
-        <h1>${t('A free darts autoscorer using ordinary webcams')}</h1>
-        <p class="lead">${t('Point two or three ordinary webcams at the board and Darts S.A.M sees where each dart lands. No cameras? Tap the board or type your score on any phone, tablet or laptop.')}</p>
+        <h1>${t('A free darts scorer in your browser, with webcam autoscoring too')}</h1>
+        <p class="lead">${t('Nothing to install: tap the board where each dart landed, or type your score, on any phone, tablet or laptop. Want it hands-free? Point two or three ordinary webcams at the board and Darts S.A.M sees where each dart lands.')}</p>
         ${account.front ? hero : ''}
         ${card}
       </div>
@@ -393,7 +393,6 @@ export async function signIn(provider, details) {
     if (how === 'unnamed' || (landing.newcomer && !pairing.code)) renderWelcome();
     // someone else's games were cleared from this device: start again from what is saved
     if (had && had !== account.account.id) return location.reload();
-    camScreen.startCal = '';  // signed in: their cameras find the board again (calibrateOnStart)
     liveLine?.close();  // it reconnects, now as this person: their cameras' darts come down it
     data.sync(true);
     tracker.flush();

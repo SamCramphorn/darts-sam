@@ -109,7 +109,9 @@ nano /etc/dartssam/host.json
   address is only compared at sign-in; it is not stored.
 - `"cast_app_id"`: the 8-character hex Application ID from the Google Cast SDK
   Developer Console for a Custom Web Receiver pointed at `https://app.dartssam.co.uk/cast.html`.
-  Leave it `""` and the Cast button stays hidden.
+  Leave it `""` and the Cast button stays hidden. After setting it, restart the
+  site (`systemctl restart dartssam-host`) and reload the app; the Cast button
+  shows in Chrome when a Cast device is on the same network.
 - `"ice_servers"`: optional list (up to 8 entries) of STUN/TURN server objects
   (`{"urls": ..., "username"?: ..., "credential"?: ...}`) used by peer-to-peer
   online voice chat and live camera sharing (`web/rtc.js`). Leave it `[]` (or
@@ -187,6 +189,10 @@ At [developers.facebook.com](https://developers.facebook.com) (Meta for Develope
 4. Switch the app from Development to **Live** (top of the dashboard), or only
    people with a role on the app can sign in.
 5. Put the App ID in `host.json` as `"facebook_app_id"` and restart the site.
+6. Check it is Live: the dashboard's top bar says **App Mode: Live**, and a
+   Facebook account with no role on the app (not an admin, developer or tester)
+   can sign in at `https://app.dartssam.co.uk/` and lands on the menu with its
+   first name. Still in Development, that account gets "App not active".
 
 No app secret is needed or kept: the site asks Facebook whether the token is for
 this app, and takes only the person's Facebook number and first name (never
@@ -265,6 +271,12 @@ and, on `game_end`, `outcome` (finished or left). To split reports by them: Admi
 for `game`, `players`, `computer`, `scoring` and `outcome` (the event parameter
 has the same name). They only fill from then on. The events themselves appear
 under **Reports → Engagement → Events**.
+
+To check the events arrive: on a phone on mobile data (your home address is in
+`analytics_skip_ips`, so nothing is sent from there), open the app, press
+"Allow", start a game and leave it. Within a minute **Reports → Realtime** shows
+`game_start` and `game_end` under "Event count by Event name"; tap one to see
+its parameters.
 
 ### Search engines
 

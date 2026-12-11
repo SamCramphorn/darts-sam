@@ -61,6 +61,7 @@ export async function load(url, ctx, next) {
       $app: '{ innerHTML: "" }',
       account: '{}',
       atmosphereOn: '() => false',
+      boardClaim: '{ asking: () => false, taken: () => false }',
       cameraCount: '0',
       careerOpt: '() => false',
       connected: 'false',

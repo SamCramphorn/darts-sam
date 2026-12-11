@@ -20,7 +20,8 @@ import {
 } from '../online.js';
 import { inputBadgeLabel, openOnline } from './online.js';
 import { renderLanding } from './landing.js';
-import { knockedBanner } from './cameras.js';
+import { knockFlashing, knockedBanner } from './cameras.js';
+import { boardAskBanner } from '../boardclaim.js';
 import { menu, renderHome } from './home.js';
 import { summaryHtml } from './stats.js';
 import { onMatchQuit, onMatchUndone, onMatchWon, openTournament, quitTerms } from './tournament.js';
@@ -33,7 +34,7 @@ import {
   loadBases, photoAsk, photosOn, slipHtml
 } from './earned.js';
 import {
-  $app, account, atmosphereOn, autoScoreOn, cameraCount, careerOpt, castButtonHtml, connected, dartsName, data, esc, fit, flagHtml, flagOf, gameEvent, goHome, guestGameWon, icon, mark, match, online, phone, publishTv, queueSync,
+  $app, account, atmosphereOn, autoScoreOn, boardClaim, cameraCount, careerOpt, castButtonHtml, connected, dartsName, data, esc, fit, flagHtml, flagOf, gameEvent, goHome, guestGameWon, icon, mark, match, online, phone, publishTv, queueSync,
   refreshStatus, rtc, saveSettings, say, sayBanter, screen, setMatch, setScreen, setsOf, settings, sfx, sfxOn, speech, store, tracker
 } from '../app.js';
 
@@ -1863,7 +1864,7 @@ export function undo() {
 // kept, here or on the server.
 let quitAsk = null;  // the question, while it is on screen
 let quitNext = null;  // what to do after quitting (e.g. starting a new game)
-const thrown = m => m.log.some(e => e.t === 'dart' || e.t === 'visit' || e.t === 'bust' || (e.t === 'next' && e.force));
+export const thrown = m => m.log.some(e => e.t === 'dart' || e.t === 'visit' || e.t === 'bust' || (e.t === 'next' && e.force));
 // A match of a tournament's bracket is given up, not quit: whoever quits is out, and the
 // other goes through (tournament.js, forfeit). Each person in it has a button saying so.
 function forfeitHtml(terms, replacing = false) {
@@ -1921,7 +1922,7 @@ document.addEventListener('click', e => {
   if (answer === 'yes' && match) quitGame(save, button.dataset.loser ?? null, next);
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeQuit(); });
-function quitGame(save, loser = null, onDone = null) {
+export function quitGame(save, loser = null, onDone = null) {
   const wasOnline = isOnlineMatch(match);
   if (compute(match).winner == null) gameEvent('game_end', 'left');
   if (wasOnline) {
@@ -1983,6 +1984,8 @@ export const numPad = {
   error: '',
 };
 const usingPad = game => !!game.visit && settings.entry === 'pad';
+// Totals up to 180 that no three darts can make (the highest three-dart scores skip these).
+const IMPOSSIBLE_TOTALS = new Set([163, 166, 169, 172, 173, 175, 176, 178, 179]);
 export function padKey(key) {
   if (botUp() || onlineWait()) return;
   numPad.error = '';
@@ -1994,7 +1997,7 @@ export function padKey(key) {
 function padEnter() {
   const game = gameById(match.gameId), s = compute(match), total = +numPad.value;
   const finish = game.visitDarts?.(s, total);  // null unless this total wins the leg
-  if (total > 180) numPad.error = t('180 is the most three darts can score');
+  if (total > 180 || IMPOSSIBLE_TOTALS.has(total)) numPad.error = t('180 is the most three darts can score');
   else if (finish && !finish.length) numPad.error = t("{total} can't be finished from here", { total });
   else if (finish && finish.length > 1) numPad.ask = { total, darts: finish };
   else return padCommit(total, finish ? finish[0] : 3);
@@ -2516,7 +2519,7 @@ export function renderGame() {
   document.querySelector('.side').innerHTML = `
     <div class="top"><button class="ghost" data-act="home">${t('‹ Menu')}</button>
       <span class="title"><b>${t(game.name)}</b>${routineTag} <span class="clock" title="${esc(t('Match time'))}">${clock(elapsed(match, s))}</span></span>
-      <span class="spacer"></span><button class="ghost conn brief" data-act="cam-quick" title="${esc(t('Camera status'))}"></button>
+      <span class="spacer"></span><button class="ghost conn brief${knockFlashing() ? ' alert' : ''}" data-act="cam-quick" title="${esc(t('Camera status'))}"></button>
       ${micBtn}
       ${castButtonHtml()}
       <button class="ghost soundbtn ${sfxOn() ? 'on' : ''}" data-act="sfx-toggle" title="${esc(t(sfxOn() ? 'Mute sound effects' : 'Turn on sound effects'))}" aria-label="${esc(t(sfxOn() ? 'Mute sound effects' : 'Turn on sound effects'))}">${sfxIcon}</button></div>
@@ -2597,6 +2600,7 @@ export function renderGame() {
       <button data-act="noscore" ${botUp(s) || onlineWait(match, s) || view.turn.length || view.turnOver ? 'disabled' : ''}>${t('No score')}</button>${
       game.bust ? `<button class="bust-btn" data-act="bust" ${botUp(s) || onlineWait(match, s) || view.turnOver || !game.canBust?.(view) ? 'disabled' : ''}>${t('Bust')}</button>` : ''}
     </div>` : ''}
+    ${boardAskBanner(boardClaim.asking(), boardClaim.taken())}
     ${knockedBanner(view.turn.length > 0)}
     ${tools ? `<div class="tools">${tools}</div>` : ''}
     ${!simple && s.winner == null ? `<div class="kbd-hint">${pad

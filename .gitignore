@@ -36,6 +36,7 @@ dist/
 dartssam.txt
 web/vision/pyodide/
 docs/roadmap.csv
+docs/marketing.md
 
 # Project Architect 3.0
 .run/
@@ -52,7 +53,7 @@ __pycache__/
 /rules/**/*.md
 /templates/**/*.md
 /cookbook/**/*.md
-/phase-ends/**/*.md
+# /phase-ends/**/*.md  (tracked on local main since 2026-12-09; the public export strips phase-ends/)
 /docs/PRE_PA3_INDEX.md
 /docs/project-architect.md
 /docs/retired/HOW_WE_WORK.inputs.md

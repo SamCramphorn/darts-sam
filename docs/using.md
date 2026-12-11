@@ -120,6 +120,14 @@ computer pros, one career for each player.
   wipes that player's career. Signed in, a career is kept with your account
   and follows you to your other devices.
 
+## Cameras finding the board again
+
+With cameras on the computer, each lined-up camera finds the board again by itself
+whenever the server starts, if no darts are in the board; one that can't keeps its
+old line-up. Turn it off with **Auto-calibrate on start** on the Cameras screen.
+**Find the board on all** shows prominently only when a camera needs lining up or looks
+knocked; otherwise a smaller **Recalibrate all cameras** button asks first.
+
 ## Scoring with your phone's camera (Beta)
 
 On the hosted site a phone can score by itself with its own camera, with no

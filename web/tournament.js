@@ -114,7 +114,7 @@ export function makeDraw({ id, name, entrants, opts, rounds = defaultRounds(entr
   }
   let t = {
     id, seq: 0, name, created: now, finished: null, abandoned: false, winner: null,
-    data: { opts: { start: opts.start, out: opts.out }, rounds, entrants: entrants.map(e => ({ ...e })), slots },
+    data: { opts: { start: opts.start, out: opts.out, shotTimer: opts.shotTimer || 0 }, rounds, entrants: entrants.map(e => ({ ...e })), slots },
   };
   slots.forEach((s, i) => {
     if (s.a === BYE || s.b === BYE) t = decide(t, i, s.a === BYE ? s.b : s.a, null, 'bye', now);

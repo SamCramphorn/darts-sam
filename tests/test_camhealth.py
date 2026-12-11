@@ -295,6 +295,62 @@ def test_in_the_app():
         app.tracker.calm = False
 
 
+def test_lineup_after_takeout():
+    """flag -> takeout -> calm -> one idle line-up, events in order; never with darts in; failed waits for the next takeout."""
+    saved = (app.config, app.cams, app.health, app.autocalibrate, app.loop, app.tracker.H, app.tracker.darts, app.tracker.calm)
+    app.config = {**app.DEFAULTS, "calibration": {}, "anchors": {}, "needs_lineup": []}
+    app.loop, app.health = None, camhealth.Health()
+    calls, outcome = [], ["ok"]
+
+    def fake_autocalibrate(cam_id, body):
+        assert body.idle and not app.tracker.darts
+        calls.append(cam_id)
+        if outcome[0] == "ok":
+            app.health.set_anchor(app.camlist.name(cam_id))
+        else:
+            raise app.HTTPException(422, "no board")
+
+    try:
+        name = app.camlist.name(0)
+        cam = Cam(0, BASE.copy())
+        app.cams, app.autocalibrate = {0: cam}, fake_autocalibrate
+        app.tracker.H = {0: VIEW}
+        app._lineup_pending.clear()
+        app.health._of(name)["flag"] = {"reason": "moved", "shift_mm": 9.0, "rotation_deg": 0.1}
+        app.tracker.calm, app.tracker.darts = True, 0
+        takeout, dart = [{"type": "takeout"}], [{"type": "dart"}]
+        app.note_lineup_events([cam], dart, 100.0)
+        assert not app._lineup_pending  # no takeout yet
+        app.note_lineup_events([cam], takeout, 100.0)
+        assert app._lineup_pending == {0}
+        with contextlib.redirect_stdout(io.StringIO()):
+            assert app.run_lineups(101.0) == [] and not calls  # not calm for LINEUP_CALM yet
+            app.tracker.darts = 1
+            assert app.run_lineups(110.0) == [] and not calls  # darts in: never
+            app.tracker.darts = 0
+            app.tracker.calm = False
+            assert app.run_lineups(110.0) == [] and not calls  # not calm
+            app.tracker.calm = True
+            sent = app.run_lineups(100.0 + app.LINEUP_CALM)
+            assert [e["state"] for e in sent] == ["started", "ok"] and calls == [0], (sent, calls)
+            assert all(e["type"] == "camera_lineup" and e["camera"] == 0 and e["name"] == name for e in sent), sent
+            assert app.health.flag(name) is None  # re-anchored
+            assert app.run_lineups(200.0) == [] and calls == [0]  # exactly once
+            # failed: the flag stays, no retry until the next takeout
+            app.health._of(name)["flag"] = {"reason": "moved_far", "shift_mm": 40.0, "rotation_deg": 0.0}
+            outcome[0] = "failed"
+            app.note_lineup_events([cam], takeout, 300.0)
+            sent = app.run_lineups(304.0)
+            assert [e["state"] for e in sent] == ["started", "failed"] and calls == [0, 0], (sent, calls)
+            assert app.health.flag(name) is not None
+            assert app.run_lineups(400.0) == [] and calls == [0, 0]
+            app.note_lineup_events([cam], takeout, 500.0)
+            assert [e["state"] for e in app.run_lineups(504.0)] == ["started", "failed"] and len(calls) == 3
+    finally:
+        app.config, app.cams, app.health, app.autocalibrate, app.loop, app.tracker.H, app.tracker.darts, app.tracker.calm = saved
+        app._lineup_pending.clear()
+
+
 def main():
     start = time.time()
     test_measures_a_known_shift()
@@ -303,7 +359,7 @@ def main():
         camhealth.measure(ANCHOR, BASE, VIEW)
     print(f"one check: {(time.time() - cost) / 5 * 1000:.0f} ms")
     for t in (test_a_hand_is_not_a_knock, test_darts_in_the_board, test_three_in_a_row, test_hold_off, test_moved_far,
-              test_accuracy_tracking, test_fps_health, test_startup_swap_detection, test_in_the_app):
+              test_accuracy_tracking, test_fps_health, test_startup_swap_detection, test_in_the_app, test_lineup_after_takeout):
         t()
     print(f"OK ({time.time() - start:.1f} s)")
 

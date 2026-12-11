@@ -19,11 +19,13 @@ import { shareMatchCard } from './sharecard.js';
 import { WARMUP_STEPS } from './routine.js';
 import { botLevel } from './bot.js';
 import { createPhoneUi } from './phoneui.js';
+import { camChipLabel, camStatusSheet } from './camchip.js';
+import { createBoardClaim } from './boardclaim.js';
 import { deleteShared, loadShare, openDetail, setShare, share, sharing } from './screens/sharing.js';
 import { accountDo, acct, sendFeedback } from './screens/accountpanel.js';
 import {
-  addCamera, autoCalibrate, calibTap, calibrateOnStart, camScreen, camStatus, cameraKnocked, changeCameras, checkKnocked, drawCameras, knocked, lineUpKnocked, linkDo,
-  cameraSettings, findAll, nudgeCalibPoint, pairCameras, pairing, placeCamera, refreshCameras, renderCameras, resetCameraControls, resetDetection, saveManualCalib, selectCalibPoint, undoCalibPoint, unpairCameras, updateCameraControl, usbChosen
+  addCamera, autoCalibrate, calibTap, camScreen, camStatus, alertKnock, cameraKnocked, cameraLineup, knockAlert, cameraLineupDone, changeCameras, checkKnocked, drawCameras, knocked, lineUpKnocked, linkDo,
+  cameraSettings, findAll, setAutoStart, nudgeCalibPoint, pairCameras, pairing, placeCamera, refreshCameras, renderCameras, resetCameraControls, resetDetection, saveManualCalib, selectCalibPoint, undoCalibPoint, unpairCameras, updateCameraControl, usbChosen
 } from './screens/cameras.js';
 import { appleSignIn, facebookSignIn, landing, mailTo, renderLanding, sendCode, signIn } from './screens/landing.js';
 import {
@@ -147,6 +149,7 @@ delete settings.board;  // (the one board there was, before boards had a list of
 initLang(settings.lang);
 export let totals = store.get('totals', null);  // {darts, reports}: everything on the server, as it last said
 export const setTotals = v => { totals = v; };  // for screens/home.js
+export let boardClaim = null;  // one board owner (boardclaim.js); made with the live line below
 export let screen = match ? 'game' : 'home';
 export const setScreen = v => {
   screen = v;
@@ -154,9 +157,11 @@ export const setScreen = v => {
     document.documentElement?.classList?.remove('obs-overlay');
     document.body?.classList?.remove('obs-overlay');
   }
+  if (v !== 'game') boardClaim?.clearTaken();
   if (v !== 'game') { speech?.stop?.(); sfx?.ambienceStop?.(); voice?.stopBanter?.(); unmountArcade?.(); }
   counted();
   wakeCameras();
+  syncBoardClaim();
 };  // for screens/*.js: each sets its own
 // The cameras rest after a while unused (standby, on the Cameras screen). A game,
 // or the Cameras screen, keeps them awake, and wakes them if they are resting.
@@ -594,8 +599,22 @@ export const rtc = createRtcManager({
   onSpeaking: () => rtc.syncSpeakingDom($app),
 });
 rtcReady = true;
+// One board owner: this tab claims the board while a game (or the bull/accuracy screen) scores by camera (boardclaim.js).
+boardClaim = createBoardClaim({
+  send: msg => wsSend(msg),
+  storage: (() => { try { return sessionStorage; } catch { return { getItem: () => null, setItem() {} }; } })(),
+  onAsk: () => { if (screen === 'game' && match) renderGame(); },
+  onTaken: () => { if (screen === 'game' && match) { setAutoScore(false); renderGame(); } },
+  onDecline: () => { if (screen === 'game' && match) { setAutoScore(false); renderGame(); } },
+});
+export function syncBoardClaim() {
+  const where = screen === 'game' ? !!match : screen === 'bull' ? !!bull : screen === 'accuracy';
+  boardClaim?.sync(where && connected && cameraCount > 0 && autoScoreOn());
+}
 function connect() {
   if (!location.host) return;
+  // A camera newly flagged knocked/swapped: one short alert and a flash, in a game only (cameras.js: once per flag).
+  knockAlert.on = () => { if (alertKnock({ inGame: screen === 'game' && !!match, soundOn: sfxOn(), sfx })) renderGame(); };
   // The hosted version with nobody signed in: the server has nothing to send them. Look again
   // in a while (they may have signed in), without knocking on its door every three seconds.
   if (account.signedOut || (account.hosted && !account.account)) return void setTimeout(connect, 3000);
@@ -605,6 +624,7 @@ function connect() {
   ws.onopen = () => {
     connected = true;
     lastRx = Date.now();
+    boardClaim.reopened();
     ping = setInterval(() => {
       if (account.hosted && Date.now() - lastRx >= 45000) {
         try { ws.close(); } catch { /* closing */ }
@@ -631,13 +651,21 @@ function connect() {
   ws.onmessage = e => {
     lastRx = Date.now();
     const ev = JSON.parse(e.data);
-    if (ev.type === 'hello') { cameraCount = ev.cameras; helperLinked = !!ev.helper; refreshStatus(); calibrateOnStart(); checkKnocked(); return updater.seen(ev.version); }
+    if (ev.type === 'hello') { cameraCount = ev.cameras; helperLinked = !!ev.helper; refreshStatus(); syncBoardClaim(); checkKnocked().then(refreshStatus); return updater.seen(ev.version); }
     if (ev.type === 'camera_health') {
       cameraKnocked(ev);
       if (screen === 'game' && match) renderGame();
       if (screen === 'cameras' && !Object.keys(camScreen.calib).length && camScreen.autoCal == null) renderCameras();
       return;
     }
+    if (ev.type === 'camera_lineup') {
+      cameraLineup(ev);
+      if (ev.state === 'ok') setTimeout(() => { cameraLineupDone(); if (screen === 'game' && match) renderGame(); }, 4000);
+      if (screen === 'game' && match) renderGame();
+      if (screen === 'cameras' && !Object.keys(camScreen.calib).length && camScreen.autoCal == null) renderCameras();
+      return;
+    }
+    if (ev.type === 'board') { boardClaim.onMessage(ev); return syncBoardClaim(); }
     if (ev.type === 'live') return onLiveSnapshot(ev.state);
     if (ev.type === 'pong' || ev.type === 'presence' || ev.type?.startsWith('room.')) return online.onWsMessage(ev);
     onBoardEvent(ev);
@@ -647,7 +675,7 @@ function connect() {
 // meanwhile). The next game starts with it on again.
 const gameKey = () => match && (match.id ?? match.started);  // which game it is: every one has a start time
 export const autoScoreOn = () => !match || store.get('scoringPaused', null) !== gameKey();
-const setAutoScore = on => store.set('scoringPaused', on ? null : gameKey());
+const setAutoScore = on => { store.set('scoringPaused', on ? null : gameKey()); syncBoardClaim(); };
 // What the cameras saw: from the cameras' computer (/ws) or this phone's own camera (phoneui.js).
 function onBoardEvent(ev) {
   if (screen === 'accuracy') return labEvent(ev);
@@ -670,12 +698,17 @@ function onBoardEvent(ev) {
     else onTakeout();
   }
 }
+// What the game's camera chip and its status sheet show (camchip.js).
+function camChipState() {
+  const cams = connected && cameraCount > 0, auto = cams || phone.scoring();
+  const all = cams ? knocked.cams.map(c => ({ ...c, need: c.need || !!knocked.flags[c.id] })) : [];
+  return { auto, paused: auto && !autoScoreOn(), cameras: all, lineup: all.filter(c => c.need) };
+}
 export function refreshStatus() {
   document.querySelectorAll('.conn').forEach(n => {
     const cams = connected && cameraCount > 0, auto = cams || phone.scoring(), owed = data.waiting();
     const active = auto && autoScoreOn(), paused = auto && !autoScoreOn();
-    const full = (camScreen.startCal === 'busy' ? t('Finding the board again…')
-      : paused ? t('Auto-scoring paused · {source}', { source: cams ? tp(cameraCount, '{n} cam', '{n} cams') : t('Phone camera') })
+    const full = (paused ? t('Auto-scoring paused · {source}', { source: cams ? tp(cameraCount, '{n} cam', '{n} cams') : t('Phone camera') })
       : cams ? t('Auto-scoring · {source}', { source: tp(cameraCount, '{n} cam', '{n} cams') })
       : phone.on() ? phone.statusText()
       : account.guest ? t('Not signed in · scoring by hand')
@@ -702,6 +735,11 @@ export function refreshStatus() {
       if (dEl) dEl.textContent = deskText;
       const pip = n.querySelector('.cam-pip');
       if (pip) pip.className = `cam-pip ${active ? 'ok' : warn ? 'warn' : ''}`;
+      return;
+    }
+    if (n.dataset.act === 'cam-quick' && auto) {  // the game's chip: scoring / paused / needs line-up
+      const st = camChipState();
+      n.innerHTML = `<span class="dot ${st.lineup.length || paused ? 'warn' : 'ok'}"></span>${esc(camChipLabel(st))}`;
       return;
     }
     n.innerHTML = `<span class="dot ${active ? 'ok' : paused ? 'warn' : ''}"></span>${brief ? (phone.on() ? t('Phone cam') : account.guest ? t('Manual') : !connected ? t('Offline') : t('Manual')) : paused ? t('Paused') : full}`;
@@ -1079,7 +1117,7 @@ $app.addEventListener('click', e => {
   const camview = e.target.closest('.camview');
   if (camview && e.target.tagName === 'IMG') return calibTap(+camview.dataset.cam, e.target, e);
   // tiles and lines can be tapped too, and so can the tournament's bracket and its matches
-  const b = e.target.closest('button, a[data-act], .bracket [data-act], .bracket[data-act], [data-drill], [data-sort], [data-sheet], [data-gear], [data-onboard], [data-slip]');
+  const b = e.target.closest('button, a[data-act], .cam-sheet-back[data-act], .bracket [data-act], .bracket[data-act], [data-drill], [data-sort], [data-sheet], [data-gear], [data-onboard], [data-slip]');
   if (!b) return;
   if (b.tagName === 'A') e.preventDefault();  // a link that does something on this page instead (see siteHead)
   const d = b.dataset;
@@ -1199,7 +1237,7 @@ $app.addEventListener('click', e => {
   if (d.flashhold) { settings.flashHold = d.flashhold === 'on'; saveSettings(); return renderSettings(); }
   if (d.simple) { settings.simple = d.simple === 'on'; saveSettings(); return renderSettings(); }
   if (d.flight) { settings.flight = d.flight === 'on'; saveSettings(); return renderSettings(); }
-  if (d.autostart) { settings.autoCal = d.autostart === 'on'; saveSettings(); return drawCameras(camStatus); }
+  if (d.autostart) return setAutoStart(d.autostart === 'on');
   if (d.botlevel) { setup.bot = botLevel(botAt().level + +d.botlevel).level; setup.botAuto = false; saveSetup(); return renderHome(); }
   if (d.act === 'botsuggest') { setup.botAuto = true; followSuggestion(); saveSetup(); return renderHome(); }
   if (d.act === 'voicetest') return voice.say(t('One hundred and eighty'));  // the chosen voice, Sound on or off
@@ -1311,7 +1349,7 @@ $app.addEventListener('click', e => {
     case 'cam-step': camScreen.step = camScreen.note = ''; return renderCameras();
     case 'cam-usb': return usbChosen();
     case 'camgrid': camScreen.one = false; camScreen.calib = {}; camScreen.calibSel = null; camScreen.autoCal = null; camScreen.calibNote = camScreen.note = ''; camScreen.calibFailed = false; return renderCameras();
-    case 'findall': return findAll();
+    case 'findall': return findAll(!!d.ask);
     case 'welcome-name': return welcomeNamed();
     case 'welcome-back': welcomeForm.step = welcomeForm.note = ''; return renderWelcome();
     case 'welcome-cam': return finishWelcome(true);
@@ -1335,6 +1373,8 @@ $app.addEventListener('click', e => {
     case 'simple': settings.simple = settings.simple !== true; saveSettings(); return renderGame();
     case 'tvcam': settings.tvCam = settings.tvCam === false; saveSettings(); return renderGame();
     case 'tvpip-off': settings.tvPip = false; saveSettings(); return renderGame();
+    case 'board-takeover': boardClaim.takeOver(); return renderGame();
+    case 'board-notnow': boardClaim.notNow(); return;
     case 'cam-toggle':
       setAutoScore(!autoScoreOn());
       return renderGame();
@@ -1345,13 +1385,21 @@ $app.addEventListener('click', e => {
       return navigator.clipboard.writeText(url).then(() => said(t('Copied')), () => said(t('Could not copy')));
     }
     case 'cam-quick':
-      if ((connected && cameraCount > 0) || phone.scoring()) {
-        setAutoScore(!autoScoreOn());
-        return renderGame();
+      if ((connected && cameraCount > 0) || phone.scoring()) {  // a status sheet: it never pauses by itself
+        $app.querySelector('.cam-sheet-back')?.remove();
+        $app.insertAdjacentHTML('beforeend', camStatusSheet(camChipState()));
+        return;
       }
       camScreen.adding = false; camScreen.step = camScreen.note = '';
       renderCameras();
       return mark(true);
+    case 'cam-sheet-toggle':
+      $app.querySelector('.cam-sheet-back')?.remove();
+      setAutoScore(!autoScoreOn());
+      return renderGame();
+    case 'cam-sheet-close':
+      if (e.target.closest('.cam-sheet') && !e.target.closest('button')) return;  // a tap inside the sheet is not on the backdrop
+      return $app.querySelector('.cam-sheet-back')?.remove();
     case 'sfx-toggle':
       settings.sfx = !sfxOn();
       saveSettings();

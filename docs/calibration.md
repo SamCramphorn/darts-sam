@@ -120,10 +120,12 @@ Every tenth of a turn the board looks the same. So the caller gives one pixel
 known to be in the 20: in the app, a single rough tap the first time a camera
 is set up. After that the camera's old calibration says where the 20 is, so
 **Find the board again** needs no tap, which makes it the quick fix when a
-camera gets knocked. The app does the same for every lined-up camera each time
-it is opened (**Auto-calibrate on start** on the Cameras screen, on unless
-switched off). A camera that can't find the board then keeps the calibration it
-had, and nothing is changed while darts are in the board.
+camera gets knocked. The server does the same for every lined-up camera each time
+it starts (**Auto-calibrate on start** on the Cameras screen, on unless
+switched off; the server's `auto_calibrate_on_start` setting). A camera never lined
+up, or one still waiting to be lined up again, is left alone. A camera that can't find
+the board, or whose board has darts in it, keeps the calibration it had; each camera's
+result is one `camera calibration:` line in the server's log.
 
 ### 6. Measure the lens
 

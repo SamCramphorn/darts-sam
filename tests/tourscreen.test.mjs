@@ -10,10 +10,11 @@ import assert from 'node:assert/strict';
 import { register } from 'node:module';
 
 register('./tourscreen/hooks.mjs', import.meta.url);
-globalThis.document = { addEventListener() {} };
+globalThis.document = { addEventListener() {}, querySelector: () => ({ checked: true }) };
 const S = await import('../web/screens/tournament.js');
 const app = await import('./tourscreen/app.mjs');
 const start = await import('./tourscreen/start.mjs');
+const gameStub = await import('./tourscreen/game.mjs');
 const { page, buttons, mainButton, frames, text, acts, pastLines } = await import('./tourscreen/page.mjs');
 const P = await import('../web/screens/playerspanel.js');
 const { makeDraw, readySlots, defaultRounds, recordResult } = await import('../web/tournament.js');
@@ -1028,4 +1029,18 @@ test('players: once the tournament is finished or abandoned its players can be r
   assert.ok(text().startsWith(`${champ} wins Test Final:`));
   const drawn = page.svg.all().filter(e => e.tag === 'text').map(e => e.textContent);
   assert.ok(drawn.filter(x => x === champ).length >= 3, 'in every round of the bracket, and its Winner\'s box');
+});
+
+test('tournament screen: abandoning ends the tournament\'s open match, saved as the box says', () => {
+  fresh([sam, phil, mum, dad]);
+  going([sam, phil, mum, dad]);
+  const m = begin('T1', 1);
+  m.log.push({ t: 'dart', seg: 20, mult: 1, ts: 1 });
+  gameStub.quits.length = 0;
+  S.openTournament('T1');
+  S.tourAct('tour-abandon', {});
+  assert.ok(S.tourView.abandoning);
+  S.tourAct('tour-abandon-yes', {});
+  assert.equal(data.tournament('T1').abandoned, true);
+  assert.deepEqual(gameStub.quits, [true], 'the open match was ended with the ticked choice');
 });

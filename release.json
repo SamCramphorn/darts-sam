@@ -1,6 +1,21 @@
 {
   "version": "2.3",
-  "unreleased": [],
+  "unreleased": [
+    "A new web page, Free online darts scorer, explains the free, no-sign-up browser scorer, and is linked from the foot of every page.",
+    "The home page now leads with the free browser scorer, and the website header links to Rules and the FAQ.",
+    "If you allow Google Analytics, it now also records a link's campaign label (which post or card it was on).",
+    "A knocked camera now plays a short alert and flashes the camera chip in a game, once each time it is knocked.",
+    "The contact address on the About, FAQ and Privacy pages is now hello@dartssam.co.uk.",
+    "A camera that has been knocked now finds the board again by itself at the next takeout, once the board is empty and still.",
+    "Only one device now scores the board at a time: a second device that starts a game on the cameras asks before taking over, and the first one pauses camera scoring.",
+    "Cameras now find the board again by themselves when the server starts (if no darts are in it), and the Cameras screen's \"Find the board on all\" button is replaced by a smaller \"Recalibrate all cameras\" unless a camera needs lining up.",
+    "The camera chip in a game now shows whether scoring is on; tap it for details and a Pause button.",
+    "Home now shows your stats and recent matches again.",
+    "Tournament matches now use the shot timer you chose when setting up the tournament, and the bracket shows it.",
+    "The number keypad now refuses scores that no three darts can make (such as 179), with the same message as for a score over 180.",
+    "Abandoning a tournament now also ends its match in progress, asking whether to save your results, so Home no longer offers to resume it.",
+    "Tapping the board while the camera is still gliding to the next target now scores the spot you tapped on the finished view, not whatever was passing under your finger."
+  ],
   "notes": {
     "1.0": [
       "First release."

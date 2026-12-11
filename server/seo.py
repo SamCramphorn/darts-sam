@@ -33,9 +33,16 @@ from fastapi.responses import RedirectResponse, Response
 
 # The pages in the sitemap, the home page ("") first.
 PAGES = ["", "about.html", "howto.html", "autoscoring.html", "obs.html", "compare.html", "faq.html", "rules.html",
-         "download.html", "releases.html", "opensource.html", "privacy.html"]
+         "free-darts-scorer.html", "download.html", "releases.html", "opensource.html", "privacy.html"]
 FRONT = ("", "index.html", "home.html")  # the names the home page goes by
 PICTURE = "shots/share.jpg"
+SCREENSHOT = "shots/live-mac.webp"  # the picture on the home page: the desktop app scoring a real leg
+# What each inner page is called in its breadcrumb (Home > name).
+CRUMBS = {"about.html": "About", "howto.html": "How to", "autoscoring.html": "How autoscoring works",
+          "obs.html": "OBS overlay", "compare.html": "Compare", "faq.html": "FAQ", "rules.html": "Rules",
+          "free-darts-scorer.html": "Free online darts scorer",
+          "download.html": "Download", "releases.html": "Release notes", "opensource.html": "Open source",
+          "privacy.html": "Privacy"}
 
 
 @cache
@@ -142,8 +149,9 @@ class Search:
                         {"@type": "WebSite", "name": "Darts S.A.M", "alternateName": names,
                          "url": f"{self.base}/"},
                         {"@type": "SoftwareApplication", "name": "Darts S.A.M", "alternateName": names,
-                         "applicationCategory": "SportsApplication", "operatingSystem": "Web, Windows, macOS, Linux",
+                         "applicationCategory": "SportsApplication", "operatingSystem": "Any device with a web browser; Windows, macOS and Linux apps",
                          "description": desc, "url": f"{self.base}/", "image": picture,
+                         "screenshot": f"{self.base}/{SCREENSHOT}",
                          "sameAs": ["https://github.com/SamCramphorn/darts-sam"],
                          "license": "https://www.gnu.org/licenses/agpl-3.0.html",
                          "author": {"@type": "Person", "name": "Sam Cramphorn"},
@@ -151,5 +159,14 @@ class Search:
                     ],
                 }
                 ld = json.dumps(about, indent=1, ensure_ascii=False).replace("</", "<\\/")
+                lines.append(f'<script type="application/ld+json">\n{ld}\n</script>')
+            elif not front and self.at_home(scope) and page in CRUMBS:
+                crumbs = {
+                    "@context": "https://schema.org", "@type": "BreadcrumbList",
+                    "itemListElement": [
+                        {"@type": "ListItem", "position": 1, "name": "Darts S.A.M", "item": f"{self.base}/"},
+                        {"@type": "ListItem", "position": 2, "name": CRUMBS[page], "item": url}],
+                }
+                ld = json.dumps(crumbs, indent=1, ensure_ascii=False).replace("</", "<\\/")
                 lines.append(f'<script type="application/ld+json">\n{ld}\n</script>')
         return "".join(line + "\n" for line in lines)

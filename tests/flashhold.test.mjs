@@ -103,6 +103,7 @@ export async function load(url, ctx, next) {
       account: '{}',
       atmosphereOn: '() => false',
       autoScoreOn: '() => globalThis.__flashHoldState.autoScore',
+      boardClaim: '{ asking: () => false, taken: () => false }',
       cameraCount: '0',
       careerOpt: '() => false',
       connected: 'false',

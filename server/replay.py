@@ -20,20 +20,23 @@ import sys
 from pathlib import Path
 
 from . import board, detect, report
-from . import calib
+from . import calib, camhealth
 
 
 def replay(folder: Path) -> None:
     rep = json.loads((folder / "report.json").read_text())
     H = {c: calib.view(p) for c, p in rep["calibration"].items() if p}
     print(f"\n{rep['id']}   should have been: {rep['expected'] or '?'}   {rep['note']}")
+    health, skipped, names = camhealth.Health(), {}, {}
     for look in rep["looks"]:
-        lines, seen = [], []
+        lines, seen, sight = [], [], {}
         for cam, c in look["cameras"].items():
             before, after = (calib.read_picture(folder / c[k]) for k in ("before", "after"))
             s = detect.find_dart(detect.diff_mask(before, after), H[cam],
                                  detect.diff_strength(before, after), after=after)
+            names[cam] = True
             if s is not None:
+                sight[cam] = s
                 lines.append(s)
                 seen.append(f"cam {int(cam) + 1} {report.label(board.score(*s.tip))}")
         if len(look["cameras"]) >= 2 and len(lines) < 2:
@@ -46,7 +49,22 @@ def replay(folder: Path) -> None:
         if look["event"]:
             e = look["event"]
             then = f"{report.label(e)} ({e['x']}, {e['y']}) conf {e['confidence']}"
+        why = "no scored point in report" if not look["event"] else \
+            "fewer than 2 cameras in look" if len(look["cameras"]) < 2 else None
+        if why:
+            for cam in look["cameras"]:
+                skipped.setdefault(cam, why)
+        else:
+            e = look["event"]
+            health.record_dart(list(look["cameras"]), sight, (e["x"], e["y"]))
         print(f"  look {look['n']}: then {then:34} now {now:34} [{', '.join(seen) or 'no camera saw a dart'}]")
+    for cam in names:
+        a = health.accuracy(cam)
+        if a is None:
+            print(f"agree: cam {int(cam) + 1} n/a ({skipped.get(cam, 'no look recorded')})")
+        else:
+            print(f"agree: cam {int(cam) + 1} {a['agree_pct']}% agree, saw {a['seen_pct']}% of {a['darts']} darts, "
+                  f"mean err {a['mean_err_mm']} mm, {a['status']}")
 
 
 def main():
