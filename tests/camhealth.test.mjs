@@ -35,9 +35,9 @@ Object.assign(globalThis, {
 globalThis.navigator ??= {};
 
 const {
-  camDiagStrip, camHealthPanel, camScreen, calibTap, cameraKnocked,
+  camDiagStrip, camHealthPanel, camScreen, calibTap, cameraKnocked, cameraLineup, cameraLineupDone,
   knocked, knockedBanner, nudgeCalibPoint, selectCalibPoint, swapBanner,
-  syncKnocked, undoCalibPoint,
+  syncKnocked, undoCalibPoint, alertKnock, knockAlert, knockFlashing,
 } = await import('../web/screens/cameras.js');
 
 function resetState() {
@@ -47,8 +47,13 @@ function resetState() {
   knocked.flags = {};
   knocked.hidden = {};
   knocked.busy = null;
+  knocked.auto = null;
+  knocked.found = false;
   knocked.note = '';
   knocked.failed = false;
+  knocked.alerted = {};
+  knocked.flashUntil = 0;
+  knockAlert.on = null;
 }
 
 test('manual calibration: nudgeCalibPoint moves selected point, updates fx/fy, and clamps to bounds', () => {
@@ -141,6 +146,29 @@ test('knockedBanner: renders Check cameras for swapped and Line it up again for 
   assert.doesNotMatch(movedHtml, /knocked-cams/);
 });
 
+test('knockedBanner: the server\'s own line-up (camera_lineup) started, ok, failed', () => {
+  resetState();
+  cameraKnocked({ camera: 0, reason: 'moved', shift_mm: 8, rotation_deg: 0 });
+  cameraLineup({ camera: 0, name: 'usb:0', state: 'started' });
+  const started = knockedBanner(false);
+  assert.match(started, /Finding the board again/);
+  assert.doesNotMatch(started, /<button/);
+  cameraLineup({ camera: 0, name: 'usb:0', state: 'ok' });
+  const ok = knockedBanner(false);
+  assert.match(ok, /Board found again/);
+  assert.doesNotMatch(ok, /<button/);
+  cameraLineupDone();
+  assert.equal(knockedBanner(false), '');
+  cameraKnocked({ camera: 0, reason: 'moved', shift_mm: 8, rotation_deg: 0 });
+  cameraLineup({ camera: 0, name: 'usb:0', state: 'started' });
+  cameraLineup({ camera: 0, name: 'usb:0', state: 'failed' });
+  const failed = knockedBanner(false);
+  assert.match(failed, /Camera 1 looks knocked|find the board/);
+  assert.match(failed, /Line it up again/);
+  assert.match(failed, /data-act="knocked-hand"/);
+  assert.match(failed, /Mark it by hand/);
+});
+
 test('syncKnocked: swap takes precedence over health', () => {
   resetState();
   syncKnocked({
@@ -208,4 +236,35 @@ test('diagnostics rendering: swap banner, low-FPS USB warning, warming state, ac
   assert.match(panelNull, /Measuring…/);
   assert.match(panelNull, /Needs 2\+ cameras/);
   assert.match(panelNull, /Not lined up/);
+});
+
+test('knock alert: once per flag, repeats are quiet, a cleared flag alerts again, sound follows the setting', () => {
+  resetState();
+  let fresh = [];
+  knockAlert.on = ids => fresh.push(...ids);
+  const ev = { camera: 1, reason: 'moved', shift_mm: 9, rotation_deg: 2 };
+  cameraKnocked(ev);
+  assert.deepEqual(fresh, ['1']);
+  cameraKnocked(ev);
+  syncKnocked({ cameras: [{ id: 1, health: { reason: 'moved' } }] });
+  assert.deepEqual(fresh, ['1']);  // repeat event and status sync: no second alert
+  syncKnocked({ cameras: [{ id: 1 }, { id: 2, health: { reason: 'moved' } }] });
+  assert.deepEqual(fresh, ['1', '2']);  // a flag first seen by a status sync alerts once; camera 1 cleared
+  cameraLineup({ camera: 2, state: 'ok' });
+  cameraKnocked(ev);
+  assert.deepEqual(fresh, ['1', '2', '1']);  // camera 1 was cleared by the sync and flagged again: alerts
+});
+
+test('knock alert: alertKnock plays only in a game and only with sound on', () => {
+  resetState();
+  let beeps = 0;
+  const sfx = { camAlert: () => { beeps++; } };
+  assert.equal(alertKnock({ inGame: false, soundOn: true, sfx }), false);
+  assert.equal(knockFlashing(), false);
+  assert.equal(beeps, 0);
+  assert.equal(alertKnock({ inGame: true, soundOn: false, sfx }), true);
+  assert.equal(knockFlashing(), true);  // the flash stays, the sound is skipped
+  assert.equal(beeps, 0);
+  assert.equal(alertKnock({ inGame: true, soundOn: true, sfx }), true);
+  assert.equal(beeps, 1);
 });

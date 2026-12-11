@@ -921,7 +921,7 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
                 except asyncio.TimeoutError:
                     await ws.close(code=1001)
                     break
-                if who is not None:
+                if who is not None and not await relay.app_said(who["id"], ws, text):
                     await hub.handle_message(who["id"], ws, text)
         except WebSocketDisconnect:
             pass

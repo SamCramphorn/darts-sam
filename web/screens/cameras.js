@@ -6,7 +6,7 @@
 // on the hosted site, pairing with the computer they are plugged into.
 
 import {
-  $app, account, api, call, cameraCount, data, esc, fit, helperLinked, pageFoot, pageHead, phone, refreshStatus,
+  $app, account, api, call, cameraCount, data, esc, fit, pageFoot, pageHead, phone, refreshStatus,
   screen, setCameraCount, setScreen, settings, tracker
 } from '../app.js';
 import { switchRow } from './settings.js';
@@ -28,7 +28,6 @@ export const camScreen = {
   number: 20,  // ...or on this number, when that camera can't see the 20
   calibNote: '',  // how the last calibration went
   calibFailed: false,  // ...and whether that was badly
-  startCal: '',  // finding the board again on opening the app: '' not yet, 'wait' (for the settings), 'busy', 'done'
   shown: 0,  // the camera on screen
   one: false,  // that camera by itself; false: all of them side by side
   finding: null,  // the camera id finding the board, side by side
@@ -208,12 +207,14 @@ function camGrid(status, cams) {
     ${camScreen.calibNote ? `<p class="${camScreen.calibFailed ? 'warn' : 'dim'} camgridnote">${esc(camScreen.calibNote)}</p>` : ''}
     ${settingsRow}
     <div class="row camgridacts">
-      ${lined > 1 ? `<button class="primary" data-act="findall" ${calibBusy ? 'disabled' : ''}>${t('Find the board on all')}</button>` : ''}
+      ${lined > 1 ? (cams.some(c => c.needs_lineup || c.health)
+        ? `<button class="primary" data-act="findall" ${calibBusy ? 'disabled' : ''}>${t('Find the board on all')}</button>`
+        : `<button class="ghost" data-act="findall" data-ask="1" ${calibBusy ? 'disabled' : ''}>${t('Recalibrate all cameras')}</button>`) : ''}
       ${cams.some(c => c.points) && cams.some(c => c.ok) ? `<button data-act="reset">${t('Board is empty now')}</button>` : ''}
       ${status.fixed ? '' : `<button class="ghost camnew" data-act="camadd">${t('+ Add a camera')}</button>`}
     </div>
-    ${cams.some(c => c.points) ? `<div class="camextra">${switchRow(t('Auto-calibrate on start'), settings.autoCal !== false,
-      `data-autostart="${settings.autoCal !== false ? 'off' : 'on'}"`, t('Every camera finds the board again each time the app opens.'))}</div>` : ''}
+    ${cams.some(c => c.points) ? `<div class="camextra">${switchRow(t('Auto-calibrate on start'), autoStart(),
+      `data-autostart="${autoStart() ? 'off' : 'on'}"`, t('Every camera finds the board again each time the app opens.'))}</div>` : ''}
     ${linkRow()}${account.hosted && account.helper ? `<div class="camextra">${unpairButton()}</div>` : ''}`;
 }
 // Each picture side by side is fetched again about once a second, the new one
@@ -232,9 +233,16 @@ function liveTiles() {
     liveTiles();
   }, 1000);
 }
+// The server's setting: each camera finds the board again as the server starts, if its board is empty.
+function autoStart() { return camStatus?.settings?.auto_calibrate_on_start !== false; }
+export async function setAutoStart(on) {
+  await api('/cameras/auto-calibrate-on-start', 'POST', { on }).catch(() => {});
+  drawCameras(await api('/status', 'GET', undefined, 4000).catch(() => camStatus));
+}
 // "Find the board on all": each camera that has been lined up finds it again,
-// one after another (one never lined up needs a tap on its 20 first).
-export async function findAll() {
+// one after another (one never lined up needs a tap on its 20 first). `ask`: confirm first.
+export async function findAll(ask) {
+  if (ask && !confirm(t('Recalibrate all cameras?'))) return;
   const todo = (camStatus?.cameras ?? []).filter(c => c.ok && c.points);
   if (calibBusy || !todo.length) return;
   calibBusy = true; camScreen.calibNote = ''; camScreen.calibFailed = false;
@@ -421,8 +429,8 @@ function camPanel(status, cams, cam) {
         ${cam.ok ? camControlsPanel(status, cam) : ''}
         ${status.fixed ? '' : extra(t(cam.kind === 'added' ? 'Not using this camera any more?' : "Not for the board (a laptop's own webcam, say)?"),
           `<button data-camoff="${esc(cam.name)}">${t('Switch off')}</button>${cam.kind === 'added' ? `<button class="danger" data-camremove="${esc(cam.name)}">${t('Remove')}</button>` : ''}`)}
-        ${cams.some(c => c.points) ? `<div class="camextra">${switchRow(t('Auto-calibrate on start'), settings.autoCal !== false,
-          `data-autostart="${settings.autoCal !== false ? 'off' : 'on'}"`, t('Every camera finds the board again each time the app opens.'))}</div>` : ''}
+        ${cams.some(c => c.points) ? `<div class="camextra">${switchRow(t('Auto-calibrate on start'), autoStart(),
+          `data-autostart="${autoStart() ? 'off' : 'on'}"`, t('Every camera finds the board again each time the app opens.'))}</div>` : ''}
         ${linkRow()}${account.hosted && account.helper ? `<div class="camextra">${unpairButton()}</div>` : ''}`}
       </div>
     </div>`;
@@ -648,13 +656,50 @@ export const knocked = {
   note: '',  // what went wrong with the last try
   failed: false,  // ...and it is not the darts: the board could not be found
   hidden: {},  // camera id -> the player said "not now"
+  cams: [],  // every camera the status listed: { id, name, need } (need: line-up wanted); the game's camera chip sheet reads it
+  auto: null,  // the camera id the server is finding the board for by itself (camera_lineup 'started')
+  found: false,  // the server just found the board again (camera_lineup 'ok'): a short note, cleared by cameraLineupDone
+  alerted: {},  // camera id -> true while its flag has already raised the alert; dropped when that flag clears
+  flashUntil: 0,  // Date.now() until which the game's camera chip and banner flash (a new flag)
 };
+// A flag that first appears (event or status) raises the alert once; a repeat of the same flag does not.
+// app.js sets the handler (alertKnock, in a game only); the alerted set is kept in every screen.
+export const knockAlert = { on: null };
+export const KNOCK_FLASH_MS = 5000;
+export function newKnockFlags(flags, alerted) { return Object.keys(flags).filter(id => !alerted[id]); }
+function trackKnocked() {
+  for (const id of Object.keys(knocked.alerted)) if (!knocked.flags[id]) delete knocked.alerted[id];
+  const fresh = newKnockFlags(knocked.flags, knocked.alerted);
+  for (const id of fresh) knocked.alerted[id] = true;
+  if (fresh.length) knockAlert.on?.(fresh);
+}
+// The alert itself: a short sound (only if sound is on) and the flash window; nothing outside a game.
+export function alertKnock({ inGame, soundOn, sfx, now = Date.now() }) {
+  if (!inGame) return false;
+  knocked.flashUntil = now + KNOCK_FLASH_MS;
+  if (soundOn) sfx.camAlert();
+  return true;
+}
+export const knockFlashing = () => Date.now() < knocked.flashUntil;
 export function cameraKnocked(ev) {
   knocked.flags[ev.camera] = ev; knocked.hidden[ev.camera] = false; knocked.note = ''; knocked.failed = false;
+  trackKnocked();
 }
+// The server's own line-up after a take-out (camera_lineup: started | ok | failed). A failure leaves the
+// knocked banner with its buttons, so the player can line it up again or mark the board by hand.
+export function cameraLineup(ev) {
+  if (ev.state === 'started') { knocked.auto = ev.camera; knocked.found = false; return; }
+  knocked.auto = null;
+  if (ev.state === 'ok') { delete knocked.flags[ev.camera]; knocked.found = true; trackKnocked(); return; }
+  knocked.flags[ev.camera] ??= { reason: 'moved', camera: ev.camera };
+  knocked.hidden[ev.camera] = false; knocked.failed = true; knocked.note = t("Couldn't find the board");
+  trackKnocked();
+}
+export const cameraLineupDone = () => { knocked.found = false; };
 // What /api/status says: the cameras that look swapped or knocked. Without a status, nothing changes.
 export function syncKnocked(status) {
   if (!status?.cameras) return;
+  knocked.cams = status.cameras.map(c => ({ id: c.id, name: c.label || c.name || `#${c.id}`, need: !!c.needs_lineup }));
   knocked.flags = Object.fromEntries(
     status.cameras
       .filter(c => c.diagnostics?.swap || c.health)
@@ -663,21 +708,24 @@ export function syncKnocked(status) {
         return [c.id, { ...flag, camera: c.id }];
       })
   );
+  trackKnocked();
 }
 export async function checkKnocked() {
   syncKnocked(await api('/status', 'GET', undefined, 6000).catch(() => null));
 }
 // The banner for a game's side panel: '' when no camera looks knocked/swapped, or darts are in this visit.
 export function knockedBanner(visitStarted) {
+  if (knocked.auto !== null) return `<div class="knocked"><p class="warn">${esc(t('Finding the board again…'))}</p></div>`;
+  if (knocked.found) return `<div class="knocked"><p>${esc(t('Board found again'))}</p></div>`;
   const id = Object.keys(knocked.flags).find(k => !knocked.hidden[k]);
   if (id === undefined || visitStarted) return '';
-  const flag = knocked.flags[id], n = +id + 1;
+  const flag = knocked.flags[id], n = +id + 1, hot = knockFlashing() ? ' alert' : '';
   if (flag.reason === 'swapped') {
     const other = flag.matched_label || flag.matched_name || t('another camera');
     const text = t('Camera {n} looks swapped with {other}', { n, other });
     const buttons = `<button class="primary" data-act="knocked-cams">${t('Check cameras')}</button>`
       + `<button class="ghost" data-act="knocked-later" data-cam="${id}">${t('Not now')}</button>`;
-    return `<div class="knocked"><p class="warn">${esc(text)}</p><div class="row">${buttons}</div></div>`;
+    return `<div class="knocked${hot}"><p class="warn">${esc(text)}</p><div class="row">${buttons}</div></div>`;
   }
   const far = flag.reason === 'moved_far';
   const text = knocked.busy !== null ? t('Finding the board again…')
@@ -686,7 +734,7 @@ export function knockedBanner(visitStarted) {
     : (knocked.failed ? `<button data-act="knocked-hand" data-cam="${id}">${t('Mark it by hand')}</button>` : '')
       + `<button class="primary" data-act="knocked-fix" data-cam="${id}">${t('Line it up again')}</button>`
       + `<button class="ghost" data-act="knocked-later" data-cam="${id}">${t('Not now')}</button>`;
-  return `<div class="knocked"><p class="warn">${esc(text)}</p><div class="row">${buttons}</div></div>`;
+  return `<div class="knocked${hot}"><p class="warn">${esc(text)}</p><div class="row">${buttons}</div></div>`;
 }
 // Empty board needed (the server says 409 otherwise); it finds the board where the old line-up's 20 was.
 export async function lineUpKnocked(camId, redraw) {
@@ -694,7 +742,7 @@ export async function lineUpKnocked(camId, redraw) {
   redraw();
   try {
     const r = await api(`/cameras/${camId}/autocalibration`, 'POST', { idle: true }, 30000);
-    delete knocked.flags[camId];
+    delete knocked.flags[camId]; trackKnocked();
     tracker.track('calibrated', { ok: true, how: 'knocked', joins: r.joins, rms_px: r.rms_px, tapped: false });
   } catch (err) {
     knocked.failed = err.status !== 409;
@@ -721,52 +769,6 @@ export async function autoCalibrate(camId, twenty, number = camScreen.number) {
     tracker.track('calibrated', { ok: false, how: 'auto', why: err.message, tapped: !!twenty });
   }
   calibBusy = false; camScreen.finding = null;
-  if (onCamerasTab()) renderCameras();
-}
-
-// Each time the app is opened, or someone signs in: every camera that has been
-// lined up before finds the board again, one after another, with nothing to
-// press. A camera gets nudged between one evening and the next, and this saves
-// going through them by hand. It is asked for on each hello from the cameras'
-// computer and done once. A camera never lined up is left alone (it needs a tap
-// on the 20 first), and one that can't find the board keeps the line-up it had.
-// Not under a game: there may be darts in the board. Settings: autoCal.
-export async function calibrateOnStart() {
-  if (camScreen.startCal) return;
-  if (account.hosted && !(account.account && helperLinked)) return;  // their cameras can't be reached yet
-  camScreen.startCal = 'wait';
-  // the settings as they were last saved, from any device: is this switched off?
-  await Promise.race([data.sync(true).catch(() => {}), new Promise(done => setTimeout(done, 5000))]);
-  if (settings.autoCal === false || screen === 'game' || screen === 'bull') { camScreen.startCal = 'done'; return; }
-  camScreen.startCal = 'busy';
-  let todo = [];
-  for (let tries = 0; tries < 5; tries++) {  // a camera just switched on has no picture for a moment
-    const status = await api('/status', 'GET', undefined, 6000).catch(() => null);
-    if (!status) { camScreen.startCal = ''; return refreshStatus(); }  // not reached: the next hello asks again
-    const lined = status.cameras.filter(c => c.points);
-    todo = lined.filter(c => c.ok);
-    if (todo.length === lined.length) break;
-    await new Promise(done => setTimeout(done, 2000));
-  }
-  if (!todo.length) { camScreen.startCal = 'done'; return refreshStatus(); }
-  calibBusy = true; camScreen.calibNote = ''; camScreen.calibFailed = false;
-  refreshStatus();
-  if (onCamerasTab()) renderCameras();
-  const missed = [];
-  for (const cam of todo) {
-    try {
-      const r = await api(`/cameras/${cam.id}/autocalibration`, 'POST', { idle: true }, 30000);
-      tracker.track('calibrated', { ok: true, how: 'start', joins: r.joins, rms_px: r.rms_px, tapped: false });
-    } catch (err) {
-      missed.push(cam.label);
-      tracker.track('calibrated', { ok: false, how: 'start', why: err.message, tapped: false });
-    }
-  }
-  calibBusy = false; camScreen.startCal = 'done';
-  const n = todo.length - missed.length;
-  camScreen.calibNote = !missed.length ? t('Board found again on {cams} when the app opened.', { cams: n === 1 ? t('the camera') : n === 2 ? t('both cameras') : t('all {n} cameras', { n }) })
-    : t(missed.length > 1 ? "Couldn't find the board again on {cams} when the app opened, so they keep the line-up from before." : "Couldn't find the board again on {cams} when the app opened, so it keeps the line-up from before.", { cams: missed.join(', ') });
-  refreshStatus();
   if (onCamerasTab()) renderCameras();
 }
 

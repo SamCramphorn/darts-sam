@@ -9,7 +9,7 @@ link.py) cannot be reached from the internet, so it connects out to the host
 and stays connected. Per account the relay holds that connection and the
 connections of the person's open apps, and passes:
 
-  darts and take-outs    helper -> every app of the same account
+  darts and take-outs    helper -> the account's board-owning app (boardowner.py; every app while none owns it)
   the app's questions    (camera pictures, calibration, reports) app -> helper,
                          and the helper's answer back
 
@@ -26,6 +26,8 @@ import asyncio
 import base64
 import json
 import secrets
+
+from .boardowner import BoardOwner
 
 REPLACED = 4000   # close code: another helper took this account's place
 FORGOTTEN = 4401  # close code: not (or no longer) paired; forget your token
@@ -44,6 +46,7 @@ class Relay:
         self._helpers: dict[str, object] = {}           # account id -> the helper's socket
         self._cameras: dict[str, int] = {}              # account id -> calibrated cameras, as the helper last said
         self._apps: dict[str, set] = {}                 # account id -> its apps' sockets
+        self._owners: dict[str, BoardOwner] = {}        # account id -> which of its apps scores the board
         self._versions: dict[object, str] = {}          # app socket -> the web files stamp it is told
         self._waiting: dict[str, tuple[str, asyncio.Future]] = {}  # request id -> (account id, its answer)
 
@@ -66,6 +69,37 @@ class Relay:
             except Exception:
                 self.app_left(account_id, socket)
 
+    async def _tell_board(self, account_id: str, event: dict):
+        """A dart or take-out: to the app that owns the board, or to all while none does."""
+        owner = self._owners.get(account_id)
+        for socket in (owner.targets(self._apps.get(account_id, ())) if owner else list(self._apps.get(account_id, ()))):
+            try:
+                await socket.send_text(json.dumps(event))
+            except Exception:
+                self.app_left(account_id, socket)
+
+    async def app_said(self, account_id: str, socket, text: str) -> bool:
+        """An app's claim or release of the board; True when that is what the message was."""
+        if not text.startswith("{"):
+            return False
+        try:
+            m = json.loads(text)
+        except ValueError:
+            return False
+        kind = m.get("type") if isinstance(m, dict) else None
+        if kind not in ("claim", "release"):
+            return False
+        owner = self._owners.setdefault(account_id, BoardOwner())
+        if kind == "release":
+            owner.release(m.get("token"))
+            return True
+        for sock, msg in owner.claim(socket, m.get("token"), m.get("force") is True):
+            try:
+                await sock.send_text(json.dumps(msg))
+            except Exception:
+                pass
+        return True
+
     async def app_joined(self, account_id: str, socket, version: str):
         self._apps.setdefault(account_id, set()).add(socket)
         self._versions[socket] = version
@@ -74,6 +108,8 @@ class Relay:
     def app_left(self, account_id: str, socket):
         self._apps.get(account_id, set()).discard(socket)
         self._versions.pop(socket, None)
+        if account_id in self._owners:
+            self._owners[account_id].left(socket)
         if not self._apps.get(account_id):
             self._apps.pop(account_id, None)
 
@@ -130,7 +166,7 @@ class Relay:
             event = m.get("event")
             # "hello" is the host's to say: it carries the host's own files stamp
             if isinstance(event, dict) and event.get("type") in ("dart", "takeout"):
-                await self._tell(account_id, event)
+                await self._tell_board(account_id, event)
         if kind == "res":
             owner, answer = self._waiting.get(m.get("id"), (None, None))
             if owner == account_id and not answer.done():

@@ -37,7 +37,7 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
-from . import autocalib, board, build, cameras, camhealth, camlist, data_api, db, detect_nn, guard, limits, link, paths, release, report, reportsync, share
+from . import autocalib, board, boardowner, build, cameras, camhealth, camlist, data_api, db, detect_nn, guard, limits, link, paths, release, report, reportsync, share
 from .awake import keep_awake
 from . import calib
 from .tracker import STABLE_FRAMES, Tracker
@@ -59,13 +59,15 @@ CONFIG_PATH = paths.HOME / "config.json"
 # was saved (camhealth.pack), what a knock is measured against.
 # "detector": "nn" (trained ONNX pose model) or "classic"
 # (fixed classical detector).
+# "auto_calibrate_on_start": every lined-up camera finds the board again as the server
+# starts, if its board is empty (start_calibration; default on).
 # "host": the hosted site's address; "link": {"token"} once paired with an
 # account there (see link.py). "share": whether its owner agreed to send what
 # it records without an account (see share.py). Without "link" or a yes in
 # "share" this server contacts nothing.
 DEFAULTS = {"devices": None, "added": [], "off": [], "order": [], "width": 1280, "height": 720, "fps": 15,
             "standby": 15, "detector": "nn", "calibration": {}, "camera_controls": {}, "camera_levels": {},
-            "needs_lineup": [], "legacy": {}, "cameras_named": False, "anchors": {}, "host": None, "link": None, "share": None}
+            "needs_lineup": [], "legacy": {}, "cameras_named": False, "anchors": {}, "auto_calibrate_on_start": True, "host": None, "link": None, "share": None}
 SIZES = [(640, 360), (1280, 720), (1920, 1080)]  # all one shape, so calibration scales from one to another
 RATES = [15, 30]
 STANDBY = [0, 5, 15, 30, 60]
@@ -103,6 +105,7 @@ resting = False  # standby: the cameras have let go of their devices until wante
 tracker = Tracker({})
 health = camhealth.Health()  # which USB cameras look knocked (camhealth.py); kept in memory only: the anchors find it again
 clients: set[WebSocket] = set()
+board_owner = boardowner.BoardOwner()  # which tab scores the board (boardowner.py)
 lock = threading.Lock()
 live_state: dict | None = None
 tv_state: dict | None = None
@@ -243,8 +246,8 @@ def scoring_cameras() -> int:
 
 
 async def broadcast_local(event: dict):
-    """Push an event only to open browser tabs/overlays on this server."""
-    for ws in list(clients):
+    """Push an event only to open browser tabs/overlays on this server (a dart or take-out: the board's owner only)."""
+    for ws in (board_owner.targets(clients) if event.get("type") in ("dart", "takeout", "removed") else list(clients)):
         try:
             await ws.send_json(event)
         except Exception:
@@ -255,6 +258,63 @@ async def broadcast(event: dict):
     if the_link:
         the_link.send_event(event)  # and to the person's apps on the hosted site
     await broadcast_local(event)
+
+
+LINEUP_CALM = 3.0  # seconds the board must be calm (no dart/removed/takeout) before a knocked camera finds the board again
+_lineup_pending: set[int] = set()  # camera ids flagged moved at a takeout, waiting for a calm, empty board
+_lineup_quiet = time.time()  # when the last dart/removed/takeout event came
+
+
+def _lineup_emit(ev: dict):
+    print("event:", ev)
+    if loop:
+        asyncio.run_coroutine_threadsafe(broadcast(ev), loop)
+
+
+def note_lineup_events(active, events, now: float | None = None):
+    """Called with each batch of tracker events. Any event restarts the calm; a takeout marks every active
+    camera that is flagged moved/moved_far as pending (once per takeout, so a failed try waits for the next)."""
+    global _lineup_quiet
+    now = time.time() if now is None else now
+    if not events:
+        return
+    _lineup_quiet = now
+    if any(ev.get("type") == "takeout" for ev in events):
+        for c in active:
+            if health.flag(camlist.name(c.device)):
+                _lineup_pending.add(c.id)
+
+
+def run_lineups(now: float | None = None) -> list[dict]:
+    """The idle auto-calibration (autocalibrate, idle) for one pending camera, once the board is empty and has
+    been calm LINEUP_CALM seconds: never mid-visit, never with darts in. ok re-anchors (set_anchor, in
+    autocalibrate); failed leaves the flag and is not retried until the next takeout. Returns the events sent."""
+    global _lineup_quiet
+    now = time.time() if now is None else now
+    sent = []
+    if not _lineup_pending or tracker.darts or not tracker.calm or now - _lineup_quiet < LINEUP_CALM:
+        return sent
+    cam_id = min(_lineup_pending)  # one a time: a line-up resets the tracker, so the next waits for calm again
+    _lineup_pending.discard(cam_id)
+    try:
+        name = key(cam_id)
+    except HTTPException:
+        return sent
+    if not health.flag(name):  # already lined up (set_anchor) since the takeout
+        return sent
+    ev = {"type": "camera_lineup", "camera": cam_id, "name": name}
+    sent.append({**ev, "state": "started"})
+    _lineup_emit(sent[-1])
+    try:
+        autocalibrate(cam_id, AutoCalibration(idle=True))
+        state = "ok"
+    except Exception as e:  # a line-up must never stop the scoring
+        print("camera health:", name, "line-up after takeout failed:", getattr(e, "detail", e))
+        state = "failed"
+    _lineup_quiet = now
+    sent.append({**ev, "state": state})
+    _lineup_emit(sent[-1])
+    return sent
 
 
 def vision_loop():
@@ -287,6 +347,8 @@ def vision_loop():
             if loop:
                 asyncio.run_coroutine_threadsafe(broadcast(ev), loop)
         check_health(active)
+        note_lineup_events(active, events)
+        run_lineups()
         time.sleep(max(0.0, period - (time.time() - start)))
 
 
@@ -419,11 +481,25 @@ async def ws_endpoint(ws: WebSocket):
     clients.add(ws)
     try:
         while True:
-            await ws.receive_text()  # keep-alive pings from the app
+            text = await ws.receive_text()  # keep-alive pings from the app, and board claims
+            if text.startswith("{"):
+                try:
+                    m = json.loads(text)
+                except ValueError:
+                    continue
+                if isinstance(m, dict) and m.get("type") == "claim":
+                    for sock, msg in board_owner.claim(ws, m.get("token"), m.get("force") is True):
+                        try:
+                            await sock.send_json(msg)
+                        except Exception:
+                            pass
+                elif isinstance(m, dict) and m.get("type") == "release":
+                    board_owner.release(m.get("token"))
     except WebSocketDisconnect:
         pass
     finally:
         clients.discard(ws)
+        board_owner.left(ws)
 
 
 class LiveState(BaseModel):
@@ -528,6 +604,7 @@ def status():
         "resting": resting,
         "settings": {"width": config["width"], "height": config["height"], "fps": config["fps"],
                      "standby": config.get("standby") or 0, "detector": _detector(),
+                     "auto_calibrate_on_start": bool(config.get("auto_calibrate_on_start", True)),
                      "cast_app_id": str(config.get("cast_app_id") or "").strip().upper() or None},
         "controls": {camlist.name(c.device): _controls_for(camlist.name(c.device)) for c in cams.values()},
         "refused": {camlist.name(c.device): c.refused for c in cams.values()},  # settings a camera would not take
@@ -723,6 +800,18 @@ def camera_settings(body: CameraSettings):
                 config["calibration"][name] = calib.rescale(saved, old, (body.width, body.height))
         config["width"], config["height"], config["fps"] = body.width, body.height, body.fps
     return change_cameras(change)
+
+
+class AutoCalibrateOnStart(BaseModel):
+    on: bool
+
+
+@app.post("/api/cameras/auto-calibrate-on-start")
+def set_auto_calibrate_on_start(body: AutoCalibrateOnStart):
+    """Whether the cameras find the board again each time the server starts."""
+    config["auto_calibrate_on_start"] = body.on
+    save_config()
+    return {"ok": True, "auto_calibrate_on_start": body.on}
 
 
 class CameraControls(BaseModel):
@@ -961,6 +1050,29 @@ def autocalibrate(cam_id: int, body: AutoCalibration):
     rebuild_tracker()
     return {"ok": True, "joins": board_found.joins, "rms_px": round(board_found.rms_px, 2),
             "lens": round(board_found.lens, 2)}
+
+
+def start_calibration():
+    """As the server starts: each lined-up camera (not one still needing its line-up) finds the
+    board again, as autocalibrate does with idle set, so only with no darts in the board. A camera
+    that can't keeps the calibration it had. Each result is one line of the log."""
+    if not config.get("auto_calibrate_on_start", True):
+        return
+    deadline = time.time() + 15  # cameras just opened have no picture for a moment
+    while time.time() < deadline and any(c.frame is None for c in list(cams.values())):
+        time.sleep(0.25)
+    for cam_id in list(cams):
+        name = key(cam_id)
+        if name in (config.get("needs_lineup") or []) or not config["calibration"].get(name):
+            continue
+        try:
+            autocalibrate(cam_id, AutoCalibration(idle=True))
+            result = "ok"
+        except HTTPException as e:
+            result = "skipped (darts in board)" if e.status_code == 409 else f"failed: {e.detail}"
+        except Exception as e:
+            result = f"failed: {e}"
+        print(f"camera calibration: {camlist.label(name)} {result}", flush=True)
 
 
 @app.post("/api/reset")
@@ -1366,6 +1478,7 @@ def main():
         cameras_on = True
         keep_awake()  # a computer gone to sleep with its screen counts nothing
         start_cameras()
+        threading.Thread(target=start_calibration, daemon=True).start()  # needs the pictures: off the main thread
         threading.Thread(target=vision_loop, daemon=True).start()
         threading.Thread(target=standby_loop, daemon=True).start()
 

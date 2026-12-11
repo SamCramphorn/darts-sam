@@ -26,6 +26,12 @@ const draw = (entrants, seed = 1) => makeDraw({
 // The slots of round r, in order.
 const inRound = (t, r) => t.data.slots.filter(s => s.round === r);
 
+test('tournament: the draw keeps the chosen shot timer (0 when none)', () => {
+  const mk = shotTimer => makeDraw({ id: 't', name: 'T', entrants: people(4), opts: { start: 501, out: 'double', shotTimer }, now: 1 }, lcg(1));
+  assert.equal(mk(45).data.opts.shotTimer, 45);
+  assert.equal(mk(undefined).data.opts.shotTimer, 0);
+});
+
 test('tournament: seed order puts 1 against the last seed', () => {
   assert.deepEqual(seedOrder(4), [1, 4, 2, 3]);
   assert.deepEqual(seedOrder(8), [1, 8, 4, 5, 2, 7, 3, 6]);

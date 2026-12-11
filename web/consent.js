@@ -12,7 +12,9 @@
 // to Google. The answer is kept in a cookie on dartssam.co.uk and its app
 // address alike, so it is asked once for both, and lasts six months.
 //
-// The site's pages are counted by their own address. The app is one page
+// The site's pages are counted by their own address. A link's campaign labels
+// (utm_source and the like, saying which post or card it was on) go with the
+// first page counted; nothing else after the "?" does. The app is one page
 // (index.html) with many screens: it says which screen is showing through
 // window.dartsCount (see counted() in app.js), and each new one is counted.
 // window.dartsEvent sends a named event (a game starting or ending, see gameEvent() in
@@ -22,7 +24,10 @@
   const id = document.currentScript?.dataset.ga;
   if (!id || window.dartsCount) return;
   const NAME = 'dartssam_analytics', DAYS = 182;
-  const app = /^\/(index\.html)?$/.test(location.pathname);
+  // The home page is also served at "/" (server/seo.py); it has the site's header.
+  const app = /^\/(index\.html)?$/.test(location.pathname) && !document.querySelector('.site-head');
+  const tags = new URLSearchParams([...new URLSearchParams(location.search)]
+    .filter(([key]) => /^utm_(source|medium|campaign|content|term)$/.test(key))).toString();
   let shown = app ? null : location.pathname;  // what is on screen now
   let sent = null;  // the last thing counted
   let on = false;
@@ -52,8 +57,9 @@
 
   function count() {
     if (!on || !shown || shown === sent) return;
+    const label = sent === null && tags ? `?${tags}` : '';
     sent = shown;
-    gtag('event', 'page_view', { page_location: location.origin + shown, page_title: document.title });
+    gtag('event', 'page_view', { page_location: location.origin + shown + label, page_title: document.title });
   }
   function start() {
     window[`ga-disable-${id}`] = false;

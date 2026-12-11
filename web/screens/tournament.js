@@ -18,7 +18,7 @@ import {
 } from '../tournament.js';
 import { animate, drawBracket, showSlot, sizeBracket } from './bracket.js';
 import { renderLanding } from './landing.js';
-import { confirmNewGame } from './game.js';
+import { confirmNewGame, quitGame, thrown } from './game.js';
 import { askFirst } from './start.js';
 import {
   $app, account, bots, botPlayer, data, esc, fit, mark, match, pageFoot, pageHead, players, redraw, refreshStatus,
@@ -490,7 +490,9 @@ async function playOut(id, box, svg, live) {
   delete box.dataset.act;
   showSlot(box, svg, t, drawAtRest(svg, t));
 }
-const optsLine = t => `${t.data.opts.start} · ${tr(t.data.opts.out === 'straight' ? 'straight out' : 'double out')}`;
+// The tournament's own match still open on this device (one not yet won), or null.
+const openMatchOf = t => (match && match.opts?.tournament?.id === t.id && compute(match).winner == null ? match : null);
+const optsLine = t => `${t.data.opts.start} · ${tr(t.data.opts.out === 'straight' ? 'straight out' : 'double out')}${t.data.opts.shotTimer ? ` · ${t.data.opts.shotTimer}s` : ''}`;
 
 // The winner's screen is the finished tournament's own, headed with who won it: their name,
 // "wins Christmas 2026", and the final's score (its two players in the bracket's order).
@@ -518,6 +520,8 @@ function goingHtml(t, listed) {
   else if (t.finished) { head = `${winnerHtml(t)}${statusHtml()}`; buttons = away; won = true; }
   else if (t.abandoned) buttons = `<p class="muted">${tr('Abandoned.')}</p>${away}`;
   else if (tourView.abandoning) buttons = `<p>${tr('Abandon {name}? The matches already played stay in the stats.', { name: esc(t.name) })}</p>
+    ${openMatchOf(t) && thrown(match) ? `<label class="tick"><input type="checkbox" class="abandon-save" checked> ${tr('Save your results?')}</label>
+      <p class="muted small">${tr('Saved, the darts thrown in this game count in your stats. Unticked, the game is thrown away, darts and all.')}</p>` : ''}
     <div class="row tour-buttons"><button class="danger" data-act="tour-abandon-yes">${tr('Abandon tournament')}</button>
       <button class="primary" data-act="tour-abandon-no">${tr('Keep playing')}</button></div>`;
   else buttons = `<div class="row tour-buttons">
@@ -652,7 +656,13 @@ export function tourAct(act, d) {
     case 'tour-abandon': tourView.abandoning = true; return renderTournament();
     case 'tour-abandon-no': tourView.abandoning = false; return renderTournament();
     case 'tour-abandon-yes':
-      if (t) { save({ ...t, abandoned: true }); data.sync(); }
+      if (t) {
+        // Its open match ends with it, or Home would still offer to resume it: saved or thrown away as chosen.
+        const open = openMatchOf(t), keep = !!document.querySelector('.abandon-save')?.checked;
+        save({ ...t, abandoned: true }); data.sync();
+        tourView.abandoning = false;
+        if (open) return quitGame(keep);  // (ends on the abandoned tournament's own screen)
+      }
       tourView.abandoning = false;
       return renderTournament();
     case 'tour-new': tourView.id = null; tourView.past = false; tourView.wait = null; tourView.setup = newSetup(); renderTournament(); return mark();

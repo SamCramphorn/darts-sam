@@ -177,7 +177,7 @@ class Health:
 
     def record_dart(self, active_names: list[str], sightings_by_name: dict, scored_xy: tuple[float, float]):
         """Record per-camera dart sightings against the multi-camera scored position."""
-        if len(active_names) < 2:
+        if len(active_names) < 2 or scored_xy is None:
             return
         xy = np.array(scored_xy, dtype=float)
         scored_bed = board.score(*scored_xy)

@@ -340,7 +340,7 @@ When an autonomous agent picks up work from this roadmap:
 - **Autonomy:** `safe`
 
 ### `CAM-02` — Per-Camera Accuracy Diagnostics & Startup Swap Warning (Step 3)
-- **Status:** `[x]`
+- **Status:** `[x]` (replay-checked: `python -m server.replay` prints `agree:` per camera)
 - **Goal & Player Value:** Directly solve AutoDarts' #1 churn point: surface per-camera agreement/accuracy health, low-FPS/USB-bandwidth warnings, and startup USB swap diagnostics in the Cameras screen.
 - **Scope & Key Files:** `server/camhealth.py` (per-camera accuracy metrics), `server/app.py` (health status payload), `web/screens/cameras.js` (per-camera health cards + manual point-nudge polish), `tests/test_camhealth.py`.
 - **Acceptance Criteria:**

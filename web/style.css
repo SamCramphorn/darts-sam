@@ -821,6 +821,21 @@ svg.heat .b-num { fill: #d9dce3; }
 .top .spacer { display: none; }
 .top .conn { margin-left: auto; flex: 0 100 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; color: var(--muted); }
 .top button.conn { min-height: 40px; padding: 3px 6px; border: 0; background: none; box-shadow: none; font-weight: 400; text-transform: none; letter-spacing: 0; }
+/* The game's camera chip status sheet (camchip.js): a centred card over a dimmed backdrop */
+.cam-sheet-back { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, .55); }
+.cam-sheet { width: min(360px, 100%); padding: 18px; border-radius: 14px; background: var(--bg, #1c2230); color: var(--text, #f2f2f2); border: 1px solid var(--line, rgba(255, 255, 255, .18)); box-shadow: 0 18px 50px rgba(0, 0, 0, .55); }
+.cam-sheet h3 { margin: 0 0 8px; font-size: 18px; }
+.cam-sheet-state { margin: 0 0 10px; font-weight: 600; }
+.cam-sheet-state.paused, .cam-sheet-state.lineup { color: var(--gold, #e0b000); }
+.cam-sheet-list { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 6px; }
+.cam-sheet-list li { display: flex; align-items: center; gap: 8px; }
+.cam-sheet-list li b { margin-left: auto; font-weight: 600; font-size: 13px; }
+.cam-sheet .cam-pip { width: 8px; height: 8px; border-radius: 50%; background: var(--muted, #888); flex-shrink: 0; }
+.cam-sheet .cam-pip.ok { background: #3cb371; }
+.cam-sheet .cam-pip.warn { background: var(--gold, #e0b000); }
+.cam-sheet-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.cam-sheet-btns button { flex: 1 1 120px; min-height: 44px; padding: 8px 10px; line-height: 1.15; white-space: normal; }
+.top button.conn[data-act=cam-quick] { flex: 0 0 auto; max-width: 45%; }  /* the chip's words matter more than the title's tail */
 .dot.warn { background: var(--warn); }
 .top .title, .top > b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .top .micbtn {
@@ -2387,6 +2402,10 @@ svg#board .b-hl-bull { fill: #facc15; stroke: #fef08a; fill-opacity: .55; animat
 }
 .knocked { margin: 8px 0; text-align: center; }
 .knocked .row { justify-content: center; flex-wrap: wrap; gap: 8px; }
+/* a camera was just flagged knocked: the game's camera chip and the banner pulse red for a few seconds */
+@keyframes cam-alert { 0%, 100% { background: transparent; } 50% { background: rgba(220, 40, 40, .55); } }
+.top button.conn.alert, .knocked.alert { animation: cam-alert .7s ease-in-out 7; border-radius: 8px; }
+@media (prefers-reduced-motion: reduce) { .top button.conn.alert, .knocked.alert { animation: none; background: rgba(220, 40, 40, .35); } }
 
 /* ---------- online play hub & waiting room ---------- */
 .online-page { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 14px 0 18px; }

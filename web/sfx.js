@@ -531,6 +531,13 @@ export function createSfx() {
       tone(c, { freq: 2093, type: 'sine', start: 0, dur: 0.35, gain: 0.11 });
       tone(c, { freq: 3136, type: 'sine', start: 0.005, dur: 0.2, gain: 0.05 });
     },
+    // A camera just looked knocked: two quick rising beeps, short and plain (once per flag; the caller checks the sound setting).
+    camAlert() {
+      const c = audio();
+      if (!c) return;
+      tone(c, { freq: 660, type: 'square', start: 0, dur: 0.12, gain: 0.1 });
+      tone(c, { freq: 880, type: 'square', start: 0.16, dur: 0.16, gain: 0.1 });
+    },
     // Short countdown tick for the final 5 seconds of a shot clock.
     shotTick() {
       const c = audio();
