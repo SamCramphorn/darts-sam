@@ -108,8 +108,14 @@
     if (subtabs && curParent) {
       const subWrap = document.createElement('div');
       subWrap.className = 'site-nav-sub';
-      for (const a of subtabs.querySelectorAll('a')) subWrap.append(a.cloneNode(true));
-      curParent.after(subWrap);
+      // a sub-page that the drawer already lists (Rules, FAQ) is not repeated; its own link is marked as the current one instead
+      const have = new Map([...navEl.querySelectorAll('a')].map(a => [a.getAttribute('href'), a]));
+      for (const a of subtabs.querySelectorAll('a')) {
+        const dup = have.get(a.getAttribute('href'));
+        if (!dup) subWrap.append(a.cloneNode(true));
+        else if (a.hasAttribute('aria-current') && dup !== curParent) { curParent.removeAttribute('aria-current'); dup.setAttribute('aria-current', 'page'); }
+      }
+      if (subWrap.children.length) curParent.after(subWrap);
     }
     const headGo = siteHead?.querySelector('a.go');
     let navGo = null;
@@ -197,7 +203,7 @@
   });
 
   // 3. Table of contents (skip on the front/home page)
-  if (document.body.hasAttribute('data-front')) return;
+  if (document.body.hasAttribute('data-front') || main.hasAttribute('data-no-toc')) return;
   const jump = main.querySelector('.jump');
   let entries;
   if (jump) {

@@ -6,6 +6,7 @@
 // (Google, Apple, or a code sent by email).
 
 import { LISTED_GAMES } from '../games/index.js';
+import { buildBoard } from '../board.js';
 import { pairing } from './cameras.js';
 import { $app, SOURCE, THEMES, account, data, esc, liveLine, screen, setScreen, store, tracker } from '../app.js';
 import { renderWelcome } from './welcome.js';
@@ -73,6 +74,16 @@ export let mailTo = '';       // the address it went to
 
 let zoomBox = null;
 let extrasAbort = null;
+// The home page's one dealt moment: the games grid deals in as it scrolls into view (the same as the script in web/home.html).
+// The tiles are hidden only once this has run (style.css .deal-on), so with no IntersectionObserver or reduced motion they are simply there.
+function dealGames() {
+  const grid = document.querySelector('.games-grid');
+  if (!grid || !('IntersectionObserver' in window) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  grid.classList.add('deal-on');
+  let called = false;
+  new IntersectionObserver((es, o) => { called = true; if (es.some(e => e.isIntersecting)) { grid.classList.add('dealt'); o.disconnect(); } }, { threshold: 0.2 }).observe(grid);
+  setTimeout(() => { if (!called) grid.classList.add('dealt'); }, 3000);  // an observer that never answers must not leave the tiles hidden
+}
 function wireLandingExtras() {
   extrasAbort?.abort();
   extrasAbort = new AbortController();
@@ -157,10 +168,10 @@ export function renderLanding() {
   if (account.front && location.hash === '#signin') return location.replace(account.app + '/#signin');
   // The top of the page, as on web/home.html. On the app's own address only the sign-in card shows: signing in happens there.
   const hero = `<div class="acts"${account.front ? ' id="signin"' : ''}>
-        <button class="primary" data-act="land-top">${t('Open the app')}</button>
-        <a href="download.html">${t('Download for webcam scoring')}</a>
+        <button class="btn primary" data-act="land-top">${t('Open the app')}</button>
+        <a class="btn" href="download.html">${t('Download for webcam scoring')}</a>
       </div>
-      <p class="muted small">${t('Free, no adverts, open source. Open the app and play straight away; sign in with Google, Apple or an email code to keep your games and stats.')}
+      <p class="muted small">${t('Phone camera scoring is in Beta.')} ${t('Free, no adverts, open source. Open the app and play straight away; sign in with Google, Apple or an email code to keep your games and stats.')}
         <a href="privacy.html">${t('What is stored about you')}</a>.<span id="tally-hero" hidden></span></p>`;
   const card = account.front ? ''
     : `<div class="signin-box" id="signin">
@@ -196,107 +207,124 @@ export function renderLanding() {
     facebookReady();
     return;
   }
-  const matchesList = LISTED_GAMES.filter(g => g.kind === 'match').map(g => g.id === 'x01' ? 'X01 (301 / 501 / 701)' : t(g.name)).join(' · ');
-  const practiceList = LISTED_GAMES.filter(g => g.kind === 'training').map(g => t(g.name)).join(' · ');
+  // The games, in the order of web/home.html's grid; each tile goes to its rules (the anchors there are the game ids).
+  const GRID_ORDER = ['x01', 'cricket', 'killer', 'gotcha', 'clock', 'bobs27', 'c121', 'shanghai', 'bermuda', 'rcheckout', 'segment', 'd99', 'bullseye', 'countup', 'random', 'free'];
+  const gameTiles = GRID_ORDER.map(id => LISTED_GAMES.find(g => g.id === id)).filter(Boolean).map((g, i) =>
+    `<a class="gt${g.kind === 'match' ? ' m' : ''}" href="rules.html#${g.id}" style="--i:${i}"><i>${String(i + 1).padStart(2, '0')}</i>${g.id === 'x01' ? 'X01 (301 / 501 / 701)' : t(g.name)}</a>`).join('');
   const themesNum = getLang() === 'en' ? capsWords(THEMES.length) : THEMES.length;
   const gamesNumCap = getLang() === 'en' ? capsWords(LISTED_GAMES.length) : LISTED_GAMES.length;
   const gamesNumLow = getLang() === 'en' ? inWords(LISTED_GAMES.length) : LISTED_GAMES.length;
   $app.innerHTML = `<div class="site">
     ${siteHead()}
     <main>
-    <div class="intro">
-      <div>
-        <h1>${t('A free darts scorer in your browser, with webcam autoscoring too')}</h1>
-        <p class="lead">${t('Nothing to install: tap the board where each dart landed, or type your score, on any phone, tablet or laptop. Want it hands-free? Point two or three ordinary webcams at the board and Darts S.A.M sees where each dart lands.')}</p>
+    <section class="hero-a">
+      <div class="hero-copy">
+        <h1 class="hero-title">${t('Free darts scorer, in your browser')}</h1>
+        <p class="lead">${t('Tap the board where each dart landed, or switch on webcam scoring with two or three ordinary webcams and let it call the score. {n} games, no adverts, open source.', { n: gamesNumCap })}</p>
         ${account.front ? hero : ''}
         ${card}
       </div>
-      <figure class="shot">
-        ${pic('live-mac.webp', esc(t('Darts S.A.M desktop app on a Mac scoring a 105 visit with two cameras, showing the Ton achievement and the 8-second undo countdown before Bot 3 throws')), 1280, 858, false, 'hero-shot')}
-        <figcaption>${t('<b>Chalk &amp; Oche · live with two cameras.</b> A real 501 leg on Mac with auto-scoring, a Ton achievement popup, and an 8-second window to undo a dart before the bot throws.')}</figcaption>
-      </figure>
-    </div>
+      <!-- The score screen drawn in HTML and SVG (the board by buildBoard, in the theme's own colours): an example position, not a real match. -->
+      <div class="appframe" role="img" aria-label="${esc(t('Example of the score screen: a 501 game with two players, three dart slots, a checkout hint, Undo, Miss, End turn, No score and Bust buttons, and the dartboard to tap. The figures are an example, not a real match.'))}">
+        <div class="af-bar"><i></i><i></i><i></i></div>
+        <div class="af-body" aria-hidden="true"><div class="af-panel">
+          <div class="af-row2"><div class="af-pl on"><small>Sam</small><span class="af-sc">91</span><em>legs 0 &middot; 10 darts &middot; avg 123.0</em></div><div class="af-pl"><small>Jo</small><span class="af-sc">179</span><em>legs 0 &middot; 9 darts &middot; avg 107.3</em></div></div>
+          <div class="af-darts"><div>T20<small>${t('Dart {n}', { n: 1 })}</small></div><div class="on">&ndash;<small>${t('Dart {n}', { n: 2 })}</small></div><div>&ndash;<small>${t('Dart {n}', { n: 3 })}</small></div><div>60<small>${t('Total')}</small></div></div>
+          <div class="af-chk">${t('Checkout: {route}', { route: 'T17 D20' })}</div>
+          <div class="af-acts"><span>${t('Undo')}</span><span>${t('Miss')}</span><span>${t('End turn')}</span></div>
+          <div class="af-acts two"><span class="off">${t('No score')}</span><span class="bust">${t('Bust')}</span></div>
+        </div><div class="af-board"><svg id="hero-board" role="img" aria-label="${esc(t('Dartboard'))}"></svg></div></div>
+      </div>
+    </section>
 
     <a class="tally" id="tally" href="faq.html#numbers" hidden></a>
 
-    <section id="ways">
-      <h2>${t('Two ways to play')}</h2>
-      <table class="ways">
-        <thead><tr><th></th><th scope="col">${t('With webcams')}</th><th scope="col">${t('Without cameras')}</th></tr></thead>
-        <tbody>
-          <tr><th scope="row">${t('What you need')}</th><td data-who="${esc(t('With webcams'))}">${t('2 or 3 USB webcams plugged into a Mac, Windows or Linux PC by the board')}</td><td data-who="${esc(t('Without cameras'))}">${t('Any phone, tablet, laptop or browser')}</td></tr>
-          <tr><th scope="row">${t('How you score')}</th><td data-who="${esc(t('With webcams'))}">${t('Darts are detected automatically and called out as they land')}</td><td data-who="${esc(t('Without cameras'))}">${t('Tap the board where the dart landed, type scores on the keypad, or speak them')}</td></tr>
-          <tr><th scope="row">${t('Screens')}</th><td data-who="${esc(t('With webcams'))}">${t('Show the scoreboard on any phone, tablet or TV signed in with the same account')}</td><td data-who="${esc(t('Without cameras'))}">${t('Everything stays synced across your devices')}</td></tr>
-        </tbody>
-      </table>
-      <p><button class="primary" data-act="download">${t('Download for Mac, Windows and Linux')}</button></p>
-      <figure class="shot">${pic('cameras.webp', esc(t("Two webcams' pictures of a dartboard from either side, each with the wires it found drawn in green")), 1600, 468)}
-        <figcaption>${t('Two webcams, one each side of the board, with the wires each one found drawn in green.')} ${t('Scoring real darts works, but wires, shadows and flights still fool it now and then, so expect to tune it for your own board.')}</figcaption></figure>
-      <h3>${t('Setting up the cameras')}</h3>
-      <ol>
+    <section id="ways" class="scr">
+      <div class="scr-head"><h2>${t('Two ways to play')}</h2>
+      <p class="lead">${t('Start with taps. Add cameras when you want your hands free.')}</p></div>
+      <div class="ways-a">
+        <div class="way-card">
+          ${pic('game.webp', esc(t('The score screen of Darts S.A.M on a computer: a 501 game with the dartboard beside it, ready to tap where each dart landed')), 1800, 1125)}
+          <h3>${t('Tap the board')}</h3>
+          <p>${t('Any phone, tablet, laptop or browser, with nothing to install. Tap where each dart landed, type scores on the keypad, or speak them. Everything stays synced across your devices.')}</p>
+          <button class="btn primary" data-act="land-top">${t('Open the app')}</button>
+        </div>
+        <div class="way-card">
+          ${pic('camera.webp', esc(t("One webcam's picture of a dartboard, with the wires it found drawn in green. Wires, shadows and flights still fool it now and then, so expect to tune it for your own board.")), 1280, 720)}
+          <h3>${t('Add webcams')}</h3>
+          <p>${t('Two or three USB webcams plugged into a Mac, Windows or Linux PC by the board. Darts are detected automatically and called out as they land, and the scoreboard shows on any phone, tablet or TV signed in with the same account.')}</p>
+          <button class="btn" data-act="download">${t('Download for webcam scoring')}</button>
+        </div>
+      </div>
+      <h3 class="steps-h">${t('Setting up the cameras')}</h3>
+      <ol class="steps-a">
         <li>${t('Open <b>Cameras</b> with two or three webcams plugged in.')}</li>
         <li>${t('Take the darts out of the board.')}</li>
         <li>${t('Press <b>Find the board</b> for each camera.')}</li>
         <li>${t('Tap anywhere in the <b>20</b> so Darts S.A.M fits every wire.')}</li>
       </ol>
-      <p><a href="download.html">${t('Download for Mac, Windows and Linux')}</a> · <a href="autoscoring.html">${t('How autoscoring works')}</a></p>
+      <p class="steps-note">${t('Scoring real darts works, but wires, shadows and flights still fool it now and then, so expect to tune it for your own board.')} <a href="download.html">${t('Download for Mac, Windows and Linux')}</a> · <a href="autoscoring.html">${t('How autoscoring works')}</a></p>
     </section>
 
-    <section id="live">
-      <h2>${t('Live on your phone too')}</h2>
-      <p>${t('Every phone signed into your account follows the same two-camera match in real time.')}</p>
+    <section id="live" class="scr scr-split">
+      <div class="scr-text">
+        <h2>${t('Live on your phone too')}</h2>
+        <p class="lead">${t('Every phone signed into your account follows the same two-camera match in real time.')}</p>
+        <ul class="notes">
+          <li>${t('<b>On a phone · checkout close-up.</b> Zoomed in on Double 2 with a live camera picture in the corner.')}</li>
+          <li>${t('<b>Match stats at the finish.</b> Leg summary with achievements earned, three-dart and first-nine averages, and checkout rate.')}</li>
+        </ul>
+      </div>
       <div class="shot-phones">
-        <figure class="shot tall">${pic('live-checkout.webp', esc(t('Darts S.A.M on a phone in Stage Night theme zoomed in on Double 2 for a checkout, with a live camera picture in the corner showing the dart in the board')), 920, 2048)}
-          <figcaption>${t('<b>On a phone · checkout close-up.</b> Zoomed in on Double 2 with a live camera picture in the corner.')}</figcaption></figure>
-        <figure class="shot tall">${pic('live-win.webp', esc(t('Darts S.A.M on a phone at the end of a leg, showing the win banner, achievement earned and full match stats')), 920, 2048)}
-          <figcaption>${t('<b>Match stats at the finish.</b> Leg summary with achievements earned, three-dart and first-nine averages, and checkout rate.')}</figcaption></figure>
+        ${pic('live-checkout.webp', esc(t('Darts S.A.M on a phone in Stage Night theme zoomed in on Double 2 for a checkout, with a live camera picture in the corner showing the dart in the board')), 920, 2048)}
+        ${pic('live-win.webp', esc(t('Darts S.A.M on a phone at the end of a leg, showing the win banner, achievement earned and full match stats')), 920, 2048)}
       </div>
     </section>
 
-    <section id="looks">
-      <h2>${t('{n} themes and a TV view', { n: themesNum })}</h2>
-      <p>${t('{n} themes restyle the whole app, alongside a full-screen TV view for a monitor or wall screen.', { n: themesNum })}</p>
-      <div class="site-gallery">
-        <figure class="shot">${pic('tv.webp', esc(t('TV view in the Soft-tip Arcade theme, showing the board above the scoreboard strip')), 1800, 1125)}
-          <figcaption>${t('<b>Soft-tip Arcade · TV view.</b> Big leg and visit numbers sized for a screen across the room.')}</figcaption></figure>
-        <figure class="shot">${pic('stage.webp', esc(t('501 on a finish in the Stage Night theme')), 1800, 1125)}
-          <figcaption>${t('<b>Stage Night.</b> High-contrast scores, dart slots and checkout prompts.')}</figcaption></figure>
-        <div class="shot wide">
-          <figure class="shot">${pic('stats.webp', esc(t('Player averages by leg and by day, trebles and doubles, and where every dart landed in the League Scoresheet theme')), 1800, 1125)}
-            <figcaption>${t('<b>League Scoresheet · Stats.</b> Three-dart averages by leg and by day, trebles and doubles, and where every dart landed.')}</figcaption></figure>
-          <figure class="shot">${pic('game-phone.webp', esc(t('Cricket on a phone in the Classic theme')), 780, 1560)}
-            <figcaption>${t('<b>Classic · on a phone.</b> A game of Cricket laid out for one-hand scoring.')}</figcaption></figure>
-        </div>
+    <section id="looks" class="scr scr-split">
+      <div class="scr-text">
+        <h2>${t('{n} themes and a TV view', { n: themesNum })}</h2>
+        <p class="lead">${t('{n} themes restyle the whole app, alongside a full-screen TV view for a monitor or wall screen.', { n: themesNum })}</p>
+        <ul class="notes">
+          <li>${t('<b>Soft-tip Arcade · TV view.</b> Big leg and visit numbers sized for a screen across the room.')}</li>
+          <li>${t('<b>Stage Night.</b> High-contrast scores, dart slots and checkout prompts.')}</li>
+          <li>${t('<b>League Scoresheet · Stats.</b> Three-dart averages by leg and by day, trebles and doubles, and where every dart landed.')}</li>
+          <li>${t('<b>Classic · on a phone.</b> A game of Cricket laid out for one-hand scoring.')}</li>
+        </ul>
+      </div>
+      <div class="looks-grid">
+        ${pic('tv.webp', esc(t('TV view in the Soft-tip Arcade theme, showing the board above the scoreboard strip')), 1800, 1125).replace('<img', '<img class="lg-tv"')}
+        ${pic('stage.webp', esc(t('501 on a finish in the Stage Night theme')), 1800, 1125).replace('<img', '<img class="lg-stage"')}
+        ${pic('stats.webp', esc(t('Player averages by leg and by day, trebles and doubles, and where every dart landed in the League Scoresheet theme')), 1800, 1125).replace('<img', '<img class="lg-stats"')}
+        ${pic('game-phone.webp', esc(t('Cricket on a phone in the Classic theme')), 780, 1560).replace('<img', '<img class="lg-phone"')}
       </div>
     </section>
 
-    <section id="games">
-      <h2>${t('{n} games ready to play', { n: gamesNumCap })}</h2>
-      <div class="site-glist">
-        <div>
-          <h3>${t('Matches')}</h3>
-          <p>${matchesList}</p>
-        </div>
-        <div>
-          <h3>${t('Practice &amp; training')}</h3>
-          <p>${practiceList}</p>
-        </div>
-      </div>
-      <p><a href="rules.html">${t('Rules for all {n} games', { n: gamesNumLow })}</a> · ${t('Includes a dartbot opponent, Career ladder and local knockouts.')}</p>
+    <section id="games" class="scr">
+      <div class="scr-head"><h2>${t('{n} games ready to play', { n: gamesNumCap })}</h2>
+      <p class="keys"><span class="key m">${t('Matches')}</span> <span class="key">${t('Practice &amp; training')}</span></p></div>
+      <div class="games-grid">${gameTiles}</div>
+      <p class="games-note"><a href="rules.html">${t('Rules for all {n} games', { n: gamesNumLow })}</a> · ${t('Includes a dartbot opponent and local knockouts.')}</p>
     </section>
 
-    <section id="maker">
-      <h2>${t('Who made it')}</h2>
-      <p>${t('Built by Sam Cramphorn, a 40 average home casual darts player who is sick of paying for subscriptions!')}</p>
-      <p>${t('The code is open source under AGPL-3.0, and {repo}. See {compare}.', {
-        repo: `<a href="${SOURCE}" target="_blank" rel="noopener">${t('the repository is on GitHub')}</a>`,
-        compare: `<a href="compare.html">${t('how it compares with Autodarts and DartCounter')}</a>`,
-      })}</p>
+    <section id="maker" class="scr scr-split scr-maker">
+      <div class="scr-text">
+        <h2>${t('Who made it')}</h2>
+        <p class="maker-line">${t('Built by Sam Cramphorn, a 40 average home casual darts player who is sick of paying for subscriptions!')}</p>
+        <p>${t('The code is open source under AGPL-3.0, and {repo}. See {compare}.', {
+          repo: `<a href="${SOURCE}" target="_blank" rel="noopener">${t('the repository is on GitHub')}</a>`,
+          compare: `<a href="compare.html">${t('how it compares with Autodarts and DartCounter')}</a>`,
+        })}</p>
+      </div>
+      <figure class="maker-photo"><img src="shots/sam.webp" alt="" width="900" height="1200" loading="lazy"></figure>
     </section>
     </main>
     ${siteFoot()}
   </div>`;
   wireLandingExtras();
+  const heroBoard = document.getElementById('hero-board');
+  if (heroBoard) buildBoard(heroBoard);  // display only: no onHit
+  dealGames();
   if (!account.front) { googleButton(); appleReady(); facebookReady(); }
   askTally();
   // "Sign in" on the questions and the downloads leads here (./#signin): straight to the buttons

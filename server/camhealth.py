@@ -144,7 +144,9 @@ def detect_swaps(frames: dict, anchors: dict, views: dict) -> dict[str, dict]:
 
 class Health:
     """What the checks have shown, per camera name. A camera is flagged after MOVED_IN_A_ROW
-    checks one after another that each show it off; the flag stays until set_anchor (a line-up)."""
+    checks one after another that each show it off; the flag stays until set_anchor (a line-up).
+    Apart from the flag, held(name) is true from the first counted off/far/lost check until an "ok" one
+    or set_anchor: darts seen meanwhile may be misplaced, so the app holds them."""
 
     def __init__(self):
         self.state = {}    # name -> {"last", "off", "far", "matched", "flag"}
@@ -156,7 +158,7 @@ class Health:
         self._lock = threading.Lock()
 
     def _of(self, name):
-        return self.state.setdefault(name, {"last": -1e9, "off": 0, "far": 0, "matched": False, "flag": None})
+        return self.state.setdefault(name, {"last": -1e9, "off": 0, "far": 0, "matched": False, "flag": None, "held": False})
 
     def anchor(self, name, packed):
         """The anchor picture for what config.json keeps (decoded once)."""
@@ -255,6 +257,10 @@ class Health:
         self.checked[name] = now
         return True
 
+    def held(self, name) -> bool:
+        """Has the camera's latest counted check shown it off (or lost), with no still check since?"""
+        return bool(self.state.get(name, {}).get("held"))
+
     def flag(self, name):
         """{"reason": "moved" | "moved_far", "shift_mm", "rotation_deg"}, or None."""
         return self._of(name)["flag"]
@@ -277,12 +283,13 @@ class Health:
             kind = "ok"
         st["last"] = now
         if kind == "ok":
-            st["matched"], st["off"], st["far"] = True, 0, 0
+            st["matched"], st["off"], st["far"], st["held"] = True, 0, 0, False
         elif kind == "lost":
             if st["matched"]:  # not before the board was seen there at all
                 st["far"] += 1
+                st["held"] = True
         else:
-            st["matched"], st["off"] = True, st["off"] + 1
+            st["matched"], st["off"], st["held"] = True, st["off"] + 1, True
             st["far"] = st["far"] + 1 if kind == "far" else 0
         reason = "moved_far" if st["far"] >= MOVED_IN_A_ROW else "moved" if st["off"] >= MOVED_IN_A_ROW else None
         if reason is None or (st["flag"] and st["flag"]["reason"] == reason) or (st["flag"] and reason == "moved"):

@@ -21,6 +21,7 @@ import { botLevel } from './bot.js';
 import { createPhoneUi } from './phoneui.js';
 import { camChipLabel, camStatusSheet } from './camchip.js';
 import { createBoardClaim } from './boardclaim.js';
+import { knockHold } from './knockhold.js';
 import { deleteShared, loadShare, openDetail, setShare, share, sharing } from './screens/sharing.js';
 import { accountDo, acct, sendFeedback } from './screens/accountpanel.js';
 import {
@@ -658,6 +659,13 @@ function connect() {
       if (screen === 'cameras' && !Object.keys(camScreen.calib).length && camScreen.autoCal == null) renderCameras();
       return;
     }
+    if (ev.type === 'camera_hold') {
+      // the camera may have moved (held darts wait) or reads still again (the last one letting go releases them)
+      const allClear = knockHold.camera(ev.camera, !!ev.held);
+      if (allClear && screen === 'game' && match) releaseHeldDarts();
+      else if (screen === 'game' && match) renderGame();
+      return;
+    }
     if (ev.type === 'camera_lineup') {
       cameraLineup(ev);
       if (ev.state === 'ok') setTimeout(() => { cameraLineupDone(); if (screen === 'game' && match) renderGame(); }, 4000);
@@ -689,14 +697,27 @@ function onBoardEvent(ev) {
   }
   if (ev.type === 'dart') {
     if (pullWaiting()) return;  // darts are still in the board: wait for takeout before scoring more
-    push({ t: 'dart', seg: ev.seg, mult: ev.mult, x: ev.x, y: ev.y, src: 'cam' });
+    const dart = { t: 'dart', seg: ev.seg, mult: ev.mult, x: ev.x, y: ev.y, src: 'cam' };
+    if (ev.held) { knockHold.add(gameKey(), dart); return renderGame(); }  // a camera may have moved: aside, not in the log
+    for (const d of knockHold.release(gameKey())) push(d);  // a dart read true: the held ones before it
+    push(dart);
   }
   // A takeout with no darts thrown is just someone touching the board.
-  const s = compute(match);
   if (ev.type === 'takeout') {
-    if (s.turn.length || s.turnOver) { onTakeout({ render: false }); push({ t: 'next' }); }
-    else onTakeout();
+    if (knockHold.list(gameKey()).length) { knockHold.deferTakeout(gameKey()); return renderGame(); }
+    runTakeout();
   }
+}
+function runTakeout() {
+  const s = compute(match);
+  if (s.turn.length || s.turnOver) { onTakeout({ render: false }); push({ t: 'next' }); }
+  else onTakeout();
+}
+// The held darts count, in order, then a take-out that waited for them.
+function releaseHeldDarts() { for (const d of knockHold.release(gameKey())) push(d); heldDone(); }
+function heldDone() {
+  if (knockHold.takeoutDue(gameKey())) runTakeout();
+  else if (screen === 'game' && match) renderGame();
 }
 // What the game's camera chip and its status sheet show (camchip.js).
 function camChipState() {
@@ -1433,6 +1454,8 @@ $app.addEventListener('click', e => {
     case 'refreshcams': return refreshCameras();
     case 'addcam': return addCamera();
     case 'report': return reportProblem();
+    case 'knock-accept': { const dart = knockHold.accept(gameKey(), +d.i); if (dart) push(dart); return heldDone(); }
+    case 'knock-drop': knockHold.drop(gameKey(), +d.i); return heldDone();
     case 'knocked-fix': return lineUpKnocked(+d.cam, () => { if (screen === 'game' && match) renderGame(); });
     case 'knocked-later': knocked.hidden[d.cam] = true; return renderGame();
     case 'knocked-cams': return goTo('cameras');

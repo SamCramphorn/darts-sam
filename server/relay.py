@@ -165,7 +165,7 @@ class Relay:
         if kind == "event":
             event = m.get("event")
             # "hello" is the host's to say: it carries the host's own files stamp
-            if isinstance(event, dict) and event.get("type") in ("dart", "takeout"):
+            if isinstance(event, dict) and event.get("type") in ("dart", "takeout", "camera_hold"):
                 await self._tell_board(account_id, event)
         if kind == "res":
             owner, answer = self._waiting.get(m.get("id"), (None, None))
