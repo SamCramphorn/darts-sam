@@ -56,10 +56,12 @@ def main(argv) -> int:
         names, node = [f"test_{w}" for w in wanted], False
 
     failed = []
-    for name in names:
+    lots = len(names) + (1 if node else 0)
+    for i, name in enumerate(names, 1):
         start = time.time()
         ok, said = run([sys.executable, "-m", f"tests.{name}"])
         print(f"{'ok  ' if ok else 'FAIL'}  {name:18s} {time.time() - start:5.1f} s", flush=True)
+        print(f"PROGRESS: lots {i}/{lots}", flush=True)  # for a long run's guard (tools/pa_guard.py)
         if not ok:
             failed.append(name)
             print(said.strip(), flush=True)

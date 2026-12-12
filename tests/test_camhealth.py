@@ -245,7 +245,8 @@ def test_in_the_app():
             sent = [app.check_health([cam], now=t) for t in (110.0, 111.0, 120.0, 130.0, 140.0)]
         runs = [l for l in out.getvalue().splitlines() if " run: " in l]
         assert len(runs) == 4 and "match=" in runs[2] and "shift_mm=" in runs[2] and "off=3/3" in runs[2], runs
-        assert [len(s) for s in sent] == [0, 0, 0, 1, 0], sent  # 111 is too soon after 110; 110, 120, 130 are three
+        assert [len(s) for s in sent] == [1, 0, 0, 1, 0], sent  # 111 is too soon after 110; 110, 120, 130 are three (110 also holds)
+        assert sent[0][0]["type"] == "camera_hold" and sent[0][0]["held"] is True, sent[0]
         ev = sent[3][0]
         assert ev["type"] == "camera_health" and ev["reason"] == "moved" and ev["camera"] == 0 and ev["name"] == name, ev
         assert ev["shift_mm"] > 5, ev
@@ -256,7 +257,7 @@ def test_in_the_app():
         app._health_noted.clear()
         with contextlib.redirect_stdout(io.StringIO()) as out:
             sent = [app.check_health([cam], now=t) for t in (200.0, 210.0, 220.0)]
-        assert [len(x) for x in sent] == [0, 0, 1] and sent[2][0]["reason"] == "moved", sent
+        assert [len(x) for x in sent] == [1, 0, 1] and sent[2][0]["reason"] == "moved", sent
         assert not any("skip" in l for l in out.getvalue().splitlines()), out.getvalue()
         app.tracker.darts, app.tracker.clean = 0, True
         # lined up again (manual or automatic): the flag goes, and a new anchor is kept
@@ -290,6 +291,71 @@ def test_in_the_app():
         st_cams = app.status()["cameras"]
         assert st_cams[0]["diagnostics"]["swap"]["matched_name"] == name1, st_cams
         assert st_cams[1]["diagnostics"]["swap"]["matched_name"] == name, st_cams
+    finally:
+        app.config, app.cams, app.save_config, app.loop, app.health, app.tracker.H = saved
+        app.tracker.calm = False
+
+
+def test_held_state():
+    h = camhealth.Health()
+    off, still = result(frac=0.02), result()
+    assert not h.held("c")
+    assert h.observe("c", 10, off) is None and h.held("c")  # the first counted off check holds
+    assert h.observe("c", 10.5, still) is None and h.held("c")  # too soon: not counted
+    assert h.observe("c", 20, result(frac=0.03, match=0.8)) is None and h.held("c")  # poor match: discarded
+    assert h.observe("c", 30, still) is None and not h.held("c")  # a still check lets go
+    far = camhealth.Health()
+    assert far.observe("c", 10, None) is None and not far.held("c")  # lost before the board was ever seen: nothing
+    far.observe("c", 20, still)
+    far.observe("c", 30, result(match=0.3))
+    assert far.held("c")  # lost after matched
+    far.observe("c", 40, off)
+    far.set_anchor("c")
+    assert not far.held("c")
+
+
+def test_knock_hold_in_the_app():
+    saved = (app.config, app.cams, app.save_config, app.loop, app.health, app.tracker.H)
+    app.config = {**app.DEFAULTS, "calibration": {}, "anchors": {}, "needs_lineup": []}
+    app.save_config = lambda: None
+    app.loop, app.health = None, camhealth.Health()
+    try:
+        name = app.camlist.name(0)
+        cam = Cam(0, BASE.copy())
+        app.cams = {0: cam}
+        app.tracker.H = {0: VIEW}
+        app.config["calibration"][name] = VIEW
+        app.config["anchors"][name] = camhealth.pack(BASE)
+        app.tracker.calm, app.tracker.clean, app.tracker.darts = True, True, 0
+        dart = lambda: [{"type": "dart", "seg": 20, "mult": 1}]
+        evs = dart()
+        app.tag_held([cam], evs)
+        assert "held" not in evs[0]
+        cam.frame = moved(fresh(), 24, 10)
+        sent = app.check_health([cam], now=100.0)  # the first off check
+        assert [e["type"] for e in sent] == ["camera_hold"] and sent[0]["held"] is True and sent[0]["camera"] == 0 and sent[0]["name"] == name, sent
+        assert app.status()["cameras"][0]["held"] is True
+        evs = dart() + [{"type": "takeout"}]
+        app.tag_held([cam], evs)
+        assert evs[0]["held"] is True and "held" not in evs[1], evs
+        cam.frame = fresh()  # a still check releases
+        sent = app.check_health([cam], now=110.0)
+        assert [(e["type"], e["held"]) for e in sent] == [("camera_hold", False)], sent
+        assert app.status()["cameras"][0]["held"] is False
+        evs = dart()
+        app.tag_held([cam], evs)
+        assert "held" not in evs[0]
+        # off again, then lined up: released
+        cam.frame = moved(fresh(), 24, 10)
+        assert app.check_health([cam], now=120.0)[0]["held"] is True
+        got = []
+        real_emit, app._lineup_emit = app._lineup_emit, got.append
+        try:
+            app.calibrate(0, app.Calibration(points=[[100, 100], [900, 100], [900, 600], [100, 600]]))
+        finally:
+            app._lineup_emit = real_emit
+        assert got == [{"type": "camera_hold", "camera": 0, "name": name, "held": False}], got
+        assert not app.health.held(name)
     finally:
         app.config, app.cams, app.save_config, app.loop, app.health, app.tracker.H = saved
         app.tracker.calm = False
@@ -359,7 +425,7 @@ def main():
         camhealth.measure(ANCHOR, BASE, VIEW)
     print(f"one check: {(time.time() - cost) / 5 * 1000:.0f} ms")
     for t in (test_a_hand_is_not_a_knock, test_darts_in_the_board, test_three_in_a_row, test_hold_off, test_moved_far,
-              test_accuracy_tracking, test_fps_health, test_startup_swap_detection, test_in_the_app, test_lineup_after_takeout):
+              test_accuracy_tracking, test_fps_health, test_startup_swap_detection, test_in_the_app, test_held_state, test_knock_hold_in_the_app, test_lineup_after_takeout):
         t()
     print(f"OK ({time.time() - start:.1f} s)")
 

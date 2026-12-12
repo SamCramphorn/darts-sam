@@ -1375,7 +1375,7 @@ html:has(.site) { overflow-x: clip; }
   font-size: 14px; font-weight: 700; text-decoration: none; white-space: nowrap;
 }
 .site-head-actions a.go:hover { filter: brightness(1.06); }
-.nav-toggle { display: none; min-height: 38px; padding: 6px 12px; font-size: 14px; font-weight: 600; }
+.nav-toggle { display: none; min-height: 44px; padding: 6px 12px; font-size: 14px; font-weight: 600; }
 .nav-toggle svg { display: block; flex: none; }
 .nav-toggle .nav-ico-close { display: none; }
 .nav-toggle[aria-expanded="true"] .nav-ico-menu { display: none; }
@@ -1439,6 +1439,124 @@ html:has(.site) { overflow-x: clip; }
 [data-front] .install { display: none; }
 /* a button and, beside it, another way to go */
 .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin: 22px 0 12px; }
+/* the home page's first screen (web/home.html): the words on the left, the score screen drawn in HTML on the right.
+   The frame shows the app in its own colours whatever the site's theme, as a picture of it would. */
+.hero-a { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 28px clamp(28px, 4vw, 56px); align-items: center; }
+.site .hero-a { margin-top: 0; }
+@media (min-width: 901px) { .site .hero-a { min-height: calc(100svh - 120px); } }  /* the bar and the page's top gap above are about 120px: with the hero they are one screen (was 96px: the hero ended 24px low) */
+#app .site .hero-a h1.hero-title { font-size: clamp(38px, 4.4vw, 60px); line-height: 1.08; font-weight: 800; margin: 0 0 22px; }
+.hero-a .lead { font-size: clamp(18px, 1.5vw, 21px); line-height: 1.5; max-width: 30em; }
+.hero-a .acts { margin: 28px 0 18px; }
+.appframe { border-radius: 16px; background: #1b231f; border: 1px solid rgba(241, 236, 221, .13); overflow: hidden; box-shadow: 0 30px 60px -30px rgba(0, 0, 0, .55); color: #efeadb; text-transform: none; letter-spacing: normal; }
+.af-bar { display: flex; gap: 7px; padding: 11px 14px; background: #222c27; }
+.af-bar i { width: 11px; height: 11px; border-radius: 50%; background: rgba(255, 255, 255, .19); }
+.af-body { display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1fr); align-items: start; }
+.af-panel { padding: 18px 18px 20px; display: flex; flex-direction: column; gap: 12px; }
+.af-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.af-pl { padding: 10px 8px 12px; border-radius: 10px; background: rgba(255, 255, 255, .05); text-align: center; }
+.af-pl.on { background: rgba(255, 255, 255, .09); box-shadow: inset 0 3px 0 #f4d673; }
+.af-pl small { display: block; font-size: 15px; color: #d8d3c2; }
+.af-pl.on small { color: #f4d673; }
+.af-sc { display: block; font: 700 64px/1 'Barlow Condensed', 'Arial Narrow', sans-serif; font-variant-numeric: tabular-nums; margin: 4px 0; }
+.af-pl em { display: block; font-style: normal; font-size: 13px; line-height: 1.3; color: #b6c2ba; }
+.af-darts { display: grid; grid-template-columns: repeat(3, 1fr) 1.1fr; gap: 8px; }
+.af-darts div { background: #0d120f; border-radius: 8px; padding: 8px 4px; text-align: center; font: 700 26px/1.1 'Barlow Condensed', 'Arial Narrow', sans-serif; }
+.af-darts div.on { outline: 2px solid rgba(244, 214, 115, .5); }
+.af-darts small { display: block; font: 500 13px 'Source Sans 3', sans-serif; color: #a3b0a8; }
+.af-chk { text-align: center; font: 800 19px 'Playpen Sans', sans-serif; color: #f4d673; }
+.af-acts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.af-acts.two { grid-template-columns: 1fr 1fr; }
+.af-acts span { border: 1.5px solid rgba(255, 255, 255, .23); border-radius: 8px; text-align: center; padding: 9px 0; font: 700 15px 'Source Sans 3', sans-serif; }
+.af-acts .off { opacity: .6; }
+.af-acts .bust { border-color: #e08a86; color: #f0a7a2; }
+.af-board { align-self: stretch; padding: 14px; display: flex; align-items: flex-start; justify-content: center; background: #1a110b; }
+.af-board svg { width: 100%; max-width: 330px; height: auto; }
+/* the first section: two cards, one for each way to play */
+.ways-a { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; margin: 28px 0 8px; }
+.way-card { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; padding: 28px; border: 1px solid var(--line); border-radius: 16px; background: var(--raised, var(--panel)); }
+#app .site .way-card h3 { margin: 0; font-family: var(--display); font-size: 26px; font-weight: 800; }
+.site .way-card p { margin: 0; max-width: none; }
+.way-card img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; }
+.way-card :is(.btn, button) { margin-top: auto; }
+@media (max-width: 900px) {
+  .hero-a { grid-template-columns: 1fr; min-height: 0; }
+  .ways-a { grid-template-columns: 1fr; }
+  .way-card { padding: 20px; }
+}
+@media (max-width: 560px) {
+  .af-body { grid-template-columns: 1fr; }
+  .af-panel { padding: 14px; }
+  .af-sc { font-size: 54px; }
+  .af-board svg { max-width: 260px; }
+  .hero-a .acts .btn { flex: 1 1 100%; }
+}
+/* the home page below the first screen: each section is one screen (about a window tall, its content in the middle), one idea each */
+.site .scr { margin-top: 0; padding: clamp(44px, 7vh, 72px) 0; border-top: 1px solid var(--line); }  /* was clamp(36px, 6vh, 64px), and on desktop min-height: 100svh with the content centred: 100-250 px of empty band above and below short sections. Now as tall as the content, equal edges. */
+.scr-head { margin-bottom: 22px; }
+.site .scr-head .lead, .site .scr-text .lead { margin-bottom: 0; }
+.site #ways.scr { padding: clamp(24px, 4vh, 48px) 0; }
+.site #looks.scr-split { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); }
+.scr h2 { font-weight: 800; }
+.scr .ways-a { margin: 0; align-items: stretch; }
+.way-card img { aspect-ratio: 2.8 / 1; object-fit: cover; }  /* was 2.4 / 1: Two ways to play ran 26 px over a 900 px screen */
+.scr .way-card { padding: 22px 24px; gap: 12px; }
+.way-card h3 { margin-top: 2px; }
+#app .site .steps-h { margin: 26px 0 10px; font-size: 18px; color: var(--muted); }
+.site .steps-a { list-style: none; counter-reset: st; display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px 24px; padding: 0; margin: 0 0 10px; }
+.steps-a li { counter-increment: st; margin: 0; padding-top: 10px; border-top: 1px solid var(--line); }
+.steps-a li::before { content: counter(st); display: block; font: 700 34px/1 'Barlow Condensed', 'Arial Narrow', sans-serif; color: var(--accent); margin-bottom: 4px; }
+.site .steps-a li + li { margin-top: 0; }
+.site main .steps-note { font-size: 16px; color: var(--muted); max-width: none; margin: 0; }
+/* a section of words beside pictures */
+.site .scr.scr-split { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);  /* was 5fr 7fr: the phone pictures were small */
+   gap: 28px clamp(28px, 4vw, 56px); align-items: center; }
+.scr-text { min-width: 0; }
+.site .notes { list-style: none; padding: 0; margin: 28px 0 0; display: grid; gap: 14px; }
+.notes li { margin: 0; padding: 0 0 0 14px; border-left: 2px solid var(--accent); font-size: 16px; line-height: 1.5; color: var(--muted); }
+.notes b { color: var(--text); }
+.scr-split .shot-phones { flex-wrap: nowrap; justify-content: center; gap: 20px; margin: 0; }
+.scr-split .shot-phones img { flex: 0 1 340px; min-width: 0; width: 100%; height: auto; max-height: 80svh; object-fit: contain; border: 1px solid var(--line); border-radius: 18px; }  /* was 260px, 72svh */
+@media (min-width: 901px) { .scr-split .shot-phones img { width: auto; max-width: calc(50% - 10px); flex: 0 1 auto; } }  /* the height rules, the width follows: no empty band inside the frame */
+.looks-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-areas: "tv tv phone" "stage stats phone"; gap: 14px; align-items: start; }
+.looks-grid img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; }
+.looks-grid .lg-tv { grid-area: tv; }
+.looks-grid .lg-stage { grid-area: stage; }
+.looks-grid .lg-stats { grid-area: stats; }
+.looks-grid .lg-phone { grid-area: phone; }
+/* the games: sixteen tiles, each to its rules; this grid is the page's one dealt moment */
+.site .keys { display: flex; gap: 18px; margin: 0; color: var(--muted); font-size: 16px; }
+.key::before { content: ""; display: inline-block; width: 18px; height: 3px; margin: 0 8px 4px 0; border-radius: 2px; background: var(--line); }
+.key.m::before { background: var(--accent); }
+.games-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.gt { display: flex; flex-direction: column; justify-content: space-between; gap: 6px; min-height: 104px; padding: 14px 16px; border: 1px solid var(--line); border-top: 3px solid var(--line); border-radius: 12px; background: var(--raised, var(--panel)); font: 700 19px/1.2 var(--display); text-decoration: none; color: var(--text); transition: border-color .15s ease, transform .15s ease; }
+.site .gt.m { border-top-color: var(--accent); }
+.gt i { font: 700 22px/1 'Barlow Condensed', 'Arial Narrow', sans-serif; font-style: normal; color: var(--accent); }
+.site main a.gt:hover { color: var(--text); border-color: var(--accent); transform: translateY(-2px); }
+.site .games-note { margin: 22px 0 0; color: var(--muted); max-width: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .games-grid.deal-on .gt { opacity: 0; transform: translateY(26px) rotate(-2deg); }
+  .games-grid.deal-on.dealt .gt { opacity: 1; transform: none; transition: opacity .45s ease, transform .55s cubic-bezier(.2, .8, .3, 1); transition-delay: calc(var(--i) * 55ms); }
+  .games-grid.deal-on.dealt .gt:hover { transition-delay: 0s; transition-duration: .15s; }
+}
+#maker { text-align: left; }
+.site .scr-split.scr-maker { grid-template-columns: minmax(0, 8fr) minmax(0, 4fr); }
+.maker-photo { margin: 0; justify-self: end; max-width: 300px; }
+.maker-photo img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 16px; }
+.site .maker-line { font: 800 clamp(28px, 4vw, 46px)/1.2 var(--display); max-width: 21em; margin: 6px 0 26px; text-wrap: balance; }
+@media (max-width: 900px) {
+  .site .steps-a { grid-template-columns: repeat(2, 1fr); }
+  .site .scr.scr-split, .site #looks.scr-split { grid-template-columns: 1fr; }
+  .games-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gt { min-height: 88px; }
+}
+@media (max-width: 560px) {
+  .maker-photo { justify-self: start; max-width: 240px; }
+  .site .steps-a { grid-template-columns: 1fr; }
+  .scr-split .shot-phones img { max-height: none; }
+  .looks-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "tv tv" "stage stats" "phone phone"; }
+  .looks-grid .lg-phone { max-width: 200px; margin: 0 auto; }
+  .keys { flex-wrap: wrap; gap: 6px 18px; }
+}
 /* the two ways to play, where they differ (WAYS in screens/landing.js) */
 .ways { width: 100%; border-collapse: collapse; font-size: 16px; line-height: 1.45; }
 .ways th, .ways td { padding: 11px 16px 11px 0; text-align: left; vertical-align: top; border-top: 1px solid var(--line); }
@@ -1530,6 +1648,62 @@ button.facebook {
 }
 .site dl.says dt { font-weight: 700; margin-top: 14px; }
 .site dl.says dd { margin: 0; }
+/* the text pages (rules, how-to, FAQ, about), stage 3: each section is a row, its heading on the left and its words on the right
+   at about 75 characters a line; a hairline between sections, as on the home page. Scoped to main.doc, so the app is untouched. */
+.site main.doc { font-size: 18px; line-height: 1.52; padding-top: 28px; }
+.site main.doc :is(p, li, dd) { max-width: 36em; }  /* was 30em: with the 220 px heading column it left 190 px of dead band before the contents rail */
+.site main.doc .lead { font-size: clamp(18px, 1.5vw, 21px); max-width: 36em; margin-bottom: 22px; }  /* was 32em, 8px: the rule below sat on the last line */
+#app .site main.doc h1 { font-size: clamp(34px, 4.2vw, 54px); font-weight: 800; margin-bottom: 14px; }
+.site main.doc section { margin-top: 0; padding: 24px 0 22px; border-top: 1px solid var(--line); }  /* was 30px 0 28px */
+.site main.doc .lead + section, .site main.doc .jump + section { margin-top: 4px; }  /* was 26px: the lead now has its own space under it */
+#app .site main.doc h2 { font-weight: 800; font-size: clamp(24px, 2.4vw, 30px); }
+#app .site main.doc h3 { font-family: var(--display); font-size: 19px; font-weight: 700; margin: 22px 0 6px; }
+.site main.doc section > :last-child { margin-bottom: 0; }
+/* steps: the number big in the margin, as on the home page */
+.site main.doc ol { list-style: none; counter-reset: st; padding: 0; }
+.site main.doc ol > li { counter-increment: st; position: relative; padding-left: 46px; }
+.site main.doc ol > li::before { content: counter(st); position: absolute; left: 0; top: -2px; font: 700 32px/1 'Barlow Condensed', 'Arial Narrow', sans-serif; color: var(--accent); }
+.site main.doc ol > li + li { margin-top: 12px; }
+/* lists of labelled things (options, ways, switches): a quiet panel */
+.site main.doc ul:has(> li > b:first-child) { list-style: none; padding: 12px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised, var(--panel)); }
+.site main.doc ul:has(> li > b:first-child) > li + li { margin-top: 0; padding-top: 8px; margin-top: 8px; border-top: 1px solid var(--line); }
+.site main.doc code { font-size: .88em; padding: 1px 6px; border-radius: 5px; background: color-mix(in srgb, var(--text) 9%, transparent); }
+/* the rules: the small heading over a game's options is a label */
+.site main.doc-rules h3 { font: 700 14px/1.3 var(--font); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin: 22px 0 8px; }
+#app .site main.doc-rules h3 { font: 700 14px/1.3 var(--font); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin: 22px 0 8px; }
+.site dl.says { display: grid; grid-template-columns: minmax(7em, 9em) minmax(0, 1fr); gap: 0 16px; max-width: 36em; margin: 0; }
+.site dl.says :is(dt, dd) { margin: 0; padding: 10px 0; border-top: 1px solid var(--line); }
+.site dl.says :is(dt, dd):nth-of-type(1) { border-top: 0; }
+.site dl.says dt { font-weight: 700; margin-top: 0; color: var(--text); }
+.site dl.says dd { max-width: none; color: color-mix(in srgb, var(--text) 86%, var(--muted)); }
+/* the FAQ: each question a block of its own */
+.site main.doc-faq h3 { margin: 0; padding: 16px 0 6px; border-top: 1px solid var(--line); }
+.site main.doc-faq h3 + * { margin-top: 0; }
+.site main.doc-faq section > :is(p, ol, ul) + h3 { margin-top: 18px; }
+@media (min-width: 1020px) {
+  .site.has-toc main.doc { grid-template-columns: minmax(0, 1fr) 200px; }
+  .site main.doc section { display: grid; grid-template-columns: 220px minmax(0, 36em); gap: 0 44px; align-items: start; }  /* was 30em, 48px */
+  .site main.doc section > h2 { grid-column: 1; grid-row: 1 / span 60; position: sticky; top: 24px; margin: 0; }
+  .site main.doc section > :not(h2) { grid-column: 2; }
+}
+/* about: the story beside Sam's photo, then three short cards in a row */
+.site main.doc-about section { display: block; }
+.site main.doc-about .about-bio { grid-template-columns: minmax(0, 1fr) 300px; gap: 20px 56px; margin-top: 4px; }  /* was 30em 260px, space-between: a 400 px hole beside the photo */
+.site main.doc-about .about-bio p { max-width: 40em; font-size: 19px; }
+.site main.doc-about .about-photo { max-width: 300px; }
+.site main.doc-about .about-photo img { aspect-ratio: 1 / 1; object-fit: cover; object-position: 50% 42%; }  /* square: the tall picture left a gap under the story */
+.about-cards { display: grid; grid-template-columns: 1.3fr 1fr 1fr; align-items: stretch; gap: 20px; margin: 30px 0 28px; }  /* was three equal columns, align start: ragged bottoms */
+.site main.doc-about .about-cards section { margin: 0; padding: 22px 24px; border: 1px solid var(--line); border-radius: 16px; background: var(--raised, var(--panel)); }
+.site main.doc-about .about-cards :is(p, li) { max-width: none; }
+.site main.doc-about .about-cards h2 { font-size: 24px; margin-bottom: 8px; }
+@media (max-width: 900px) { .about-cards { grid-template-columns: 1fr; } .site main.doc-about .about-bio { grid-template-columns: 1fr; } }
+@media (max-width: 759px) {
+  .site main.doc { font-size: 17px; }
+  .site main.doc section { padding: 24px 0 22px; }
+  .site dl.says { grid-template-columns: 1fr; gap: 0; }
+  .site dl.says dt { padding-bottom: 2px; }
+  .site dl.says dd { border-top: 0; padding-top: 0; }
+}
 /* release notes (web/releases.html): which version is the newest */
 .tag { margin-left: 10px; font: 400 16px/1 var(--font); color: var(--accent); vertical-align: middle; }
 #app .site .when { margin: -8px 0 14px; }
@@ -1549,12 +1723,17 @@ button.facebook {
   .site-head-actions { order: 2; margin-left: auto; }
   .nav-toggle, #app .site .nav-toggle { display: none; }
   #app .site .nav-toggle:active { transform: none; }
-  .site-head-actions a.go { min-height: 34px; padding: 5px 11px; font-size: 13px; }
+  .site-head-actions a.go { min-height: 44px; padding: 5px 14px; font-size: 14px; }  /* was 34px, 13px: a thumb's size */
+  .site-head .brand { min-height: 44px; justify-content: center; }
+  .site-head .lang-pick, #app .site-head .lang-pick select { min-height: 44px; height: 44px; }
+  .site-head .lang-pick { font-size: 14px; }
   .site-nav {
     order: 3; margin-left: 0; display: flex; width: 100%; flex-wrap: wrap; align-items: center;
-    gap: 2px 18px; padding-top: 4px; border-top: 1px solid var(--line);
+    gap: 2px 14px; padding-top: 4px; border-top: 1px solid var(--line);  /* was 18px: FAQ stood alone on a second row at 390 px */
   }
-  .site-nav a { padding: 8px 0; min-height: 40px; display: inline-flex; align-items: center; }
+  .site-nav a { padding: 8px 0; min-height: 44px; display: inline-flex; align-items: center; }  /* was 40px */
+  .site-subtabs a { min-height: 44px; display: inline-flex; align-items: center; }  /* was 33px */
+  .site dl.says dt a { display: inline-block; padding: 10px 0; margin: -10px 0; }  /* the link a thumb's height; the row is unchanged */
   .site-nav a[aria-current] { box-shadow: inset 0 -2px var(--accent); color: var(--text); }
   .site.nav-pinned .nav-toggle, #app .site.nav-pinned .nav-toggle {
     display: inline-flex; align-items: center; justify-content: center;
@@ -1577,7 +1756,7 @@ button.facebook {
     box-shadow: 0 12px 28px rgba(0, 0, 0, .45);
   }
   .site.nav-pinned .site-nav a {
-    display: flex; padding: 8px 10px; min-height: 42px; border-radius: calc(var(--round) / 2); box-shadow: none;
+    display: flex; padding: 8px 10px; min-height: 44px; border-radius: calc(var(--round) / 2); box-shadow: none;
   }
   .site.nav-pinned .site-nav a[aria-current] {
     background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font-weight: 600;
@@ -1589,13 +1768,13 @@ button.facebook {
     display: flex; flex-direction: column; margin: 2px 0 4px 10px; padding-left: 8px;
     border-left: 2px solid var(--line);
   }
-  .site.nav-pinned .site-nav-sub a { min-height: 38px; padding: 6px 8px; font-size: 14px; }
+  .site.nav-pinned .site-nav-sub a { min-height: 44px; padding: 6px 8px; font-size: 14px; }
   .site.nav-pinned .site-nav-foot {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
     margin-top: 6px; padding: 8px 6px 2px; border-top: 1px solid var(--line);
   }
   .site.nav-pinned .site-nav-go {
-    display: inline-flex; min-height: 34px; padding: 4px 8px; color: var(--accent); font-weight: 700;
+    display: inline-flex; align-items: center; min-height: 44px; padding: 4px 8px; color: var(--accent); font-weight: 700;
   }
   .site main { padding-top: 22px; }
   .site section { margin-top: 40px; }
@@ -3018,3 +3197,30 @@ button.online-step:hover { border-color: var(--accent); color: var(--text); }
   .online-wizard-nav { gap: 8px; }
   .online-wizard-nav .primary { flex: 1 1 auto; }
 }
+/* darts held while a camera may have moved (knockhold.js): greyed, with Count / Remove */
+.visit .slot.knock-held { opacity: .6; gap: 4px; }
+.knock-btns { display: flex; gap: 4px; font: 600 13px/1 var(--font); }
+.knock-btns button { min-height: 32px; padding: 4px 8px; border-radius: var(--round); border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+.knock-note { font-size: 13px; opacity: .8; padding: 0 2px; }
+/* the remaining site pages, stage 4 (download, compare, releases, privacy, opensource, autoscoring, free scorer, OBS):
+   they wear main.doc as the text pages do; these are only what a card or a table needs on top */
+/* download: a card for each computer, two across, one on a phone */
+.site main.doc .dl-list { max-width: 56em; margin: 22px 0 28px; border: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.site main.doc .dl-row { flex-direction: column; align-items: stretch; justify-content: space-between; gap: 14px; padding: 18px 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--raised, var(--panel)); }
+.site main.doc .dl-row > div { flex: 1 1 auto; }
+.site main.doc .dl-row b { font: 700 24px/1.2 var(--display); margin-bottom: 4px; }
+.site main.doc .dl-row span { max-width: none; }
+.site main.doc .dl-row button { width: 100%; min-width: 0; }
+#dl-latest { margin: 14px 0 0; }
+/* compare: the table is wider than the text column, so its section takes the whole width, the heading above it */
+@media (min-width: 1020px) {
+  .site main.doc section:has(> .vs) { display: block; }
+  .site main.doc section:has(> .vs) > h2 { position: static; margin: 0 0 14px; }
+}
+.site main.doc .vs { max-width: 62em; border: 1px solid var(--line); border-radius: 12px; border-collapse: separate; border-spacing: 0; overflow: hidden; }
+.site main.doc .vs :is(th, td) { padding-left: 14px; }
+.site main.doc .vs tbody tr:first-child :is(th, td) { border-top: 0; }
+@media (max-width: 759px) {
+  .site main.doc .dl-list { grid-template-columns: 1fr; }
+}
+.site main.doc .lead + .acts { margin: 20px 0 30px; }  /* the free scorer's first button: room above and below */

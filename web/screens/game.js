@@ -21,6 +21,7 @@ import {
 import { inputBadgeLabel, openOnline } from './online.js';
 import { renderLanding } from './landing.js';
 import { knockFlashing, knockedBanner } from './cameras.js';
+import { knockHold } from '../knockhold.js';
 import { boardAskBanner } from '../boardclaim.js';
 import { menu, renderHome } from './home.js';
 import { summaryHtml } from './stats.js';
@@ -2409,7 +2410,13 @@ export function renderGame() {
   // a dart that has just come into its slot drops in; one an Undo has given back fades back in
   const came = i => (grew || shrank) && i >= seen.turn ? (grew ? ' pop' : ' back') : '';
   const canEditOnlineSlots = isOnlineMatch(match) && connected && canOnlineUndo(match.online, myId, match.log.length) && onlineVisitDarts.length > 0;
+  // darts a possibly moved camera saw (knockhold.js): greyed, in the empty slots after the visit's own, to count or remove
+  const knockDarts = warming || held || onHold ? [] : knockHold.list(match.id ?? match.started);
   const slots = [0, 1, 2].map(i => {
+    const k = i - inSlots.length;
+    if (!inSlots[i] && k >= 0 && knockDarts[k]) {
+      return `<div class="slot knock-held"><b>${dartLabel(knockDarts[k])}</b><span class="knock-btns"><button type="button" data-act="knock-accept" data-i="${k}">${t('Count')}</button><button type="button" data-act="knock-drop" data-i="${k}">${t('Remove')}</button></span></div>`;
+    }
     if (inSlots[i]) {
       if (canEditOnlineSlots && onlineVisitDarts[i]) {
         const logIdx = onlineVisitDarts[i].idx;
@@ -2487,10 +2494,10 @@ export function renderGame() {
   const noteText = view.note === 'BUST' ? t('Bust') : view.note === 'NO_OUT' ? t("Can't check out") : view.note;
   const onHoldBust = onHold && (view.bust != null || view.noOut != null);
   const visit = `<div class="visit${grew && view.bust != null ? ' busted' : ''}">
-      ${pad && !view.turn.length && !held && !onHold ? '' : `<div class="visit-head"><span>${s.players.length > 1 && view.winner == null ? t("{name}'s visit", { name: esc(s.players[held ? held.player : curSeat]) }) : t('This visit')}</span><span class="muted">${left}</span></div>
+      ${pad && !view.turn.length && !held && !onHold && !knockDarts.length ? '' : `<div class="visit-head"><span>${s.players.length > 1 && view.winner == null ? t("{name}'s visit", { name: esc(s.players[held ? held.player : curSeat]) }) : t('This visit')}</span><span class="muted">${left}</span></div>
       <div class="turn">${slots}<div class="slot total ${held?.bust || onHoldBust || (!held && !onHold && view.note) ? 'bust' : ''}"><b>${held ? (held.bust ? t('Bust') : game.showTotal === false ? '' : total)
         : onHold ? (onHoldBust ? t('Bust') : game.showTotal === false ? '' : total)
-        : noteText || (game.showTotal === false ? '' : total)}</b><small>${(!held && !onHold && view.note) || held?.bust || onHoldBust ? '' : t('Total')}</small></div></div>`}
+        : noteText || (game.showTotal === false ? '' : total)}</b><small>${(!held && !onHold && view.note) || held?.bust || onHoldBust ? '' : t('Total')}</small></div></div>${knockDarts.length ? `<div class="knock-note">${t('Camera may have moved: darts held until it reads still')}</div>` : ''}`}
       ${last}</div>`;
   const sfxIcon = sfxOn()
     ? icon('<path d="M11 5L6 9H3v6h3l5 4zM15.5 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/>')

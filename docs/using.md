@@ -128,6 +128,11 @@ old line-up. Turn it off with **Auto-calibrate on start** on the Cameras screen.
 **Find the board on all** shows prominently only when a camera needs lining up or looks
 knocked; otherwise a smaller **Recalibrate all cameras** button asks first.
 
+If a camera on the computer looks moved, darts it sees are not counted straight away. They
+show greyed in the visit with **Count** and **Remove** under each, and a line says the camera
+may have moved. When the camera reads still again (or you line it up) they are counted, in
+the order they landed. A take-out waits until you have dealt with them.
+
 ## Scoring with your phone's camera (Beta)
 
 On the hosted site a phone can score by itself with its own camera, with no

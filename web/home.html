@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#111513">
+<meta name="theme-color" content="#121815">
 <meta name="description" content="Free darts scorer that runs in your browser with nothing to install: tap the board to score on any phone, tablet or laptop. Add webcams for automatic scoring.">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon.png">
@@ -26,87 +26,120 @@
       <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav" aria-label="Menu"><svg class="nav-ico-menu" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 5h14M3 10h14M3 15h14"/></svg><svg class="nav-ico-close" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 5l10 10M15 5 5 15"/></svg></button></div>
     <nav class="site-nav" id="site-nav" aria-label="Darts S.A.M"><a href="./" aria-current="page">Home</a><a href="download.html">Download</a><a href="howto.html">How to</a><a href="compare.html">Compare</a><a href="rules.html">Rules</a><a href="faq.html">FAQ</a></nav></header>
   <main>
-  <div class="intro">
-    <div>
-      <h1>A free darts scorer in your browser, with webcam autoscoring too</h1>
-      <p class="lead">Nothing to install: tap the board where each dart landed, or type your score, on any phone, tablet or laptop.
-        Want it hands-free? Point two or three ordinary webcams at the board and Darts S.A.M sees where each dart lands.</p>
-      <div class="acts" id="signin"><a href="play" class="btn primary">Open the app</a><a href="download.html">Download for webcam scoring</a></div>
-      <p class="muted small">Free, no adverts, open source. Open the app and play straight away; sign in with Google, Apple or an email code to keep your games and stats. <a href="privacy.html">What is stored about you</a>.<span id="tally-hero" hidden></span></p>
+  <section class="hero-a">
+    <div class="hero-copy">
+      <h1 class="hero-title">Free darts scorer, in your browser</h1>
+      <p class="lead">Tap the board where each dart landed, or switch on webcam scoring with two or three ordinary webcams and let it call the score. Sixteen games, no adverts, open source.</p>
+      <div class="acts" id="signin"><a href="play" class="btn primary">Open the app</a><a href="download.html" class="btn">Download for webcam scoring</a></div>
+      <p class="muted small">Phone camera scoring is in Beta. Sign in (Google, Apple or an email code) only if you want your games on every device. <a href="privacy.html">What is stored about you</a>.<span id="tally-hero" hidden></span></p>
     </div>
-    <figure class="shot">
-      <img src="shots/live-mac.webp" alt="Darts S.A.M desktop app on a Mac scoring a 105 visit with two cameras, showing the Ton achievement and the 8-second undo countdown before Bot 3 throws" width="1280" height="858">
-      <figcaption><b>Chalk &amp; Oche · live with two cameras.</b> A real 501 leg on Mac with auto-scoring, a Ton achievement popup, and an 8-second window to undo a dart before the bot throws.</figcaption>
-    </figure>
-  </div>
+    <!-- The score screen drawn in HTML and SVG, with the app's own actions: an example position, not a real match. -->
+    <div class="appframe" role="img" aria-label="Example of the score screen: a 501 game with two players, three dart slots, a checkout hint, Undo, Miss, End turn, No score and Bust buttons, and the dartboard to tap. The figures are an example, not a real match.">
+      <div class="af-bar"><i></i><i></i><i></i></div>
+      <div class="af-body" aria-hidden="true"><div class="af-panel">
+        <div class="af-row2"><div class="af-pl on"><small>Sam</small><span class="af-sc">91</span><em>legs 0 &middot; 10 darts &middot; avg 123.0</em></div><div class="af-pl"><small>Jo</small><span class="af-sc">179</span><em>legs 0 &middot; 9 darts &middot; avg 107.3</em></div></div>
+        <div class="af-darts"><div>T20<small>Dart 1</small></div><div class="on">&ndash;<small>Dart 2</small></div><div>&ndash;<small>Dart 3</small></div><div>60<small>Total</small></div></div>
+        <div class="af-chk">Checkout: T17 D20</div>
+        <div class="af-acts"><span>Undo</span><span>Miss</span><span>End turn</span></div>
+        <div class="af-acts two"><span class="off">No score</span><span class="bust">Bust</span></div>
+      </div><div class="af-board"><svg viewBox="0 0 400 400" role="img" aria-label="Dartboard"><circle cx="200" cy="200" r="177.16" fill="#0b0f0d"/><path d="M174.97674297216466 42.00937303840175A159.96 159.96 0 0 1 225.02325702783534 42.00937303840175L216.68217135189022 94.6729153589345A106.64 106.64 0 0 0 183.31782864810978 94.6729153589345Z" fill="#161b18"/><path d="M185.20129960719416 106.56468297969995A94.60000000000001 94.60000000000001 0 0 1 214.79870039280584 106.56468297969995L209.4173547954219 140.5411618961727A60.199999999999996 60.199999999999996 0 0 0 190.5826452045781 140.5411618961727Z" fill="#161b18"/><path d="M183.31782864810978 94.6729153589345A106.64 106.64 0 0 1 216.68217135189022 94.6729153589345L214.79870039280584 106.56468297969995A94.60000000000001 94.60000000000001 0 0 0 185.20129960719416 106.56468297969995Z" fill="#c9443c"/><path d="M174.03500749262247 36.06348922801905A165.98 165.98 0 0 1 225.96499250737753 36.06348922801905L225.02325702783534 42.00937303840175A159.96 159.96 0 0 0 174.97674297216466 42.00937303840175Z" fill="#c9443c"/><text x="200" y="8.219999999999999" fill="#f1ecdd" font-family="Playpen Sans" font-weight="700" font-size="17" text-anchor="middle" dominant-baseline="central">20</text><path d="M225.02325702783534 42.00937303840175A159.96 159.96 0 0 1 272.62032033833793 57.47459639082865L248.41354689222527 104.98306426055245A106.64 106.64 0 0 0 216.68217135189022 94.6729153589345Z" fill="#ece5cf"/><path d="M214.79870039280584 106.56468297969995A94.60000000000001 94.60000000000001 0 0 1 242.94750127536113 115.71078281178039L227.3302280843207 146.36140724386024A60.199999999999996 60.199999999999996 0 0 0 209.4173547954219 140.5411618961727Z" fill="#ece5cf"/><path d="M216.68217135189022 94.6729153589345A106.64 106.64 0 0 1 248.41354689222527 104.98306426055245L242.94750127536113 115.71078281178039A94.60000000000001 94.60000000000001 0 0 0 214.79870039280584 106.56468297969995Z" fill="#2f8a5b"/><path d="M225.96499250737753 36.06348922801905A165.98 165.98 0 0 1 275.35334314676993 52.110737115214704L272.62032033833793 57.47459639082865A159.96 159.96 0 0 0 225.02325702783534 42.00937303840175Z" fill="#2f8a5b"/><text x="259.2632791812274" y="17.60638130491546" fill="#f1ecdd" font-family="Playpen Sans" font-weight="700" font-size="17" text-anchor="middle" dominant-baseline="central">1</text><path d="M272.62032033833793 57.47459639082865A159.96 159.96 0 0 1 313.10880071860015 86.89119928139985L275.4058671457334 124.59413285426656A106.64 106.64 0 0 0 248.41354689222527 104.98306426055245Z" fill="#161b18"/><path d="M242.94750127536113 115.71078281178039A94.60000000000001 94.60000000000001 0 0 1 266.8923015002474 133.1076984997526L242.56782822743014 157.43217177256983A60.199999999999996 60.199999999999996 0 0 0 227.3302280843207 146.36140724386024Z" fill="#161b18"/><path d="M248.41354689222527 104.98306426055245A106.64 106.64 0 0 1 275.4058671457334 124.59413285426656L266.8923015002474 133.1076984997526A94.60000000000001 94.60000000000001 0 0 0 242.94750127536113 115.71078281178039Z" fill="#c9443c"/><path d="M275.35334314676993 52.110737115214704A165.98 165.98 0 0 1 317.36558354134314 82.63441645865684L313.10880071860015 86.89119928139985A159.96 159.96 0 0 0 272.62032033833793 57.47459639082865Z" fill="#c9443c"/><text x="312.7254556846505" y="44.84672081877258" fill="#f1ecdd" font-family="Playpen Sans" font-weight="700" font-size="17" text-anchor="middle" dominant-baseline="central">18</text><path d="M313.10880071860015 86.89119928139985A159.96 159.96 0 0 1 342.52540360917135 127.37967966166208L295.01693573944755 151.58645310777473A106.64 106.64 0 0 0 275.4058671457334 124.59413285426656Z" fill="#ece5cf"/><path d="M266.8923015002474 133.1076984997526A94.60000000000001 94.60000000000001 0 0 1 284.2892171882196 157.05249872463887L253.63859275613973 172.6697719156793A60.199999999999996 60.199999999999996 0 0 0 242.56782822743014 157.43217177256983Z" fill="#ece5cf"/><path d="M275.4058671457334 124.59413285426656A106.64 106.64 0 0 1 295.01693573944755 151.58645310777473L284.2892171882196 157.05249872463887A94.60000000000001 94.60000000000001 0 0 0 266.8923015002474 133.1076984997526Z" fill="#2f8a5b"/><path d="M317.36558354134314 82.63441645865684A165.98 165.98 0 0 1 347.88926288478524 124.64665685323001L342.52540360917135 127.37967966166208A159.96 159.96 0 0 0 313.10880071860015 86.89119928139985Z" fill="#2f8a5b"/><text x="355.1532791812274" y="87.2745443153495" fill="#f1ecdd" font-family="Playpen Sans" font-weight="700" font-size="17" text-anchor="middle" dominant-baseline="central">4</text><path d="M342.52540360917135 127.37967966166208A159.96 159.96 0 0 1 357.99062696159825 174.97674297216466L305.3270846410655 183.31782864810978A106.64 106.64 0 0 0 295.01693573944755 151.58645310777473Z" fill="#161b18"/><path d="M284.2892171882196 157.05249872463887A94.60000000000001 94.60000000000001 0 0 1 293.43531702030003 185.20129960719416L259.4588381038273 190.5826452045781A60.199999999999996 60.199999999999996 0 0 0 253.63859275613973 172.6697719156793Z" fill="#161b18"/><path d="M295.01693573944755 151.58645310777473A106.64 106.64 0 0 1 305.3270846410655 183.31782864810978L293.43531702030003 185.20129960719416A94.60000000000001 94.60000000000001 0 0 0 284.2892171882196 157.05249872463887Z" fill="#c9443c"/><path d="M347.88926288478524 124.64665685323001A165.98 165.98 0 0 1 363.9365107719809 174.03500749262247L357.99062696159825 174.97674297216466A159.96 159.96 0 0 0 342.52540360917135 127.37967966166208Z" fill="#c9443c"/><text x="382.39361869508457" y="140.73672081877257" fill="#f1ecdd" font-family="Playpen Sans" font-weight="700" font-size="17" text-anchor="middle" dominant-baseline="central">13</text><path d="M357.99062696159825 174.97674297216466A159.96 159.96 0 0 1 357.99062696159825 225.02325702783529L305.3270846410655 216.6821713518902A106.64 106.64 0 0 0 305.3270846410655 183.31782864810978Z" fill="#ece5cf"/><path d="M293.43531702030003 185.20129960719416A94.60000000000001 94.60000000000001 0 0 1 293.43531702030003 214.7987003928058L259.4588381038273 209.4173547954219A60.199999999999996 60.199999999999996 0 0 0 259.4588381038273 190.5826452045781Z" fill="#ece5cf"/><path d="M305.3270846410655 183.31782864810978A106.64 106.64 0 0 1 305.3270846410655 216.6821713518902L293.43531702030003 214.7987003928058A94.60000000000001 94.60000000000001 0 0 0 293.43531702030003 185.20129960719416Z" fill="#2f8a5b"/><path d="M363.9365107719809 174.03500749262247A165.98 165.98 0 0 1 363.9365107719809 225.96499250737747L357.99062696159825 225.02325702783529A159.96 159.96 0 0 0 357.99062696159825 174.97674297216466Z" fill="#2f8a5b"/><text x="391.78" y="200" fill="#f1ecdd" font-family="Playpen Sans" font-weight="700" font-size="17" text-anchor="middle" dominant-baseline="central">6</text><path d="M357.99062696159825 225.02325702783529A159.96 159.96 0 0 1 342.52540360917135 272.62032033833793L295.01693573944755 248.41354689222527A106.64 106.64 0 0 0 305.3270846410655 216.6821713518902Z" fill="#161b18"/><path d="M293.43531702030003 214.7987003928058A94.60000000000001 94.60000000000001 0 0 1 284.2892171882196 242.94750127536113L253.63859275613976 227.3302280843207A60.199999999999996 60.199999999999996 0 0 0 259.4588381038273 209.4173547954219Z" fill="#161b18"/><path d="M305.3270846410655 216.6821713518902A106.64 106.64 0 0 1 295.01693573944755 248.41354689222527L284.2892171882196 242.94750127536113A94.60000000000001 94.60000000000001 0 0 0 293.43531702030003 214.7987003928058Z" fill="#c9443c"/><path d="M363.9365107719809 225.96499250737747A165.98 165.98 0 0 1 347.8892628847853 275.35334314676993L342.52540360917135 272.62032033833793A159.96 159.96 0 0 0 357.99062696159825 225.02325702783529Z" fill="#c9443c"/><text x="382.39361869508457" y="259.2632791812274" fill="#f1ecdd" font-family="Playpen Sans" font-weight="700" font-size="17" text-anchor="middle" dominant-baseline="central">10</text><path d="M342.52540360917135 272.62032033833793A159.96 159.96 0 0 1 313.10880071860015 313.10880071860015L275.40586714573345 275.4058671457334A106.64 106.64 0 0 0 295.01693573944755 248.41354689222527Z" fill="#ece5cf"/><path d="M284.2892171882196 242.94750127536113A94.60000000000001 94.60000000000001 0 0 1 266.8923015002474 266.8923015002474L242.56782822743017 242.56782822743014A60.199999999999996 60.199999999999996 0 0 0 253.63859275613976 227.3302280843207Z" fill="#ece5cf"/><path d="M295.01693573944755 248.41354689222527A106.64 106.64 0 0 1 275.40586714573345 275.4058671457334L266.8923015002474 266.8923015002474A94.60000000000001 94.60000000000001 0 0 0 284.2892171882196 242.94750127536113Z" fill="#2f8a5b"/><path d="M347.8892628847853 275.35334314676993A165.98 165.98 0 0 1 317.36558354134314 317.36558354134314L313.10880071860015 313.10880071860015A159.96 159.96 0 0 0 342.52540360917135 272.62032033833793Z" fill="#2f8a5b"/><text x="355.1532791812274" y="312.72545568465046" fill="#f1ecdd" font-family="Playpen Sans" font-weight="700" font-size="17" text-anchor="middle" dominant-baseline="central">15</text><path d="M313.10880071860015 313.10880071860015A159.96 159.96 0 0 1 272.62032033833793 342.52540360917135L248.41354689222527 295.01693573944755A106.64 106.64 0 0 0 275.40586714573345 275.4058671457334Z" fill="#161b18"/><path d="M266.8923015002474 266.8923015002474A94.60000000000001 94.60000000000001 0 0 1 242.94750127536113 284.2892171882196L227.3302280843207 253.63859275613973A60.199999999999996 60.199999999999996 0 0 0 242.56782822743017 242.56782822743014Z" fill="#161b18"/><path d="M275.40586714573345 275.4058671457334A106.64 106.64 0 0 1 248.41354689222527 295.01693573944755L242.94750127536113 284.2892171882196A94.60000000000001 94.60000000000001 0 0 0 266.8923015002474 266.8923015002474Z" fill="#c9443c"/><path d="M317.36558354134314 317.36558354134314A165.98 165.98 0 0 1 275.35334314677 347.88926288478524L272.62032033833793 342.52540360917135A159.96 159.96 0 0 0 313.10880071860015 313.10880071860015Z" fill="#c9443c"/><text x="312.7254556846505" y="355.1532791812274" fill="#f1ecdd" font-family="Playpen Sans" font-weight="700" font-size="17" text-anchor="middle" dominant-baseline="central">2</text><path d="M272.62032033833793 342.52540360917135A159.96 159.96 0 0 1 225.02325702783534 357.9906269615982L216.68217135189025 305.3270846410655A106.64 106.64 0 0 0 248.41354689222527 295.01693573944755Z" fill="#ece5cf"/><path d="M242.94750127536113 284.2892171882196A94.60000000000001 94.60000000000001 0 0 1 214.79870039280584 293.43531702030003L209.41735479542191 259.4588381038273A60.199999999999996 60.199999999999996 0 0 0 227.3302280843207 253.63859275613973Z" fill="#ece5cf"/><path d="M248.41354689222527 295.01693573944755A106.64 106.64 0 0 1 216.68217135189025 305.3270846410655L214.79870039280584 293.43531702030003A94.60000000000001 94.60000000000001 0 0 0 242.94750127536113 284.2892171882196Z" fill="#2f8a5b"/><path d="M275.35334314677 347.88926288478524A165.98 165.98 0 0 1 225.96499250737753 363.9365107719809L225.02325702783534 357.9906269615982A159.96 159.96 0 0 0 272.62032033833793 342.52540360917135Z" fill="#2f8a5b"/><text x="259.2632791812274" y="382.39361869508457" fill="#f1ecdd" font-family="Playpen Sans" font-weight="700" font-size="17" text-anchor="middle" dominant-baseline="central">17</text><path d="M225.02325702783534 357.9906269615982A159.96 159.96 0 0 1 174.9767429721647 357.99062696159825L183.3178286481098 305.3270846410655A106.64 106.64 0 0 0 216.68217135189025 305.3270846410655Z" fill="#161b18"/><path d="M214.79870039280584 293.43531702030003A94.60000000000001 94.60000000000001 0 0 1 185.20129960719416 293.43531702030003L190.5826452045781 259.4588381038273A60.199999999999996 60.199999999999996 0 0 0 209.41735479542191 259.4588381038273Z" fill="#161b18"/><path d="M216.68217135189025 305.3270846410655A106.64 106.64 0 0 1 183.3178286481098 305.3270846410655L185.20129960719416 293.43531702030003A94.60000000000001 94.60000000000001 0 0 0 214.79870039280584 293.43531702030003Z" fill="#c9443c"/><path d="M225.96499250737753 363.9365107719809A165.98 165.98 0 0 1 174.0350074926225 363.9365107719809L174.9767429721647 357.99062696159825A159.96 159.96 0 0 0 225.02325702783534 357.9906269615982Z" fill="#c9443c"/><text x="200.00000000000003" y="391.78" fill="#f1ecdd" font-family="Playpen Sans" font-weight="700" font-size="17" text-anchor="middle" dominant-baseline="central">3</text><path d="M174.9767429721647 357.99062696159825A159.96 159.96 0 0 1 127.37967966166211 342.52540360917135L151.58645310777473 295.01693573944755A106.64 106.64 0 0 0 183.3178286481098 305.3270846410655Z" fill="#ece5cf"/><path d="M185.20129960719416 293.43531702030003A94.60000000000001 94.60000000000001 0 0 1 157.0524987246389 284.2892171882196L172.6697719156793 253.63859275613976A60.199999999999996 60.199999999999996 0 0 0 190.5826452045781 259.4588381038273Z" fill="#ece5cf"/><path d="M183.3178286481098 305.3270846410655A106.64 106.64 0 0 1 151.58645310777473 295.01693573944755L157.0524987246389 284.2892171882196A94.60000000000001 94.60000000000001 0 0 0 185.20129960719416 293.43531702030003Z" fill="#2f8a5b"/><path d="M174.0350074926225 363.9365107719809A165.98 165.98 0 0 1 124.64665685323004 347.8892628847853L127.37967966166211 342.52540360917135A159.96 159.96 0 0 0 174.9767429721647 357.99062696159825Z" fill="#2f8a5b"/><text x="140.73672081877268" y="382.39361869508457" fill="#f1ecdd" font-family="Playpen Sans" font-weight="700" font-size="17" text-anchor="middle" dominant-baseline="central">19</text><path d="M127.37967966166211 342.52540360917135A159.96 159.96 0 0 1 86.89119928139986 313.10880071860015L124.59413285426658 275.40586714573345A106.64 106.64 0 0 0 151.58645310777473 295.01693573944755Z" fill="#161b18"/><path d="M157.0524987246389 284.2892171882196A94.60000000000001 94.60000000000001 0 0 1 133.1076984997526 266.8923015002474L157.43217177256986 242.56782822743017A60.199999999999996 60.199999999999996 0 0 0 172.6697719156793 253.63859275613976Z" fill="#161b18"/><path d="M151.58645310777473 295.01693573944755A106.64 106.64 0 0 1 124.59413285426658 275.40586714573345L133.1076984997526 266.8923015002474A94.60000000000001 94.60000000000001 0 0 0 157.0524987246389 284.2892171882196Z" fill="#c9443c"/><path d="M124.64665685323004 347.8892628847853A165.98 165.98 0 0 1 82.63441645865686 317.3655835413432L86.89119928139986 313.10880071860015A159.96 159.96 0 0 0 127.37967966166211 342.52540360917135Z" fill="#c9443c"/><text x="87.27454431534952" y="355.1532791812274" fill="#f1ecdd" font-family="Playpen Sans" font-weight="700" font-size="17" text-anchor="middle" dominant-baseline="central">7</text><path d="M86.89119928139986 313.10880071860015A159.96 159.96 0 0 1 57.47459639082868 272.62032033833793L104.98306426055245 248.41354689222527A106.64 106.64 0 0 0 124.59413285426658 275.40586714573345Z" fill="#ece5cf"/><path d="M133.1076984997526 266.8923015002474A94.60000000000001 94.60000000000001 0 0 1 115.7107828117804 242.94750127536113L146.36140724386027 227.3302280843207A60.199999999999996 60.199999999999996 0 0 0 157.43217177256986 242.56782822743017Z" fill="#ece5cf"/><path d="M124.59413285426658 275.40586714573345A106.64 106.64 0 0 1 104.98306426055245 248.41354689222527L115.7107828117804 242.94750127536113A94.60000000000001 94.60000000000001 0 0 0 133.1076984997526 266.8923015002474Z" fill="#2f8a5b"/><path d="M82.63441645865686 317.3655835413432A165.98 165.98 0 0 1 52.11073711521473 275.35334314677L57.47459639082868 272.62032033833793A159.96 159.96 0 0 0 86.89119928139986 313.10880071860015Z" fill="#2f8a5b"/><text x="44.84672081877261" y="312.7254556846505" fill="#f1ecdd" font-family="Playpen Sans" font-weight="700" font-size="17" text-anchor="middle" dominant-baseline="central">16</text><path d="M57.47459639082868 272.62032033833793A159.96 159.96 0 0 1 42.009373038401776 225.02325702783537L94.67291535893452 216.68217135189025A106.64 106.64 0 0 0 104.98306426055245 248.41354689222527Z" fill="#161b18"/><path d="M115.7107828117804 242.94750127536113A94.60000000000001 94.60000000000001 0 0 1 106.56468297969997 214.79870039280587L140.54116189617272 209.41735479542191A60.199999999999996 60.199999999999996 0 0 0 146.36140724386027 227.3302280843207Z" fill="#161b18"/><path d="M104.98306426055245 248.41354689222527A106.64 106.64 0 0 1 94.67291535893452 216.68217135189025L106.56468297969997 214.79870039280587A94.60000000000001 94.60000000000001 0 0 0 115.7107828117804 242.94750127536113Z" fill="#c9443c"/><path d="M52.11073711521473 275.35334314677A165.98 165.98 0 0 1 36.06348922801905 225.96499250737753L42.009373038401776 225.02325702783537A159.96 159.96 0 0 0 57.47459639082868 272.62032033833793Z" fill="#c9443c"/><text x="17.60638130491546" y="259.26327918122746" fill="#f1ecdd" font-family="Playpen Sans" font-weight="700" font-size="17" text-anchor="middle" dominant-baseline="central">8</text><path d="M42.009373038401776 225.02325702783537A159.96 159.96 0 0 1 42.00937303840175 174.9767429721647L94.6729153589345 183.3178286481098A106.64 106.64 0 0 0 94.67291535893452 216.68217135189025Z" fill="#ece5cf"/><path d="M106.56468297969997 214.79870039280587A94.60000000000001 94.60000000000001 0 0 1 106.56468297969995 185.2012996071942L140.5411618961727 190.5826452045781A60.199999999999996 60.199999999999996 0 0 0 140.54116189617272 209.41735479542191Z" fill="#ece5cf"/><path d="M94.67291535893452 216.68217135189025A106.64 106.64 0 0 1 94.6729153589345 183.3178286481098L106.56468297969995 185.2012996071942A94.60000000000001 94.60000000000001 0 0 0 106.56468297969997 214.79870039280587Z" fill="#2f8a5b"/><path d="M36.06348922801905 225.96499250737753A165.98 165.98 0 0 1 36.06348922801905 174.03500749262253L42.00937303840175 174.9767429721647A159.96 159.96 0 0 0 42.009373038401776 225.02325702783537Z" fill="#2f8a5b"/><text x="8.219999999999999" y="200.00000000000003" fill="#f1ecdd" font-family="Playpen Sans" font-weight="700" font-size="17" text-anchor="middle" dominant-baseline="central">11</text><path d="M42.00937303840175 174.9767429721647A159.96 159.96 0 0 1 57.47459639082865 127.37967966166211L104.98306426055244 151.58645310777473A106.64 106.64 0 0 0 94.6729153589345 183.3178286481098Z" fill="#161b18"/><path d="M106.56468297969995 185.2012996071942A94.60000000000001 94.60000000000001 0 0 1 115.71078281178038 157.0524987246389L146.36140724386024 172.6697719156793A60.199999999999996 60.199999999999996 0 0 0 140.5411618961727 190.5826452045781Z" fill="#161b18"/><path d="M94.6729153589345 183.3178286481098A106.64 106.64 0 0 1 104.98306426055244 151.58645310777473L115.71078281178038 157.0524987246389A94.60000000000001 94.60000000000001 0 0 0 106.56468297969995 185.2012996071942Z" fill="#c9443c"/><path d="M36.06348922801905 174.03500749262253A165.98 165.98 0 0 1 52.110737115214675 124.64665685323006L57.47459639082865 127.37967966166211A159.96 159.96 0 0 0 42.00937303840175 174.9767429721647Z" fill="#c9443c"/><text x="17.60638130491543" y="140.73672081877262" fill="#f1ecdd" font-family="Playpen Sans" font-weight="700" font-size="17" text-anchor="middle" dominant-baseline="central">14</text><path d="M57.47459639082865 127.37967966166211A159.96 159.96 0 0 1 86.89119928139982 86.89119928139988L124.59413285426656 124.59413285426659A106.64 106.64 0 0 0 104.98306426055244 151.58645310777473Z" fill="#ece5cf"/><path d="M115.71078281178038 157.0524987246389A94.60000000000001 94.60000000000001 0 0 1 133.1076984997526 133.10769849975262L157.43217177256983 157.43217177256986A60.199999999999996 60.199999999999996 0 0 0 146.36140724386024 172.6697719156793Z" fill="#ece5cf"/><path d="M104.98306426055244 151.58645310777473A106.64 106.64 0 0 1 124.59413285426656 124.59413285426659L133.1076984997526 133.10769849975262A94.60000000000001 94.60000000000001 0 0 0 115.71078281178038 157.0524987246389Z" fill="#2f8a5b"/><path d="M52.110737115214675 124.64665685323006A165.98 165.98 0 0 1 82.63441645865683 82.63441645865687L86.89119928139982 86.89119928139988A159.96 159.96 0 0 0 57.47459639082865 127.37967966166211Z" fill="#2f8a5b"/><text x="44.84672081877255" y="87.27454431534954" fill="#f1ecdd" font-family="Playpen Sans" font-weight="700" font-size="17" text-anchor="middle" dominant-baseline="central">9</text><path d="M86.89119928139982 86.89119928139988A159.96 159.96 0 0 1 127.37967966166207 57.47459639082868L151.5864531077747 104.98306426055245A106.64 106.64 0 0 0 124.59413285426656 124.59413285426659Z" fill="#161b18"/><path d="M133.1076984997526 133.10769849975262A94.60000000000001 94.60000000000001 0 0 1 157.05249872463884 115.7107828117804L172.66977191567926 146.36140724386027A60.199999999999996 60.199999999999996 0 0 0 157.43217177256983 157.43217177256986Z" fill="#161b18"/><path d="M124.59413285426656 124.59413285426659A106.64 106.64 0 0 1 151.5864531077747 104.98306426055245L157.05249872463884 115.7107828117804A94.60000000000001 94.60000000000001 0 0 0 133.1076984997526 133.10769849975262Z" fill="#c9443c"/><path d="M82.63441645865683 82.63441645865687A165.98 165.98 0 0 1 124.64665685323 52.11073711521473L127.37967966166207 57.47459639082868A159.96 159.96 0 0 0 86.89119928139982 86.89119928139988Z" fill="#c9443c"/><text x="87.27454431534946" y="44.84672081877261" fill="#f1ecdd" font-family="Playpen Sans" font-weight="700" font-size="17" text-anchor="middle" dominant-baseline="central">12</text><path d="M127.37967966166207 57.47459639082868A159.96 159.96 0 0 1 174.97674297216463 42.009373038401776L183.31782864810975 94.67291535893452A106.64 106.64 0 0 0 151.5864531077747 104.98306426055245Z" fill="#ece5cf"/><path d="M157.05249872463884 115.7107828117804A94.60000000000001 94.60000000000001 0 0 1 185.20129960719413 106.56468297969997L190.58264520457809 140.54116189617272A60.199999999999996 60.199999999999996 0 0 0 172.66977191567926 146.36140724386027Z" fill="#ece5cf"/><path d="M151.5864531077747 104.98306426055245A106.64 106.64 0 0 1 183.31782864810975 94.67291535893452L185.20129960719413 106.56468297969997A94.60000000000001 94.60000000000001 0 0 0 157.05249872463884 115.7107828117804Z" fill="#2f8a5b"/><path d="M124.64665685323 52.11073711521473A165.98 165.98 0 0 1 174.03500749262244 36.06348922801905L174.97674297216463 42.009373038401776A159.96 159.96 0 0 0 127.37967966166207 57.47459639082868Z" fill="#2f8a5b"/><text x="140.73672081877254" y="17.60638130491546" fill="#f1ecdd" font-family="Playpen Sans" font-weight="700" font-size="17" text-anchor="middle" dominant-baseline="central">5</text><circle cx="200" cy="200" r="46.440000000000005" fill="#2f8a5b"/><circle cx="200" cy="200" r="12.040000000000001" fill="#c9443c"/><circle cx="200" cy="99.38000000000001" r="5" fill="#f4d673" stroke="#000" stroke-opacity=".4"/></svg></div></div>
+    </div>
+  </section>
 
   <a class="tally" id="tally" href="faq.html#numbers" hidden></a>
 
-  <section id="ways">
-    <h2>Two ways to play</h2>
-    <table class="ways">
-      <thead><tr><th></th><th scope="col">With webcams</th><th scope="col">Without cameras</th></tr></thead>
-      <tbody>
-        <tr><th scope="row">What you need</th><td data-who="With webcams">2 or 3 USB webcams plugged into a Mac, Windows or Linux PC by the board</td><td data-who="Without cameras">Any phone, tablet, laptop or browser</td></tr>
-        <tr><th scope="row">How you score</th><td data-who="With webcams">Darts are detected automatically and called out as they land</td><td data-who="Without cameras">Tap the board where the dart landed, type scores on the keypad, or speak them</td></tr>
-        <tr><th scope="row">Screens</th><td data-who="With webcams">Show the scoreboard on any phone, tablet or TV signed in with the same account</td><td data-who="Without cameras">Everything stays synced across your devices</td></tr>
-      </tbody>
-    </table>
-    <figure class="shot">
-      <img src="shots/cameras.webp" alt="Two webcams' pictures of a dartboard from either side, each with the wires it found drawn in green" width="1600" height="468" loading="lazy">
-      <figcaption>Two webcams, one each side of the board, with the wires each one found drawn in green. Scoring real darts works, but wires, shadows and flights still fool it now and then, so expect to tune it for your own board.</figcaption>
-    </figure>
-    <h3>Setting up the cameras</h3>
-    <ol>
+  <section id="ways" class="scr">
+    <div class="scr-head"><h2>Two ways to play</h2>
+    <p class="lead">Start with taps. Add cameras when you want your hands free.</p></div>
+    <div class="ways-a">
+      <div class="way-card">
+        <img src="shots/game.webp" alt="The score screen of Darts S.A.M on a computer: a 501 game with the dartboard beside it, ready to tap where each dart landed" width="1800" height="1125" loading="lazy">
+        <h3>Tap the board</h3>
+        <p>Any phone, tablet, laptop or browser, with nothing to install. Tap where each dart landed, type scores on the keypad, or speak them. Everything stays synced across your devices.</p>
+        <a href="play" class="btn primary">Open the app</a>
+      </div>
+      <div class="way-card">
+        <img src="shots/camera.webp" alt="One webcam's picture of a dartboard, with the wires it found drawn in green. Wires, shadows and flights still fool it now and then, so expect to tune it for your own board." width="1280" height="720" loading="lazy">
+        <h3>Add webcams</h3>
+        <p>Two or three USB webcams plugged into a Mac, Windows or Linux PC by the board. Darts are detected automatically and called out as they land, and the scoreboard shows on any phone, tablet or TV signed in with the same account.</p>
+        <a href="download.html" class="btn">Download for webcam scoring</a>
+      </div>
+    </div>
+    <h3 class="steps-h">Setting up the cameras</h3>
+    <ol class="steps-a">
       <li>Open <b>Cameras</b> with two or three webcams plugged in.</li>
       <li>Take the darts out of the board.</li>
       <li>Press <b>Find the board</b> for each camera.</li>
       <li>Tap anywhere in the <b>20</b> so Darts S.A.M fits every wire.</li>
     </ol>
-    <p><a href="download.html">Download for Mac, Windows and Linux</a> · <a href="autoscoring.html">How autoscoring works</a></p>
+    <p class="steps-note">Scoring real darts works, but wires, shadows and flights still fool it now and then, so expect to tune it for your own board. <a href="download.html">Download for Mac, Windows and Linux</a> · <a href="autoscoring.html">How autoscoring works</a></p>
   </section>
 
-  <section id="live">
-    <h2>Live on your phone too</h2>
-    <p>Every phone signed into your account follows the same two-camera match in real time.</p>
+  <section id="live" class="scr scr-split">
+    <div class="scr-text">
+      <h2>Live on your phone too</h2>
+      <p class="lead">Every phone signed into your account follows the same two-camera match in real time.</p>
+      <ul class="notes">
+        <li><b>On a phone · checkout close-up.</b> Zoomed in on Double 2 with a live camera picture in the corner.</li>
+        <li><b>Match stats at the finish.</b> Leg summary with achievements earned, three-dart and first-nine averages, and checkout rate.</li>
+      </ul>
+    </div>
     <div class="shot-phones">
-      <figure class="shot tall"><img src="shots/live-checkout.webp" alt="Darts S.A.M on a phone in Stage Night theme zoomed in on Double 2 for a checkout, with a live camera picture in the corner showing the dart in the board" width="920" height="2048" loading="lazy"><figcaption><b>On a phone · checkout close-up.</b> Zoomed in on Double 2 with a live camera picture in the corner.</figcaption></figure>
-      <figure class="shot tall"><img src="shots/live-win.webp" alt="Darts S.A.M on a phone at the end of a leg, showing the win banner, achievement earned and full match stats" width="920" height="2048" loading="lazy"><figcaption><b>Match stats at the finish.</b> Leg summary with achievements earned, three-dart and first-nine averages, and checkout rate.</figcaption></figure>
+      <img src="shots/live-checkout.webp" alt="Darts S.A.M on a phone in Stage Night theme zoomed in on Double 2 for a checkout, with a live camera picture in the corner showing the dart in the board" width="920" height="2048" loading="lazy">
+      <img src="shots/live-win.webp" alt="Darts S.A.M on a phone at the end of a leg, showing the win banner, achievement earned and full match stats" width="920" height="2048" loading="lazy">
     </div>
   </section>
 
-  <section id="looks">
-    <h2>Five themes and a TV view</h2>
-    <p>Five themes restyle the whole app, alongside a full-screen TV view for a monitor or wall screen.</p>
-    <div class="site-gallery">
-      <figure class="shot"><img src="shots/tv.webp" alt="TV view in the Soft-tip Arcade theme, showing the board above the scoreboard strip" width="1800" height="1125" loading="lazy"><figcaption><b>Soft-tip Arcade · TV view.</b> Big leg and visit numbers sized for a screen across the room.</figcaption></figure>
-      <figure class="shot"><img src="shots/stage.webp" alt="501 on a finish in the Stage Night theme" width="1800" height="1125" loading="lazy"><figcaption><b>Stage Night.</b> High-contrast scores, dart slots and checkout prompts.</figcaption></figure>
-      <div class="shot wide">
-        <figure class="shot"><img src="shots/stats.webp" alt="Player averages by leg and by day, trebles and doubles, and where every dart landed in the League Scoresheet theme" width="1800" height="1125" loading="lazy"><figcaption><b>League Scoresheet · Stats.</b> Three-dart averages by leg and by day, trebles and doubles, and where every dart landed.</figcaption></figure>
-        <figure class="shot"><img src="shots/game-phone.webp" alt="Cricket on a phone in the Classic theme" width="780" height="1560" loading="lazy"><figcaption><b>Classic · on a phone.</b> A game of Cricket laid out for one-hand scoring.</figcaption></figure>
-      </div>
+  <section id="looks" class="scr scr-split">
+    <div class="scr-text">
+      <h2>Five themes and a TV view</h2>
+      <p class="lead">Five themes restyle the whole app, alongside a full-screen TV view for a monitor or wall screen.</p>
+      <ul class="notes">
+        <li><b>Soft-tip Arcade · TV view.</b> Big leg and visit numbers sized for a screen across the room.</li>
+        <li><b>Stage Night.</b> High-contrast scores, dart slots and checkout prompts.</li>
+        <li><b>League Scoresheet · Stats.</b> Three-dart averages by leg and by day, trebles and doubles, and where every dart landed.</li>
+        <li><b>Classic · on a phone.</b> A game of Cricket laid out for one-hand scoring.</li>
+      </ul>
+    </div>
+    <div class="looks-grid">
+      <img class="lg-tv" src="shots/tv.webp" alt="TV view in the Soft-tip Arcade theme, showing the board above the scoreboard strip" width="1800" height="1125" loading="lazy">
+      <img class="lg-stage" src="shots/stage.webp" alt="501 on a finish in the Stage Night theme" width="1800" height="1125" loading="lazy">
+      <img class="lg-stats" src="shots/stats.webp" alt="Player averages by leg and by day, trebles and doubles, and where every dart landed in the League Scoresheet theme" width="1800" height="1125" loading="lazy">
+      <img class="lg-phone" src="shots/game-phone.webp" alt="Cricket on a phone in the Classic theme" width="780" height="1560" loading="lazy">
     </div>
   </section>
 
-  <section id="games">
-    <h2>Sixteen games ready to play</h2>
-    <div class="site-glist">
-      <div>
-        <h3>Matches</h3>
-        <p>X01 (301 / 501 / 701) · Cricket · Killer · Gotcha</p>
-      </div>
-      <div>
-        <h3>Practice &amp; training</h3>
-        <p>Around the Clock · Bob's 27 · 121 Checkout · Shanghai · Bermuda · Random Checkout · Segment Training · 99 Darts · Bullseye · Count Up · Random Targets · Free Mode</p>
-      </div>
+  <section id="games" class="scr">
+    <div class="scr-head"><h2>Sixteen games ready to play</h2>
+    <p class="keys"><span class="key m">Matches</span> <span class="key">Practice &amp; training</span></p></div>
+    <div class="games-grid">
+      <a class="gt m" href="rules.html#x01" style="--i:0"><i>01</i>X01 (301 / 501 / 701)</a>
+      <a class="gt m" href="rules.html#cricket" style="--i:1"><i>02</i>Cricket</a>
+      <a class="gt m" href="rules.html#killer" style="--i:2"><i>03</i>Killer</a>
+      <a class="gt m" href="rules.html#gotcha" style="--i:3"><i>04</i>Gotcha</a>
+      <a class="gt" href="rules.html#clock" style="--i:4"><i>05</i>Around the Clock</a>
+      <a class="gt" href="rules.html#bobs27" style="--i:5"><i>06</i>Bob's 27</a>
+      <a class="gt" href="rules.html#c121" style="--i:6"><i>07</i>121 Checkout</a>
+      <a class="gt" href="rules.html#shanghai" style="--i:7"><i>08</i>Shanghai</a>
+      <a class="gt" href="rules.html#bermuda" style="--i:8"><i>09</i>Bermuda</a>
+      <a class="gt" href="rules.html#rcheckout" style="--i:9"><i>10</i>Random Checkout</a>
+      <a class="gt" href="rules.html#segment" style="--i:10"><i>11</i>Segment Training</a>
+      <a class="gt" href="rules.html#d99" style="--i:11"><i>12</i>99 Darts</a>
+      <a class="gt" href="rules.html#bullseye" style="--i:12"><i>13</i>Bullseye</a>
+      <a class="gt" href="rules.html#countup" style="--i:13"><i>14</i>Count Up</a>
+      <a class="gt" href="rules.html#random" style="--i:14"><i>15</i>Random Targets</a>
+      <a class="gt" href="rules.html#free" style="--i:15"><i>16</i>Free Mode</a>
     </div>
-    <p><a href="rules.html">Rules for all sixteen games</a> · Includes a dartbot opponent, Career ladder and local knockouts.</p>
+    <p class="games-note"><a href="rules.html">Rules for all sixteen games</a> · Includes a dartbot opponent and local knockouts.</p>
   </section>
 
-  <section id="maker">
-    <h2>Who made it</h2>
-    <p>Built by Sam Cramphorn, a 40 average home casual darts player who is sick of paying for subscriptions!</p>
-    <p>The code is open source under AGPL-3.0, and <a href="https://github.com/SamCramphorn/darts-sam" target="_blank" rel="noopener">the repository is on GitHub</a>. See <a href="compare.html">how it compares with Autodarts and DartCounter</a>.</p>
+  <section id="maker" class="scr scr-split scr-maker">
+    <div class="scr-text">
+      <h2>Who made it</h2>
+      <p class="maker-line">Built by Sam Cramphorn, a 40 average home casual darts player who is sick of paying for subscriptions!</p>
+      <p>The code is open source under AGPL-3.0, and <a href="https://github.com/SamCramphorn/darts-sam" target="_blank" rel="noopener">the repository is on GitHub</a>. See <a href="compare.html">how it compares with Autodarts and DartCounter</a>.</p>
+    </div>
+    <figure class="maker-photo"><img src="shots/sam.webp" alt="" width="900" height="1200" loading="lazy"></figure>
   </section>
   </main>
   <footer class="site-foot">
@@ -116,6 +149,18 @@
   </footer>
 </div></div>
 <script src="site-toc.js"></script>
+<script>
+/* The one dealt moment: the games grid deals in as it scrolls into view. Tiles are hidden only once this has run
+   (style.css .deal-on), so with no script, no IntersectionObserver or reduced motion they are simply there. */
+(() => {
+  const grid = document.querySelector('.games-grid');
+  if (!grid || !('IntersectionObserver' in window) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  grid.classList.add('deal-on');
+  let called = false;
+  new IntersectionObserver((es, o) => { called = true; if (es.some(e => e.isIntersecting)) { grid.classList.add('dealt'); o.disconnect(); } }, { threshold: 0.2 }).observe(grid);
+  setTimeout(() => { if (!called) grid.classList.add('dealt'); }, 3000);  // an observer that never answers must not leave the tiles hidden
+})();
+</script>
 <script>
 fetch('api/tally').then(r => r.ok ? r.json() : null).then(t => {
   const el = document.getElementById('tally');

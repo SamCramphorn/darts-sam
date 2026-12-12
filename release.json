@@ -1,6 +1,10 @@
 {
   "version": "2.3",
   "unreleased": [
+    "The welcome page now has the website's buttons and its Beta note under them, a photo beside Who made it, and larger phone pictures; the website's sections and text pages are tighter.",
+    "The Install bar now looks the same in every theme, and the chosen game's name is readable in League Scoresheet and Classic.",
+    "If a camera on your computer may have been knocked, the darts it sees now wait greyed in the visit until you tap Count or Remove, or until the camera sees the board still again.",
+    "The welcome page now shows the same home page as the website: the score screen up top, two ways to play, the sixteen games as a grid linking to their rules, and one screen for each part.",
     "A new web page, Free online darts scorer, explains the free, no-sign-up browser scorer, and is linked from the foot of every page.",
     "The home page now leads with the free browser scorer, and the website header links to Rules and the FAQ.",
     "If you allow Google Analytics, it now also records a link's campaign label (which post or card it was on).",

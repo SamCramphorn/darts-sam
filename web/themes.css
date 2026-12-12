@@ -1132,11 +1132,17 @@ body:has(> #app > .site) {
 }
 
 /* ---------- Unified Website Identity (.site — home.html, landing.js, info pages) ---------- */
-body:has(.site) {
-  background: var(--s-charcoal-0);
+body:has(.site), body:has(> #app > .site) {
+  background: #121815;  /* was var(--s-charcoal-0) */
   padding: 0;
 }
+/* The site's face since the redesign ("Chalkboard, tidied"): a flat ground, a touch greener, the yellow a touch warmer.
+   The tokens are set again here, on the site alone, so the app's screens keep the :root values above. */
 #app > .site {
+  --s-charcoal-0: #121815; --s-charcoal-1: #121815; --s-charcoal-2: #1b231f;  /* were #111513, #171d1a, #1f2723 */
+  --s-yellow: #f4d673; --s-yellow-hover: #f8e08c;  /* were #f2d16b, #f6da80 */
+  --s-cream: #f1ecdd; --s-muted: #aab6ae; --s-hair: rgba(241, 236, 221, 0.13); --s-hair-strong: rgba(241, 236, 221, 0.24);  /* were #efeadb, #b0bcb4 */
+  --raised: #1b231f; --sunk: #17201c; --board: #121815;
   --bg: var(--s-charcoal-1);
   --panel: var(--s-charcoal-2);
   --panel2: var(--s-charcoal-2);
@@ -1146,22 +1152,22 @@ body:has(.site) {
   --accent: var(--s-yellow);
   --on-accent: var(--s-charcoal-0);
   --round: 10px;
-  max-width: 1160px;
+  max-width: 1360px;  /* was 1160px; with the side padding below, 1200px of page */
   margin: 0 auto;
-  background: var(--s-grain), var(--s-charcoal-1);
+  background: var(--s-charcoal-1);  /* was the grain over it, and a hairline down each side */
   border: 0;
-  border-left: 1px solid var(--s-hair);
-  border-right: 1px solid var(--s-hair);
   border-radius: 0;
+  padding-left: clamp(16px, 5.5vw, 80px); padding-right: clamp(16px, 5.5vw, 80px);
   box-shadow: none;
   color: var(--s-cream);
   font-family: var(--s-ui);
   text-transform: none;
   letter-spacing: 0;
 }
+#app > .site > * { max-width: 1200px; }
 #app > .site h1, #app > .site h2, #app > .site h3, #app > .site .wordmark {
   font-family: var(--s-display);
-  font-weight: 700;
+  font-weight: 800;  /* was 700 */
   text-transform: none;
   letter-spacing: 0;
   color: var(--s-cream);
@@ -1426,3 +1432,36 @@ body:has(.site) {
   font-family: var(--s-ui);
   font-weight: 700;
 }
+
+/* ---------- App shell, stage 5: the shell's own face in every theme ---------- */
+/* The shell is one look whatever the theme (charcoal, forest, warm yellow). These few rules stop a theme's own
+   lettering and colours leaking through where they clashed with it. The in-game screens are not touched. */
+/* a chosen game keeps a readable name on the forest fill (Sheet and Classic painted it dark on green) */
+#app > .page .game-card.on b { color: var(--s-yellow); }
+#app > .page .game-card.on span { color: var(--s-muted); }
+/* Stage Night's 26px display lettering made the game tiles the loudest thing on the page */
+html.t-stage #app > .page .game-card b { font-family: var(--s-ui); font-weight: 700; font-size: 19px; text-transform: none; letter-spacing: 0; }
+/* Soft-tip Arcade's red marquee is for the game screens: on the Home header the name sits plain, as in the other themes */
+.t-arcade #app > .page h1 {
+  background: none; border: 0; border-radius: 0; padding: 0; color: var(--s-cream);
+  font-family: var(--s-display); font-weight: 700; letter-spacing: 0;
+}
+/* tap targets: tabs and range chips were 40px plus border */
+#app > .page .choices button { min-height: 44px; }
+/* The "Add to Home Screen" bar and the analytics question sit outside #app: they inherited the shell's cream text
+   on a theme's own panel (cream on cream in Sheet). They wear the shell's face in every theme. */
+body:has(> #app > :is(.page, .site)) :is(.install, .consent) {
+  background: var(--s-charcoal-3); color: var(--s-cream); border: 1px solid var(--s-hair-strong); border-radius: 12px;
+  font-family: var(--s-ui); font-size: 15px; font-weight: 400; text-transform: none; letter-spacing: 0;
+}
+body:has(> #app > :is(.page, .site)) .install div > b { font-family: var(--s-ui); font-weight: 700; font-size: 16px; color: var(--s-cream); }
+body:has(> #app > :is(.page, .site)) .install span { color: var(--s-muted); }
+body:has(> #app > :is(.page, .site)) :is(.install, .consent) button {
+  min-height: 44px; min-width: 44px; padding: 0 14px; border-radius: 10px; box-shadow: none;
+  font-family: var(--s-ui); font-weight: 700; text-transform: none; letter-spacing: 0;
+  background: transparent; color: var(--s-cream); border: 1px solid var(--s-hair-strong);
+}
+body:has(> #app > :is(.page, .site)) :is(.install, .consent) button.primary {
+  background: var(--s-cream); color: var(--s-charcoal-0); border-color: var(--s-cream);
+}
+body:has(> #app > :is(.page, .site)) .install button.ghost { border-color: transparent; }

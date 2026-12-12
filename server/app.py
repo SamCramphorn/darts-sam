@@ -317,6 +317,15 @@ def run_lineups(now: float | None = None) -> list[dict]:
     return sent
 
 
+def tag_held(active, events):
+    """A dart seen while a USB camera may have been knocked (camhealth held) is tagged held: the app
+    keeps it aside until the camera reads still (web/knockhold.js)."""
+    if any(camlist.kind(n) == "usb" and health.held(n) for n in (camlist.name(c.device) for c in active)):
+        for ev in events:
+            if ev.get("type") == "dart":
+                ev["held"] = True
+
+
 def vision_loop():
     global wanted
     last_seq: dict[int, int] = {}
@@ -335,6 +344,7 @@ def vision_loop():
             last_sightings = dict(tracker.history[-1]["sightings"]) if (events and tracker.history) else None
         if events:
             wanted = time.time()
+        tag_held(active, events)
         for ev in events:
             if ev.get("type") == "dart" and last_sightings is not None and "x" in ev and "y" in ev:
                 try:
@@ -430,7 +440,14 @@ def check_health(active, now: float | None = None) -> list[dict]:
         except Exception as e:  # a check must never stop the scoring
             print("camera health:", name, "failed:", e)
             continue
+        was_held = health.held(name)
         flagged = health.observe(name, now, got)
+        if health.held(name) != was_held:
+            ev = {"type": "camera_hold", "camera": c.id, "name": name, "held": health.held(name)}
+            print("event:", ev)
+            sent.append(ev)
+            if loop:
+                asyncio.run_coroutine_threadsafe(broadcast(ev), loop)
         st = health.state.get(name) or {}
         if got is None:
             _health_log(name, now, "run", "run: no result (pictures can't be compared)" + f" off={st.get('off', 0)} far={st.get('far', 0)}")
@@ -594,7 +611,7 @@ def status():
     return {
         "targets": [p["label"] for p in board.CALIBRATION_POINTS],
         "cameras": [{"id": c.id, "ok": c.ok, "points": config["calibration"].get(n),
-                     "needs_lineup": n in (config.get("needs_lineup") or []), "health": health.flag(n),
+                     "needs_lineup": n in (config.get("needs_lineup") or []), "health": health.flag(n), "held": health.held(n),
                      "diagnostics": _diagnostics(c, n), **_about(n)}
                     for c in cams.values() for n in [camlist.name(c.device)]],
         # switched off, but there to be switched back on
@@ -985,7 +1002,17 @@ def _save_anchor(name: str, img):
     """A line-up was saved for this camera: its picture goes with it (what a knock is measured
     against, camhealth.py) and it no longer looks moved."""
     config.setdefault("anchors", {})[name] = camhealth.pack(img)
+    _reset_health(name)
+
+
+def _reset_health(name: str):
+    """health.set_anchor, and the release of the darts held for this camera (the caller may be a request
+    thread or the vision thread: _lineup_emit is safe in both)."""
+    was_held = health.held(name)
     health.set_anchor(name)
+    if was_held:
+        cam_id = next((c.id for c in cams.values() if camlist.name(c.device) == name), None)
+        _lineup_emit({"type": "camera_hold", "camera": cam_id, "name": name, "held": False})
 
 
 def _lined_up(name: str):
@@ -1008,7 +1035,7 @@ def calibrate(cam_id: int, body: Calibration):
         _save_anchor(key(cam_id), _frame(cam_id))
     except HTTPException:  # no picture just now: it is taken at the next still, empty board
         config.get("anchors", {}).pop(key(cam_id), None)
-        health.set_anchor(key(cam_id))
+        _reset_health(key(cam_id))
     save_config()
     rebuild_tracker()
     return {"ok": True}

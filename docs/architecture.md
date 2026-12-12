@@ -97,6 +97,7 @@ It must run without OpenCV installed (`requirements-host.txt`).
 | `voice.js` | Calling the scores in the device's own voice. |
 | `cast.js`, `cast.html`, `cast-tv.js`, `cast.css` | Chromecast Web Sender and full animated landscape TV receiver (also works as a second-screen display over `BroadcastChannel` or `/api/tv`). |
 | `phoneui.js`, `phonecam.js`, `vision-worker.js`, `ask.js` | A phone scoring with its own camera (Beta): its screen; the camera and the frames; Python (Pyodide, from `vision/pyodide/`, put there by `tools/fetch_pyodide.py`) running `server/`'s vision files in the browser, served at `/vision/py/`; and asking **Which bed?** when it isn't sure. Nothing leaves the phone. |
+| `knockhold.js` | Darts the server tagged `held` (a USB camera may have been knocked, `camhealth.Health.held`): kept aside per match, not in its log, until counted, removed or released when the camera reads still; a take-out waits for them. Pure; `app.js` pushes, `screens/game.js` draws. |
 | `bot.js` | Computer players: the levels, and how one throws a dart. Which bed to aim at is each game's own `bot()`; `tools/bot_levels.mjs` works the levels out. |
 | `update.js`, `sw.js`, `install.js` | Reloading onto new files; keeping a copy for offline; "Add to Home Screen". |
 | `index.html`, `faq.html`, `download.html`, `releases.html`, `opensource.html`, `privacy.html` | The app's one page, and the site's plain pages. |

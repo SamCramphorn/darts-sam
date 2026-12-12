@@ -112,7 +112,7 @@ def main():
     assert app.config["calibration"] == {"usb:0": PTS}
     s = app.status()
     assert s["cameras"][0] == {"id": 0, "ok": True, "points": PTS,
-                               "needs_lineup": False, "health": None,
+                               "needs_lineup": False, "health": None, "held": False,
                                "diagnostics": {"swap": None, "fps": None, "accuracy": None},
                                "name": "usb:0", "label": "USB camera 1", "kind": "usb"}
     assert s["off"] == [] and s["fixed"] is False

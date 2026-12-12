@@ -289,6 +289,15 @@ scoring is never corrected for it. A line-up saved before anchors were kept gets
 empty, clean board after the start, unless the camera is in `"needs_lineup"` (unverified). The constants are
 untuned: set them from real knocks.
 
+Meanwhile the camera is also *held*: `Health.held(name)` is true from the first counted off, far or
+lost-after-matched check until an `ok` check or `set_anchor` (a discarded or too-soon check leaves it).
+`camhealth` thresholds are unchanged. `app.check_health` sends `{"type":"camera_hold","camera","name","held"}` on each
+change (also the release when a line-up is saved; `_save_anchor`), `/api/status` has `held` per camera,
+and `app.tag_held` sets `"held": true` on `dart` events while any active USB camera is held. The app
+(`web/knockhold.js`) keeps tagged darts out of the match log, greyed in the visit with Count / Remove,
+and counts them in order when the last holding camera lets go or an untagged dart arrives; a take-out
+that comes first waits until none are held. Phone-camera darts are never tagged.
+
 ## When it fails
 
 It says why, in a sentence, and `--debug` (or the app's picture) shows the

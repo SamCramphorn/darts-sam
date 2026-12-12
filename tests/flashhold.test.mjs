@@ -143,6 +143,7 @@ export async function load(url, ctx, next) {
   const code = names.map(n => {
     if (n === 'WARMUP_STEPS') return 'export const WARMUP_STEPS = [];';
     if (n === 'menu') return 'export const menu = {};';
+    if (n === 'knockHold') return 'export const knockHold = { list: () => [] };';
     if (n === 'bases') return 'export const bases = null;';
     if (n === 'photoAsk') return 'export const photoAsk = null;';
     if (n === 'achievementsOn' || n === 'photosOn') return 'export const ' + n + ' = () => false;';
