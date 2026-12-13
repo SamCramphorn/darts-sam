@@ -18,6 +18,7 @@ import {
 } from '../tournament.js';
 import { animate, drawBracket, showSlot, sizeBracket } from './bracket.js';
 import { renderLanding } from './landing.js';
+import { newPlayerRow, roster } from './playerspanel.js';
 import { confirmNewGame, quitGame, thrown } from './game.js';
 import { askFirst } from './start.js';
 import {
@@ -31,9 +32,10 @@ import { dateLocale, t as tr, tp } from '../i18n.js';
 //   {name, ids: people's ids, bots: [level], start, out, rounds: [{legs}], draw: the drawn record or null}.
 // abandoning: "Abandon tournament" has been pressed once and is asking.
 // past: the one on screen is over and was opened from the list of past tournaments: Back is the way out.
+// keepDarts: the switch in that question: save what has been thrown in the match going.
 // wait: Start, or a match's start, has just been put off because new players are still being saved: the
 //   players it was for (see waitNote). null otherwise.
-export const tourView = { id: null, setup: null, abandoning: false, past: false, wait: null };
+export const tourView = { id: null, setup: null, abandoning: false, past: false, wait: null, keepDarts: true };
 
 const MIN = 3, MAX = 16;
 const x01 = () => gameById('x01');
@@ -267,13 +269,19 @@ function setupHtml(st) {
   fitRounds(st);
   const n = count(st), why = notReady(st), byes = n >= MIN && n <= MAX ? sizeOf(n) - n : 0;
   const full = st.bots.length >= LEVELS.length || n >= MAX;
-  const chips = players.map(p => `<button class="chip ${st.ids.includes(p.id) ? 'on' : ''}" data-act="tour-pick" data-id="${p.id}">${esc(p.name)}</button>`)
-    .concat(st.bots.map((level, k) => `<button class="chip on" data-act="tour-botdrop" data-i="${k}" title="${esc(tr('Take this bot out'))}">${tr('Bot {level}', { level })}</button>`))
-    .concat(`<button class="chip ghost" data-act="tour-bot" ${full ? 'disabled' : ''}>${tr('+ Bot')}</button>`).join('');
+  // The Play screen's picker (screens/home.js): a chip for each player, "+ New" and the box it opens.
+  const chips = players.map(p => `<button class="chip ${st.ids.includes(p.id) ? 'on' : ''}" data-act="tour-pick" data-id="${p.id}" aria-pressed="${st.ids.includes(p.id)}">${esc(p.name)}</button>`)
+    .concat(`<button class="chip ghost" data-act="tour-bot" ${full ? 'disabled' : ''}>${tr('+ Bot')}</button>`)
+    .concat(roster.adding || !players.length ? [] : `<button class="chip ghost" data-act="tour-newplayer">${tr('+ New')}</button>`).join('');
   const stepTo = (k, d) => levelStep(st.bots, k, d);
-  const botRows = st.bots.map((level, k) => `<div class="opt"><span>${tr('Bot level')}</span><div class="choices stepper">
+  // Under them, a row for each one picked, with its own way out; a bot's has its level too.
+  const drop = (name, attr) => `<button class="tour-drop" ${attr} aria-label="${esc(tr('Remove {name}', { name }))}">×</button>`;
+  const picked = st.ids.map(id => players.find(p => p.id === id))
+    .map(p => `<li><span>${esc(p.name)}</span>${drop(p.name, `data-act="tour-pick" data-id="${p.id}"`)}</li>`)
+    .concat(st.bots.map((level, k) => `<li><span>${tr('Bot {level}', { level })}</span><div class="choices stepper">
       <button data-act="tour-botlevel" data-i="${k}" data-by="-1" aria-label="${esc(tr('Easier'))}" ${stepTo(k, -1) == null ? 'disabled' : ''}>−</button>
-      <b>${level}</b><button data-act="tour-botlevel" data-i="${k}" data-by="1" aria-label="${esc(tr('Harder'))}" ${stepTo(k, 1) == null ? 'disabled' : ''}>+</button></div></div>`).join('');
+      <b>${level}</b><button data-act="tour-botlevel" data-i="${k}" data-by="1" aria-label="${esc(tr('Harder'))}" ${stepTo(k, 1) == null ? 'disabled' : ''}>+</button></div>${
+      drop(tr('Bot {level}', { level }), `data-act="tour-botdrop" data-i="${k}"`)}</li>`)).join('');
   const choices = (key, list) => `<div class="choices">${list.map(([v, label]) =>
     `<button class="${st[key] === v ? 'on' : ''}" data-act="tour-opt" data-field="${key}" data-val="${v}">${label}</button>`).join('')}</div>`;
   const lo = legsOpt();
@@ -282,24 +290,33 @@ function setupHtml(st) {
       <b>${r.legs}</b><button data-act="tour-legs" data-i="${k}" data-by="1" aria-label="${esc(tr('More'))}" ${r.legs >= lo.max ? 'disabled' : ''}>+</button></div></div>`).join('');
   return `<h1 class="sub">${tr('New tournament')}</h1>
     <div class="opt"><span>${tr('Name')}</span><input type="text" id="tour-name" maxlength="40" value="${esc(st.name)}"></div>
-    <div class="opt"><span>${tr('Players')}</span><div class="row">${chips}</div></div>
-    ${botRows}
+    <div class="opt tour-who"><span>${tr('Players')}</span><div class="tour-players"><div class="row">${chips}</div>
+      ${roster.adding || !players.length ? newPlayerRow() : ''}
+      ${picked ? `<ul class="tour-picked">${picked}</ul>` : ''}</div></div>
     <p class="muted small">${tp(n, '{n} player', '{n} players')}${byes ? `: ${tp(byes, '{n} bye in the first round', '{n} byes in the first round')}` : ''}.
-      ${account.signedOut
-        ? tr('Two bots drawn against each other play their match out by themselves. New players are added on the Play screen.')
-        : tr('Two bots drawn against each other play their match out by themselves. New players are added in Settings.')}</p>
+      ${tr('Two bots drawn against each other play their match out by themselves.')}</p>
     <h3 class="group">${tr('Game')}</h3>
     <div class="opt"><span>${tr('Start')}</span>${choices('start', x01().options.find(o => o.key === 'start').choices)}</div>
     <div class="opt"><span>${tr('Out')}</span>${choices('out', [['double', tr('Double out')], ['straight', tr('Straight out')]])}</div>
     <div class="opt"><span>${tr('Shot timer')}</span>${choices('shotTimer', [[0, tr('Off')], [20, '20s'], [30, '30s'], [45, '45s'], [60, '60s']])}</div>
     <h3 class="group">${tr('Matches: first to how many legs')}</h3>
     ${rounds}
-    ${why ? `<p class="warn small">${esc(why)}</p>` : ''}
+    ${why ? `<p class="muted small tour-why">${esc(why)}</p>` : ''}
     ${st.draw && !why ? bracketHtml() : ''}
     <div class="row tour-buttons"><button class="${st.draw ? '' : 'primary'}" data-act="tour-draw" ${why ? 'disabled' : ''}>${tr(st.draw ? 'Redraw' : 'Draw')}</button>
       ${st.draw && !why ? `<button class="primary" data-act="tour-start">${tr('Start')}</button>` : ''}${statusHtml()}</div>`;
 }
 
+// The "new player" box on this screen (playerspanel.js): someone added in it is picked, while there is room.
+const tournamentBox = {
+  draw: () => renderTournament(),
+  added(id) {
+    const st = tourView.setup;
+    if (count(st) < MAX) st.ids = [...st.ids, id];
+    st.draw = null;
+    tourView.wait = null;
+  },
+};
 // Anything changed after the draw makes it out of date.
 function changed() { tourView.setup.draw = null; tourView.wait = null; renderTournament(); }
 function draw() {
@@ -502,6 +519,16 @@ function winnerHtml(t) {
     ${s.legs ? `<p class="muted tour-final">${tr('Final: {a} {la} – {lb} {b}', { a: name(s.a), la: s.legs[0], lb: s.legs[1], b: name(s.b) })}</p>` : ''}`;
 }
 
+// "Abandon tournament" pressed: are they sure? Over the screen, outside .page.
+function abandonHtml(t) {
+  return `<div class="modal abandonask"><div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="abandonTitle">
+    <p id="abandonTitle">${tr('Abandon {name}? The matches already played stay in the stats.', { name: esc(t.name) })}</p>
+    ${openMatchOf(t) && thrown(match) ? `<button class="switchtick abandon-save" role="switch" aria-checked="${tourView.keepDarts}" data-act="tour-abandon-save"><span>${tr('Save your results?')}</span><i class="switch"></i></button>
+      <p class="muted small">${tr('Saved, the darts thrown in this game count in your stats. Unticked, the game is thrown away, darts and all.')}</p>` : ''}
+    <div class="modal-actions"><button class="primary" data-esc data-act="tour-abandon-no">${tr('Keep playing')}</button>
+      <button class="danger" data-act="tour-abandon-yes">${tr('Abandon tournament')}</button></div></div></div>`;
+}
+
 // listed: the list of past tournaments is under this one's screen.
 function goingHtml(t, listed) {
   // The main button: back to the match being played here, whichever it is, or else the next one to play.
@@ -519,11 +546,6 @@ function goingHtml(t, listed) {
   if (t.finished && !finalSeen(t)) buttons = '';
   else if (t.finished) { head = `${winnerHtml(t)}${statusHtml()}`; buttons = away; won = true; }
   else if (t.abandoned) buttons = `<p class="muted">${tr('Abandoned.')}</p>${away}`;
-  else if (tourView.abandoning) buttons = `<p>${tr('Abandon {name}? The matches already played stay in the stats.', { name: esc(t.name) })}</p>
-    ${openMatchOf(t) && thrown(match) ? `<label class="tick"><input type="checkbox" class="abandon-save" checked> ${tr('Save your results?')}</label>
-      <p class="muted small">${tr('Saved, the darts thrown in this game count in your stats. Unticked, the game is thrown away, darts and all.')}</p>` : ''}
-    <div class="row tour-buttons"><button class="danger" data-act="tour-abandon-yes">${tr('Abandon tournament')}</button>
-      <button class="primary" data-act="tour-abandon-no">${tr('Keep playing')}</button></div>`;
   else buttons = `<div class="row tour-buttons">
       ${next == null ? '' : playing ? `<button class="primary" data-act="resume">${tr('Back to {match}', { match: esc(slotTitle(t, next)) })}</button>`
         : `<button class="primary" data-act="tour-play" data-i="${next}">${tr('Play {match}', { match: esc(slotTitle(t, next)) })}</button>`}
@@ -560,6 +582,8 @@ const shown = { key: null, reveal: false };
 export function renderTournament() {
   if (account.locked) return renderLanding();
   setScreen('tournament');
+  // (registered here, not as this file loads: it and playerspanel.js import each other by way of the app)
+  roster.tournament = tournamentBox;
   let t = tourView.id ? data.tournament(tourView.id) : currentTournament();
   if (t && !t.finished && !t.abandoned) t = catchUp(t);
   // A match that is over has been looked at for the last time: its result stands. (Let go of only after
@@ -585,7 +609,7 @@ export function renderTournament() {
     ${pageHead('tournament')}
     <div class="tour-body fill ${t ? 'going' : ''}">${t ? `<div class="tour-main ${past ? 'peek' : ''}">${goingHtml(t, !!past)}</div>` : setupHtml(tourView.setup)}${past}</div>
     ${pageFoot('tournament')}
-  </div>`;
+  </div>${t && tourView.abandoning ? abandonHtml(t) : ''}`;
   mountBracket(t ?? tourView.setup.draw);
   refreshStatus();
   fit();
@@ -596,6 +620,7 @@ export function renderTournament() {
   // A draw just made is under the form, with Redraw and Start under it: scrolled to, so far as it has to be.
   if (shown.reveal && !t) $app.querySelector('.tour-buttons')?.scrollIntoView?.({ block: 'nearest' });
   shown.reveal = false;
+  if (t && tourView.abandoning) $app.querySelector('.abandonask [data-esc]')?.focus?.();
 }
 // The way in: tournament `id` (from one of its matches), or from the menu (no id) the
 // tournament going, or setting up a new one. past: `id` is one that is over, opened
@@ -622,6 +647,11 @@ export function tourAct(act, d) {
       st.ids = st.ids.includes(id) ? st.ids.filter(x => x !== id) : [...st.ids, id];
       return changed();
     }
+    case 'tour-newplayer':
+      roster.adding = true;
+      roster.formError = '';
+      renderTournament();
+      return $app.querySelector('#newplayer')?.focus?.();
     case 'tour-bot': {
       const level = freeLevel(st.bots.at(-1) ?? 5, st.bots);
       if (level != null && count(st) < MAX) st.bots = [...st.bots, level];
@@ -653,12 +683,16 @@ export function tourAct(act, d) {
         tournament: { id: t.id, slot: i },
       }));
     }
-    case 'tour-abandon': tourView.abandoning = true; return renderTournament();
+    case 'tour-abandon': tourView.abandoning = true; tourView.keepDarts = true; return renderTournament();
+    // (turned where it is: drawn again, the focus would go back to "Keep playing")
+    case 'tour-abandon-save':
+      tourView.keepDarts = !tourView.keepDarts;
+      return $app.querySelector('.abandon-save')?.setAttribute('aria-checked', tourView.keepDarts);
     case 'tour-abandon-no': tourView.abandoning = false; return renderTournament();
     case 'tour-abandon-yes':
       if (t) {
         // Its open match ends with it, or Home would still offer to resume it: saved or thrown away as chosen.
-        const open = openMatchOf(t), keep = !!document.querySelector('.abandon-save')?.checked;
+        const open = openMatchOf(t), keep = !!open && !!thrown(match) && tourView.keepDarts;
         save({ ...t, abandoned: true }); data.sync();
         tourView.abandoning = false;
         if (open) return quitGame(keep);  // (ends on the abandoned tournament's own screen)

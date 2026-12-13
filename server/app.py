@@ -41,7 +41,7 @@ from . import autocalib, board, boardowner, build, cameras, camhealth, camlist, 
 from .awake import keep_awake
 from . import calib
 from .tracker import STABLE_FRAMES, Tracker
-from .version import WebFiles, vision_files, web_version
+from .version import Compress, WebFiles, vision_files, web_version
 
 WEB = paths.BUNDLE / "web"
 CONFIG_PATH = paths.HOME / "config.json"
@@ -93,6 +93,7 @@ app = FastAPI(lifespan=lifespan)
 config = dict(DEFAULTS)
 extra_hosts: list[str] = []  # hostnames added with --allow-host
 # No sign-in here, so pages on other websites are kept out (guard.py), and no request may be huge (limits.py).
+app.add_middleware(Compress)  # first: innermost, see version.py
 app.add_middleware(limits.BodyLimit)
 app.add_middleware(guard.LocalOnly, extra=lambda: [*(config.get("hosts") or ()), *extra_hosts])
 cams: dict[int, cameras.Camera] = {}

@@ -605,7 +605,7 @@ test('Simple mode shows only remaining, checkout and visit score across Card and
   assert.ok(sideEl.innerHTML.includes('<div class="big">81</div>'));
   assert.ok(sideEl.innerHTML.includes('Checkout: T19  D12'));
   assert.ok(sideEl.innerHTML.includes('simple-visit-score">60</div>'));
-  assert.ok(sideEl.innerHTML.includes('Detailed mode'));
+  assert.ok(game.viewOptions().includes('Simple scoreboard: on'));  // the option lives in the View sheet
   assert.ok(!sideEl.innerHTML.includes('avg '));
   assert.ok(!sideEl.innerHTML.includes('Last visit'));
   assert.ok(!sideEl.innerHTML.includes('quick-acts'));
@@ -627,7 +627,7 @@ test('Simple mode shows only remaining, checkout and visit score across Card and
   game.renderGame();
   assert.equal(gameEl.classes.has('simple'), false);
   assert.ok(!sideEl.innerHTML.includes('class="simple-board"'));
-  assert.ok(sideEl.innerHTML.includes('Simple mode'));
+  assert.ok(game.viewOptions().includes('Simple scoreboard: off'));
   assert.ok(tvBarEl.innerHTML.includes('100+'));
   assert.ok(tvBarEl.innerHTML.includes('Average'));
 
@@ -713,7 +713,7 @@ test('suggested checkout sits inline on the same row as the score in 121 and X01
   setupMatch(['Sam'], null, 'x01', { start: 121, in: 'double', out: 'double' });
   game.renderGame();
   assert.ok(!sideEl.innerHTML.includes('class="score-row"'));
-  assert.ok(sideEl.innerHTML.includes('<div class="hint">Double in: hit any double to start</div>'));
+  assert.ok(sideEl.innerHTML.includes('<div class="hint long">Double in: hit any double to start</div>'));
 
   // 2-player X01 in Card view: checkout remains in .hint.checkout-on below the visit
   setupMatch(['Sam', 'Jo'], null, 'x01', { start: 121, out: 'double' });
@@ -898,4 +898,19 @@ test('zombies turn-based camera Dart 3 holds pre-advance wave/highlights until t
   game.unmountArcade?.();
   state.settings.sfx = false;
   appStub.__setCam(false, 0);
+});
+
+// The Total box beside the three dart slots (L23): only where a visit's sum means something.
+test('Total box: shown in X01 and Count-Up, left out where the sum means nothing', () => {
+  appStub.__setCam(false, 0);
+  delete state.settings.entry;
+  for (const [gameId, shown] of [['x01', true], ['countup', true], ['cricket', false], ['clock', false]]) {
+    setupMatch(['Sam'], null, gameId, gameId === 'x01' ? { start: 501, out: 'double' } : {});
+    game.push({ t: 'dart', seg: 20, mult: 1, src: 'tap' });
+    const html = sideEl.innerHTML;
+    assert.ok(html.includes('class="turn'), `${gameId}: the dart slots are drawn`);
+    assert.equal(html.includes('slot total'), shown, `${gameId}: Total box`);
+    assert.equal(html.includes('turn nototal'), !shown, `${gameId}: three columns without it`);
+  }
+  state.settings.entry = 'board';
 });

@@ -47,6 +47,21 @@ export function setRestartForUpdate(on) {
   restartWhenFree();
 }
 
+// A version's first three notes are its headlines (docs/releasing.md): shown first and emphasised,
+// the rest folded away so the dialog's buttons stay in view.
+function notesList(list) {
+  const li = c => `<li>${esc(c)}</li>`;
+  return `<div class="relnotes"><ul class="heads">${list.slice(0, 3).map(li).join('')}</ul>${list.length > 3
+    ? `<details><summary>${t('More changes')}</summary><ul>${list.slice(3).map(li).join('')}</ul></details>` : ''}</div>`;
+}
+// Settings → What's new: this version's notes, or (hosted, no /api/update) the site's list.
+export function whatsNewPanel() {
+  const v = appRelease();
+  return `<div class="settings">
+    ${release?.new?.length ? `${v ? `<h3>${t("What's new in {v}", { v: esc(v) })}</h3>` : ''}${notesList(release.new)}` : ''}
+    <p><a class="btn ghost" href="releases.html" target="_blank" rel="noopener">${t('All release notes')}</a></p></div>`;
+}
+
 // After an update: what is new in the version that has just started, once.
 function showUpdated() {
   const v = release?.version;
@@ -54,12 +69,13 @@ function showUpdated() {
   let before = null;
   try { before = localStorage.getItem('releaseSeen'); localStorage.setItem('releaseSeen', v); } catch { return; }
   if (!before || before === v || !release.new?.length) return;
-  releaseAsk ??= document.body.appendChild(Object.assign(document.createElement('div'), { className: 'report shareask releaseask' }));
-  releaseAsk.innerHTML = `<div class="report-in">
-    <h1>${t('Darts S.A.M is now version {v}', { v: esc(v) })}</h1>
+  releaseAsk ??= document.body.appendChild(Object.assign(document.createElement('div'), { className: 'modal shareask releaseask' }));
+  releaseAsk.innerHTML = `<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="relTitle">
+    <h1 id="relTitle">${t('Darts S.A.M is now version {v}', { v: esc(v) })}</h1>
     <h3>${t("What's new")}</h3>
-    <ul>${release.new.map(c => `<li>${esc(c)}</li>`).join('')}</ul>
-    <div class="row"><button class="primary" data-release="later">${t('OK')}</button></div></div>`;
+    ${notesList(release.new)}
+    <div class="modal-actions"><button class="primary" data-release="later">${t('OK')}</button></div></div>`;
+  releaseAsk.querySelector?.('[data-release="later"]')?.focus();
 }
 
 // Settings → About: "Darts S.A.M version 1.2 (build 61, a140399)", and where the source is.
@@ -90,13 +106,13 @@ function releaseDone(d) {
 }
 function showRelease() {
   const a = release.available, d = release.download || {};
-  releaseAsk ??= document.body.appendChild(Object.assign(document.createElement('div'), { className: 'report shareask releaseask' }));
+  releaseAsk ??= document.body.appendChild(Object.assign(document.createElement('div'), { className: 'modal shareask releaseask' }));
   const busy = d.state === 'downloading' || d.state === 'ready' || d.state === 'installed';
-  releaseAsk.innerHTML = `<div class="report-in">
-    <h1>${t('Darts S.A.M {v} is ready', { v: esc(a.version) })}</h1>
+  releaseAsk.innerHTML = `<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="relTitle">
+    <h1 id="relTitle">${t('Darts S.A.M {v} is ready', { v: esc(a.version) })}</h1>
     <p class="muted">${t('You have version {v}.', { v: esc(release.version) })}${a.size ? ' ' + t('The download is {size}.', { size: MB(a.size) }) : ''}</p>
     ${a.changes.map(v => `<h3>${t("What's new in {v}", { v: esc(v.version) })}</h3>
-      <ul>${v.changes.map(c => `<li>${esc(c)}</li>`).join('')}</ul>`).join('') || `<p>${t('Fixes and improvements.')}</p>`}
+      ${notesList(v.changes)}`).join('') || `<p>${t('Fixes and improvements.')}</p>`}
     ${d.state === 'downloading' ? `<p>${t('Downloading… {progress}', { progress: d.total ? `${Math.floor(100 * d.done / d.total)}%` : MB(d.done) })}</p>` : ''}
     ${d.state === 'ready' ? `<p>${releaseDone(d)}</p>` : ''}
     ${d.state === 'installed' ? `<p>${t('Installed. It starts the next time you open Darts S.A.M.')}</p>` : ''}
@@ -104,10 +120,14 @@ function showRelease() {
       err: esc(d.error || t('no answer')),
       link: release.page ? `<a href="${esc(release.page)}" target="_blank" rel="noopener">${esc(release.page)}</a>` : t('the Darts S.A.M site'),
     })}</p>` : ''}
-    <div class="row">${busy ? '' : `<button class="primary" data-release="update">${t(d.state === 'failed' ? 'Try again' : 'Update')}</button>`}
+    <div class="modal-actions">${busy ? '' : `<button class="primary" data-release="update">${t(d.state === 'failed' ? 'Try again' : 'Update')}</button>`}
       ${d.state === 'installed' ? `<button class="primary" data-release="restart">${t('Restart now')}</button>` : ''}
       ${d.state === 'ready' && d.next === 'quit' ? '' : `<button data-release="later">${t(d.state === 'ready' ? 'Close' : 'Not now')}</button>`}</div></div>`;
+  (releaseAsk.querySelector?.('[data-release="later"]') ?? releaseAsk.querySelector?.('.primary'))?.focus();
 }
+// Escape is "Not now".
+function releaseLater() { releaseDismissed = true; releaseAsk?.remove(); releaseAsk = null; }
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && releaseAsk) { e.preventDefault(); releaseLater(); } });
 async function followDownload() {
   try { release = await api('/update', 'GET', undefined, 4000); } catch { /* asked again below */ }
   if (!releaseAsk) return;
@@ -120,7 +140,7 @@ document.addEventListener('click', async e => {
   if (set === 'restart') { api('/update/restart', 'POST', undefined, 4000).catch(() => {}); return; }
   const act = e.target.closest('.releaseask [data-release]')?.dataset.release;
   if (act === 'restart') { api('/update/restart', 'POST', undefined, 4000).catch(() => {}); return; }
-  if (act === 'later') { releaseDismissed = true; releaseAsk?.remove(); releaseAsk = null; }
+  if (act === 'later') releaseLater();
   if (act === 'update') {
     try { release = await api('/update', 'POST', undefined, 10000); } catch (err) {
       release.download = { state: 'failed', error: err.status ? err.message : t('{machine} did not answer', { machine: machine() }) };

@@ -228,7 +228,7 @@ test('diagnostics rendering: swap banner, low-FPS USB warning, warming state, ac
 
   const panelLow = camHealthPanel(camLowFps, [camOk, camLowFps]);
   assert.match(panelLow, /separate USB ports/);
-  assert.match(panelLow, /Warming up \(3\/5\)/);
+  assert.match(panelLow, /Not enough darts yet \(3\/5\)/);
   assert.match(panelLow, /Swapped/);
 
   // Null/partial diagnostics & single-camera mode

@@ -146,16 +146,22 @@ export function dropPictures() {
 export function askPhotos() {
   if (photoBox) return;
   photoBox = document.body.appendChild(document.createElement('div'));
-  photoBox.className = 'report shareask photoask';
-  photoBox.innerHTML = `<div class="report-in">
-    <h1>${t('Keep a picture with your achievements?')}</h1>
+  photoBox.className = 'modal photoask';
+  photoBox.innerHTML = `<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="photosTitle">
+    <h1 id="photosTitle">${t('Keep a picture with your achievements?')}</h1>
     <p class="muted">${account.hosted
       ? t('When your camera scores a dart that earns an achievement, the app can keep that picture of the board, darts and all, to look back at. It is kept with your games on the site and nowhere else, and is deleted with the game. You can change this under Settings › In a game.')
       : t('When your camera scores a dart that earns an achievement, the app can keep that picture of the board, darts and all, to look back at. It is kept with your games and nowhere else, and is deleted with the game. You can change this under Settings › In a game.')}</p>
-    <div class="row"><button class="primary" data-keepphotos="yes">${t('Keep pictures')}</button>
+    <div class="modal-actions"><button class="primary" data-keepphotos="yes">${t('Keep pictures')}</button>
       <button data-keepphotos="no">${t('No thanks')}</button></div></div>`;
-  photoBox.querySelector('.primary').focus();
+  photoBox.querySelector('[data-keepphotos="no"]').focus();  // the safe one: a stray Enter keeps no pictures
 }
+// Escape: not answered, so asked again another time.
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || !photoBox) return;
+  e.preventDefault();
+  photoBox.remove(); photoBox = null; photoAsk = false;
+});
 document.addEventListener('click', e => {
   const answer = e.target.closest('.photoask [data-keepphotos]')?.dataset.keepphotos;
   if (!answer) return;

@@ -313,15 +313,11 @@
 .t-chalk .choices:not(.stepper) { background: var(--sunk); border-radius: var(--wobble); padding: 4px; gap: 4px; }
 .t-chalk .choices:not(.stepper) button { background: none; color: var(--muted); min-height: 40px; padding-top: 6px; padding-bottom: 6px; }
 .t-chalk .choices:not(.stepper) button.on { background: var(--raised); color: var(--accent); box-shadow: inset 0 -3px var(--accent); }  /* was: filled gold, --on-accent text */
-/* the choice the screen is about (which game, which theme): raised, ringed in gold, a flight pinned to its corner.
+/* the choice the screen is about (which game, which theme): raised and ringed in gold.
    Solid gold is kept for what you press (Resume); chosen things were filled gold until 2026-12-03 and shouted. */
 .t-chalk .game-card.on { position: relative; background: var(--raised); color: var(--text); box-shadow: inset 0 0 0 2px var(--accent); }  /* was: var(--accent) fill, --on-accent text, no ring */
 .t-chalk .game-card.on b { color: var(--accent); }  /* was: var(--on-accent) */
 .t-chalk .game-card.on span { color: var(--muted); }  /* was: rgba(30, 38, 35, .78) */
-.t-chalk .game-card.on::after {
-  content: ""; position: absolute; top: -7px; right: 8px; width: 16px; height: 22px;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 22'%3E%3Cpath d='M8 1l7 5v10l-7-4-7 4V6z' fill='%23c5362f' stroke='%231e2623' stroke-width='1.5' stroke-linejoin='round'/%3E%3Cpath d='M8 1v21' stroke='%231e2623' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat center / contain;
-}
 /* players: not picked is a faint ring waiting to be filled; picked is raised, and its gold number (or, where
    there is no throwing order, a gold dot) says so */
 .t-chalk .chip { background: none; color: var(--muted); box-shadow: inset 0 0 0 1px var(--hair); }
@@ -329,7 +325,6 @@
 .t-chalk .chip.on:not(:has(i))::before {
   content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--accent); vertical-align: 2px;
 }
-.t-chalk .chip.ghost { border: 0; box-shadow: none; text-decoration: underline; text-underline-offset: 4px; }
 
 /* the scoreboard */
 .t-chalk .pcard { background: none; border-radius: var(--wobble); text-align: center; opacity: .8; }
@@ -423,7 +418,8 @@
   border: 4px solid var(--line); border-radius: 10px; box-shadow: var(--led); padding: 4px;
   font-weight: 400; font-size: 46px; line-height: 46px; color: var(--gold); text-shadow: 0 0 12px rgba(255, 178, 26, .7);
 }
-.t-arcade .slot.empty { color: rgba(255, 178, 26, .28); text-shadow: none; }
+.t-arcade .slot.empty { color: rgba(255, 178, 26, .5); text-shadow: none; }  /* was .28: under 3:1 */
+.t-arcade .slot.empty small { opacity: 1; }  /* dimmed once, not twice */
 .t-arcade .slot.total { background: #050505; border-color: var(--line); color: #fff; text-shadow: 0 0 12px rgba(255, 255, 255, .6); }
 .t-arcade .slot.bust { color: var(--warn); border-color: var(--warn); text-shadow: 0 0 12px rgba(255, 90, 79, .7); }
 .t-arcade .hint:not(:empty) {
@@ -478,6 +474,7 @@
 .t-sheet button, .t-sheet select { border: 2px solid var(--text); border-radius: 0; text-transform: uppercase; letter-spacing: .04em; padding-top: 15px; }
 .t-sheet select { padding-top: 20px; }
 .t-sheet button.primary, .t-sheet button.on { background: var(--text); border-color: var(--text); color: var(--bg); }
+.t-sheet .pickrow.on :is(small, u) { color: var(--bg); }  /* on that dark fill the chosen row's line and tick were lost */
 .t-sheet button.resume { border-color: var(--gold); background: var(--gold); color: #fff; padding-top: 14px; }
 .t-sheet .resume-main small { font-family: var(--type); font-size: 15px; text-transform: none; letter-spacing: 0; opacity: .9; }
 .t-sheet button.ghost { border-color: transparent; }
@@ -518,7 +515,11 @@
 .t-sheet .pcard .score-row { justify-content: center; gap: 4px 12px; padding: 6px 12px 2px; }
 .t-sheet .pcard .score-row .big { padding-top: 0; font-size: clamp(36px, 13cqi, 76px); }
 .t-sheet .slot { border: 2px solid var(--text); border-radius: 0; font-weight: 800; font-size: 34px; }
-.t-sheet .slot.empty { color: #8a7f6c; }
+.t-sheet .slot.empty { color: #7d7361; }  /* was #8a7f6c */
+.t-sheet .slot.empty small { opacity: 1; }  /* dimmed once, not twice */
+/* the game screen's small print on the paper: at least 4.5:1 */
+.t-sheet .game .kbd-hint, .t-sheet .game .slot.total small { opacity: 1; }
+.t-sheet .game .micbtn { background: color-mix(in srgb, currentColor 5%, var(--panel)); }  /* the usual 14% fill swallowed its own lettering */
 .t-sheet .slot.total { background: var(--accent); border-color: var(--text); color: #fff; }
 .t-sheet .slot.bust { background: var(--warn); color: #fff; }
 .t-sheet .hint:not(:empty) {
@@ -570,6 +571,9 @@
 .t-classic .signin button.mail { background: var(--go); border-color: var(--go); color: #fff; }
 .t-classic .top .soundbtn.on { color: var(--on-accent); }
 .t-classic .tier-card.on .career-atm { color: var(--on-accent); }
+/* an empty dart slot: 3:1 on its box, far under a thrown dart (style.css's --line is for borders) */
+.t-classic .game .slot.empty { color: #6b6964; }
+.t-classic .game .slot.empty small { opacity: 1; }
 
 /* ================= the site's pages, in each theme ================= */
 /* What style.css's .site needs changing for a theme. #app, as there: to outrank the headings. */
@@ -685,10 +689,53 @@
   --s-warn-text: #f3dca0;
   --s-hair: rgba(239, 234, 219, 0.13);
   --s-hair-strong: rgba(239, 234, 219, 0.24);
+  --s-on-yellow: var(--s-charcoal-0);  /* text on a yellow fill */
+  --s-on-forest: var(--s-cream);       /* text on a forest fill (chosen items, cam chip) */
+  --s-pick: var(--s-yellow);           /* the chosen game's name on its forest fill */
   --s-display: 'Playpen Sans', system-ui, sans-serif;
   --s-ui: 'Source Sans 3', system-ui, -apple-system, sans-serif;
   --s-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' seed='4'/%3E%3CfeColorMatrix values='0 0 0 0 .94 0 0 0 0 .92 0 0 0 0 .86 0 0 0 .04 0'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E");
 }
+
+/* Each theme's own colours for the shell (stage 5, option (a)): chalk keeps the :root values above. */
+html.t-stage {
+  --s-charcoal-0: #050506; --s-charcoal-1: #0a0a0c; --s-charcoal-2: #1a1a1e; --s-charcoal-3: #26262c;
+  --s-cream: #f2e9d0; --s-muted: #a8a8b0; --s-subtle: #8e8e97;
+  --s-yellow: #ffd21f; --s-yellow-hover: #ffdd55; --s-on-yellow: #0a0a0c;
+  --s-forest-deep: #4a0f12; --s-forest-mid: #6b1519; --s-forest-line: #d3252b;
+  --s-on-forest: #fff;
+  --s-hair: rgba(242, 233, 208, 0.14); --s-hair-strong: rgba(242, 233, 208, 0.26);
+}
+html.t-arcade {
+  --s-charcoal-0: #050505; --s-charcoal-1: #1b1b1f; --s-charcoal-2: #2a2a30; --s-charcoal-3: #34343b;
+  --s-cream: #d6d6dc; --s-muted: #a4a4ad; --s-subtle: #8d8d97;
+  --s-yellow: #38f26b; --s-yellow-hover: #6bf590; --s-on-yellow: #04180a;
+  --s-forest-deep: #0b3d1c; --s-forest-mid: #115c2b; --s-forest-line: #1f9c46; --s-forest-bright: #38f26b;
+  --s-on-forest: #fff; --s-pick: #38f26b;
+  --s-hair: rgba(214, 214, 220, 0.14); --s-hair-strong: rgba(214, 214, 220, 0.26);
+}
+html.t-sheet {
+  --s-charcoal-0: #e0d3b3; --s-charcoal-1: #eadfc4; --s-charcoal-2: #f3ebd6; --s-charcoal-3: #ddd0b0;
+  --s-cream: #17130f; --s-muted: #5a5146; --s-subtle: #5a5146;
+  --s-yellow: #17130f; --s-yellow-hover: #2d2620; --s-on-yellow: #eadfc4;
+  --s-forest-deep: #17693b; --s-forest-mid: #1f7a47; --s-forest-line: #17693b; --s-forest-bright: #17693b;
+  --s-on-forest: #fff; --s-pick: #fff;
+  --s-warn-bg: #f3d9d4; --s-warn-line: #b3261e; --s-warn-text: #8c1d17;
+  --s-hair: rgba(23, 19, 15, 0.18); --s-hair-strong: rgba(23, 19, 15, 0.35);
+  --s-grain: none;
+}
+html.t-classic {
+  --s-charcoal-0: #0a0a0a; --s-charcoal-1: #111111; --s-charcoal-2: #1b1b1b; --s-charcoal-3: #262626;
+  --s-cream: #f3f1ec; --s-muted: #9d9990; --s-subtle: #8a867e;
+  --s-yellow: #23804a; --s-yellow-hover: #2a9459; --s-on-yellow: #fff;
+  --s-yellow-ink: #45ab6e;  /* the green as text on the dark grounds: #23804a is only 3.3-4.0 there, and stays the fill under white */
+  --s-forest-deep: #e9dfc3; --s-forest-mid: #d9cca8; --s-forest-line: #bfb28e;
+  --s-on-forest: #151515; --s-pick: #151515;
+  --s-hair: rgba(243, 241, 236, 0.14); --s-hair-strong: rgba(243, 241, 236, 0.26);
+}
+
+/* Classic: text the app paints with --accent or --gold reads the lighter green; fills and borders keep theirs. */
+html.t-classic :is(#app > .page, .modal-card) { --accent-ink: var(--s-yellow-ink); }
 
 .sr-only {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
@@ -714,7 +761,7 @@ body:has(> #app > .site) {
   --text: var(--s-cream);
   --muted: var(--s-muted);
   --accent: var(--s-yellow);
-  --on-accent: var(--s-charcoal-0);
+  --on-accent: var(--s-on-yellow);
   --gold: var(--s-yellow);
   --round: 10px;
   --font: var(--s-ui);
@@ -748,7 +795,7 @@ body:has(> #app > .site) {
   outline: 2px solid var(--s-yellow);
   outline-offset: 2px;
 }
-#app > .page > :not(.side-nav):not(.head):not(.nav.foot):not(.hub-sheet-bg) {
+#app > .page > :not(.side-nav):not(.head):not(.nav.foot):not(.modal) {
   padding-left: 16px;
   padding-right: 16px;
 }
@@ -776,7 +823,7 @@ body:has(> #app > .site) {
 #app > .page .top-actions { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
 #app > .page .cam-chip {
   min-height: 44px; padding: 0 9px; border-radius: 6px;
-  border: 1px solid var(--s-forest-line); background: var(--s-forest-deep); color: var(--s-cream);
+  border: 1px solid var(--s-forest-line); background: var(--s-forest-deep); color: var(--s-on-forest);
   display: inline-flex; align-items: center; gap: 6px; font: 600 12.5px/1 var(--s-ui);
   white-space: nowrap; flex-shrink: 0; box-shadow: none;
 }
@@ -810,7 +857,7 @@ body:has(> #app > .site) {
 #app > .page > .nav.foot button .long { display: none; }
 #app > .page > .nav.foot button .short { display: inline; }
 #app > .page > .nav.foot button:hover { color: var(--s-cream); }
-#app > .page > .nav.foot button.on { color: var(--s-yellow); }
+#app > .page > .nav.foot button.on { color: var(--s-yellow-ink, var(--s-yellow)); }
 #app > .page > .nav.foot button.on::after {
   content: ''; position: absolute; top: -5px; width: 30px; height: 2.5px;
   border-radius: 2px; background: var(--s-yellow);
@@ -825,7 +872,7 @@ body:has(> #app > .site) {
   }
   #app > .page > .head,
   #app > .page > .nav.foot { display: none; }
-  #app > .page > :not(.side-nav):not(.head):not(.nav.foot):not(.hub-sheet-bg) {
+  #app > .page > :not(.side-nav):not(.head):not(.nav.foot):not(.modal) {
     padding-left: 24px;
     padding-right: 24px;
   }
@@ -852,9 +899,9 @@ body:has(> #app > .site) {
   #app > .page .side-item svg { width: 19px; height: 19px; flex-shrink: 0; }
   #app > .page .side-item .desk-lbl { display: none; }
   #app > .page .side-item .tab-lbl { display: inline; }
-  #app > .page .side-item:hover { background: rgba(239, 234, 219, 0.05); color: var(--s-cream); }
+  #app > .page .side-item:hover { background: color-mix(in srgb, var(--s-cream) 5%, transparent); color: var(--s-cream); }
   #app > .page .side-item.on {
-    background: var(--s-charcoal-2); border-left-color: var(--s-yellow); color: var(--s-yellow);
+    background: var(--s-charcoal-2); border-left-color: var(--s-yellow); color: var(--s-yellow-ink, var(--s-yellow));
   }
   #app > .page .side-foot {
     width: 100%; border-top: 1px solid var(--s-hair); padding-top: 10px;
@@ -867,7 +914,7 @@ body:has(> #app > .site) {
     font: 600 11px/1.1 var(--s-ui); text-align: center;
   }
   #app > .page .side-util:hover, #app > .page .side-util.on { background: var(--s-charcoal-2); color: var(--s-cream); }
-  #app > .page .side-util.cams { background: var(--s-forest-deep); border-color: var(--s-forest-line); color: var(--s-cream); }
+  #app > .page .side-util.cams { background: var(--s-forest-deep); border-color: var(--s-forest-line); color: var(--s-on-forest); }
   #app > .page .side-util.cams:hover { background: var(--s-forest-mid); }
   #app > .page .side-util.cams.warn { background: var(--s-warn-bg); border-color: var(--s-warn-line); color: var(--s-warn-text); }
   #app > .page .side-util-left { display: flex; flex-direction: column; align-items: center; gap: 3px; }
@@ -883,7 +930,7 @@ body:has(> #app > .site) {
 
 @media (min-width: 1024px) {
   #app > .page { padding-left: 216px; }
-  #app > .page > :not(.side-nav):not(.head):not(.nav.foot):not(.hub-sheet-bg) {
+  #app > .page > :not(.side-nav):not(.head):not(.nav.foot):not(.modal) {
     padding-left: 30px;
     padding-right: 30px;
   }
@@ -944,14 +991,14 @@ body:has(> #app > .site) {
   padding: 10px 12px; margin: -6px -12px; border-radius: 10px; border: 0;
   background: transparent; box-shadow: none; text-align: left; color: inherit;
 }
-#app > .page .hub-player-btn:hover { background: rgba(239, 234, 219, 0.04); }
+#app > .page .hub-player-btn:hover { background: color-mix(in srgb, var(--s-cream) 4%, transparent); }
 @media (min-width: 1024px) {
   #app > .page .hub-player-btn { flex-direction: row; align-items: center; justify-content: space-between; gap: 20px; }
 }
 .hub-who-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .hub-monogram {
   width: 42px; height: 42px; border-radius: 10px; background: var(--s-forest-deep);
-  border: 1px solid var(--s-forest-line); color: var(--s-cream); font: 700 15px/1 var(--s-ui);
+  border: 1px solid var(--s-forest-line); color: var(--s-on-forest); font: 700 15px/1 var(--s-ui);
   display: grid; place-items: center; flex-shrink: 0;
 }
 .hub-who-title { display: flex; align-items: center; gap: 8px; }
@@ -999,25 +1046,26 @@ body:has(> #app > .site) {
 
 #app > .page .hub-hero-primary {
   position: relative; min-height: 132px; border-radius: 14px; padding: 18px 20px;
-  background: var(--s-yellow); color: var(--s-charcoal-0); border: 0; box-shadow: none;
+  background: var(--s-yellow); color: var(--s-on-yellow); border: 0; box-shadow: none;
   overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; text-align: left;
 }
 #app > .page .hub-hero-primary:hover { background: var(--s-yellow-hover); }
-.hub-kicker { font-size: 12px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: rgba(17,21,19,0.72); position: relative; z-index: 2; }
+.hub-kicker { font-size: 12px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: color-mix(in srgb, var(--s-on-yellow) 72%, transparent); position: relative; z-index: 2; }
 .hub-hero-body { position: relative; z-index: 2; max-width: 74%; }
-#app > .page .hub-hero-primary h2 { font-size: 26px; line-height: 1.1; color: var(--s-charcoal-0); margin: 0 0 4px; }
-.hub-hero-primary p { font-size: 14.5px; font-weight: 600; color: rgba(17,21,19,0.82); margin: 0; line-height: 1.35; font-variant-numeric: tabular-nums; }
-.hub-hero-meta { display: block; font-size: 13px; font-weight: 600; color: rgba(17,21,19,0.68); margin-top: 3px; }
+#app > .page .hub-hero-primary h2 { font-size: 26px; line-height: 1.1; color: var(--s-on-yellow); margin: 0 0 4px; }
+.hub-hero-primary p { font-size: 14.5px; font-weight: 600; color: color-mix(in srgb, var(--s-on-yellow) 82%, transparent); margin: 0; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.hub-hero-meta { display: block; font-size: 13px; font-weight: 600; color: color-mix(in srgb, var(--s-on-yellow) 68%, transparent); margin-top: 3px; }
 .hub-play-art { position: absolute; right: -24px; bottom: -24px; width: 152px; height: 152px; pointer-events: none; }
 
 #app > .page .hub-hero-sec {
   position: relative; min-height: 112px; border-radius: 14px; padding: 16px 18px;
   background: var(--s-forest-deep); border: 1px solid var(--s-forest-line); box-shadow: none;
-  color: var(--s-cream); overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; text-align: left;
+  color: var(--s-on-forest); overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; text-align: left;
 }
 #app > .page .hub-hero-sec:hover { background: var(--s-forest-mid); }
 #app > .page .hub-hero-sec.soon { background: var(--s-charcoal-2); border: 1px dashed var(--s-hair-strong); }
 #app > .page .hub-hero-sec.soon:hover { background: var(--s-charcoal-3); }
+#app > .page .hub-hero-sec.soon h2 { color: var(--s-cream); }
 .hub-sec-tag {
   display: inline-flex; align-items: center; gap: 6px; align-self: flex-start;
   font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
@@ -1025,8 +1073,9 @@ body:has(> #app > .site) {
 }
 .hub-hero-sec.soon .hub-sec-tag { color: var(--s-muted); background: var(--s-charcoal-1); }
 .hub-live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--s-forest-bright); }
-#app > .page .hub-hero-sec h2 { font-size: 21px; line-height: 1.15; color: var(--s-cream); margin: 0 0 3px; }
-.hub-hero-sec p { font-size: 14px; color: var(--s-muted); margin: 0; line-height: 1.35; }
+#app > .page .hub-hero-sec h2 { font-size: 21px; line-height: 1.15; color: var(--s-on-forest); margin: 0 0 3px; }
+.hub-hero-sec p { font-size: 14px; color: color-mix(in srgb, var(--s-on-forest) 80%, transparent); margin: 0; line-height: 1.35; }
+.hub-hero-sec.soon p { color: var(--s-muted); }
 .hub-sec-art { position: absolute; right: 12px; bottom: 10px; width: 76px; height: 76px; opacity: 0.38; pointer-events: none; }
 
 @media (min-width: 720px) {
@@ -1052,10 +1101,10 @@ body:has(> #app > .site) {
   flex: 1; min-width: 0; min-height: 56px; padding: 10px 8px; margin-left: -8px;
   background: transparent; border: 0; border-radius: 6px; box-shadow: none; color: inherit; text-align: left;
 }
-#app > .page .hub-recent-hit:hover { background: rgba(239, 234, 219, 0.045); }
+#app > .page .hub-recent-hit:hover { background: color-mix(in srgb, var(--s-cream) 4.5%, transparent); }
 .hub-recent-top { display: flex; align-items: center; gap: 8px; font-size: 15px; }
 .hub-res { font-size: 12px; font-weight: 700; width: 22px; height: 22px; border-radius: 4px; display: inline-grid; place-items: center; flex-shrink: 0; }
-.hub-res.w { background: var(--s-forest-mid); color: var(--s-cream); }
+.hub-res.w { background: var(--s-forest-mid); color: var(--s-on-forest); }
 .hub-res.l { background: var(--s-charcoal-3); color: var(--s-muted); }
 .hub-score { color: var(--s-muted); font-weight: 600; font-variant-numeric: tabular-nums; }
 .hub-recent-meta { font-size: 13.5px; color: var(--s-muted); margin-top: 3px; padding-left: 30px; font-variant-numeric: tabular-nums; }
@@ -1075,13 +1124,13 @@ body:has(> #app > .site) {
 .hub-modes-stack { display: flex; flex-direction: column; gap: 12px; }
 #app > .page .hub-cup-card {
   width: 100%; background: var(--s-forest-deep); border: 1px solid var(--s-forest-line);
-  border-radius: 10px; box-shadow: none; padding: 14px 16px; text-align: left; color: var(--s-cream);
+  border-radius: 10px; box-shadow: none; padding: 14px 16px; text-align: left; color: var(--s-on-forest);
 }
 #app > .page .hub-cup-card:hover { background: var(--s-forest-mid); }
-.hub-cup-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 700; color: var(--s-muted); margin-bottom: 6px; }
+.hub-cup-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 700; color: color-mix(in srgb, var(--s-on-forest) 80%, transparent); margin-bottom: 6px; }
 .hub-cup-avail { color: var(--s-cream); background: var(--s-charcoal-0); padding: 3px 8px; border-radius: 4px; font-size: 12px; font-weight: 600; }
 .hub-cup-card b { display: block; font-size: 16px; font-weight: 700; margin-bottom: 3px; }
-.hub-cup-card small { display: block; font-size: 13.5px; color: var(--s-muted); }
+.hub-cup-card small { display: block; font-size: 13.5px; color: color-mix(in srgb, var(--s-on-forest) 80%, transparent); }
 
 .hub-warmup-box {
   background: var(--s-charcoal-2); border: 1px solid var(--s-hair); border-radius: 10px;
@@ -1096,7 +1145,7 @@ body:has(> #app > .site) {
   border-radius: 6px; box-shadow: none; color: var(--s-cream); font: 600 13px/1.15 var(--s-ui); text-align: center;
 }
 #app > .page .hub-wstep:hover { border-color: var(--s-hair-strong); background: var(--s-charcoal-3); }
-#app > .page .hub-wstep.done { background: var(--s-forest-deep); border-color: var(--s-forest-line); color: var(--s-forest-bright); }
+#app > .page .hub-wstep.done { background: var(--s-forest-deep); border-color: var(--s-forest-line); color: var(--s-on-forest); }
 
 #app > .page .hub-teaser {
   width: 100%; min-height: 52px; padding: 12px 14px; background: var(--s-charcoal-2);
@@ -1109,14 +1158,7 @@ body:has(> #app > .site) {
 .hub-teaser-badge { font-size: 12px; font-weight: 600; color: var(--s-forest-bright); background: var(--s-charcoal-1); padding: 4px 8px; border-radius: 4px; white-space: nowrap; }
 
 /* Hub Modal Sheet */
-.hub-sheet-bg {
-  position: fixed; inset: 0; background: rgba(8, 11, 10, 0.72);
-  display: flex; align-items: flex-end; justify-content: center; z-index: 60; padding: 14px;
-}
-.hub-sheet {
-  width: 100%; max-width: 440px; background: var(--s-charcoal-1);
-  border: 1px solid var(--s-hair-strong); border-radius: 14px; padding: 16px 18px 18px;
-}
+.modal-card.hub-sheet { gap: 0; }
 .hub-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
 #app > .page .hub-sheet-head h2 { font-size: 19px; margin: 0; }
 #app > .page .hub-sheet-close {
@@ -1215,7 +1257,7 @@ body:has(.site), body:has(> #app > .site) {
   color: var(--s-muted); font-weight: 600; min-height: 44px;
 }
 #app > .page .home-tabs button.on {
-  background: var(--s-forest-mid); color: var(--s-cream); box-shadow: none;
+  background: var(--s-forest-mid); color: var(--s-on-forest); box-shadow: none;
 }
 
 /* Selected options in Play Setup use forest green, reserving warm yellow for Start */
@@ -1237,15 +1279,15 @@ body:has(.site), body:has(> #app > .site) {
 #app > .page .game-card.on,
 #app > .page .choices button.on,
 #app > .page .chip.on {
-  background: var(--s-forest-deep); border-color: var(--s-forest-line); color: var(--s-cream);
+  background: var(--s-forest-deep); border-color: var(--s-forest-line); color: var(--s-on-forest);
   box-shadow: none;
 }
 #app > .page .chip.on i {
-  background: var(--s-forest-mid); color: var(--s-cream); border-radius: 4px;
+  background: var(--s-forest-mid); color: var(--s-on-forest); border-radius: 4px;
 }
 #app > .page button.primary,
 #app > .page .start.primary {
-  background: var(--s-yellow); border-color: var(--s-yellow); color: var(--s-charcoal-0);
+  background: var(--s-yellow); border-color: var(--s-yellow); color: var(--s-on-yellow);
   font-weight: 700; border-radius: 10px; box-shadow: none;
 }
 #app > .page button.primary:hover,
@@ -1253,10 +1295,10 @@ body:has(.site), body:has(> #app > .site) {
   background: var(--s-yellow-hover);
 }
 #app > .page .start.resume {
-  background: var(--s-yellow); border-color: var(--s-yellow); color: var(--s-charcoal-0);
+  background: var(--s-yellow); border-color: var(--s-yellow); color: var(--s-on-yellow);
   border-radius: 10px; box-shadow: none;
 }
-#app > .page .start.resume small { color: rgba(17, 21, 19, 0.78); }
+#app > .page .start.resume small { color: color-mix(in srgb, var(--s-on-yellow) 78%, transparent); }
 
 /* Stats & Cameras flat charcoal cards */
 #app > .page .tile,
@@ -1270,7 +1312,7 @@ body:has(.site), body:has(> #app > .site) {
   color: var(--s-muted); box-shadow: none;
 }
 #app > .page .tabs button.on {
-  background: var(--s-forest-deep); border-color: var(--s-forest-line); color: var(--s-cream);
+  background: var(--s-forest-deep); border-color: var(--s-forest-line); color: var(--s-on-forest);
 }
 #app > .page .camstate { background: var(--s-charcoal-0); border: 1px solid var(--s-hair); border-radius: 6px; }
 #app > .page .camdiag .ok { color: var(--s-forest-bright); }
@@ -1341,7 +1383,7 @@ body:has(.site), body:has(> #app > .site) {
 .t-chalk #app > .game .checkout-on {
   background: var(--s-charcoal-0);
   color: var(--s-yellow);
-  border: 1px solid rgba(242, 209, 107, 0.45);
+  border: 1px solid color-mix(in srgb, var(--s-yellow) 45%, transparent);
   border-radius: 6px;
   font-family: var(--s-ui);
   font-weight: 700;
@@ -1394,13 +1436,13 @@ body:has(.site), body:has(> #app > .site) {
 }
 .t-chalk #app > .game .side .tools button {
   background: none;
-  border: 0;
+  border: 1px solid var(--s-hair-strong);
   padding: 6px 10px;
   color: var(--s-muted);
   white-space: nowrap;
 }
 .t-chalk #app > .game .side .tools button:hover {
-  background: rgba(239, 234, 219, 0.06);
+  background: color-mix(in srgb, var(--s-cream) 6%, transparent);
   color: var(--s-cream);
 }
 .t-chalk #app > .game .side .tools button.on {
@@ -1433,12 +1475,14 @@ body:has(.site), body:has(> #app > .site) {
   font-weight: 700;
 }
 
-/* ---------- App shell, stage 5: the shell's own face in every theme ---------- */
-/* The shell is one look whatever the theme (charcoal, forest, warm yellow). These few rules stop a theme's own
-   lettering and colours leaking through where they clashed with it. The in-game screens are not touched. */
-/* a chosen game keeps a readable name on the forest fill (Sheet and Classic painted it dark on green) */
-#app > .page .game-card.on b { color: var(--s-yellow); }
-#app > .page .game-card.on span { color: var(--s-muted); }
+/* ---------- App shell, stage 5: the shell takes each theme's colours ---------- */
+/* The shell's --s-* tokens are set per theme (the html.t-<id> blocks after :root; chalk keeps :root), so Home, Play,
+   Stats, Settings and their pop-ups wear the chosen theme's palette (option (a), R273). Text on a yellow fill uses
+   --s-on-yellow, on a forest fill --s-on-forest, the chosen game's name --s-pick. These few rules stop a theme's own
+   lettering leaking through where it clashed. The in-game screens are not touched. */
+/* a chosen game keeps a readable name on its fill (Sheet and Classic painted it dark on green) */
+#app > .page .game-card.on b { color: var(--s-pick); }
+#app > .page .game-card.on span { color: color-mix(in srgb, var(--s-on-forest) 80%, transparent); }
 /* Stage Night's 26px display lettering made the game tiles the loudest thing on the page */
 html.t-stage #app > .page .game-card b { font-family: var(--s-ui); font-weight: 700; font-size: 19px; text-transform: none; letter-spacing: 0; }
 /* Soft-tip Arcade's red marquee is for the game screens: on the Home header the name sits plain, as in the other themes */
@@ -1465,3 +1509,39 @@ body:has(> #app > :is(.page, .site)) :is(.install, .consent) button.primary {
   background: var(--s-cream); color: var(--s-charcoal-0); border-color: var(--s-cream);
 }
 body:has(> #app > :is(.page, .site)) .install button.ghost { border-color: transparent; }
+
+/* One body typeface in Settings (About with it) and Cameras: no theme's typewriter, chalk or
+   screen-font lettering there. The name in the top line keeps its own. */
+#app > .page:is(.setpage, .cams-page, :has(> .camsetup)) { --font: var(--s-ui); --display: var(--s-ui); --type: var(--s-ui); }
+#app > .page:is(.setpage, .cams-page, :has(> .camsetup)) .fill :is(h1, h2, h3, h4, p, small, span, b, label, li, a, div, .muted, .small) { font-family: var(--s-ui); }
+
+/* ================= a phone held upright: room for the hint's place ================= */
+/* The scoreboard has to end above the board with No score and Bust whole, hint or no hint (style.css), so the
+   taller themes give up a little height here. Sizes only. */
+@media (orientation: portrait) and (max-width: 600px) {
+  .t-stage #app .game .pcard .name { padding-top: 6px; }
+  .t-stage #app .game .pcard .small { padding-bottom: 4px; }
+  .t-stage #app .game .players:not(:has(.pcard:nth-child(3))) .pcard .name { font-size: 28px; }
+  .t-stage #app .game .players:not(:has(.pcard:nth-child(3))) .pcard > .big { font-size: 56px; padding-top: 4px; padding-bottom: 4px; }  /* was 64px */
+  .t-stage #app .game .players:not(:has(.pcard:nth-child(3))) .pcard.cur > .big { font-size: 72px; }  /* was 88px */
+  .t-stage #app .game .side > .hint.checkout-on { font-size: 26px; line-height: 1; }
+
+  .t-arcade #app .game .pcard { padding: 6px 8px; }
+  .t-arcade #app .game .pcard .small { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }  /* one line: a second moved the buttons */
+  .t-arcade #app .game .slot { font-size: 36px; line-height: 38px; }  /* was 46px */
+  .t-arcade #app .game .actions { padding: 4px 6px 10px; }
+  .t-arcade #app .game .side > .hint:not(:empty) { font-size: 22px; letter-spacing: .04em; }
+  .t-arcade #app .game .side > .hint.long:not(.checkout-on) { font-size: 15px; letter-spacing: 0; line-height: 1.05; border-width: 2px; }
+  .t-arcade #app .game .side > .hint.checkout-on { font-size: 24px; }
+
+  .t-sheet #app .game .slot { font-size: 30px; }  /* was 34px */
+  .t-sheet #app .game .side > .hint:not(:empty) { font-size: 16px; padding-left: 14px; padding-right: 14px; }
+  .t-sheet #app .game .side > .hint.long:not(.checkout-on) { font-size: 13px; letter-spacing: 0; line-height: 1.05; border-width: 3px; }
+  .t-sheet #app .game .side > .hint.checkout-on { font-size: 20px; }
+
+  /* a player on their own: the checkout moves into the card, which stays the height it was */
+  .t-chalk #app .game .players > .pcard:only-child { min-height: 121px; align-content: center; }
+  .t-stage #app .game .players > .pcard:only-child { min-height: 88px; }
+  .t-arcade #app .game .players > .pcard:only-child { min-height: 134px; align-content: center; }
+  .t-sheet #app .game .players > .pcard:only-child { min-height: 149px; align-content: center; }
+}

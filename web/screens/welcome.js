@@ -11,7 +11,7 @@ import { $app, THEMES, account, applyTheme, begin, countriesFor, data, esc, fit,
 import { langPickerHtml, t } from '../i18n.js';
 
 // Visual swatch colours for the live theme picker on the welcome screen.
-const SWATCH = {
+export const SWATCH = {
   chalk: ['#1e2623', '#f2d16b', '#efeadb'],
   stage: ['#0a0a0c', '#d3252b', '#ffd21f'],
   classic: ['#111111', '#23804a', '#e9dfc3'],

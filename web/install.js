@@ -6,12 +6,17 @@
 // browser tab, and registers the service worker (sw.js) where the browser allows it.
 
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
-  navigator.serviceWorker.ready.then(reg => {
-    const own = performance.getEntriesByType('resource').map(r => r.name)
-      .filter(u => u.startsWith(location.origin) && !new URL(u).pathname.startsWith('/api/'));
-    reg.active?.postMessage({ cache: [location.href, ...own] });
-  });
+  // Registering fetches every file the app has, to keep (sw.js): not until the page is loaded and idle.
+  const register = () => {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker.ready.then(reg => {
+      const own = performance.getEntriesByType('resource').map(r => r.name)
+        .filter(u => u.startsWith(location.origin) && !new URL(u).pathname.startsWith('/api/'));
+      reg.active?.postMessage({ cache: [location.href, ...own] });
+    });
+  };
+  const later = () => (window.requestIdleCallback ? requestIdleCallback(register, { timeout: 4000 }) : setTimeout(register, 1000));
+  if (document.readyState === 'complete') later(); else addEventListener('load', later, { once: true });
 }
 
 const ua = navigator.userAgent;

@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newMatch, compute, gameById, canStart, needsMore, elapsed, clock, timeSpent, previousVisit } from '../web/engine.js';
 import { checkout } from '../web/games/x01.js';
-import { scoreAt, value, label, spoken, half, heatGrid, bullUp } from '../web/board.js';
+import { scoreAt, value, label, spoken, half, heatGrid, bullUp, bullFar } from '../web/board.js';
 import { GAMES, LISTED_GAMES } from '../web/games/index.js';
 import { targets as rcTargets } from '../web/games/rcheckout.js';
 import { WARMUP_STEPS } from '../web/routine.js';
@@ -755,6 +755,18 @@ test('closest to the bull: who throws first', () => {
   assert.deepEqual(b.order, [2, 1]);
   // a dart with no position is the furthest away
   assert.deepEqual(bullUp([1, 2], [{ seg: 0, mult: 0 }, at(0, 160)]).order, [2, 1]);
+});
+
+test('closest to the bull: what each card shows', () => {
+  const at = (x, y) => ({ ...scoreAt(x, y), x, y });
+  assert.deepEqual(bullFar(undefined), { kind: 'none' });
+  assert.deepEqual(bullFar(at(0, 3)), { kind: 'bull' });
+  assert.deepEqual(bullFar(at(0, 11)), { kind: 'mm', mm: 11 });  // the 25 ring too
+  assert.deepEqual(bullFar({ seg: 0, mult: 0 }), { kind: 'miss' });
+  assert.deepEqual(bullFar({ seg: 25, mult: 1 }), { kind: 'ring' });
+  // one in the 25 ring and one outside it: each card its own mm
+  const b = bullUp([1, 2], [at(0, 11), at(34, 46)]);
+  assert.deepEqual([1, 2].map(id => bullFar(b.last[id])), [{ kind: 'mm', mm: 11 }, { kind: 'mm', mm: 57 }]);
 });
 
 test('games are grouped into matches, training, and arcade', () => {

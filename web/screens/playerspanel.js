@@ -17,6 +17,8 @@ import { t } from '../i18n.js';
 
 export const roster = {
   formError: '',  // shown under the "new player" box
+  invalid: 'name',  // and which of its two fields that is about: 'name' or 'flag'
+  tournament: null,  // {added(id), draw()}: the box on the Tournament screen (set by screens/tournament.js)
   adding: false,  // home: the "new player" box is out of sight until asked for
   draftName: '',  // kept if adding is refused (e.g. country not picked yet)
   draftFlag: '',
@@ -47,13 +49,28 @@ export const detailsLine = d => d?.details
   ? [d.details.brand, ...PICKED.map(k => d.details[k] != null && choiceText(k, d.details[k]))].filter(Boolean).join(' · ') : '';
 
 export function newPlayerRow() {
-  return `<div class="player-row newplayer-row"><input type="text" id="newplayer" placeholder="${esc(t('New player name'))}" maxlength="16" value="${esc(roster.draftName)}">
-    <select class="plain" id="newplayer-flag" aria-label="${esc(t('Country'))}">
+  const error = roster.formError && roster.renameFailed == null && roster.refused == null ? roster.formError : '';
+  const bad = field => (error && roster.invalid === field ? 'aria-invalid="true" aria-describedby="newplayer-error"' : '');
+  return `<div class="player-row newplayer-row"><input type="text" id="newplayer" placeholder="${esc(t('New player name'))}" aria-label="${esc(t('New player name'))}" maxlength="16" value="${esc(roster.draftName)}" ${bad('name')}>
+    <select class="plain" id="newplayer-flag" aria-label="${esc(t('Country'))}" ${bad('flag')}>
       <option value="">${t('Country…')}</option>
       ${countriesFor().map(([code, flag, name]) => `<option value="${code}" ${code === roster.draftFlag ? 'selected' : ''}>${flag} ${name}</option>`).join('')}
     </select>
     <button data-act="addplayer">${t('Add')}</button></div>
-    ${roster.formError && roster.renameFailed == null && roster.refused == null ? `<p class="warn">${esc(roster.formError)}</p>` : ''}`;
+    ${error ? `<p class="warn" id="newplayer-error" role="alert">${esc(error)}</p>` : ''}`;
+}
+// The screen the box is on, drawn again.
+function redrawBox() {
+  if (screen === 'settings') return renderSettings();
+  if (screen === 'tournament') return roster.tournament.draw();
+  renderHome();
+}
+// The box's answer to what can't be added: said under it, with the field it is about marked and focused.
+function refuse(field, message) {
+  roster.invalid = field;
+  roster.formError = message;
+  redrawBox();
+  document.getElementById(field === 'flag' ? 'newplayer-flag' : 'newplayer')?.focus();
 }
 export function addPlayer() {
   const input = document.getElementById('newplayer');
@@ -63,13 +80,10 @@ export function addPlayer() {
   const flag = flagEl?.value ?? '';
   roster.draftName = name;
   roster.draftFlag = flag;
-  if (!name) return input.focus();
-  if (!flag) {
-    roster.formError = t('Pick a country.');
-    if (screen === 'settings') renderSettings(); else renderHome();
-    document.getElementById('newplayer-flag')?.focus();
-    return;
-  }
+  if (!name) return refuse('name', t('Type a name.'));
+  const same = store.get('players', []).find(p => p.name.toLowerCase() === name.replace(/\s+/g, ' ').toLowerCase());
+  if (same) return refuse('name', t('There is already a player called {name}.', { name: same.name }));
+  if (!flag) return refuse('flag', t('Pick a country.'));
   try {
     const p = data.addPlayer(name);
     loadPlayers();
@@ -82,12 +96,13 @@ export function addPlayer() {
     // and their card opens, ready for their darts.
     if (screen === 'home' && setup.players.length < MAX_PLAYERS) { setup.players.push(p.id); saveSetup(); }
     if (screen === 'settings') { roster.open = p.id; roster.dartsForm = null; }
+    if (screen === 'tournament') roster.tournament.added(p.id);  // added there, they are in it
     data.sync();
   } catch (e) {
+    roster.invalid = 'name';
     roster.formError = e.message;
   }
-  if (screen === 'settings') return renderSettings();
-  renderHome();
+  redrawBox();
 }
 
 // The settings' Players tab: a card for each player, saying who they are and what they throw.

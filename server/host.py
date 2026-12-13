@@ -31,7 +31,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from . import admin, auth, build, data_api, db, hoststore, limits, mail, reportsync, rooms, seo
 from .relay import FORGOTTEN, NoHelper, Relay, TimedOut
-from .version import WebFiles, vision_files, web_version
+from .version import Compress, WebFiles, vision_files, web_version
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -246,6 +246,7 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
             await hub.close()
 
     app = FastAPI(lifespan=lifespan)
+    app.add_middleware(Compress)  # before the others: innermost, see version.py
     app.state.store, app.state.relay, app.state.rooms = store, relay, hub
     store.expire_reports(REPORTS_KEPT_MS)
     code_tries, pairings, emails, installs = Tries(5), Tries(20), Tries(30), Tries(10)

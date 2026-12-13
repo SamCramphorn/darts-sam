@@ -19,6 +19,7 @@ import {
   roomToMatch, sanitizeEv, shouldShowChat, shouldShowDartCams, shouldShowReactions, shouldShowRtc, snapUrlFor,
 } from '../online.js';
 import { inputBadgeLabel, openOnline } from './online.js';
+import { openViewSheet } from '../camchip.js';
 import { renderLanding } from './landing.js';
 import { knockFlashing, knockedBanner } from './cameras.js';
 import { knockHold } from '../knockhold.js';
@@ -36,7 +37,7 @@ import {
 } from './earned.js';
 import {
   $app, account, atmosphereOn, autoScoreOn, boardClaim, cameraCount, careerOpt, castButtonHtml, connected, dartsName, data, esc, fit, flagHtml, flagOf, gameEvent, goHome, guestGameWon, icon, mark, match, online, phone, publishTv, queueSync,
-  refreshStatus, rtc, saveSettings, say, sayBanter, screen, setMatch, setScreen, setsOf, settings, sfx, sfxOn, speech, store, tracker
+  refreshStatus, rtc, saveSettings, say, sayBanter, screen, setMatch, setScreen, setsOf, settings, setup, sfx, sfxOn, speech, store, tracker
 } from '../app.js';
 
 // ---------- online match turn ownership & live sync ----------
@@ -254,7 +255,12 @@ function syncShotClock(s = match ? compute(match) : null) {
   }
   updateShotClockDom();
   shotClockTick = setInterval(() => {
-    if (screen !== 'game' || !match) { clearShotClock(); return; }
+    if (screen !== 'game' || !match) {
+      // Away on Cameras the clock waits, so nothing is missed into the match (not online: the others are waiting).
+      if (screen === 'cameras' && match && !isOnlineMatch(match)) shotClock.pausedLeftMs ??= shotClockLeftMs();
+      clearShotClock();
+      return;
+    }
     const cur = compute(match);
     if (!shotClockActive(match, cur) || shotTurnKey(match, cur) !== key) { clearShotClock(); return; }
     if (shotClockPaused(match)) {
@@ -1096,6 +1102,9 @@ let flashTimer = 0;
 let pullWait = null;  // {id, at, sayOnPull, preview} while darts are still in the board after a camera visit ends
 export const flashOn = () => settings.visitFlash !== false;
 export const flashHoldOn = () => settings.flashHold !== false;
+// The markup of the View sheet's options, from the latest render (app.js opens the sheet with it).
+let viewOptsHtml = '';
+export const viewOptions = () => viewOptsHtml;
 export const simpleOn = () => settings.simple === true;
 const usingCamera = () => autoScoreOn() && ((connected && cameraCount > 0) || phone.scoring());
 export const pullWaiting = () => !!pullWait && pullWait.id === match?.id && pullWait.at === match?.log.length && usingCamera();
@@ -1214,14 +1223,14 @@ const simpleHtml = (game, s, { tv, pad, inSlots, total, noteText, hintText, coCl
     ? `<div class="simple-others">${s.players.map((p, i) => i === s.current ? ''
       : `<span>${playerFlag(i)}${esc(p)}: <b>${esc(game.summary(s, i).big)}</b></span>`).filter(Boolean).join('')}</div>`
     : '';
-  const visitScore = noteText || (game.showTotal === false ? '–' : total);
+  const visitScore = noteText || (game.showTotal === false ? '' : total);
   const darts = [0, 1, 2].map(i => inSlots[i]
     ? `<span>${dartLabel(inSlots[i])}</span>`
     : `<span class="empty${i === s.turn.length && s.winner == null && !s.turnOver ? ' next' : ''}">–</span>`).join('');
   const visitBox = pad && !s.turn.length && !held ? '' : `<div class="simple-visit">
     <div class="simple-visit-head"><span>${t('This visit')}</span><span class="muted">${left}</span></div>
     <div class="simple-visit-main">
-      <div class="simple-visit-score${noteText ? ' bust' : ''}">${visitScore}</div>
+      ${visitScore === '' ? '' : `<div class="simple-visit-score${noteText ? ' bust' : ''}">${visitScore}</div>`}
       <div class="simple-visit-darts">${darts}</div>
     </div>
   </div>`;
@@ -1233,6 +1242,21 @@ const simpleHtml = (game, s, { tv, pad, inSlots, total, noteText, hintText, coCl
     </div>
     ${visitBox}
   </div>`;
+};
+
+// The TV view's close-up of a double takes in the numbers of the beds either side (197 mm out,
+// board.js), so they read whole where the box it is shown in is wider than it is tall. A close-up
+// already big enough keeps its size.
+const withNeighbours = cam => {
+  if (cam?.mode !== 'double') return cam;
+  const [x, y, was] = cam.viewBox, mid = Math.atan2(x + was / 2, -(y + was / 2));
+  const at = (r, step) => [r * Math.sin(mid + step * Math.PI / 10), -r * Math.cos(mid + step * Math.PI / 10)];
+  const points = [at(197, -1), at(197, 0), at(197, 1), at(162, 0)];  // the three numbers, and the bed's inner wire
+  const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
+  const lo = [Math.min(...xs), Math.min(...ys)], hi = [Math.max(...xs), Math.max(...ys)];
+  const w = Math.max(was, hi[0] - lo[0] + 40, hi[1] - lo[1] + 40);  // 40: a number and room for the tag over the top
+  const [vx, vy] = [0, 1].map(i => Math.min(230 - w, Math.max(-230, (lo[i] + hi[i]) / 2 - w / 2)));
+  return { ...cam, viewBox: [vx, vy, w, w] };
 };
 
 // ---------- a visit kept up ----------
@@ -1866,6 +1890,8 @@ export function undo() {
 let quitAsk = null;  // the question, while it is on screen
 let quitNext = null;  // what to do after quitting (e.g. starting a new game)
 export const thrown = m => m.log.some(e => e.t === 'dart' || e.t === 'visit' || e.t === 'bust' || (e.t === 'next' && e.force));
+// Whether to keep what has been thrown: the settings' switch, on until it is turned off.
+const saveSwitch = label => `<button class="switchtick quit-save" role="switch" aria-checked="true" data-quit="save"><span>${label}</span><i class="switch"></i></button>`;
 // A match of a tournament's bracket is given up, not quit: whoever quits is out, and the
 // other goes through (tournament.js, forfeit). Each person in it has a button saying so.
 function forfeitHtml(terms, replacing = false) {
@@ -1874,7 +1900,7 @@ function forfeitHtml(terms, replacing = false) {
   const line = p => t('{name} goes through {a}–{b}', { name: esc(other(p).name), a: terms.full, b: Math.min(p.legs, terms.full - 1) });
   return `<h1>${t(replacing ? 'You have a game open' : 'Give up the match?')}</h1>
     <p class="muted">${quitters.length > 1 ? t('Whoever gives up is') : t('{name} is', { name: esc(quitters[0].name) })}${t(' out of {name}', { name: esc(terms.name) })}${quitters.length > 1 ? t(', and the other goes through') : t(', and {line}', { line: line(quitters[0]) })}.</p>
-    ${thrown(match) ? `<label class="tick"><input type="checkbox" checked> ${t(replacing ? 'Save your stats' : 'Save your results?')}</label>
+    ${thrown(match) ? `${saveSwitch(t(replacing ? 'Save your stats' : 'Save your results?'))}
       <p class="muted small">${t('Saved, the darts thrown in this game count in your stats. Unticked, they are thrown away.')}</p>` : ''}
     <div class="row">${quitters.map(p => `<button class="danger" data-quit="yes" data-loser="${p.id}" title="${line(p)}">${t('{name} gives up', { name: esc(p.name) })}</button>`).join('')}
       <button class="primary" data-quit="no">${t(replacing ? 'Cancel' : 'Keep playing')}</button></div>`;
@@ -1886,26 +1912,26 @@ export function askQuit(onDone = null) {
   const terms = match.opts?.tournament ? quitTerms(match) : null;
   const careerNote = match.opts?.career ? `<p class="muted small">${t('Quit now and this career match will not count in your career.')}</p>` : '';
   quitAsk = document.body.appendChild(document.createElement('div'));
-  quitAsk.className = 'report shareask quitask';
-  quitAsk.innerHTML = `<div class="report-in">${isOnlineMatch(match) ? `
-    <h1>${t('Leave this online match?')}</h1>
+  quitAsk.className = 'modal quitask';
+  quitAsk.innerHTML = `<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="quitTitle">${isOnlineMatch(match) ? `
+    <h1 id="quitTitle">${t('Leave this online match?')}</h1>
     <p class="muted">${t('You will leave this room and return to Online play.')}</p>
-    <div class="row"><button class="danger" data-quit="yes">${t('Leave match')}</button>
-      <button class="primary" data-quit="no">${t('Keep playing')}</button></div>` : terms ? forfeitHtml(terms, replacing) : replacing ? `
-    <h1>${t('You have a game open')}</h1>
+    <div class="modal-actions"><button class="primary" data-quit="no">${t('Keep playing')}</button>
+      <button class="danger" data-quit="yes">${t('Leave match')}</button></div>` : terms ? forfeitHtml(terms, replacing) : replacing ? `
+    <h1 id="quitTitle">${t('You have a game open')}</h1>
     <p class="muted">${t(thrown(match) ? 'Do you want to quit and save your stats?' : 'Do you want to quit it and start a new game?')}</p>
-    ${thrown(match) ? `<label class="tick"><input type="checkbox" checked> ${t('Save your stats')}</label>
+    ${thrown(match) ? `${saveSwitch(t('Save your stats'))}
       <p class="muted small">${t('Saved, the darts thrown in this game count in your stats. Unticked, the game is thrown away, darts and all.')}</p>` : ''}
     ${careerNote}
-    <div class="row"><button class="danger" data-quit="yes">${t('Quit & start new game')}</button>
-      <button class="primary" data-quit="no">${t('Cancel')}</button></div>` : `
-    <h1>${t('Are you sure?')}</h1>
+    <div class="modal-actions"><button class="primary" data-quit="no">${t('Cancel')}</button>
+      <button class="danger" data-quit="yes">${t('Quit & start new game')}</button></div>` : `
+    <h1 id="quitTitle">${t('Are you sure?')}</h1>
     <p class="muted">${t('This game ends here and can\'t be picked up again.')}</p>
-    ${thrown(match) ? `<label class="tick"><input type="checkbox" checked> ${t('Save your results?')}</label>
+    ${thrown(match) ? `${saveSwitch(t('Save your results?'))}
       <p class="muted small">${t('Saved, the darts thrown in this game count in your stats. Unticked, the game is thrown away, darts and all.')}</p>` : ''}
     ${careerNote}
-    <div class="row"><button class="danger" data-quit="yes">${t('Quit game')}</button>
-      <button class="primary" data-quit="no">${t('Keep playing')}</button></div>`}</div>`;
+    <div class="modal-actions"><button class="primary" data-quit="no">${t('Keep playing')}</button>
+      <button class="danger" data-quit="yes">${t('Quit game')}</button></div>`}</div>`;
   quitAsk.querySelector('.primary').focus();
 }
 // Before starting a new game: if one is still open, ask whether to quit it (and save its stats) first.
@@ -1914,10 +1940,13 @@ export function confirmNewGame(proceed) {
   askQuit(proceed);
 }
 export function closeQuit() { quitAsk?.remove(); quitAsk = null; quitNext = null; }
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && quitAsk) { e.preventDefault(); closeQuit(); } });
 document.addEventListener('click', e => {
   const button = e.target.closest('.quitask [data-quit]'), answer = button?.dataset.quit;
   if (!answer) return;
-  const save = !!quitAsk.querySelector('input')?.checked;
+  // (the switch is turned where it is; it answers nothing)
+  if (answer === 'save') return button.setAttribute('aria-checked', button.getAttribute('aria-checked') !== 'true');
+  const save = quitAsk.querySelector('.quit-save')?.getAttribute('aria-checked') === 'true';
   const next = quitNext;
   closeQuit();
   if (answer === 'yes' && match) quitGame(save, button.dataset.loser ?? null, next);
@@ -2280,6 +2309,7 @@ function dartCamsStageHtml(inSlots, roomId, visitKey) {
   }).join('');
 }
 
+let said = [];  // each player's score as last read out
 export function renderGame() {
   if (account.locked) return renderLanding();
   menu.rulesOpen = false;  // the menu, when it is next seen, starts from its games
@@ -2331,6 +2361,14 @@ export function renderGame() {
   const w = warming ? match.warmup : null;
   const pulling = !warming && pullWaiting();
   const view = pulling ? pullWait.preview : s;
+  // Score changes are read out (index.html's live region): only the players whose score has changed.
+  const say = document.getElementById('scoresay');
+  if (say) {
+    const now = view.players.map((p, i) => `${p} ${String(game.summary(view, i).big).replace(/<[^>]*>/g, ' ')}`);
+    const news = now.filter((line, i) => line !== said[i]).join(', ');
+    said = now;
+    if (news) say.textContent = news;
+  }
   const pad = !warming && usingPad(game);
   // The TV view: the player cards give way to one scoreboard along the bottom.
   const tv = !warming && usingTv(game, s);
@@ -2434,7 +2472,8 @@ export function renderGame() {
   const lastScore = prev && (prev.bust ? `<b class="warn">${t('Bust')}</b>`
     : game.showTotal === false ? '' : `<b>${prev.darts.reduce((t, d) => t + value(d), 0)}</b>`);
   const last = prev && !prev.typed && !held && !onHold ? `<div class="lastvisit"><div><span>${t('Last visit')}${
-    s.players.length > 1 ? ` · ${esc(s.players[prev.player])}` : ''}</span><span class="lastdarts">${lastDarts}</span></div>${lastScore}</div>` : '';
+    s.players.length > 1 ? ` · ${esc(s.players[prev.player])}` : ''}</span><span class="lastdarts">${lastDarts}</span></div>${lastScore}</div>`
+    : `<div class="lastvisit none" aria-hidden="true"><div><span>&nbsp;</span><span class="lastdarts">&nbsp;</span></div></div>`;  // unseen, holding its place
   const routine = match.opts?.routine;
   const nextWarmup = routine && WARMUP_STEPS[routine.step + 1];
   const routineTag = routine ? ` <span class="rtag">${t('Warm-up {a}/{b}', { a: routine.step + 1, b: WARMUP_STEPS.length })}</span>` : '';
@@ -2470,34 +2509,39 @@ export function renderGame() {
   const arrive = (same && seen.current != null && view.current !== seen.current && view.winner == null) || targetArrived;
   const moved = i => i === won ? ' checkout' : i === ended ? ' busted' : arrive && i === view.current ? ' arrive' : '';
   // the rest of the game's controls, out of the way under the buttons that score
-  const tools = simple ? [
+  const camsOn = (connected && cameraCount > 0) || phone.scoring();
+  const onOff = (label, on) => `${label}: ${on ? t('on') : t('off')}`;
+  const matchTools = [
     s.winner != null && `<button class="ghost" data-act="matchstats">${statsUp(s) ? t('Show the board') : t('Match stats')}</button>`,
     s.winner != null && `<button class="ghost" data-act="sharecard">${t('Share card')}</button>`,
-    `<button class="ghost" data-act="simple">${t('Detailed mode')}</button>`,
-    canTv(game, s) && `<button class="ghost" data-act="tv">${tv ? t('Card view') : t('TV view')}</button>`,
-    tv && !pad && !summary && (game.tvCamera || game.target) && `<button class="ghost" data-act="tvcam">${tvCamOn() ? t('Full board') : t('TV camera')}</button>`,
-    ((connected && cameraCount > 0) || phone.scoring()) && `<button class="ghost" data-act="report" title="${esc(t('A dart was scored wrongly: save what the cameras saw'))}">${t('Report a dart')}</button>`,
-    s.winner == null && `<button class="ghost" data-act="quit">${isOnlineMatch(match) ? t('Leave match') : t('Quit game')}</button>`,
-  ].filter(Boolean).join('') : [
-    s.winner != null && `<button class="ghost" data-act="matchstats">${statsUp(s) ? t('Show the board') : t('Match stats')}</button>`,
-    s.winner != null && `<button class="ghost" data-act="sharecard">${t('Share card')}</button>`,
-    `<button class="ghost" data-act="simple">${t('Simple mode')}</button>`,
-    canTv(game, s) && `<button class="ghost" data-act="tv">${tv ? t('Card view') : t('TV view')}</button>`,
-    tv && !pad && !summary && (game.tvCamera || game.target) && `<button class="ghost" data-act="tvcam">${tvCamOn() ? t('Full board') : t('TV camera')}</button>`,
-    isOnline && !arcade && `<button class="ghost${dartCamsOn ? ' on' : ''}" data-act="online-dart-cams" aria-pressed="${dartCamsOn}">${t('Dart cams')}</button>`,
-    game.visit && `<button class="ghost" data-act="entry">${pad ? t('Use board') : t('Type scores')}</button>`,
-    ((connected && cameraCount > 0) || phone.scoring()) && `<button class="ghost" data-act="cam-toggle">${autoScoreOn() ? t('Pause camera scoring') : t('Resume camera scoring')}</button>`,
-    ((connected && cameraCount > 0) || phone.scoring()) && `<button class="ghost" data-act="report" title="${esc(t('A dart was scored wrongly: save what the cameras saw'))}">${t('Report a dart')}</button>`,
-    s.winner == null && `<button class="ghost" data-act="quit">${isOnlineMatch(match) ? t('Leave match') : t('Quit game')}</button>`,
+  ];
+  const quitTool = s.winner == null && `<button class="ghost" data-act="quit">${isOnlineMatch(match) ? t('Leave match') : t('Quit game')}</button>`;
+  // "Play again" settles who throws first as last time (start.js): said under the buttons, with the way to be asked
+  const againLine = !warming && s.winner != null && !isOnlineMatch(match) && !match.opts?.tournament && !match.opts?.career && !nextWarmup
+    && s.players.length > 1 && setup?.first
+    ? `<p class="first-again muted small">${t('Who throws first: {how}', { how: setup.first === 'random' ? t('Random') : t('Closest to bull') })} <button class="link" data-act="rematch-ask">${t('Change')}</button></p>` : '';
+  // the view options live in one "View" sheet: each says what it does, with its state after it
+  const viewOpts = [
+    `<button class="ghost" data-act="simple" aria-pressed="${simple}">${onOff(t('Simple scoreboard'), simple)}</button>`,
+    canTv(game, s) && `<button class="ghost" data-act="tv" aria-pressed="${tv}">${onOff(t('TV view'), tv)}</button>`,
+    tv && !pad && !summary && (game.tvCamera || game.target) && `<button class="ghost" data-act="tvcam" aria-pressed="${tvCamOn()}">${onOff(t('TV camera zoom'), tvCamOn())}</button>`,
+    !simple && isOnline && !arcade && `<button class="ghost${dartCamsOn ? ' on' : ''}" data-act="online-dart-cams" aria-pressed="${dartCamsOn}">${onOff(t('Dart cams'), dartCamsOn)}</button>`,
+    !simple && game.visit && `<button class="ghost" data-act="entry" aria-pressed="${!!pad}">${onOff(t('Type scores instead of keypad'), pad)}</button>`,
+    !simple && camsOn && `<button class="ghost" data-act="cam-toggle" aria-pressed="${autoScoreOn()}">${onOff(t('Camera scoring'), autoScoreOn())}</button>`,
+    camsOn && `<button class="ghost" data-act="report" title="${esc(t('A dart was scored wrongly: save what the cameras saw'))}">${t('Report a dart')}</button>`,
   ].filter(Boolean).join('');
+  viewOptsHtml = viewOpts;
+  const tools = [...matchTools, `<button class="ghost" data-act="view-open">${t('View')}</button>`, quitTool].filter(Boolean).join('');
   const left = held || onHold || view.winner != null || view.turnOver ? '' : tp(3 - view.turn.length, '{n} dart to throw', '{n} darts to throw');
   const noteText = view.note === 'BUST' ? t('Bust') : view.note === 'NO_OUT' ? t("Can't check out") : view.note;
   const onHoldBust = onHold && (view.bust != null || view.noOut != null);
+  // Where the sum of a visit means nothing (showTotal) there is no Total box: only one for a note or a bust.
+  const totalBox = game.showTotal !== false || !!held?.bust || onHoldBust || (!held && !onHold && !!noteText);
   const visit = `<div class="visit${grew && view.bust != null ? ' busted' : ''}">
       ${pad && !view.turn.length && !held && !onHold && !knockDarts.length ? '' : `<div class="visit-head"><span>${s.players.length > 1 && view.winner == null ? t("{name}'s visit", { name: esc(s.players[held ? held.player : curSeat]) }) : t('This visit')}</span><span class="muted">${left}</span></div>
-      <div class="turn">${slots}<div class="slot total ${held?.bust || onHoldBust || (!held && !onHold && view.note) ? 'bust' : ''}"><b>${held ? (held.bust ? t('Bust') : game.showTotal === false ? '' : total)
-        : onHold ? (onHoldBust ? t('Bust') : game.showTotal === false ? '' : total)
-        : noteText || (game.showTotal === false ? '' : total)}</b><small>${(!held && !onHold && view.note) || held?.bust || onHoldBust ? '' : t('Total')}</small></div></div>${knockDarts.length ? `<div class="knock-note">${t('Camera may have moved: darts held until it reads still')}</div>` : ''}`}
+      <div class="turn${totalBox ? '' : ' nototal'}">${slots}${totalBox ? `<div class="slot total ${held?.bust || onHoldBust || (!held && !onHold && view.note) ? 'bust' : ''}"><b>${held ? (held.bust ? t('Bust') : total)
+        : onHold ? (onHoldBust ? t('Bust') : total)
+        : noteText || total}</b><small>${(!held && !onHold && view.note) || held?.bust || onHoldBust ? '' : t('Total')}</small></div>` : ''}</div>`}
       ${last}</div>`;
   const sfxIcon = sfxOn()
     ? icon('<path d="M11 5L6 9H3v6h3l5 4zM15.5 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/>')
@@ -2530,13 +2574,11 @@ export function renderGame() {
       ${micBtn}
       ${castButtonHtml()}
       <button class="ghost soundbtn ${sfxOn() ? 'on' : ''}" data-act="sfx-toggle" title="${esc(t(sfxOn() ? 'Mute sound effects' : 'Turn on sound effects'))}" aria-label="${esc(t(sfxOn() ? 'Mute sound effects' : 'Turn on sound effects'))}">${sfxIcon}</button></div>
-    ${micBar}
-    ${!warming && s.winner == null && !autoScoreOn() && ((connected && cameraCount > 0) || phone.scoring())
-      ? `<div class="micbar bad pausedbar" role="status">${t('Camera scoring is paused for this game.')}<button data-act="cam-toggle">${t('Resume')}</button></div>` : ''}
     ${onlineBannerHtml(s)}
     ${shotClockHtml(s)}
-    ${flashing ? `<div class="players${tv ? ' tv-flash' : ''}">${flashHtml(view, game, shown)}</div>`
-      : simple ? (view.winner == null ? simpleHtml(game, view, { tv, pad, inSlots, total, noteText, hintText, coClass, left }) : '')
+    ${flashing && tv ? `<div class="players tv-flash">${flashHtml(view, game, shown)}</div>` : ''}
+    ${flashing && !tv ? '<div class="flashwrap"><div class="underflash" aria-hidden="true">' : ''}
+    ${flashing && tv ? '' : simple ? (view.winner == null ? simpleHtml(game, view, { tv, pad, inSlots, total, noteText, hintText, coClass, left }) : '')
       : showTvRemain ? tvRemainHtml(game, view, hintText, coClass)
       : tv ? ''
       : `<div class="players">${s.players.map((p, i) => {
@@ -2550,14 +2592,21 @@ export function renderGame() {
       return `<div class="pcard ${!warming && !onlineDisputed && view.winner != null && view.winner >= 0 && view.winner === i ? 'win' : cur ? 'cur' : ''}${v.out ? ' out' : ''}${warming ? '' : moved(i)}">
         <div class="name">${playerFlag(i)}${esc(p)}${playingWith(i)}${onlineSeatBadge(i)}</div>${cur && !warming ? onlineTurnPill(view) : ''}${big}<div class="small">${v.small}</div></div>`;
     }).join('')}</div>`}
+    ${flashing && !tv ? `</div><div class="players">${flashHtml(view, game, shown)}</div></div>` : ''}
     ${simple ? '' : banterHtml()}
     ${simple || tv ? '' : onlineReactionToastHtml()}
     ${simple ? '' : (game.panel ? game.panel(view, isRealtimeGame(match) ? rtStatus(s) : null) : '')}
     ${simple ? '' : visit}
     ${!simple && game.hint && !showTvRemain && !inlineCardCo && !(s.players.length === 1 && game.checkoutRoute && !hintText)
-      ? `<div class="hint${coClass}">${esc(hintText)}</div>` : ''}
+      ? `<div class="hint${coClass}${hintText.length > 32 ? ' long' : ''}">${esc(hintText)}</div>` : ''}
+    ${s.winner != null && match.opts?.career ? careerResultHtml(match) : ''}${s.winner != null ? earnedLine() : ''}
+    <div class="statusslot"><div class="statusslot-in">
+    ${micBar}
+    ${!warming && s.winner == null && !autoScoreOn() && ((connected && cameraCount > 0) || phone.scoring())
+      ? `<div class="micbar bad pausedbar" role="status">${t('Camera scoring is paused for this game.')}<button data-act="cam-toggle">${t('Resume')}</button></div>` : ''}
+    ${knockDarts.length ? `<div class="knock-note">${t('Camera may have moved: darts held until it reads still')}</div>` : ''}
     ${slipHtml()}
-    ${banner}${s.winner != null && match.opts?.career ? careerResultHtml(match) : ''}${s.winner != null ? earnedLine() : ''}
+    ${banner}
     ${held ? `<div class="botwait visithold"><span>${t('{who} stay up for {s}s. Score wrong? Undo it now.', {
       who: s.players.length > 1 ? t("{name}'s darts", { name: esc(s.players[held.player]) }) : t('Your darts'),
       s: `<b>${heldLeft()}</b>`,
@@ -2576,6 +2625,9 @@ export function renderGame() {
       s: `<b>${botHold?.at === match.log.length ? botHoldLeft() : botHoldSecs()}</b>`,
     })}</span>
       <button data-act="botgo">${t('Throw now')}</button></div>` : ''}
+    ${boardAskBanner(boardClaim.asking(), boardClaim.taken())}
+    ${knockedBanner(view.turn.length > 0)}
+    </div></div>
     ${onlineRtcHtml(simple, tv)}
     ${tv ? '' : onlineChatHtml(s, simple, tv)}
     ${tv ? '' : onlineReactBarHtml(s, simple)}
@@ -2603,16 +2655,17 @@ export function renderGame() {
           : pad ? '' : `<button data-act="miss" ${botUp(s) || onlineWait(match, s) || view.turnOver ? 'disabled' : ''}>${t('Miss')}</button>
              <button class="${view.turnOver ? 'primary ready ' : ''}end" data-act="next" ${botUp(s) || onlineWait(match, s) ? 'disabled' : ''}>${t('End turn')}</button>`}
     </div>
+    ${againLine}
     ${!simple && !warming && s.winner == null && !pad ? `<div class="quick-acts${game.bust ? '' : ' solo'}">
       <button data-act="noscore" ${botUp(s) || onlineWait(match, s) || view.turn.length || view.turnOver ? 'disabled' : ''}>${t('No score')}</button>${
       game.bust ? `<button class="bust-btn" data-act="bust" ${botUp(s) || onlineWait(match, s) || view.turnOver || !game.canBust?.(view) ? 'disabled' : ''}>${t('Bust')}</button>` : ''}
     </div>` : ''}
-    ${boardAskBanner(boardClaim.asking(), boardClaim.taken())}
-    ${knockedBanner(view.turn.length > 0)}
     ${tools ? `<div class="tools">${tools}</div>` : ''}
     ${!simple && s.winner == null ? `<div class="kbd-hint">${pad
       ? t('Keys: 0–9 type · Enter submit · N no score{bust} · P board · Z undo{voice}', { bust: game.bust ? t(' · B bust') : '', voice: speech.supported() ? t(' · V voice') : '' })
       : t('Keys: M miss · N no score{bust} · Space end turn · Z undo · T TV · P keypad{voice}', { bust: game.bust ? t(' · B bust') : '', voice: speech.supported() ? t(' · V voice') : '' })}</div>` : ''}`;
+  if (document.querySelector('.view-sheet-back')) openViewSheet($app, viewOptsHtml);  // an open View sheet shows the new states
+  if (boardClaim.asking()) $app.querySelector('.boardask [data-esc]')?.focus?.();  // the take-over question: on "Not now"
   const chatList = document.querySelector('.online-chat-list');
   if (chatList) chatList.scrollTop = chatList.scrollHeight;
   if (chatWasFocused) {
@@ -2625,7 +2678,7 @@ export function renderGame() {
     }
   }
   // A score that has changed counts down (or up) to its new figure.
-  const cards = [...document.querySelectorAll('.side .pcard .big')];
+  const cards = [...document.querySelectorAll('.side .pcard .big')].filter(el => !el.closest?.('.underflash'));
   if (cards.length) {
     const now = cards.map(el => el.textContent.trim());
     cards.forEach((el, i) => {
@@ -2684,7 +2737,7 @@ export function renderGame() {
   const target = game.target?.(view) ?? null;
   const coOn = settings.checkouts !== false && settings.checkoutHighlight !== false;
   const coTarget = !target && !botUp(s) ? game.checkoutTarget?.(view, { checkouts: coOn }) ?? null : null;
-  let tvCam = tv && !pad && !summary && tvCamOn() ? (game.tvCamera?.(view) ?? (target ? cameraForBed(target) : null)) : null;
+  let tvCam = tv && !pad && !summary && tvCamOn() ? withNeighbours(game.tvCamera?.(view) ?? (target ? cameraForBed(target) : null)) : null;
   const autoCamKey = tvCam ? tvCam.viewBox.map(n => Math.round(n)).join(',') : '';
   if (!tvCam || view.winner != null || arrive || ((grew || shrank) && !view.turn.length) || autoCamKey !== lastAutoCamKey) tvPanned = false;
   lastAutoCamKey = autoCamKey;

@@ -42,16 +42,24 @@ export async function loadShare() {
 function askShare() {
   if (shareAsk) return;
   shareAsk = document.body.appendChild(document.createElement('div'));
-  shareAsk.className = 'report shareask';
-  shareAsk.innerHTML = `<div class="report-in">
-    <h1>${t('Help make Darts S.A.M better?')}</h1>
+  shareAsk.className = 'modal shareask';
+  shareAsk.innerHTML = `<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="shareTitle">
+    <h1 id="shareTitle">${t('Help make Darts S.A.M better?')}</h1>
     <p>${t('Darts S.A.M is new, and its camera scoring improves by seeing where it goes wrong. If you say yes, this computer sends to Darts S.A.M:')}</p>
     ${sharedHtml()}
     <p>${t('You are not asked for an account, a name or an email address. Say no and everything stays on this computer; the app works just the same. You can change your mind at any time in <b>Settings → Sharing</b>, and delete what has been sent from there.')}</p>
-    <div class="row"><button class="primary" data-share="yes">${t('Yes, send it')}</button><button data-share="no">${t('No thanks')}</button>
+    <div class="modal-actions"><button class="primary" data-share="yes">${t('Yes, send it')}</button><button data-share="no">${t('No thanks')}</button>
       <span class="warn" id="share-error"></span></div>
     <p class="muted small"><a href="privacy.html" target="_blank" rel="noopener">${t('What is sent, and what is done with it')}</a></p></div>`;
+  shareAsk.querySelector('[data-share="no"]')?.focus();  // the safe one: a stray Enter sends nothing
 }
+// Escape: not answered, so asked again next time.
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || !shareAsk) return;
+  e.preventDefault();
+  shareAsk.remove(); shareAsk = null;
+  if (screen === 'welcome') document.getElementById('welcome-name')?.focus();
+});
 // Yes or no, from the question or from Settings.
 export async function setShare(on) {
   sharing.note = '';

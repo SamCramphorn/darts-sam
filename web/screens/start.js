@@ -8,7 +8,7 @@
 // passes its own (homePlay); a tournament passes a match of its bracket, and leaves setup alone.
 
 import { compute, gameById, newMatch } from '../engine.js';
-import { buildBoard, bullMm, bullUp, label } from '../board.js';
+import { buildBoard, bullFar, bullUp } from '../board.js';
 import { starterCall } from '../voice.js';
 import { createWarmup } from '../routine.js';
 import { botLevel, throwAt } from '../bot.js';
@@ -17,27 +17,30 @@ import { BOT_WAIT, gameBoard, renderGame } from './game.js';
 import { onMatchStarted, openTournament, playBounced, playStands, tourName } from './tournament.js';
 import { getLang, t, tp } from '../i18n.js';
 import {
-  $app, BOT, botAt, botPlayer, bots, dartsFor, data, esc, fit, isBotId, levelOf, mark, match, nameOf, players,
+  $app, BOT, botAt, botPlayer, bots, cleanSetup, dartsFor, data, esc, fit, isBotId, levelOf, mark, match, nameOf, players,
   gameEvent, randomOrder, refreshStatus, saveSetup, say, screen, seats, setMatch, setScreen, settings, setup, store
 } from '../app.js';
 
 // The menu's game: its players (BOT for the computer, made its level's player at the start), game and options.
 export const homePlay = () => ({ gameId: setup.gameId, ids: seats(), opts: startOpts() });
 
-// With two or more playing, Start (and Play again) asks how to settle who throws first:
-// a dart each at the bull (see renderBull), or at random. The last answer is kept
-// (setup.first) and is the one lit the next time.
+// With two or more playing, Start asks how to settle who throws first: a dart each at
+// the bull (see renderBull), or at random. The last answer is kept (setup.first): it is the
+// one lit the next time, and "Play again" goes by it without asking. The "Change" beside it
+// on the game-over screen (act 'rematch-ask') asks again.
 let firstAsk = null;  // the question, while it is on screen
 let firstPlay = null;  // who it is for
 export function askFirst(act, play) {
   closeFirst();
+  if (act === 'rematch' && setup.first) return settleFirst(setup.first, act, play);
+  if (act === 'rematch-ask') act = 'rematch';
   firstPlay = play;
   firstAsk = document.body.appendChild(document.createElement('div'));
-  firstAsk.className = 'report shareask firstask';
+  firstAsk.className = 'modal firstask';
   firstAsk.dataset.act = act;
-  firstAsk.innerHTML = `<div class="report-in">
-    <h1>${t('Who throws first?')}</h1>
-    <div class="row"><button class="${setup.first === 'random' ? '' : 'primary'}" data-first="bull">${t('Closest to bull')}</button>
+  firstAsk.innerHTML = `<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="firstTitle">
+    <h1 id="firstTitle">${t('Who throws first?')}</h1>
+    <div class="modal-actions"><button class="${setup.first === 'random' ? '' : 'primary'}" data-first="bull">${t('Closest to bull')}</button>
       <button class="${setup.first === 'random' ? 'primary' : ''}" data-first="random">${t('Random')}</button>
       <button data-first="cancel">${t('Cancel')}</button></div>
     <p class="muted small"><b>${t('Closest to bull:')}</b> ${t('everyone throws one dart at the bull, taking it out before the next player throws. The nearest throws first and the rest follow, nearest first.')}<br><b>${t('Random:')}</b> ${t('one of you is picked to throw first, and the rest follow in the order they were picked on the menu.')}</p></div>`;
@@ -70,9 +73,20 @@ document.addEventListener('click', e => {
   if (first === 'cancel') return;
   setup.first = first;
   saveSetup();
+  settleFirst(first, act, play);
+});
+function settleFirst(first, act, play) {
   if (moved(play)) return playBounced(play);
   if (first === 'bull') return openBull(act, play);
   startMatch(act, play, randomOrder(play.ids));
+}
+document.addEventListener('click', e => {
+  if (!e.target.closest('[data-act="rematch-ask"]')) return;
+  cleanSetup();
+  const play = homePlay();
+  // (fewer than two seated on the menu, as for "Play again" in app.js: nothing to ask, and no bull for nobody)
+  if (play.ids.length > 1) askFirst('rematch-ask', play);
+  else startMatch('rematch', play);
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeFirst(); });
 
@@ -150,7 +164,12 @@ export function renderBull() {
     gameBoard.ui = buildBoard(document.getElementById('board'), d => bullDart(d));
   }
   const b = bullUp(bull.ids, bull.darts), name = id => esc(bullName(id));
-  const far = d => !d ? '–' : d.seg === 25 ? label(d) : bullMm(d) === Infinity ? t('Miss') : `${bullMm(d)}<small> mm</small>`;
+  const far = d => {
+    const f = bullFar(d);
+    if (f.kind === 'none') return '–';
+    if (f.kind === 'mm') return `${f.mm}<small> mm</small>`;
+    return `<span class="word">${{ bull: t('In the bull'), miss: t('Miss'), ring: t('Outer bull') }[f.kind]}</span>`;
+  };
   const place = id => {
     const at = (b.order ?? [...b.round, ...b.tail]).indexOf(id);
     if (b.order || !b.round.includes(id)) return t('throws {nth}', { nth: nth(at + 1) });

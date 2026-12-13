@@ -11,13 +11,14 @@ import { guestWall } from './guest.js';
 import { accountPanel, feedbackBox } from './accountpanel.js';
 import { renderLanding } from './landing.js';
 import { playersPanel } from './playerspanel.js';
+import { SWATCH } from './welcome.js';
 import {
   $app, THEMES, account, applyTheme, cast, depth, esc, fit, icon, mark, pageFoot, pageHead, players, refreshStatus,
   screen, setScreen, settings, sfxOn, store, voice
 } from '../app.js';
 import { BOT_HOLD_MAX, BOT_HOLD_USUAL, TURN_HOLD_MAX, TURN_HOLD_USUAL, VISIT_HOLD_MAX, botHoldSecs, flashHoldOn, flashOn, simpleOn, turnHoldSecs, visitHoldSecs } from './game.js';
 import { achievementsOn, photosOn } from './earned.js';
-import { aboutPanel, appRelease } from './release.js';
+import { aboutPanel, appRelease, whatsNewPanel } from './release.js';
 import { boardsPanel, wallName } from './boardspanel.js';
 import { LANGUAGES, getLang, langInfo, t, tp } from '../i18n.js';
 import { CALLER_PREFIX } from '../voice.js';
@@ -94,9 +95,14 @@ const setRow = (id, name, value) => `<button class="srow ${settingsView.tab === 
 // attr: what a tap does (the data- attribute read by the click handler), written for the way it is not now.
 export const switchRow = (name, on, attr, hint = '') => `<button class="srow switchrow" role="switch" aria-checked="${on}" ${attr}>
     <span><b>${name}</b>${hint ? `<small>${hint}</small>` : ''}</span><i class="switch"></i></button>`;
-const pickRow = (name, on, attr, hint = '') => `<button class="srow pickrow ${on ? 'on' : ''}" role="radio" aria-checked="${on}" ${attr}>
-    <span><b>${name}</b>${hint ? `<small>${hint}</small>` : ''}</span><u>${on ? tickMark : ''}</u></button>`;
+const pickRow = (name, on, attr, hint = '', lead = '') => `<button class="srow pickrow ${on ? 'on' : ''}" role="radio" aria-checked="${on}" ${attr}>
+    ${lead}<span><b>${name}</b>${hint ? `<small>${hint}</small>` : ''}</span><u>${on ? tickMark : ''}</u></button>`;
 const canFeedBack = () => account.hosted ? !!account.account : !!share?.on;
+// A theme's colours in small (the welcome screen's swatch): its background, accent and lettering.
+const swatch = id => {
+  const [bg, ac, tx] = SWATCH?.[id] ?? [];
+  return bg ? `<i class="wswatch" aria-hidden="true" style="--sw-bg:${bg};--sw-ac:${ac};--sw-tx:${tx}"><i></i><b></b></i>` : '';
+};
 // jump: open the section asked for, for someone sent to it from elsewhere.
 export function renderSettings(jump) {
   if (account.locked) return renderLanding();
@@ -109,7 +115,7 @@ export function renderSettings(jump) {
   const langSec = `<div class="settings"><div class="rows" role="radiogroup" aria-label="${esc(t('Language'))}">${LANGUAGES.map(l =>
     pickRow(l.native, l.id === curLang, `data-lang="${l.id}"`, l.name === l.native ? '' : t(l.name))).join('')}</div></div>`;
   const look = `<div class="settings"><div class="rows" role="radiogroup" aria-label="${esc(t('Theme'))}">${THEMES.map(th =>
-    pickRow(t(th.name), th.id === theme.id, `data-theme="${th.id}"`, t(th.blurb))).join('')}</div></div>`;
+    pickRow(t(th.name), th.id === theme.id, `data-theme="${th.id}"`, t(th.blurb), swatch(th.id))).join('')}</div></div>`;
   const hints = settings.checkouts !== false;
   const setGroup = (title, body) => `<section class="setgroup" aria-label="${esc(title)}">
     <h3 class="setgroup-head">${title}</h3>
@@ -162,6 +168,8 @@ export function renderSettings(jump) {
       ['game', t('In game'), t('In game'), soundStatus, game]],
     [...(!account.hosted && share ? [['share', t('Sharing'), t('Sharing'), share.on ? t('On') : t('Off'), sharePanel()]] : []),
       ...(canFeedBack() ? [['feedback', t('Send feedback'), t('Feedback'), '', `<div class="settings">${feedbackBox()}</div>`]] : []),
+      ['help', t('Help'), t('Help'), '', `<div class="settings"><div class="row"><a class="btn ghost" href="howto.html" target="_blank" rel="noopener">${t('How to')}</a><a class="btn ghost" href="faq.html" target="_blank" rel="noopener">${t('FAQ')}</a></div></div>`],
+      ['whatsnew', t("What's new"), t("What's new"), '', whatsNewPanel()],
       ['about', t('About'), t('About'), appRelease() && t('Version {v}', { v: esc(appRelease()) }), aboutPanel()]],
   ].filter(g => g.length);
   const tabs = groups.flat();

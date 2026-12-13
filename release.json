@@ -1,6 +1,19 @@
 {
   "version": "2.3",
   "unreleased": [
+    "The Install bar no longer covers the Start button on wide screens whose browser reports no mouse or touch, such as some TVs.",
+    "On a phone or tablet the Cameras page now scrolls at full size instead of shrinking to fit, and its setting labels sit above their values instead of covering them.",
+    "On a phone held upright, the scoring buttons no longer move or get cut off when a checkout or setup hint appears in a game.",
+    "Empty dart slots are easier to see in League Scoresheet, Classic and Arcade, and the small print on the League Scoresheet game screen is easier to read.",
+    "During a game, the camera chip now leads to the Cameras page, which has a \"Back to game\" button that returns to the same visit and score.",
+    "A mistyped address now shows a \"Page not found\" page with a Home link, the app loads with about a third of the data, on a computer Settings sits in the middle of the window with one lettering there and on Cameras, and screen readers are told each screen's name and the scores as they change.",
+    "Each row of the Play screen's Modes tab says what tapping it does, \"Play again\" keeps your last way of choosing who throws first (with a \"Change\" link to be asked again), a saved share card says it went to Downloads, the Stats figures say what they count, Cameras says when there are not enough darts yet, the Install bar stays inside the menu on a computer, and the Total box shows only where a visit's total means something.",
+    "The \"?\" beside a game option opens a small tip that Escape or a tap outside closes, on/off questions are switches, each theme in Settings shows its colours, a new player's box says what is wrong with the name, and setting up a tournament uses the Play screen's player picker, with \"+ New\", a named row for each bot and a remove button on every row.",
+    "Buttons in a game now stay put while messages and the last visit come and go, a double's close-up in TV view shows the numbers beside it, the Play screen's modes fill a wide window, on a phone View and Quit stay at the bottom of a game, and on a tablet held upright \"Unlimited\", the game clock and \"Tournaments\" read in full.",
+    "Every question the app asks now comes in the same box in your theme's colours, a sheet from the bottom on a phone, with the safe button first and Escape to close it; this includes leaving a game and abandoning a tournament.",
+    "Settings now has Help, with links to the how-to and the FAQ, and What's new, which lists the first three changes of this version up top and the rest under More changes.",
+    "On a phone, every button in a game is now big enough to tap, the game's view options sit together under one View button, each saying what it does, and the Cameras page scrolls.",
+    "Home, Play, Stats, Settings and their pop-ups now take your chosen theme's colours, so League Scoresheet is light all through.",
     "The welcome page now has the website's buttons and its Beta note under them, a photo beside Who made it, and larger phone pictures; the website's sections and text pages are tighter.",
     "The Install bar now looks the same in every theme, and the chosen game's name is readable in League Scoresheet and Classic.",
     "If a camera on your computer may have been knocked, the darts it sees now wait greyed in the visit until you tap Count or Remove, or until the camera sees the board still again.",
@@ -18,7 +31,8 @@
     "Tournament matches now use the shot timer you chose when setting up the tournament, and the bracket shows it.",
     "The number keypad now refuses scores that no three darts can make (such as 179), with the same message as for a score over 180.",
     "Abandoning a tournament now also ends its match in progress, asking whether to save your results, so Home no longer offers to resume it.",
-    "Tapping the board while the camera is still gliding to the next target now scores the spot you tapped on the finished view, not whatever was passing under your finger."
+    "Tapping the board while the camera is still gliding to the next target now scores the spot you tapped on the finished view, not whatever was passing under your finger.",
+    "When you throw for the bull to decide who starts, each player's card now shows how far their dart landed from the bull."
   ],
   "notes": {
     "1.0": [
@@ -203,7 +217,7 @@
     ],
     "2.2.2": [
       "Continue with Facebook: a new way to sign in, alongside Google, Apple and email.",
-      "A TV view of your game: open it from Settings or the cast button in a game, on a second screen or a TV browser, for a big animated scoreboard. It can also be cast to a Chromecast when the host has set that up."
+      "A TV view of your game: open it from Settings or the cast button in a game, on a second screen or a TV browser, for a big animated scoreboard. Casting to a Chromecast is not switched on yet."
     ],
     "2.2.3": [
       "On an iPad, tapping the board in the TV view now scores the dart where you touched it (it was landing far away, often as a miss or a 6). The Bot level control now sits right under the player buttons, so it is no longer pushed below the screen on an iPad. When you throw for the bull against the computer, its low levels now land anywhere on the board, so you can beat them; only the top levels aim close to the bull.",

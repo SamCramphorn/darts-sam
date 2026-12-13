@@ -2,7 +2,8 @@
 
 The desktop app's version, and what changed in each one, are in
 `release.json`. As changes go in, a line for each one a player would notice
-goes in `"unreleased"`. To release, say 1.1: set `"version"` to `"1.1"`, move
+goes in `"unreleased"`. The first three notes of a version are its headlines: the update dialog and
+Settings → What's new show them first, the rest folded. To release, say 1.1: set `"version"` to `"1.1"`, move
 the `"unreleased"` lines into `"notes"` under `"1.1"`, empty `"unreleased"`, and
 add a section for it at the top of `web/releases.html` (the release notes
 page: each note word for word, with "Latest" moved up from the version below;

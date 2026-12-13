@@ -140,4 +140,14 @@ export async function shareMatchCard(match) {
   const a = Object.assign(document.createElement('a'), { href: url, download: filename });
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
+  saidSaved();
+}
+
+// A download shows nothing by itself on a computer: say where the card went, for a few seconds.
+function saidSaved() {
+  document.querySelector('.savednote')?.remove();
+  const note = Object.assign(document.createElement('div'), { className: 'savednote', textContent: t('Saved to Downloads') });
+  note.setAttribute('role', 'status');
+  document.body.appendChild(note);
+  setTimeout(() => note.remove(), 4000);
 }

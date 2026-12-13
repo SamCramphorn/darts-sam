@@ -65,6 +65,11 @@ python -m tests calib vision    # only the ones named
 node --test tests/*.mjs         # only the app's
 ```
 
+Pictures of the app (every theme, phone, iPad and desktop, on a throwaway server and data):
+`node tools/shoot_app.mjs <outdir> [themes] [sizes] [screens]`, for example
+`node tools/shoot_app.mjs shots chalk,sheet phone hub,game`. It needs the project's `.venv` and a
+Chromium (`CHROME=/path/to/chrome`).
+
 They run on every pull request and every push to `main`
 (`.github/workflows/tests.yml`). Each of the server's tests is also a program
 of its own:

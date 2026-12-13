@@ -252,8 +252,8 @@ function renderSheet(st) {
   if (!activeSheet) return '';
   if (activeSheet === 'checkout') {
     const detail = st?.coAtt ? `${st.coHits} / ${st.coAtt} (${st.coPct}%)` : t('No attempts yet');
-    return `<div class="hub-sheet-bg" role="dialog" aria-modal="true" aria-labelledby="hubSheetTitle" data-hub="sheet-bg">
-      <div class="hub-sheet">
+    return `<div class="modal hub-sheet-bg" data-hub="sheet-bg">
+      <div class="modal-card hub-sheet" role="dialog" aria-modal="true" aria-labelledby="hubSheetTitle">
         <div class="hub-sheet-head">
           <h2 id="hubSheetTitle">${t('Checkout %')}</h2>
           <button class="hub-sheet-close" data-hub="sheet-close" aria-label="${esc(t('Close'))}">✕</button>
@@ -264,8 +264,8 @@ function renderSheet(st) {
     </div>`;
   }
   if (activeSheet === 'online-beta') {
-    return `<div class="hub-sheet-bg" role="dialog" aria-modal="true" aria-labelledby="hubSheetTitle" data-hub="sheet-bg">
-      <div class="hub-sheet">
+    return `<div class="modal hub-sheet-bg" data-hub="sheet-bg">
+      <div class="modal-card hub-sheet" role="dialog" aria-modal="true" aria-labelledby="hubSheetTitle">
         <div class="hub-sheet-head">
           <h2 id="hubSheetTitle">${t('Online Play · In Beta')}</h2>
           <button class="hub-sheet-close" data-hub="sheet-close" aria-label="${esc(t('Close'))}">✕</button>
@@ -419,7 +419,6 @@ export function renderHub() {
   $app.innerHTML = `<div class="page hub-page">
     ${pageHead('hub')}
     <div class="hub-scroll">
-      <h1 class="sr-only">Darts S.A.M Home</h1>
       ${account.guest ? `<p class="guestnote muted small">${t('Your games are kept on this device only. {signin} to keep them and see your stats.',
         { signin: `<button class="link" data-act="guest-signin">${t('Sign in')}</button>` })}</p>` : ''}
       ${renderPlayerBand(player, st)}

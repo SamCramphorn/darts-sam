@@ -55,7 +55,8 @@ export function createBoardClaim({ send, storage, onAsk = () => {}, onTaken = ()
 export function boardAskBanner(asking, taken = false) {
   if (taken) return `<div class="knocked"><p class="warn">${esc(t('Another device took over this board. Camera scoring is paused for this game.'))}</p></div>`;
   if (!asking) return '';
-  return `<div class="knocked"><p class="warn">${esc(t('Another device is scoring this board. Take over?'))}</p><div class="row">`
+  return `<div class="modal boardask"><div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="boardAskTitle">`
+    + `<p class="warn" id="boardAskTitle">${esc(t('Another device is scoring this board. Take over?'))}</p><div class="modal-actions">`
     + `<button class="primary" data-act="board-takeover">${esc(t('Take over'))}</button>`
-    + `<button class="ghost" data-act="board-notnow">${esc(t('Not now'))}</button></div></div>`;
+    + `<button class="ghost" data-esc data-act="board-notnow">${esc(t('Not now'))}</button></div></div></div>`;
 }

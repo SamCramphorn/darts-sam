@@ -38,3 +38,54 @@ test('the chip action alone never pauses; only the sheet button does', () => {
   assert.ok(!/setAutoScore|scoringPaused/.test(quick.slice(0, quick.indexOf('camScreen.adding'))));
   assert.match(src.slice(src.indexOf("case 'cam-sheet-toggle':"), src.indexOf("case 'cam-sheet-close':")), /setAutoScore\(!autoScoreOn\(\)\)/);
 });
+
+// Cameras from a game (web/app.js can't be imported in node: its own lines are run against stand-ins).
+const appSrc = readFileSync(new URL('../web/app.js', import.meta.url), 'utf8');
+const between = (from, to) => appSrc.slice(appSrc.indexOf(from), appSrc.indexOf(to));
+
+test('the sheet has a Cameras button, on the chip\'s own route to Cameras', () => {
+  assert.match(camStatusSheet(on), /data-act="cam-sheet-cameras">Cameras</);
+  const route = between("case 'cam-sheet-cameras':", "case 'cam-back':");
+  assert.match(route, /renderCameras\(\);\s*return mark\(true\);/);
+  assert.ok(!/setMatch|push\(|setAutoScore|open\(/.test(route));
+});
+
+test('no camera dart or takeout reaches the match while on Cameras', () => {
+  const calls = [];
+  const onBoardEvent = new Function('screen', 'match', 'bull', 'labEvent', 'autoScoreOn', 'push', 'onTakeout', 'runTakeout', 'knockHold',
+    `${between('function onBoardEvent', 'function runTakeout')}; return onBoardEvent;`)(
+    'cameras', { id: 'm', log: [] }, null, null, () => true, () => calls.push('push'), () => calls.push('takeout'), () => calls.push('takeout'), null);
+  onBoardEvent({ type: 'dart', seg: 20, mult: 3 });
+  onBoardEvent({ type: 'takeout' });
+  assert.deepEqual(calls, []);
+});
+
+test('Back to game returns to the game\'s history entry, or redraws it, and changes nothing else', () => {
+  const camScreen = {}, match = { id: 'm', log: [{ t: 'dart' }] };
+  const go = new Function('camScreen', 'match', 'at', `let screen = at, depth = 2; const document = {}, boardClaim = null, speech = null, sfx = null, voice = null, unmountArcade = null, counted = () => {}, wakeCameras = () => {}, syncBoardClaim = () => {};
+    ${between('export const setScreen', '// The cameras rest').replace('export const', 'const')}; return v => setScreen(v);`);
+  go(camScreen, match, 'game')('cameras');
+  assert.deepEqual(camScreen.fromGame, { depth: 2 });
+  go(camScreen, match, 'cameras')('accuracy');
+  assert.deepEqual(camScreen.fromGame, { depth: 2 });
+  go(camScreen, match, 'cameras')('hub');
+  assert.equal(camScreen.fromGame, null);
+  go(camScreen, match, 'hub')('cameras');
+  assert.equal(camScreen.fromGame, null);
+
+  const calls = [];
+  const back = depth => new Function('camScreen', 'depth', 'match', 'history', 'renderGame', 'mark', 'goHome',
+    `switch ('cam-back') { ${between("case 'cam-back':", "case 'view-open':")} }`)(
+    { fromGame: { depth: 1 } }, depth, match, { go: n => calls.push(n) }, () => calls.push('game'), () => calls.push('mark'), () => calls.push('home'));
+  back(3);
+  back(1);
+  assert.deepEqual(calls, [-2, 'game', 'mark']);
+  assert.deepEqual(match, { id: 'm', log: [{ t: 'dart' }] });
+});
+
+test('a guest on the Cameras wall has the way back too', () => {
+  const cams = readFileSync(new URL('../web/screens/cameras.js', import.meta.url), 'utf8');
+  assert.match(cams, /return guestWall\('cameras', backToGame\);/);
+  const guest = readFileSync(new URL('../web/screens/guest.js', import.meta.url), 'utf8');
+  assert.ok(guest.indexOf('setScreen(place)') < guest.indexOf('${top()}'));
+});

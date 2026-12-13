@@ -13,11 +13,12 @@ const WALLS = {
   cameras: ['Cameras', 'Sign in to connect your cameras.', 'The computer by your board joins your account, so it knows whose game it is scoring.'],
   settings: ['Settings', 'Sign in to change the settings.', 'They are kept with your account, so every device you play on has them.'],
 };
-export function guestWall(place) {
+export function guestWall(place, top = () => '') {  // top: read after setScreen, which decides it
   setScreen(place);
   const [title, lead, why] = WALLS[place];
   $app.innerHTML = `<div class="page">
     ${pageHead(place)}
+    ${top()}
     <div class="guestwall"><h2>${t(title)}</h2>
       <p>${t(lead)}</p>
       <p class="muted">${t(why)}</p>

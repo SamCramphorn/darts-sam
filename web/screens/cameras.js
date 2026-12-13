@@ -36,14 +36,18 @@ export const camScreen = {
   note: '',  // why the cameras could not be changed
   step: '',  // adding one: '' which kind, then 'usb' or 'phone'
   controlsOpen: false,  // per-camera picture & crop controls panel
+  fromGame: null,  // opened from a game: {depth} of its history entry (app.js)
 };
 let calibBusy = false;  // the server is looking for the board in a camera's picture
 let camSearch = false;  // the server is looking for its cameras again
 export let camStatus = null;  // what the server last said about its cameras
 let camAddress = '';  // an address typed into "Add a phone", kept while it is refused
+// The way back to the game Cameras was opened from (the guest's wall has it too).
+const backToGame = () => camScreen.fromGame
+  ? `<div class="row cams-back"><button class="primary" data-act="cam-back">‹ ${t('Back to game')}</button></div>` : '';
 export async function renderCameras() {
   if (account.locked) return renderLanding();
-  if (account.guest) return guestWall('cameras');
+  if (account.guest) return guestWall('cameras', backToGame);
   setScreen('cameras');
   if (!document.querySelector('.camstage, .camsetup')) drawCameras(undefined);  // something to look at meanwhile
   if (account.hosted && account.account) await account.refresh().catch(() => {});  // are their cameras connected?
@@ -60,8 +64,9 @@ export function drawCameras(status) {
   const cam = cams.find(c => c.id === camScreen.shown) ?? cams[0];
   const wait = text => `<p class="dim camwait">${text}</p>`;
   if (status) { camStatus = status; syncKnocked(status); }
-  $app.innerHTML = `<div class="page">
+  $app.innerHTML = `<div class="page cams-page">
     ${pageHead('cameras')}
+    ${backToGame()}
     ${camSearch ? wait(t('Looking for cameras…'))
       : status === undefined ? wait(account.hosted ? t('Looking for your cameras…') : t('Looking for cameras…'))
       : account.hosted && !status ? hostedCameras()
@@ -119,12 +124,12 @@ export function camHealthPanel(cam, cams) {
     }
   }
   // Dart agreement
-  let accVal = t('No darts yet'), accCls = '', accHint = '';
+  let accVal = t('Not enough darts yet'), accCls = '', accHint = '';
   if (!multi) {
     accVal = t('Needs 2+ cameras');
   } else if (d.accuracy) {
     if (d.accuracy.status === 'warming') {
-      accVal = t('Warming up ({n}/5)', { n: d.accuracy.darts });
+      accVal = t('Not enough darts yet ({n}/5)', { n: d.accuracy.darts });
     } else {
       accVal = d.accuracy.agree_pct != null
         ? t('{agree}% agree · {seen}% seen', { agree: d.accuracy.agree_pct, seen: d.accuracy.seen_pct })

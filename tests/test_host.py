@@ -589,7 +589,7 @@ def analytics():
                                                           "analytics_token": "abc123"}))
         beacon = """data-cf-beacon='{"token": "abc123"}'"""
         for page in ("/", "/index.html", "/about.html", "/faq.html", "/download.html", "/opensource.html", "/privacy.html"):
-            r = counted.get(page)
+            r = counted.get(page, headers={"Accept-Encoding": "identity"})  # the length of the page as written
             head = r.text.lower().split("</head>")[0]
             assert r.status_code == 200 and "static.cloudflareinsights.com/beacon.min.js" in head, page
             assert beacon in r.text and r.headers["content-type"].startswith("text/html"), page

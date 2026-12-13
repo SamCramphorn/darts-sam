@@ -154,7 +154,7 @@ function x01ChartsHtml(x) {
       : ptsList.length === 1 ? ptsList[0].label : t(`last {n} ${trend.by}`, { n: ptsList.length });
     trendCard = `<div class="chart-card">
       <div class="chart-head"><span>${t('3-dart average · {scope}', { scope })}</span>
-        <b class="chart-delta ${dCls}">${ptsList.length >= 2 ? `${sign}${trend.delta.toFixed(1)}` : '–'}</b></div>
+        <b class="chart-delta ${dCls}" title="${esc(t('The later half of these figures against the earlier half'))}"><small>${t('Trend')}</small> ${ptsList.length >= 2 ? `${sign}${trend.delta.toFixed(1)}` : '–'}</b></div>
       <div class="trend-scales" role="group" aria-label="${esc(t('3-dart average grouping'))}">${TREND_SCALES.map(([id, name]) =>
         `<button type="button" class="${trend.by === id ? 'on' : ''}" data-trend="${id}">${t(name)}</button>`).join('')}</div>
       <div class="trend-wrap">
@@ -229,7 +229,7 @@ function h2hHtml(matches) {
     const avg = r.myAvg != null ? `<span>${t('Avg {a} vs {b}', { a: `<b>${r.myAvg.toFixed(1)}</b>`, b: r.oppAvg != null ? r.oppAvg.toFixed(1) : '–' })}</span>` : '';
     const co = r.bestCheckout ? `<span>${t('Best out {v}', { v: `<b>${r.bestCheckout}</b>` })}</span>` : '';
     return `<div class="h2h-row">
-      <div class="h2h-top"><b>${t('vs {name}', { name: esc(r.opponent) })}</b><span class="h2h-rec"><b class="w">${r.won}</b>–<b class="l">${r.lost}</b></span></div>
+      <div class="h2h-top"><b>${t('vs {name}', { name: esc(r.opponent) })}</b><span class="h2h-rec"><small class="muted">${t('Won–lost')}</small> <b class="w">${r.won}</b>–<b class="l">${r.lost}</b></span></div>
       <div class="h2h-bar"><i style="width:${r.winPct.toFixed(1)}%"></i></div>
       <div class="h2h-meta"><span>${tp(r.played, '{n} match', '{n} matches')} · ${t('{pct}% won', { pct: r.winPct.toFixed(0) })}</span>${avg}${co}</div>
     </div>`;
@@ -455,6 +455,7 @@ export function drawPlayers() {
     <div class="tiles">${tile(t('Darts thrown'), st.darts, numbers)}${tile(t('Time played'), st.played_ms ? timeSpent(st.played_ms) : null)}${tile(t('Trebles'), pct(st.trebles, st.darts), numbers)}
       ${tile(t('Doubles'), pct(st.doubles, st.darts), numbers)}${tile(t('Bulls and 25s'), st.bulls, numbers)}${tile(t('Misses'), pct(st.misses, st.darts), numbers)}
       ${tile(t('Most hit'), st.segments.slice(0, 3).map(g => g.seg === 25 ? t('Bull') : g.seg).join(', ') || null, numbers)}</div>
+    <p class="muted small stat-hint">${t('Dart figures count each dart thrown, in unfinished games too; a visit typed as one total has no darts to count. Finished games leaves unfinished games out.')}</p>
     ${x && !game ? `<h2>X01</h2>${x01ChartsHtml(x)}<div class="tiles">${x01Tiles(x, X01_HEADLINES)}</div>` : ''}
     ${h2hHtml(deep(st).matches)}</div>
     <div class="p-games">${st.games.length ? `<div class="row games-head"><h2>${t('Finished games')}</h2>${deep(st).matches.length ? `<button class="ghost export-csv" data-act="export-csv" title="${esc(t('Download filtered visit history as CSV'))}">${t('Export CSV')}</button>` : ''}</div>

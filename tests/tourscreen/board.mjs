@@ -3,5 +3,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Stand-in for web/board.js: its rules as they are, and a board that draws nothing.
-export { bullMm, bullUp, label } from '../../web/board.js';
+export { bullFar, bullMm, bullUp, label } from '../../web/board.js';
 export const buildBoard = () => ({ showDarts() {}, showTarget() {} });

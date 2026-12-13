@@ -26,12 +26,38 @@ export function camStatusSheet(state) {
   const head = kind === 'paused' ? t('Camera scoring is paused for this game.')
     : kind === 'lineup' ? t('A camera needs lining up again.') : t('Camera scoring is on.');
   const cams = (state.cameras ?? []).map(c => `<li class="${lineup.has(c.id) ? 'warn' : 'ok'}"><i class="cam-pip ${lineup.has(c.id) ? 'warn' : 'ok'}"></i><span>${esc(c.name)}</span><b>${lineup.has(c.id) ? t('Needs line-up') : t('Lined up')}</b></li>`).join('');
-  return `<div class="cam-sheet-back" data-act="cam-sheet-close"><div class="cam-sheet" role="dialog" aria-modal="true" aria-label="${esc(t('Camera status'))}">
+  return `<div class="modal cam-sheet-back" data-act="cam-sheet-close"><div class="modal-card cam-sheet" role="dialog" aria-modal="true" aria-label="${esc(t('Camera status'))}">
     <h3>${esc(t('Camera status'))}</h3>
     <p class="cam-sheet-state ${kind}">${head}</p>
     ${cams ? `<ul class="cam-sheet-list">${cams}</ul>` : ''}
-    <div class="cam-sheet-btns">
+    <div class="modal-actions">
+      <button class="ghost" data-esc data-act="cam-sheet-close">${t('Close')}</button>
+      <button data-act="cam-sheet-cameras">${t('Cameras')}</button>
       <button data-act="cam-sheet-toggle">${state.paused ? t('Resume scoring') : t('Pause scoring')}</button>
-      <button class="ghost" data-act="cam-sheet-close">${t('Close')}</button>
     </div></div></div>`;
+}
+
+// The in-game View sheet: the game's view options (simple scoreboard, TV view, typing scores, camera switches) in one
+// dialog. It reuses the camera sheet's look. `root` is the app element, so node can test it with a stand-in.
+export function viewSheetHtml(optionsHtml) {
+  return `<div class="cam-sheet-back view-sheet-back modal" data-act="view-close"><div class="modal-card cam-sheet view-sheet" role="dialog" aria-modal="true" aria-label="${esc(t('View'))}">
+    <h3>${esc(t('View'))}</h3>
+    <div class="view-opts">${optionsHtml}</div>
+    <div class="modal-actions"><button class="ghost" data-act="view-close">${t('Close')}</button></div>
+  </div></div>`;
+}
+export function openViewSheet(root, optionsHtml) {
+  closeViewSheet(root);
+  root.insertAdjacentHTML('beforeend', viewSheetHtml(optionsHtml));
+  root.querySelector('.view-sheet .modal-actions button')?.focus?.();
+}
+export function closeViewSheet(root) {
+  const el = root.querySelector('.view-sheet-back');
+  if (el) el.remove();
+  return !!el;
+}
+// A tap on the backdrop or Close closes; a tap inside the card (not on Close) does not.
+export function viewSheetTap(root, target) {
+  if (target.closest('.view-sheet') && !target.closest('[data-act="view-close"]:not(.view-sheet-back)')) return false;
+  return closeViewSheet(root);
 }

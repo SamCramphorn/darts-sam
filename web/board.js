@@ -84,6 +84,16 @@ function nearer(a, b) {
   if (bullBed(a) < 2 || bullMm(a) === bullMm(b)) return 0;
   return bullMm(a) - bullMm(b);
 }
+// What a player's card says of their latest dart (undefined: none thrown yet): the
+// bullseye, how far from the bull in mm (the 25 ring too), or, with no position, the
+// 25 ring by name or else a miss.
+export function bullFar(d) {
+  if (!d) return { kind: 'none' };
+  if (d.seg === 25 && d.mult === 2) return { kind: 'bull' };
+  const mm = bullMm(d);
+  if (mm !== Infinity) return { kind: 'mm', mm };
+  return { kind: d.seg === 25 ? 'ring' : 'miss' };
+}
 export function bullUp(ids, darts) {
   const last = {};
   let round = ids, tail = [], n = 0, again = false;

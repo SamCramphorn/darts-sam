@@ -19,7 +19,7 @@ import { shareMatchCard } from './sharecard.js';
 import { WARMUP_STEPS } from './routine.js';
 import { botLevel } from './bot.js';
 import { createPhoneUi } from './phoneui.js';
-import { camChipLabel, camStatusSheet } from './camchip.js';
+import { camChipLabel, camStatusSheet, closeViewSheet, openViewSheet, viewSheetTap } from './camchip.js';
 import { createBoardClaim } from './boardclaim.js';
 import { knockHold } from './knockhold.js';
 import { deleteShared, loadShare, openDetail, setShare, share, sharing } from './screens/sharing.js';
@@ -46,7 +46,7 @@ import {
   applyOnlineChat, applyOnlineCorrectReq, applyOnlineCorrectRes, applyOnlineError, applyOnlineEvent, applyOnlineReact, applyOnlineRematch, applyOnlineSnap, applyOnlineState,
   askQuit, botThrow, botTimer, botUp, bustVisit, closeQuit, confirmNewGame, endHold, finishWarmup, handleVoice,
   isOnlineMatch, micState, noScore, numPad, onlineGameAct, onlineHolding, onlineWait, onTakeout, padCommit, padKey, padQuick,
-  pullWaiting, push, renderGame, toggleArcadeBoard, toggleMatchStats, toggleRealtime, undo, unmountArcade
+  pullWaiting, push, renderGame, toggleArcadeBoard, toggleMatchStats, toggleRealtime, undo, unmountArcade, viewOptions
 } from './screens/game.js';
 import {
   askFirst, bull, bullDart, bullRandom, bullStart, closeBull, closeFirst, dropBull, homePlay, playRemapped, renderBull, startMatch
@@ -153,6 +153,9 @@ export const setTotals = v => { totals = v; };  // for screens/home.js
 export let boardClaim = null;  // one board owner (boardclaim.js); made with the live line below
 export let screen = match ? 'game' : 'home';
 export const setScreen = v => {
+  // Cameras opened from a game offers the way back to it (kept through the accuracy test, a step off Cameras).
+  if (v === 'cameras' && screen === 'game' && match) camScreen.fromGame = { depth };
+  else if (v !== 'cameras' && v !== 'accuracy') camScreen.fromGame = null;
   screen = v;
   if (v !== 'overlay') {
     document.documentElement?.classList?.remove('obs-overlay');
@@ -446,7 +449,7 @@ function synced({ remapped, pulled, sent, tournaments }) {
   applyTheme();
   refreshStatus();
   if (pulled) loadTotals();
-  if (pulled && (sent || Date.now() - warmed > 600000)) warmStats();
+  if (pulled && (sent || Date.now() - warmed > 600000)) whenIdle(warmStats);
   if (sent) { avgAsked.clear(); hubResetCache(); if (screen === 'home') loadAverages(); }  // a game just went in: the averages may have moved
   const moved = shown() !== before;
   if (!moved && !tournaments) return;
@@ -464,6 +467,12 @@ export function redraw(draw) {
   draw();
   const input = at && document.getElementById(at);
   if (input) { input.value = typed; input.focus(); }
+}
+
+// Fetches that only get things ready for later wait until the first screen is drawn.
+function whenIdle(fn) {
+  if (globalThis.requestIdleCallback) requestIdleCallback(() => fn(), { timeout: 4000 });
+  else setTimeout(fn, 1000);
 }
 
 // Stats are worked out on the server. Each answer is kept on this device, so the
@@ -725,6 +734,12 @@ function camChipState() {
   const all = cams ? knocked.cams.map(c => ({ ...c, need: c.need || !!knocked.flags[c.id] })) : [];
   return { auto, paused: auto && !autoScoreOn(), cameras: all, lineup: all.filter(c => c.need) };
 }
+// The game's camera chip. Its words are its name too: on a short top bar only the pictures show.
+const CAM_ICO = icon('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>');
+const gameChip = (dot, words, n) => {
+  n.setAttribute('aria-label', `${t('Camera status')}: ${words}. ${n.title}`);
+  return `<span class="dot ${dot}"></span><span class="chip-ico">${CAM_ICO}</span><span class="chip-words">${esc(words)}</span>`;
+};
 export function refreshStatus() {
   document.querySelectorAll('.conn').forEach(n => {
     const cams = connected && cameraCount > 0, auto = cams || phone.scoring(), owed = data.waiting();
@@ -760,10 +775,12 @@ export function refreshStatus() {
     }
     if (n.dataset.act === 'cam-quick' && auto) {  // the game's chip: scoring / paused / needs line-up
       const st = camChipState();
-      n.innerHTML = `<span class="dot ${st.lineup.length || paused ? 'warn' : 'ok'}"></span>${esc(camChipLabel(st))}`;
+      n.innerHTML = gameChip(st.lineup.length || paused ? 'warn' : 'ok', camChipLabel(st), n);
       return;
     }
-    n.innerHTML = `<span class="dot ${active ? 'ok' : paused ? 'warn' : ''}"></span>${brief ? (phone.on() ? t('Phone cam') : account.guest ? t('Manual') : !connected ? t('Offline') : t('Manual')) : paused ? t('Paused') : full}`;
+    const dot = active ? 'ok' : paused ? 'warn' : '';
+    const words = brief ? (phone.on() ? t('Phone cam') : account.guest ? t('Manual') : !connected ? t('Offline') : t('Manual')) : paused ? t('Paused') : full;
+    n.innerHTML = n.dataset.act === 'cam-quick' ? gameChip(dot, words, n) : `<span class="dot ${dot}"></span>${words}`;
   });
   fit();  // the new wording can wrap onto another line
 }
@@ -793,7 +810,7 @@ function loadCallerManifests() {
       .catch(() => {});
   }
 }
-loadCallerManifests();
+whenIdle(loadCallerManifests);
 // Banter and caller clips play through the voice's queue, so they never talk over each other;
 // the crowd is turned down while anyone speaks.
 export const voice = createVoice({
@@ -836,11 +853,27 @@ export function fit() {
   const home = $app.querySelector?.('.home-body');
   const homeGrid = home && globalThis.getComputedStyle?.(home).overflowY !== 'auto';
   const els = homeGrid ? (home.querySelectorAll?.(':scope > .pick, :scope > .setup') ?? []) : $app.querySelectorAll('.page, .side, .tvbar');
+  // a small screen's scoreboard scrolls instead of shrinking, so its buttons keep their 44px (style.css, T4.c1)
+  const small = globalThis.matchMedia?.('(max-width: 600px), (max-height: 600px)').matches;
+  // the Cameras page on a phone or tablet scrolls at full size too (style.css .cams-page, T20)
+  const stacked = globalThis.matchMedia?.('(orientation: portrait), (max-width: 800px), (pointer: coarse)').matches;
   for (const el of els) {
+    if (small && el.matches?.('.side')) continue;
+    if (stacked && el.matches?.('.cams-page')) continue;
     const spills = () => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
     for (let z = 0.95; z >= 0.4 && spills(); z -= 0.05) el.style.zoom = z.toFixed(2);
   }
+  fitTop();
   fitCam();
+}
+// The game's top bar: when the game's name or the camera chip would be cut short, the chips give up
+// their words and keep their pictures (style.css, .top.tight), so that the clock is always whole.
+function fitTop() {
+  for (const top of $app.querySelectorAll('.side > .top')) {
+    top.classList?.remove('tight');
+    const cut = [...top.querySelectorAll?.('.title b, .conn') ?? []].some(el => el.scrollWidth > el.clientWidth);
+    if (cut) top.classList.add('tight');
+  }
 }
 // The camera picture in Settings: as big as the room left for it, in proportion.
 function fitCam() {
@@ -1094,7 +1127,7 @@ const userMono = () => {
 const sideNav = on => `<aside class="side-nav" aria-label="Darts S.A.M">
   <button class="side-brand" data-nav="hub" aria-label="Darts S.A.M Home"><span class="brand-name"><span class="brand-text-full">Darts S.A.M</span>${BRAND_DART}</span></button>
   <div class="side-links">${navPlaces().map(([id, name, short, pic]) =>
-    `<button class="side-item ${id === on ? 'on' : ''}" data-nav="${id}"${id === on ? ' aria-current="page"' : ''}>${pic}<span class="desk-lbl">${t(name)}</span><span class="tab-lbl">${t(short)}</span></button>`).join('')}</div>
+    `<button class="side-item ${id === on ? 'on' : ''}" data-nav="${id}"${id === on ? ' aria-current="page"' : ''}>${pic}<span class="desk-lbl">${t(name)}</span><span class="tab-lbl">${t(name)}</span></button>`).join('')}</div>
   <div class="side-foot">
     <button class="side-util cams conn shell-cam ${on === 'cameras' ? 'on' : ''}" data-nav="cameras" aria-label="${esc(t('Cameras'))}">
       <span class="side-util-left"><span class="cam-pip" aria-hidden="true"></span><span class="desk-only cam-d">${t('Cameras')}</span><span class="tab-only cam-m">${t('Cams')}</span></span>
@@ -1123,7 +1156,8 @@ export const pageFoot = on => nav(on, 'foot');
 function goTo(place) {
   if (place === 'hub') return goHome();
   menu.rulesOpen = false;
-  const deep = screen === 'hub' || screen === 'home' || screen === 'sheet' || (screen === 'players' && statsView.drill.length > 0);
+  const deep = screen === 'hub' || screen === 'home' || screen === 'sheet' || (screen === 'players' && statsView.drill.length > 0)
+    || (screen === 'game' && place === 'cameras');  // Back from there returns to the game
   if (place === 'home') { renderHome(); return mark(deep); }
   if (place === 'tournament') { openTournament(); return mark(deep); }
   if (place === 'online') openOnline();
@@ -1132,6 +1166,18 @@ function goTo(place) {
   if (place === 'settings') { settingsView.open = settingsView.fromList = false; renderSettings(); }
   mark(deep);
 }
+
+// ---------- landmarks ----------
+// Each screen is one main landmark with one H1. #app is the landmark, except where a screen draws its own
+// <main> (the welcome page); a screen with no title in sight gets one that only a screen reader hears.
+const SCREEN_NAMES = { hub: 'Home', home: 'Play', settings: 'Settings', cameras: 'Cameras', players: 'Stats', tournament: 'Tournaments', online: 'Online', accuracy: 'Accuracy test', bull: 'Who throws first?' };
+function landmarks() {
+  if ($app.querySelector('main')) $app.removeAttribute('role'); else $app.setAttribute('role', 'main');
+  if ($app.querySelector('h1')) return;
+  const name = screen === 'game' ? gameById(match?.gameId)?.name : SCREEN_NAMES[screen];
+  $app.insertAdjacentHTML('afterbegin', `<h1 class="sr-only">${esc(name ? t(name) : 'Darts S.A.M')}</h1>`);
+}
+if (globalThis.MutationObserver) new MutationObserver(landmarks).observe($app, { childList: true });
 
 // ---------- events ----------
 $app.addEventListener('click', e => {
@@ -1187,7 +1233,11 @@ $app.addEventListener('click', e => {
     if (menu.rulesOpen) { if (menu.rules && !(menu.rules instanceof Promise) && !Object.keys(menu.rules).length) menu.rules = null; loadRules(); }
     return renderHome();
   }
-  if (d.opthelp) { menu.optHelp = menu.optHelp === d.opthelp ? null : d.opthelp; return renderHome(); }
+  if (d.opthelp) {
+    menu.optHelp = menu.optHelp === d.opthelp ? null : d.opthelp;
+    renderHome();
+    return $app.querySelector(`[data-opthelp="${d.opthelp}"]`)?.focus({ preventScroll: true });  // (drawn again: the keyboard stays on it)
+  }
   if (d.step && !d.opt) { menu.step = menu.step === d.step ? null : d.step; menu.stepMoved = true; return renderHome(); }
   if (d.step) {
     const o = gameById(setup.gameId).options.find(o => o.key === d.opt);
@@ -1305,6 +1355,11 @@ $app.addEventListener('click', e => {
     return renderCameras();
   }
   switch (d.act) {
+    case 'warmup-toggle':
+      settings.warmupDarts = !settings.warmupDarts;
+      saveSettings();
+      renderHome();
+      return $app.querySelector('[data-act="warmup-toggle"]')?.focus({ preventScroll: true });
     case 'addplayer': return addPlayer();
     case 'newplayer':
       if (screen !== 'settings') { menu.step = 'players'; return renderHome(); }
@@ -1405,15 +1460,28 @@ $app.addEventListener('click', e => {
       if (!navigator.clipboard?.writeText) return said(t('Could not copy'));
       return navigator.clipboard.writeText(url).then(() => said(t('Copied')), () => said(t('Could not copy')));
     }
+    case 'cam-sheet-cameras':  // the sheet's way to Cameras is the chip's own, below
+      $app.querySelector('.cam-sheet-back')?.remove();
+      // falls through
     case 'cam-quick':
-      if ((connected && cameraCount > 0) || phone.scoring()) {  // a status sheet: it never pauses by itself
+      if (d.act === 'cam-quick' && ((connected && cameraCount > 0) || phone.scoring())) {  // a status sheet: it never pauses by itself
         $app.querySelector('.cam-sheet-back')?.remove();
         $app.insertAdjacentHTML('beforeend', camStatusSheet(camChipState()));
+        $app.querySelector('.cam-sheet [data-esc]')?.focus?.();
         return;
       }
       camScreen.adding = false; camScreen.step = camScreen.note = '';
       renderCameras();
       return mark(true);
+    case 'cam-back': {  // from Cameras to the game it was opened from: the match never left memory
+      const above = depth - (camScreen.fromGame?.depth ?? depth);
+      if (above > 0) return history.go(-above);
+      if (!match) return goHome();
+      renderGame();
+      return mark();
+    }
+    case 'view-open': return openViewSheet($app, viewOptions());
+    case 'view-close': return void viewSheetTap($app, e.target);
     case 'cam-sheet-toggle':
       $app.querySelector('.cam-sheet-back')?.remove();
       setAutoScore(!autoScoreOn());
@@ -1453,7 +1521,7 @@ $app.addEventListener('click', e => {
     case 'reset': return resetDetection();
     case 'refreshcams': return refreshCameras();
     case 'addcam': return addCamera();
-    case 'report': return reportProblem();
+    case 'report': closeViewSheet($app); return reportProblem();
     case 'knock-accept': { const dart = knockHold.accept(gameKey(), +d.i); if (dart) push(dart); return heldDone(); }
     case 'knock-drop': knockHold.drop(gameKey(), +d.i); return heldDone();
     case 'knocked-fix': return lineUpKnocked(+d.cam, () => { if (screen === 'game' && match) renderGame(); });
@@ -1544,11 +1612,6 @@ $app.addEventListener('change', e => {
     setPlayerFlag(+e.target.dataset.flag, e.target.value);
     return renderSettings();
   }
-  if (e.target.dataset?.warmupToggle !== undefined) {
-    settings.warmupDarts = !!e.target.checked;
-    saveSettings();
-    return;
-  }
   if (e.target.dataset?.tapnumber !== undefined) { camScreen.number = +e.target.value; return renderCameras(); }
   if (e.target.dataset?.place !== undefined) return placeCamera(+e.target.dataset.place, e.target.value);
   if (e.target.dataset?.camset !== undefined) return cameraSettings();
@@ -1594,6 +1657,15 @@ $app.addEventListener('keydown', e => {
 });
 // Desktop keyboard shortcuts during a match (ignored when typing in a field or dialog).
 document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && closeViewSheet($app)) {
+    e.preventDefault();
+    return;
+  }
+  // a dialog drawn in the screen itself (camera status, board take-over, abandon tournament): Escape is its safe button
+  if (e.key === 'Escape' && !e.defaultPrevented) {
+    const safe = $app.querySelector('[data-esc]');
+    if (safe) { e.preventDefault(); return safe.click(); }
+  }
   if (e.key === 'Escape' && screen === 'hub' && closeHubSheet()) {
     e.preventDefault();
     return;
@@ -1628,7 +1700,7 @@ document.addEventListener('keydown', e => {
   if (screen !== 'game' || !match) return;
   if (e.metaKey || e.altKey) return;
   if (e.target?.closest?.('input, textarea, select, [contenteditable]')) return;
-  if (document.querySelector('.quitask, .firstask')) return;
+  if (document.querySelector('.modal')) return;  // a dialog is up: the game's keys wait
   const game = gameById(match.gameId);
   const s = compute(match);
   const pad = !!game.visit && settings.entry === 'pad';

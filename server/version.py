@@ -15,6 +15,8 @@ from typing import Callable
 from fastapi import HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as NoSuchFile
+from starlette.middleware.gzip import GZipMiddleware
 
 # Python in the browser (web/vision/pyodide/, see web/vision-worker.js): some
 # systems know neither type, and a browser won't run them sent as anything else.
@@ -25,6 +27,41 @@ mimetypes.add_type("text/javascript", ".mjs")
 # Only these, and only from here: nothing else of the server's is sent.
 VISION_FILES = ("board", "calib", "autocalib", "detect", "tracker", "camhealth", "phonevision", "report", "reportsync", "paths")
 SERVER = Path(__file__).resolve().parent
+
+
+class Compress(GZipMiddleware):
+    """Gzip for what both servers send. Add it before any other middleware, so it sits
+    innermost and sees whole answers (small ones are then left as they are)."""
+
+    def __init__(self, app, **kwargs):
+        super().__init__(app, minimum_size=500, compresslevel=6, **kwargs)
+
+    async def __call__(self, scope, receive, send):
+        # The desktop apps to download are big and packed already: sent as they are, with their length.
+        if scope["type"] == "http" and scope["path"].startswith("/downloads/"):
+            return await self.app(scope, receive, send)
+        await super().__call__(scope, receive, send)
+
+
+# What a mistyped address shows (WebFiles): plain, in the app's default colours.
+NOT_FOUND = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page not found - Darts S.A.M</title>
+<style>body { font: 18px/1.5 system-ui, sans-serif; background: #111513; color: #efeadb; text-align: center; padding: 15vh 20px; }
+a { color: inherit; display: inline-block; padding: 10px 16px; }</style>
+</head>
+<body>
+<main>
+<h1>Page not found</h1>
+<p>There is nothing at this address.</p>
+<p><a href="/">Home</a></p>
+</main>
+</body>
+</html>
+"""
 
 
 def vision_files(app) -> None:
@@ -53,6 +90,8 @@ def web_version(folder: Path) -> str:
 class WebFiles(StaticFiles):
     """The app's files, always checked with the server before a saved copy is used.
     Otherwise a browser can run a new app.js against an old board.js after an update.
+    A file that isn't there is answered with the "Page not found" page; an unknown
+    /api/ address, which also ends up here, keeps the API's JSON answer.
     head: put at the end of each page's <head> as it is sent (the hosted site's
     visitor counters), or a function of the request's scope giving that; the files
     themselves are not changed."""
@@ -62,7 +101,12 @@ class WebFiles(StaticFiles):
         self.head = head if callable(head) else (lambda scope: head)
 
     async def get_response(self, path, scope):
-        response = await super().get_response(path, scope)
+        try:
+            response = await super().get_response(path, scope)
+        except NoSuchFile as e:
+            if e.status_code != 404 or scope["path"].startswith("/api/"):
+                raise
+            return HTMLResponse(NOT_FOUND, status_code=404, headers={"Cache-Control": "no-cache"})
         head = self.head(scope)
         if head and isinstance(response, FileResponse) and str(response.path).endswith(".html"):
             page = Path(response.path).read_text(encoding="utf-8")

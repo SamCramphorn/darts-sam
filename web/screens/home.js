@@ -189,7 +189,7 @@ export function renderHome() {
     ${game.options.length ? step('options', `${game.options.map(o => `<div class="opt"><span>${o.help ? optLabelHelp(o) : t(o.label)}</span>${o.choices ? `<div class="choices">${o.choices.map(([v, l]) =>
       `<button class="${setup.opts[o.key] === v ? 'on' : ''}" data-opt="${o.key}" data-val="${esc(JSON.stringify(v))}"${
         o.help ? ` title="${esc(o.help(v, { ...setup.opts, [o.key]: v }))}"` : ''}>${t(l)}</button>`).join('')}</div>`
-      : stepper(o)}${o.help && menu.optHelp === o.key ? `<p class="opt-help muted">${esc(o.help(setup.opts[o.key], setup.opts))}</p>` : ''}</div>`).join('')}
+      : stepper(o)}</div>`).join('')}
     <button class="step-next" data-step="${after('options')[0]}">${t('Next: {step}', { step: getLang() === 'en' ? after('options')[1].toLowerCase() : after('options')[1] })}</button>`) : ''}
     ${step('players', `${players.length ? `<div class="row">${players.map(p => {
       const n = seats().indexOf(p.id);
@@ -202,7 +202,7 @@ export function renderHome() {
       ${menu.detailsOpen ? '▾' : '▸'} ${t('Warm-up darts &amp; dart sets')}
     </button>
     ${menu.detailsOpen ? `<div class="details-panel">
-      <label class="tick warmup-opt"><input type="checkbox" data-warmup-toggle ${settings.warmupDarts ? 'checked' : ''}> ${t('Throw 9 warm-up darts before the match')}</label>
+      <button class="switchtick warmup-opt" role="switch" aria-checked="${!!settings.warmupDarts}" data-act="warmup-toggle"><span>${t('Throw 9 warm-up darts before the match')}</span><i class="switch"></i></button>
       ${dartsRows()}
     </div>` : ''}`
       : `<p class="muted">${t('Add a player to get started.')}</p>`}
@@ -261,13 +261,15 @@ function howToPlay(game, where = '') {
 // smaller (style.css, .pick .tourline). On a phone (where: 'tour-phone'), where the menu scrolls, it is a line
 // of its own under the steps. Neither is drawn while TOURNAMENT_ON_MENU is off.
 const tourLine = (where = '') => (TOURNAMENT_ON_MENU ? `<button class="tourline ${where}" data-act="tournament" title="${esc(t('A knockout for 3 to 16 players, people and bots'))}"><b>${t('Tournament')}</b>
-  <span>${t('A knockout for 3 to 16 players, people and bots')}</span></button>` : '');
+  <span>${t('A knockout for 3 to 16 players, people and bots')}</span>${modeGo(t('Open'))}</button>` : '');
+// What tapping a row of the Modes tab does, said at its end.
+const modeGo = label => `<em class="mode-go">${label} <i aria-hidden="true">›</i></em>`;
 const careerLine = (where = '') => {
   if (!careerEnabled()) return '';
   const pid = setup.players?.[0] ?? players[0]?.id;
   const c = pid != null ? settings.careers?.[pid] : null;
   const sub = c ? t('{tier} · Season {season}', { tier: t(tierByIndex(c.tier).name), season: c.season }) : t('Climb 5 tiers against 30 AI pros');
-  return `<button class="tourline careerlink ${where}" data-act="career" title="${esc(sub)}"><b>${t('Career')}</b><span>${esc(sub)}</span></button>`;
+  return `<button class="tourline careerlink ${where}" data-act="career" title="${esc(sub)}"><b>${t('Career')}</b><span>${esc(sub)}</span>${modeGo(t('Open'))}</button>`;
 };
 function warmupHtml() {
   if (!players.length) return '';
@@ -277,15 +279,35 @@ function warmupHtml() {
   return `<button class="warmup" data-act="warmup">
     <span><b>${t('Daily warm-up')}</b><small>${chain}</small></span>
     <span class="streak ${days ? 'lit' : ''}">${badge}</span>
+    ${modeGo(t('Start'))}
   </button>`;
 }
-// An option's name with its "?" after it, kept on a line with the name's last word.
+// An option's name with its "?" after it, kept on a line with the name's last word. Open, the "?" has
+// a small popover under the name saying what the chosen setting means.
 function optLabelHelp(o) {
   const lbl = t(o.label);
   const cut = lbl.lastIndexOf(' ') + 1;
+  const open = menu.optHelp === o.key;
   return `${lbl.slice(0, cut)}<span class="nowrap">${lbl.slice(cut)}<button class="opt-q"
-    data-opthelp="${o.key}" aria-label="${esc(t('What does {label} mean?', { label: lbl }))}" aria-expanded="${menu.optHelp === o.key}">?</button></span>`;
+    data-opthelp="${o.key}" aria-label="${esc(t('What does {label} mean?', { label: lbl }))}" aria-expanded="${open}" ${open ? 'aria-describedby="opt-pop"' : ''}>?</button></span>${
+    open ? `<span class="opt-help opt-pop" role="tooltip" id="opt-pop">${esc(o.help(setup.opts[o.key], setup.opts))}</span>` : ''}`;
 }
+// The popover goes on Escape or a tap anywhere else (a second tap on its "?" is app.js's). Taken off the
+// page where it is, not by drawing the menu again, so that whatever was tapped is left to act. Returns its "?".
+function closeHelp() {
+  menu.optHelp = null;
+  const q = document.querySelector('.opt-q[aria-expanded="true"]');
+  document.querySelector('.opt-pop')?.remove();
+  q?.setAttribute('aria-expanded', 'false');
+  q?.removeAttribute('aria-describedby');
+  return q;
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && menu.optHelp && screen === 'home') { e.preventDefault(); closeHelp()?.focus(); }
+});
+document.addEventListener('click', e => {
+  if (menu.optHelp && !e.target.closest?.('.opt-pop, [data-opthelp]')) closeHelp();
+});
 // A step's line on a phone: what is chosen in it, in a few words.
 // An option says its own with `brief` (nothing at all, to be left out); one that doesn't is
 // its name and what is chosen.
