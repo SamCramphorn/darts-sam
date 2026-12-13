@@ -157,6 +157,15 @@ function wireLandingExtras() {
     zoomBox.querySelector('p').textContent = img.closest('figure')?.querySelector('figcaption')?.textContent || img.alt || '';
     zoomBox.hidden = false;
   }, { signal });
+
+  const heroWrap = site?.querySelector('.hero-video');
+  const heroVid = heroWrap?.querySelector('video'), heroBtn = heroWrap?.querySelector('.hero-play');
+  if (heroVid && heroBtn) {
+    heroVid.controls = false;
+    heroBtn.addEventListener('click', () => { heroVid.controls = true; heroVid.play(); }, { signal });
+    heroVid.addEventListener('play', () => { heroBtn.hidden = true; heroVid.controls = true; }, { signal });
+    heroVid.addEventListener('ended', () => { heroBtn.hidden = false; }, { signal });
+  }
 }
 
 export function renderLanding() {
@@ -224,17 +233,13 @@ export function renderLanding() {
         ${account.front ? hero : ''}
         ${card}
       </div>
-      <!-- The score screen drawn in HTML and SVG (the board by buildBoard, in the theme's own colours): an example position, not a real match. -->
-      <div class="appframe" role="img" aria-label="${esc(t('Example of the score screen: a 501 game with two players, three dart slots, a checkout hint, Undo, Miss, End turn, No score and Bust buttons, and the dartboard to tap. The figures are an example, not a real match.'))}">
-        <div class="af-bar"><i></i><i></i><i></i></div>
-        <div class="af-body" aria-hidden="true"><div class="af-panel">
-          <div class="af-row2"><div class="af-pl on"><small>Sam</small><span class="af-sc">91</span><em>legs 0 &middot; 10 darts &middot; avg 123.0</em></div><div class="af-pl"><small>Jo</small><span class="af-sc">179</span><em>legs 0 &middot; 9 darts &middot; avg 107.3</em></div></div>
-          <div class="af-darts"><div>T20<small>${t('Dart {n}', { n: 1 })}</small></div><div class="on">&ndash;<small>${t('Dart {n}', { n: 2 })}</small></div><div>&ndash;<small>${t('Dart {n}', { n: 3 })}</small></div><div>60<small>${t('Total')}</small></div></div>
-          <div class="af-chk">${t('Checkout: {route}', { route: 'T17 D20' })}</div>
-          <div class="af-acts"><span>${t('Undo')}</span><span>${t('Miss')}</span><span>${t('End turn')}</span></div>
-          <div class="af-acts two"><span class="off">${t('No score')}</span><span class="bust">${t('Bust')}</span></div>
-        </div><div class="af-board"><svg id="hero-board" role="img" aria-label="${esc(t('Dartboard'))}"></svg></div></div>
-      </div>
+      <figure class="hero-media">
+        <div class="hero-video">
+          <video src="shots/live-checkout.mp4" poster="shots/live-checkout-poster.webp" width="1260" height="960" controls playsinline preload="metadata" aria-label="${esc(t('Video of a real three-camera 121 checkout on Darts S.A.M: real dartboard on the left, iPad on the right scoring each dart automatically with checkout zoom and a live camera close-up'))}"></video>
+          <button type="button" class="hero-play" aria-label="${esc(t('Play 3-camera 121 checkout video'))}"><svg viewBox="0 0 24 24" width="44" height="44" aria-hidden="true"><path d="M7.5 4.2v15.6a1 1 0 0 0 1.52.85l12.2-7.8a1 1 0 0 0 0-1.7L9.02 3.35A1 1 0 0 0 7.5 4.2Z" fill="currentColor"/></svg></button>
+        </div>
+        <figcaption>${t('Real 3-camera 121 checkout — or tap the board with no cameras.')}</figcaption>
+      </figure>
     </section>
 
     <a class="tally" id="tally" href="faq.html#numbers" hidden></a>
@@ -269,15 +274,14 @@ export function renderLanding() {
     <section id="live" class="scr scr-split">
       <div class="scr-text">
         <h2>${t('Live on your phone too')}</h2>
-        <p class="lead">${t('Every phone signed into your account follows the same two-camera match in real time.')}</p>
+        <p class="lead">${t('Every phone or tablet signed into your account follows the same match in real time.')}</p>
         <ul class="notes">
-          <li>${t('<b>On a phone · checkout close-up.</b> Zoomed in on Double 2 with a live camera picture in the corner.')}</li>
+          <li>${t('<b>Always in sync.</b> Throw on cameras or tap on one device and watch the score update on every screen in the room.')}</li>
           <li>${t('<b>Match stats at the finish.</b> Leg summary with achievements earned, three-dart and first-nine averages, and checkout rate.')}</li>
         </ul>
       </div>
       <div class="shot-phones">
-        ${pic('live-checkout.webp', esc(t('Darts S.A.M on a phone in Stage Night theme zoomed in on Double 2 for a checkout, with a live camera picture in the corner showing the dart in the board')), 920, 2048)}
-        ${pic('live-win.webp', esc(t('Darts S.A.M on a phone at the end of a leg, showing the win banner, achievement earned and full match stats')), 920, 2048)}
+        ${pic('live-win.webp', esc(t('Darts S.A.M on a phone at the end of a leg, showing the win banner, achievement earned and full match stats')), 860, 1930)}
       </div>
     </section>
 

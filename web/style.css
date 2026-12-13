@@ -1554,14 +1554,21 @@ html:has(.site) { overflow-x: clip; }
 [data-front] .install { display: none; }
 /* a button and, beside it, another way to go */
 .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin: 22px 0 12px; }
-/* the home page's first screen (web/home.html): the words on the left, the score screen drawn in HTML on the right.
-   The frame shows the app in its own colours whatever the site's theme, as a picture of it would. */
+/* the home page's first screen (web/home.html): the words on the left, the live 3-camera video on the right. */
 .hero-a { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 28px clamp(28px, 4vw, 56px); align-items: center; }
 .site .hero-a { margin-top: 0; }
 @media (min-width: 901px) { .site .hero-a { min-height: calc(100svh - 120px); } }  /* the bar and the page's top gap above are about 120px: with the hero they are one screen (was 96px: the hero ended 24px low) */
 #app .site .hero-a h1.hero-title { font-size: clamp(38px, 4.4vw, 60px); line-height: 1.08; font-weight: 800; margin: 0 0 22px; }
 .hero-a .lead { font-size: clamp(18px, 1.5vw, 21px); line-height: 1.5; max-width: 30em; }
 .hero-a .acts { margin: 28px 0 18px; }
+.hero-media { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.hero-video { position: relative; width: 100%; border-radius: 16px; overflow: hidden; border: 1px solid var(--line); background: #000; box-shadow: 0 30px 60px -30px rgba(0, 0, 0, .55); }
+.hero-video video { display: block; width: 100%; height: auto; max-height: calc(100svh - 190px); object-fit: contain; }
+#app .site .hero-play { position: absolute; inset: 0; margin: auto; width: 92px; height: 92px; min-width: 0; min-height: 0; padding: 0; border-radius: 50%; border: 0; background: var(--accent, #f4d673); color: #121815; display: grid; place-items: center; cursor: pointer; box-shadow: 0 14px 36px rgba(0, 0, 0, .75), 0 0 0 6px rgba(15, 20, 17, .55); transition: transform .15s ease, filter .15s ease; }
+#app .site .hero-play svg { display: block; width: 44px; height: 44px; }
+#app .site .hero-play:hover, #app .site .hero-play:focus-visible { transform: scale(1.08); filter: brightness(1.06); }
+#app .site .hero-play[hidden] { display: none; }
+.hero-media figcaption { font-size: 14px; color: var(--muted); text-align: center; }
 .appframe { border-radius: 16px; background: #1b231f; border: 1px solid rgba(241, 236, 221, .13); overflow: hidden; box-shadow: 0 30px 60px -30px rgba(0, 0, 0, .55); color: #efeadb; text-transform: none; letter-spacing: normal; }
 .af-bar { display: flex; gap: 7px; padding: 11px 14px; background: #222c27; }
 .af-bar i { width: 11px; height: 11px; border-radius: 50%; background: rgba(255, 255, 255, .19); }
@@ -1595,6 +1602,7 @@ html:has(.site) { overflow-x: clip; }
 .way-card :is(.btn, button) { margin-top: auto; }
 @media (max-width: 900px) {
   .hero-a { grid-template-columns: 1fr; min-height: 0; }
+  .hero-media video { max-height: none; }
   .ways-a { grid-template-columns: 1fr; }
   .way-card { padding: 20px; }
 }
@@ -1630,8 +1638,9 @@ html:has(.site) { overflow-x: clip; }
 .notes li { margin: 0; padding: 0 0 0 14px; border-left: 2px solid var(--accent); font-size: 16px; line-height: 1.5; color: var(--muted); }
 .notes b { color: var(--text); }
 .scr-split .shot-phones { flex-wrap: nowrap; justify-content: center; gap: 20px; margin: 0; }
-.scr-split .shot-phones img { flex: 0 1 340px; min-width: 0; width: 100%; height: auto; max-height: 80svh; object-fit: contain; border: 1px solid var(--line); border-radius: 18px; }  /* was 260px, 72svh */
-@media (min-width: 901px) { .scr-split .shot-phones img { width: auto; max-width: calc(50% - 10px); flex: 0 1 auto; } }  /* the height rules, the width follows: no empty band inside the frame */
+.scr-split .shot-phones :is(img, video) { flex: 0 1 340px; min-width: 0; width: 100%; height: auto; max-height: 80svh; object-fit: contain; border: 1px solid var(--line); border-radius: 18px; }  /* was 260px, 72svh */
+.scr-split .shot-phones video { display: block; background: #000; }
+@media (min-width: 901px) { .scr-split .shot-phones :is(img, video) { width: auto; max-width: calc(50% - 10px); flex: 0 1 auto; } }  /* the height rules, the width follows: no empty band inside the frame */
 .looks-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-areas: "tv tv phone" "stage stats phone"; gap: 14px; align-items: start; }
 .looks-grid img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; }
 .looks-grid .lg-tv { grid-area: tv; }
@@ -1667,7 +1676,8 @@ html:has(.site) { overflow-x: clip; }
 @media (max-width: 560px) {
   .maker-photo { justify-self: start; max-width: 240px; }
   .site .steps-a { grid-template-columns: 1fr; }
-  .scr-split .shot-phones img { max-height: none; }
+  .scr-split .shot-phones { flex-wrap: wrap; }
+  .scr-split .shot-phones :is(img, video) { max-height: none; }
   .looks-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "tv tv" "stage stats" "phone phone"; }
   .looks-grid .lg-phone { max-width: 200px; margin: 0 auto; }
   .keys { flex-wrap: wrap; gap: 6px 18px; }
