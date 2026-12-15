@@ -23,6 +23,8 @@ def match(started, throws, winner=None, game="x01"):
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         f = Path(tmp) / "a" / "darts.db"
+        # absent database returns empty numbers without creating the file
+        assert insight.numbers(f, corrected=0) == insight.empty_numbers(0) and not f.exists()
         db.prepare(f)
         n = insight.numbers(f, corrected=0)
         assert n == {"games": 0, "finished": 0, "darts": 0, "kept": 0, "corrected": 0, "missed": 0, "accuracy": None,

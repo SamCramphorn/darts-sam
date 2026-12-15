@@ -28,7 +28,7 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import db
+from . import db, insight
 
 SESSION_MS = 90 * 24 * 3600 * 1000  # signed in for 90 days
 NICKNAME_MAX = 24
@@ -108,6 +108,7 @@ CREATE TABLE IF NOT EXISTS events (
   detail     TEXT NOT NULL                -- JSON
 );
 CREATE INDEX IF NOT EXISTS events_account ON events(account_id, kind);
+CREATE INDEX IF NOT EXISTS events_kind ON events(kind, account_id);
 CREATE TABLE IF NOT EXISTS feedback (
   id         INTEGER PRIMARY KEY,
   account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
@@ -220,6 +221,7 @@ class Store:
         self.folder = Path(folder)
         self.folder.mkdir(parents=True, exist_ok=True)
         self._prepared: set[Path] = set()  # account files brought up to date since this started
+        self._played_cache: dict[Path, tuple[tuple, tuple]] = {}  # path -> (sig, (all_g, all_d, max_f, max_t))
         with self.connect() as c:
             c.execute("PRAGMA journal_mode = WAL")
             c.executescript(SCHEMA)
@@ -257,6 +259,18 @@ class Store:
         with self.connect() as c:
             c.execute("UPDATE accounts SET nickname = ? WHERE id = ?", (clean_nickname(nickname), account_id))
             return _account(c.execute("SELECT * FROM accounts WHERE id = ?", (account_id,)).fetchone())
+
+    def existing_account_db(self, account_id: str) -> Path | None:
+        """The account's database if it already exists on disk (brought up to date once), else None."""
+        if not ACCOUNT_ID.match(account_id):
+            raise ValueError("not an account id")
+        path = self.folder / "accounts" / account_id / "darts.db"
+        if not path.is_file():
+            return None
+        if path not in self._prepared:
+            db.prepare(path)
+            self._prepared.add(path)
+        return path
 
     def account_db(self, account_id: str) -> Path:
         """The account's own database of players and games, made on first use.
@@ -303,22 +317,70 @@ class Store:
         """Games finished and darts thrown, by the signed in and by guests, today (UTC), in the
         last 7 days and ever: {"signed_in"|"guests": {"today"|"week"|"all": (games, darts)}}.
         Darts are counted as in tally(); a dart with no time on it counts only in "all"."""
-        since = {"today": now_ms - now_ms % 86_400_000, "week": now_ms - 7 * 86_400_000, "all": 0}
-        signed = {k: [0, 0] for k in since}
+        today = now_ms - now_ms % 86_400_000
+        week = now_ms - 7 * 86_400_000
+        signed = {"today": [0, 0], "week": [0, 0], "all": [0, 0]}
         for path in (self.folder / "accounts").glob("*/darts.db"):
+            sig = insight.db_sig(path)
+            if sig is None:
+                continue
+            hit = self._played_cache.get(path)
+            if hit is not None and hit[0] == sig:
+                all_g, all_d, max_f, max_t = hit[1]
+                if (max_f is None or max_f < week) and (max_t is None or max_t < week):
+                    signed["all"][0] += all_g
+                    signed["all"][1] += all_d
+                    continue
             try:
                 with db.at(path), db.connect() as c:
-                    for k, t in since.items():
-                        signed[k][0] += c.execute("SELECT COUNT(*) FROM matches WHERE finished >= ?", (t,)).fetchone()[0]
-                        signed[k][1] += c.execute(
-                            "SELECT COUNT(*) FROM throws WHERE COALESCE(src, '') NOT IN ('visit', 'bot')"
-                            + (" AND ts >= ?" if t else ""), (t,) if t else ()).fetchone()[0]
+                    g_today, g_week, g_all, max_f = c.execute(
+                        "SELECT COALESCE(SUM(finished >= ?), 0), COALESCE(SUM(finished >= ?), 0), "
+                        "COALESCE(SUM(finished >= 0), 0), MAX(finished) FROM matches",
+                        (today, week)).fetchone()
+                    d_today, d_week, d_all, max_t = c.execute(
+                        "SELECT COALESCE(SUM(ts >= ?), 0), COALESCE(SUM(ts >= ?), 0), "
+                        "COUNT(*), MAX(ts) FROM throws WHERE COALESCE(src, '') NOT IN ('visit', 'bot')",
+                        (today, week)).fetchone()
             except sqlite3.Error:
                 continue  # an account being deleted as it is counted
+            self._played_cache[path] = (sig, (g_all, d_all, max_f, max_t))
+            signed["today"][0] += g_today
+            signed["today"][1] += d_today
+            signed["week"][0] += g_week
+            signed["week"][1] += d_week
+            signed["all"][0] += g_all
+            signed["all"][1] += d_all
         with self.connect() as c:
-            guests = {k: tuple(c.execute("SELECT COUNT(*), COALESCE(SUM(darts), 0) FROM guest_games WHERE ts >= ?",
-                                         (t,)).fetchone()) for k, t in since.items()}
+            gt, gdt, gw, gdw, ga, gda = c.execute(
+                "SELECT COALESCE(SUM(ts >= ?), 0), COALESCE(SUM(CASE WHEN ts >= ? THEN darts ELSE 0 END), 0), "
+                "COALESCE(SUM(ts >= ?), 0), COALESCE(SUM(CASE WHEN ts >= ? THEN darts ELSE 0 END), 0), "
+                "COALESCE(SUM(ts >= 0), 0), COALESCE(SUM(CASE WHEN ts >= 0 THEN darts ELSE 0 END), 0) "
+                "FROM guest_games",
+                (today, today, week, week)).fetchone()
+        guests = {"today": (gt, gdt), "week": (gw, gdw), "all": (ga, gda)}
         return {"signed_in": {k: tuple(v) for k, v in signed.items()}, "guests": guests}
+
+    def admin_people_data(self) -> dict:
+        """All host.db data needed for /admin in one connection and a handful of bulk queries."""
+        kinds = ("correction", "phone-game", "phone-check", "asked", "signup", "signin")
+        with self.connect() as c:
+            accounts = [{**_account(r), "last_seen": r["last_seen"]}
+                        for r in c.execute("SELECT * FROM accounts ORDER BY last_seen DESC, created DESC")]
+            helpers = {r["account_id"]: {k: r[k] for k in ("platform", "version", "cameras", "calibrated", "last_seen")}
+                       for r in c.execute("SELECT account_id, platform, version, cameras, calibrated, last_seen FROM helpers")}
+            counts = {(r["account_id"], r["kind"]): r["n"] for r in c.execute(
+                f"SELECT account_id, kind, COUNT(*) AS n FROM events "
+                f"WHERE kind IN ({','.join('?' * len(kinds))}) GROUP BY account_id, kind", kinds)}
+            cal: dict[str, list[int]] = {}  # account_id -> [helper_calibrated, phone_found]
+            for r in c.execute("SELECT account_id, detail FROM events WHERE kind = 'calibrated'"):
+                detail = json.loads(r["detail"])
+                if not detail.get("ok"):
+                    continue
+                pair = cal.setdefault(r["account_id"], [0, 0])
+                pair[1 if detail.get("how") == "phone" else 0] += 1
+            reports = {r["account_id"]: r["n"] for r in c.execute(
+                "SELECT account_id, COUNT(*) AS n FROM reports GROUP BY account_id")}
+        return {"accounts": accounts, "helpers": helpers, "counts": counts, "calibrated": cal, "reports": reports}
 
     def accounts(self) -> list[dict]:
         with self.connect() as c:

@@ -31,48 +31,109 @@ And boards, the same way (every account starts with one):
   comparing_boards  players who have ENOUGH_DARTS single darts on each of two or more boards
 """
 from pathlib import Path
+import threading
 
 from . import db
 
 ENOUGH_DARTS = 300  # the Stats page's ENOUGH.trebles (web/stats.js)
 STEPS = ["Signed up", "Paired", "Calibrated", "First camera dart", "Played 2+ days"]
 
+_CACHE_LOCK = threading.Lock()
+_CACHE: dict[Path, tuple[tuple, dict]] = {}
+
+
+def db_sig(db_file: Path):
+    """Cheap file signature for an account SQLite database (main file + WAL), or None if absent."""
+    try:
+        st = db_file.stat()
+    except OSError:
+        return None
+    try:
+        wst = Path(f"{db_file}-wal").stat()
+        wsig = (wst.st_mtime_ns, wst.st_size, wst.st_ino)
+    except OSError:
+        wsig = None
+    return ((st.st_mtime_ns, st.st_size, st.st_ino), wsig)
+
+
+def empty_numbers(corrected: int = 0) -> dict:
+    """Numbers for an account that has no database yet (zero games, one default board)."""
+    return {
+        "games": 0, "finished": 0, "darts": 0, "kept": 0, "corrected": corrected, "missed": 0,
+        "accuracy": (0.0 if corrected else None), "days_played": 0, "last_played": None,
+        "played_ms": 0, "by_game": {}, "sets": 0, "comparing": 0, "boards": 1, "comparing_boards": 0,
+    }
+
+
+def _scan_numbers(db_file: Path) -> dict:
+    with db.at(db_file), db.connect() as c:
+        games, finished, days_played, last_played, played_ms = c.execute(
+            f"SELECT COUNT(*), COUNT(finished), COUNT(DISTINCT started / 86400000), MAX(started), "
+            f"COALESCE(SUM({db.PLAYED_MS}), 0) FROM matches m"
+        ).fetchone()
+        sets, boards = c.execute(
+            "SELECT (SELECT COUNT(*) FROM dart_sets), (SELECT COUNT(*) FROM boards)"
+        ).fetchone()
+        if not games:
+            return {
+                "games": 0, "finished": 0, "darts": 0, "kept": 0, "by_hand": 0,
+                "days_played": 0, "last_played": None, "played_ms": 0, "by_game": {},
+                "sets": sets, "comparing": 0, "boards": boards, "comparing_boards": 0,
+            }
+        by_game = {r["game_id"]: r["n"] for r in
+                   c.execute("SELECT game_id, COUNT(*) AS n FROM matches GROUP BY game_id ORDER BY n DESC")}
+        darts, kept = c.execute(
+            "SELECT COUNT(*), COALESCE(SUM(src = 'cam'), 0) FROM throws"
+        ).fetchone()
+        by_hand = c.execute(
+            """SELECT COUNT(*) FROM throws WHERE src IN ('tap', 'miss')
+               AND match_id IN (SELECT DISTINCT match_id FROM throws WHERE src = 'cam')"""
+        ).fetchone()[0] if kept else 0
+        comparing = c.execute("""
+            SELECT COUNT(*) FROM (SELECT player_id FROM (
+              SELECT mp.player_id FROM throws t
+              JOIN match_players mp ON mp.match_id = t.match_id AND mp.player_id = t.player_id
+              WHERE mp.darts IS NOT NULL AND COALESCE(t.src, '') <> 'visit'
+              GROUP BY mp.player_id, mp.darts HAVING COUNT(*) >= ?)
+            GROUP BY player_id HAVING COUNT(*) >= 2)""", (ENOUGH_DARTS,)).fetchone()[0] if sets >= 2 else 0
+        comparing_boards = c.execute("""
+            SELECT COUNT(*) FROM (SELECT player_id FROM (
+              SELECT t.player_id FROM throws t JOIN matches m ON m.id = t.match_id
+              WHERE m.board IS NOT NULL AND COALESCE(t.src, '') NOT IN ('visit', 'bot')
+              GROUP BY t.player_id, m.board HAVING COUNT(*) >= ?)
+            GROUP BY player_id HAVING COUNT(*) >= 2)""", (ENOUGH_DARTS,)).fetchone()[0] if boards >= 2 else 0
+        return {
+            "games": games, "finished": finished, "darts": darts, "kept": kept, "by_hand": by_hand,
+            "days_played": days_played, "last_played": last_played, "played_ms": played_ms,
+            "by_game": by_game, "sets": sets, "comparing": comparing,
+            "boards": boards, "comparing_boards": comparing_boards,
+        }
+
 
 def numbers(db_file: Path, corrected: int) -> dict:
-    with db.at(db_file), db.connect() as c:
-        one = lambda sql: c.execute(sql).fetchone()[0]  # noqa: E731
-        kept = one("SELECT COUNT(*) FROM throws WHERE src = 'cam'")
-        by_hand = one("""SELECT COUNT(*) FROM throws WHERE src IN ('tap', 'miss')
-                         AND match_id IN (SELECT match_id FROM throws WHERE src = 'cam')""")
-        missed = max(0, by_hand - corrected)
-        judged = kept + corrected + missed
-        return {
-            "games": one("SELECT COUNT(*) FROM matches"),
-            "finished": one("SELECT COUNT(*) FROM matches WHERE finished IS NOT NULL"),
-            "darts": one("SELECT COUNT(*) FROM throws"),
-            "kept": kept, "corrected": corrected, "missed": missed,
-            "accuracy": kept / judged if judged else None,
-            "days_played": one("SELECT COUNT(DISTINCT started / 86400000) FROM matches"),
-            "last_played": one("SELECT MAX(started) FROM matches"),
-            "played_ms": one(f"SELECT COALESCE(SUM({db.PLAYED_MS}), 0) FROM matches m"),
-            "by_game": {r["game_id"]: r["n"] for r in
-                        c.execute("SELECT game_id, COUNT(*) AS n FROM matches GROUP BY game_id ORDER BY n DESC")},
-            "sets": one("SELECT COUNT(*) FROM dart_sets"),
-            "comparing": c.execute("""
-                SELECT COUNT(*) FROM (SELECT player_id FROM (
-                  SELECT mp.player_id FROM throws t
-                  JOIN match_players mp ON mp.match_id = t.match_id AND mp.player_id = t.player_id
-                  WHERE mp.darts IS NOT NULL AND COALESCE(t.src, '') <> 'visit'
-                  GROUP BY mp.player_id, mp.darts HAVING COUNT(*) >= ?)
-                GROUP BY player_id HAVING COUNT(*) >= 2)""", (ENOUGH_DARTS,)).fetchone()[0],
-            "boards": one("SELECT COUNT(*) FROM boards"),
-            "comparing_boards": c.execute("""
-                SELECT COUNT(*) FROM (SELECT player_id FROM (
-                  SELECT t.player_id FROM throws t JOIN matches m ON m.id = t.match_id
-                  WHERE m.board IS NOT NULL AND COALESCE(t.src, '') NOT IN ('visit', 'bot')
-                  GROUP BY t.player_id, m.board HAVING COUNT(*) >= ?)
-                GROUP BY player_id HAVING COUNT(*) >= 2)""", (ENOUGH_DARTS,)).fetchone()[0],
-        }
+    sig = db_sig(db_file)
+    if sig is None:
+        return empty_numbers(corrected)
+    with _CACHE_LOCK:
+        hit = _CACHE.get(db_file)
+    if hit is not None and hit[0] == sig:
+        raw = hit[1]
+    else:
+        raw = _scan_numbers(db_file)
+        with _CACHE_LOCK:
+            _CACHE[db_file] = (sig, raw)
+    kept = raw["kept"]
+    missed = max(0, raw["by_hand"] - corrected)
+    judged = kept + corrected + missed
+    return {
+        "games": raw["games"], "finished": raw["finished"], "darts": raw["darts"],
+        "kept": kept, "corrected": corrected, "missed": missed,
+        "accuracy": kept / judged if judged else None,
+        "days_played": raw["days_played"], "last_played": raw["last_played"],
+        "played_ms": raw["played_ms"], "by_game": dict(raw["by_game"]),
+        "sets": raw["sets"], "comparing": raw["comparing"],
+        "boards": raw["boards"], "comparing_boards": raw["comparing_boards"],
+    }
 
 
 def steps(account: dict, helper: dict | None, n: dict, calibrated_events: int, phone_found: int = 0) -> list[bool]:

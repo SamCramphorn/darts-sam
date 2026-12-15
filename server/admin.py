@@ -162,21 +162,25 @@ def make_router(store, relay, account) -> APIRouter:
             raise HTTPException(404, "Not Found")
 
     def people() -> list[dict]:
+        snap = store.admin_people_data()
+        helpers, counts, cal, reports = snap["helpers"], snap["counts"], snap["calibrated"], snap["reports"]
         out = []
-        for acc in store.accounts():
-            helper = store.helper(acc["id"])
-            n = insight.numbers(store.account_db(acc["id"]), store.count_events(acc["id"], "correction"))
-            found = [ev["detail"] for ev in store.events(acc["id"], "calibrated") if ev["detail"].get("ok")]
-            calibrated = sum(1 for d in found if d.get("how") != "phone")
-            phone = {"found": len(found) - calibrated, "games": store.count_events(acc["id"], "phone-game"),
-                     "checks": store.count_events(acc["id"], "phone-check")}
+        for acc in snap["accounts"]:
+            aid = acc["id"]
+            helper = helpers.get(aid)
+            corrected = counts.get((aid, "correction"), 0)
+            db_path = store.existing_account_db(aid)
+            n = insight.numbers(db_path, corrected) if db_path else insight.empty_numbers(corrected)
+            calibrated, phone_found = cal.get(aid, (0, 0))
+            phone = {"found": phone_found, "games": counts.get((aid, "phone-game"), 0),
+                     "checks": counts.get((aid, "phone-check"), 0)}
             # only the phone camera asks "Which bed?": that shows it was used before games were counted
-            phone["used"] = phone["found"] > 0 or phone["games"] > 0 or store.count_events(acc["id"], "asked") > 0
-            out.append({**acc, "helper": helper, "connected": relay.connected(acc["id"]), "n": n, "phone": phone,
+            phone["used"] = phone["found"] > 0 or phone["games"] > 0 or counts.get((aid, "asked"), 0) > 0
+            out.append({**acc, "helper": helper, "connected": relay.connected(aid), "n": n, "phone": phone,
                         "steps": insight.steps(acc, helper, n, calibrated, phone["found"]),
                         # signing up signs you in; sign-ins after that were only counted from 1.4 on
-                        "signins": store.count_events(acc["id"], "signup") + store.count_events(acc["id"], "signin"),
-                        "reports": len(store.reports(acc["id"]))})
+                        "signins": counts.get((aid, "signup"), 0) + counts.get((aid, "signin"), 0),
+                        "reports": reports.get(aid, 0)})
         return out
 
     @router.get("/admin")
@@ -186,9 +190,10 @@ def make_router(store, relay, account) -> APIRouter:
         everyone = people()
         setup = setup if setup in SETUPS else ""
         seen = seen if seen in SEEN else ""
-        sort = sort if sort in SORTS else ""
-        desc = dir == "desc"
-        rows = sort_rows(filter_rows(everyone, q, setup, reached, seen, int(time.time() * 1000)), sort, desc)
+        explicit_sort = sort if sort in SORTS else ""
+        active_sort = explicit_sort or "last"
+        desc = (dir == "desc") if explicit_sort else True
+        rows = sort_rows(filter_rows(everyone, q, setup, reached, seen, int(time.time() * 1000)), active_sort, desc)
         filters = {k: v for k, v in (("q", q.strip()), ("setup", setup), ("reached", reached), ("seen", seen)) if v}
 
         def accuracy(group):
@@ -239,7 +244,7 @@ def make_router(store, relay, account) -> APIRouter:
                     f'<td>{when(p["created"])}</td><td class=n>{p["signins"]}</td><td>{when(p["last_seen"])}</td></tr>')
         def heading(key, name, numeric, _):
             # a click sorts by the column; a second click turns it round. Numbers start biggest first.
-            on = key == sort
+            on = key == active_sort
             down = (not desc) if on else (numeric or key in ("joined", "last", "path", "setup"))
             link = "/admin?" + urlencode({**filters, "sort": key, "dir": "desc" if down else "asc"})
             mark = (" ▼" if desc else " ▲") if on else ""
@@ -247,7 +252,8 @@ def make_router(store, relay, account) -> APIRouter:
         table = ("<table><tr>" + "".join(heading(*c) for c in COLUMNS) + "</tr>"
                  + "".join(row(p) for p in rows) + "</table>") if rows else '<p class="muted">Nobody matches.</p>'
         steps_choice = {"": "Anywhere"} | {str(i): name for i, name in enumerate(insight.STEPS) if i}
-        hidden = "".join(f'<input type="hidden" name="{k}" value="{e(v)}">' for k, v in (("sort", sort), ("dir", dir)) if sort)
+        hidden = "".join(f'<input type="hidden" name="{k}" value="{e(v)}">'
+                         for k, v in (("sort", explicit_sort), ("dir", dir)) if explicit_sort)
         form = (f'<form class="filter" method="get" action="/admin">'
                 f'<label>Name<input type="search" name="q" value="{e(q.strip())}"></label>'
                 f'<label>Set-up<select name="setup">{options(SETUPS, setup)}</select></label>'
@@ -255,7 +261,7 @@ def make_router(store, relay, account) -> APIRouter:
                 f'<label>Last signed in<select name="seen">{options(SEEN, seen)}</select></label>'
                 f'{hidden}<button type="submit">Filter</button>'
                 + (f'<span class="muted">Showing {len(rows)} of {len(everyone)} · <a href="/admin">Clear</a></span>'
-                   if filters or sort else "")
+                   if filters or explicit_sort else "")
                 + "</form>")
         legend = ('<p class="muted">Path: ' + " → ".join(insight.STEPS) + ". Kept: camera darts left as scored. Corrected: "
                   "camera darts undone and entered by hand. Missed: darts entered by hand in a game the cameras were "

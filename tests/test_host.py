@@ -397,6 +397,17 @@ def main():
         assert "&lt;b&gt;Ann&lt;/b&gt;" in home and "<b>Ann</b>" not in home     # typed text is shown as text
         assert "Bob" in home and "(admin)" in home and "Accuracy" in home and "<script" not in home.lower()
         assert "Sign-ins" in home
+        # default sort is newest login first (last_seen descending)
+        assert "Last signed in ▼" in home and "sort=last&amp;dir=asc" in home
+        with app.state.store.connect() as c:
+            c.execute("UPDATE accounts SET last_seen = 1000 WHERE id = ?", (acc["id"],))
+            c.execute("UPDATE accounts SET last_seen = 2000 WHERE id != ?", (acc["id"],))
+        by_default = bob.get("/admin").text
+        assert by_default.index("<b>Bob") < by_default.index("&lt;b&gt;Ann")
+        with app.state.store.connect() as c:
+            c.execute("UPDATE accounts SET last_seen = 3000 WHERE id = ?", (acc["id"],))
+        by_default = bob.get("/admin").text
+        assert by_default.index("&lt;b&gt;Ann") < by_default.index("<b>Bob")
         # sorted and filtered from the address, still with no script
         by_name = bob.get("/admin?sort=who&dir=asc").text
         assert by_name.index("&lt;b&gt;Ann") < by_name.index("<b>Bob")
