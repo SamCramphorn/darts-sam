@@ -38,6 +38,8 @@ button:active { filter: brightness(1.3); }
 :focus:not(:focus-visible) { outline: none; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+a.linkopen { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 12px 18px; border: 1px solid var(--line); border-radius: var(--round); text-decoration: none; }
+a.linkopen.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
 button.ghost { background: none; }
 button.on { border-color: var(--accent); color: var(--accent-ink, var(--accent)); }
 button.danger { color: var(--warn); }
@@ -2048,6 +2050,16 @@ html.obs-overlay, html.obs-overlay body { background: transparent !important; ba
 .obsrow .row { flex: none; }
 .obsrow a.btn { display: inline-flex; align-items: center; padding: 6px 12px; border: 1px solid var(--line); border-radius: var(--round); text-decoration: none; color: var(--text); font-size: 14px; }
 .camlink { margin-top: 14px; }
+/* the online account (screens/linkflow.js): Settings' section, and the choice of who syncs */
+.linkbox { display: grid; gap: 10px; justify-items: start; }
+.linkbox p { margin: 0; }
+.linkpick { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+.linkpick input { width: 22px; height: 22px; flex: none; margin: 0; padding: 0; accent-color: var(--accent); }
+.linkpick input:disabled + span { color: var(--muted); }
+.linkrows { display: grid; gap: 10px; }
+.linkrow { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.linkname { font-weight: 700; overflow-wrap: anywhere; }
+.linkrow select { grid-column: 1 / -1; }
 .camview.tapping img { cursor: crosshair; }
 /* no camera yet, or adding one: one question at a time, in the middle of the screen */
 .camsetup { margin-top: 14px; display: flex; flex-direction: column; }

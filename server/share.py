@@ -40,7 +40,7 @@ from . import db
 EVERY = 60  # seconds between looks for games to send
 
 
-def call(url: str, token: str | None, method: str = "POST", body=None, timeout: float = 20) -> tuple[int, dict]:
+def call(url: str, token: str | None, method: str = "POST", body=None, timeout: float = 20) -> tuple[int, dict | list]:
     """Ask the site something: (status, its JSON answer). OSError: not reached."""
     headers = {"Content-Type": "application/json"} if body is not None else {}
     if token:
@@ -54,12 +54,12 @@ def call(url: str, token: str | None, method: str = "POST", body=None, timeout: 
         return e.code, _json(e.read())
 
 
-def _json(data: bytes) -> dict:
+def _json(data: bytes) -> dict | list:
     try:
         answer = json.loads(data)
     except ValueError:
         return {}
-    return answer if isinstance(answer, dict) else {}
+    return answer if isinstance(answer, (dict, list)) else {}
 
 
 class Sharer:

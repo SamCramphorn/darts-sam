@@ -7,12 +7,14 @@
 
 import {
   $app, account, api, call, cameraCount, data, esc, fit, pageFoot, pageHead, phone, refreshStatus,
-  screen, setCameraCount, setScreen, settings, tracker
+  pairStore, screen, setCameraCount, setScreen, settings, tracker
 } from '../app.js';
+import { claimPairCode } from '../pairkeep.js';
 import { switchRow } from './settings.js';
 import { renderLanding } from './landing.js';
 import { t, tp } from '../i18n.js';
 import { guestWall } from './guest.js';
+import { linkRow, refreshLink } from './linkflow.js';
 
 // ---------- cameras & calibration ----------
 // A screen of its own. First every camera side by side, each picture with its
@@ -51,12 +53,11 @@ export async function renderCameras() {
   setScreen('cameras');
   if (!document.querySelector('.camstage, .camsetup')) drawCameras(undefined);  // something to look at meanwhile
   if (account.hosted && account.account) await account.refresh().catch(() => {});  // are their cameras connected?
-  if (!account.hosted) linkInfo = await api('/link', 'GET', undefined, 4000).catch(() => null);
+  if (!account.hosted) await refreshLink();  // the helper's own page: its row (linkflow.js)
   let status = null;
   try { status = await api('/status', 'GET', undefined, 6000); } catch { /* no server, or no cameras connected */ }
   if (account.hosted) await phone.offered();
   if (screen !== 'cameras') return;
-  watchLink();
   drawCameras(status);
 }
 export function drawCameras(status) {
@@ -518,14 +519,13 @@ export async function usbChosen() {
 export const pairing = {
   code: '',  // hosted: the code being typed (or come with the link the helper showed)
   note: '',  // hosted: what went wrong
+  again: false,  // hosted: the code was refused as wrong or run out: say where to get a new one
   unpairAsk: false,  // hosted: "Disconnect cameras" pressed once
 };
 let pairWaiting = false;  // hosted: code accepted, waiting for the helper to connect
-let linkInfo = null;      // the helper's own page: GET /api/link
-let linkNote = '';
 // Hosted, and the cameras can't be asked anything: say why, and what to do.
 function hostedCameras() {
-  const note = pairing.note ? `<p class="warn">${esc(pairing.note)}</p>` : '';
+  const note = (pairing.note ? `<p class="warn">${esc(pairing.note)}</p>` : '') + (pairing.again ? `<p class="dim">${t('Get a new code on your computer')}</p>` : '');
   if (!account.account) return `<p class="dim">${t(pairing.code ? 'Sign in, then press Connect.' : 'Sign in to connect your cameras.')}</p>
     <div class="row"><button data-stab="acct">${t('Sign in')}</button></div>`;
   if (pairWaiting) return `<p class="dim">${t('Waiting for your cameras…')}</p>`;
@@ -537,6 +537,8 @@ function hostedCameras() {
         <a href="download.html" target="_blank" rel="noopener">${t('Download it for Mac, Windows or Linux')}</a></li>
       <li>${t('In its window, open <b>Cameras</b> and press <b>Connect to your account</b>. It shows a 6-letter code.')}</li>
       <li>${t('Type the code here:')}</li></ol>
+    <p class="dim">${t('This computer and your account will share all their players, games and darts.')}</p>
+    <p><b>${t('Only continue if you started this on your own computer.')}</b></p>
     <div class="row camadd"><input type="text" id="pair-code" maxlength="12" autocapitalize="characters" autocomplete="off"
         spellcheck="false" placeholder="ABC234" aria-label="${esc(t('The code'))}" value="${esc(pairing.code)}"><button class="primary" data-act="pair">${t('Connect')}</button></div>
     ${note}
@@ -561,10 +563,11 @@ function unpairButton() {
 export async function pairCameras() {
   pairing.code = document.getElementById('pair-code').value;
   pairing.note = '';
-  try {
-    await call('/api/pair/claim', 'POST', { code: pairing.code });
-  } catch (e) {
-    pairing.note = e.signedOut ? t('You are no longer signed in.') : e.message;
+  pairing.again = false;
+  const r = await claimPairCode(call, pairStore, pairing.code);
+  if (r.kind !== 'ok') {
+    if (r.kind === 'gone') { pairing.code = ''; pairing.again = true; }
+    pairing.note = r.kind === 'signedout' ? t('You are no longer signed in.') : r.message;
     return renderCameras();
   }
   pairing.code = '';
@@ -584,41 +587,6 @@ export async function unpairCameras() {
   if (onCamerasTab()) renderCameras();
 }
 const onCamerasTab = () => screen === 'cameras';
-
-// The helper's own page: use these cameras with an account on the hosted site.
-function linkRow() {
-  const l = linkInfo;
-  if (account.hosted || !l?.host) return '';
-  const site = esc(l.host.replace(/^https?:\/\//, ''));
-  const note = linkNote ? `<span class="warn">${esc(linkNote)}</span>` : '';
-  if (l.code) return `<div class="row camlink"><span>${t('Code: {code}', { code: `<b class="paircode">${esc(l.code.slice(0, 3))} ${esc(l.code.slice(3))}</b>` })}</span>
-      <span class="dim">${t('Type this code at {link} → Cameras. It works for 10 minutes.', {
-        link: `<a href="${esc(l.url)}" target="_blank" rel="noopener">${site}</a>`,
-      })}</span></div>`;
-  if (!l.paired) return `<div class="row camlink"><span class="dim">${t('Use these cameras at {site}', { site })}</span>
-      <button data-act="link-pair">${t('Connect to your account')}</button>${note}</div>`;
-  return `<div class="row camlink"><span class="dim">${t(l.connected ? 'Connected to your online account' : 'Paired with your online account · not connected right now')}</span>
-      <button data-act="link-unpair">${t('Disconnect')}</button>${note}</div>`;
-}
-export async function linkDo(method, path) {
-  linkNote = '';
-  try { await api(path, method); } catch (e) { linkNote = e.message; }
-  if (onCamerasTab()) renderCameras();
-}
-// While a code is waiting to be typed on the site, look every 2 s for it to have worked.
-let linkWatch = null;
-function watchLink() {
-  clearTimeout(linkWatch);
-  if (account.hosted || !(linkInfo?.code || (linkInfo?.paired && !linkInfo.connected))) return;
-  linkWatch = setTimeout(async () => {
-    if (!onCamerasTab()) return;
-    const was = JSON.stringify(linkInfo);
-    linkInfo = await api('/link', 'GET', undefined, 4000).catch(() => linkInfo);
-    if (!onCamerasTab()) return;
-    if (JSON.stringify(linkInfo) !== was && !Object.keys(camScreen.calib).length && camScreen.autoCal == null) return renderCameras();
-    watchLink();
-  }, 2000);
-}
 
 // Have the server look for its cameras again, as restarting it would: for one plugged
 // in late, or one that came back under another number. With a path and body,

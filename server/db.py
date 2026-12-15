@@ -196,6 +196,53 @@ def prepare(path: Path):
             db.execute("ALTER TABLE matches ADD COLUMN board TEXT")
         if not db.execute("SELECT 1 FROM boards").fetchone():
             _first_board(db)
+        _track_changes(db)
+
+
+# ---------- change tracking ----------
+# What a linked account has not seen yet (syncdata.py). Every change to a match, a set of darts or a
+# player (made, renamed, removed, brought back, given a flag or a career), board or tournament takes the next number of one counter (no clocks: two
+# computers' need not agree), and a match thrown away leaves a tombstone, so that an older copy of it
+# does not bring it back. Every player has a uid, the id the other side knows them by; sync_ids says,
+# for each link, which player here is which uid there (when a pair was confirmed, that is not their own).
+def _track_changes(db):
+    """Add what change tracking needs, and number whatever has no number yet."""
+    db.execute("CREATE TABLE IF NOT EXISTS sync_clock (id INTEGER PRIMARY KEY CHECK(id=1), n INTEGER NOT NULL)")
+    db.execute("INSERT OR IGNORE INTO sync_clock (id, n) VALUES (1, 0)")
+    db.execute("CREATE TABLE IF NOT EXISTS tombstones "
+               "(id TEXT PRIMARY KEY, seq INTEGER NOT NULL, chg INTEGER NOT NULL, players TEXT)")
+    db.execute("CREATE TABLE IF NOT EXISTS sync_ids (link TEXT NOT NULL, uid TEXT NOT NULL, "
+               "player_id INTEGER NOT NULL, chg INTEGER NOT NULL, PRIMARY KEY (link, uid))")
+    for table, column, kind in (("matches", "chg", "INTEGER"), ("dart_sets", "chg", "INTEGER"),
+                                ("dart_sets", "rev", "INTEGER NOT NULL DEFAULT 0"), ("players", "standin", "TEXT"),
+                                ("players", "chg", "INTEGER"), ("players", "name_rev", "INTEGER NOT NULL DEFAULT 0"),
+                                # the name as synced, when the one here had to differ (another player has it)
+                                ("players", "synced_name", "TEXT"), ("players", "uid", "TEXT"),
+                                # goes up when a player is removed or brought back
+                                ("players", "rev", "INTEGER NOT NULL DEFAULT 0"),
+                                # boards and tournaments are told like matches; a board's rev goes up with every change,
+                                # a match's board_rev when its games are moved to another board; a tombstone says what it is
+                                ("boards", "chg", "INTEGER"), ("boards", "rev", "INTEGER NOT NULL DEFAULT 0"),
+                                ("matches", "board_rev", "INTEGER NOT NULL DEFAULT 0"), ("tournaments", "chg", "INTEGER"),
+                                ("tombstones", "what", "TEXT NOT NULL DEFAULT 'match'")):
+        if column not in [c["name"] for c in db.execute(f"PRAGMA table_info({table})")]:
+            db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+    db.execute("UPDATE players SET uid = 'p' || lower(hex(randomblob(8))) WHERE uid IS NULL")
+    db.execute("CREATE UNIQUE INDEX IF NOT EXISTS players_uid ON players(uid)")
+    db.execute("CREATE TRIGGER IF NOT EXISTS players_mint_uid AFTER INSERT ON players WHEN NEW.uid IS NULL "
+               "BEGIN UPDATE players SET uid = 'p' || lower(hex(randomblob(8))) WHERE id = NEW.id; END")
+    db.execute("CREATE UNIQUE INDEX IF NOT EXISTS players_standin ON players(standin) WHERE standin IS NOT NULL")
+    # One number each, so that a batch cut short (changes_since's limit) leaves none behind.
+    for table, order in (("dart_sets", "created"), ("matches", "started"), ("players", "created"),
+                         ("boards", "created"), ("tournaments", "created")):
+        for r in db.execute(f"SELECT id FROM {table} WHERE chg IS NULL ORDER BY {order}, id").fetchall():
+            db.execute(f"UPDATE {table} SET chg = ? WHERE id = ?", (_tick(db), r["id"]))
+
+
+def _tick(db) -> int:
+    """The next change number."""
+    db.execute("UPDATE sync_clock SET n = n + 1 WHERE id = 1")
+    return db.execute("SELECT n FROM sync_clock WHERE id = 1").fetchone()[0]
 
 
 # ---------- players ----------
@@ -212,6 +259,21 @@ def _clean_name(name: str) -> str:
 def _player(row) -> dict:
     # A computer player says its level; a person has no "bot" at all.
     return {"id": row["id"], "name": row["name"], **({"bot": row["bot"]} if row["bot"] else {})}
+
+
+# A stand-in is whoever else was in a game that came from a linked account: a hidden (archived)
+# player whose name is longer than NAME_MAX, so nobody can type it, and match it or bring it back.
+STANDIN_NAME = "~sync-stand-in~"
+
+
+def _shown_name(name: str, standin: str | None) -> str:
+    """A player's name as a game shows it. A stand-in's standin is "link|number|bot level or 0"."""
+    if not standin:
+        return name
+    _link, n, bot = standin.rsplit("|", 2)
+    if bot != "0":
+        return "Computer"
+    return "Opponent" if n == "1" else f"Opponent {n}"
 
 
 def list_players() -> list[dict]:
@@ -235,9 +297,12 @@ def add_player(name: str, bot: int | None = None) -> dict:
         if row and not row["archived"]:
             raise Invalid(f"there is already a player called {row['name']}")
         if row:
-            db.execute("UPDATE players SET archived = 0, name = ?, bot = ? WHERE id = ?", (name, bot, row["id"]))
+            db.execute("UPDATE players SET archived = 0, bot = ?, rev = rev + 1, chg = ? WHERE id = ?",
+                       (bot, _tick(db), row["id"]))
+            _rename(db, row["id"], name)
             return _player({"id": row["id"], "name": name, "bot": bot})
-        cur = db.execute("INSERT INTO players (name, created, bot) VALUES (?, ?, ?)", (name, now_ms(), bot))
+        cur = db.execute("INSERT INTO players (name, created, bot, chg) VALUES (?, ?, ?, ?)",
+                         (name, now_ms(), bot, _tick(db)))
         return _player({"id": cur.lastrowid, "name": name, "bot": bot})
 
 
@@ -248,7 +313,8 @@ def player_named(name: str) -> int:
         row = db.execute("SELECT id FROM players WHERE name = ?", (name,)).fetchone()
         if row:
             return row["id"]
-        return db.execute("INSERT INTO players (name, created) VALUES (?, ?)", (name, now_ms())).lastrowid
+        return db.execute("INSERT INTO players (name, created, chg) VALUES (?, ?, ?)",
+                          (name, now_ms(), _tick(db))).lastrowid
 
 
 def rename_player(player_id: int, name: str) -> dict:
@@ -258,16 +324,36 @@ def rename_player(player_id: int, name: str) -> dict:
                            (name, player_id)).fetchone()
         if clash:
             raise Invalid(f"there is already a player called {clash['name']}")
-        if not db.execute("UPDATE players SET name = ? WHERE id = ?", (name, player_id)).rowcount:
+        if not db.execute("SELECT 1 FROM players WHERE id = ?", (player_id,)).fetchone():
             raise NotFound("no such player")
+        _rename(db, player_id, name)
         return {"id": player_id, "name": name}
+
+
+def _rename(db, player_id: int, name: str):
+    """A name given here: if it is a new one, it outranks what a linked account has."""
+    if db.execute("SELECT name FROM players WHERE id = ?", (player_id,)).fetchone()["name"] != name:
+        db.execute("UPDATE players SET name = ?, synced_name = NULL, name_rev = name_rev + 1, chg = ? WHERE id = ?",
+                   (name, _tick(db), player_id))
+
+
+def _free_name(db, name: str, player_id: int) -> str:
+    """`name`, or if another player has it (removed ones too), "name (2)" and so on, within NAME_MAX."""
+    free, n = name, 1
+    while db.execute("SELECT 1 FROM players WHERE name = ? AND id <> ?", (free, player_id)).fetchone():
+        n += 1
+        free = f"{name[:NAME_MAX - len(f' ({n})')].rstrip()} ({n})"
+    return free
 
 
 def remove_player(player_id: int):
     """Hide a player from the lists. Their matches and throws are kept."""
     with connect() as db:
-        if not db.execute("UPDATE players SET archived = 1 WHERE id = ?", (player_id,)).rowcount:
+        row = db.execute("SELECT archived FROM players WHERE id = ?", (player_id,)).fetchone()
+        if not row:
             raise NotFound("no such player")
+        if not row["archived"]:  # (removing one already removed changes nothing, so nothing is sent)
+            db.execute("UPDATE players SET archived = 1, rev = rev + 1, chg = ? WHERE id = ?", (_tick(db), player_id))
 
 
 # ---------- darts ----------
@@ -330,11 +416,8 @@ def list_darts() -> list[dict]:
         return [_dart_set(r) for r in db.execute("SELECT * FROM dart_sets ORDER BY created, id")]
 
 
-def save_darts(darts_id: str, d: dict) -> dict:
-    """Add a set of darts, or change one: d has player, name, grams (or None),
-    retired and details (or None: see clean_details). Without details, the
-    set keeps any it has: an older app that has not heard of them leaves them
-    alone. A set stays with the player it was made for."""
+def _clean_set(darts_id: str, d: dict) -> tuple[str, float | None]:
+    """A set of darts' id checked, and its name and weight checked and tidied."""
     if not _ID.match(darts_id):
         raise Invalid("a set of darts needs an id of letters, numbers, - and _")
     name = " ".join(str(d.get("name", "")).split())
@@ -343,6 +426,15 @@ def save_darts(darts_id: str, d: dict) -> dict:
     grams = d.get("grams")
     if grams is not None and not 1 <= grams <= 100:
         raise Invalid("darts weigh between 1 and 100 grams")
+    return name, grams
+
+
+def save_darts(darts_id: str, d: dict) -> dict:
+    """Add a set of darts, or change one: d has player, name, grams (or None),
+    retired and details (or None: see clean_details). Without details, the
+    set keeps any it has: an older app that has not heard of them leaves them
+    alone. A set stays with the player it was made for."""
+    name, grams = _clean_set(darts_id, d)
     keep = "details" not in d
     details = clean_details(d.get("details"))
     with connect() as db:
@@ -352,11 +444,13 @@ def save_darts(darts_id: str, d: dict) -> dict:
         if old and old["player_id"] != d["player"]:
             raise Invalid("those darts belong to another player")
         db.execute(
-            "INSERT INTO dart_sets (id, player_id, name, grams, created, retired, details) VALUES (?, ?, ?, ?, ?, ?, ?) "
-            "ON CONFLICT(id) DO UPDATE SET name = excluded.name, grams = excluded.grams, retired = excluded.retired"
+            "INSERT INTO dart_sets (id, player_id, name, grams, created, retired, details, rev, chg) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?) "
+            "ON CONFLICT(id) DO UPDATE SET name = excluded.name, grams = excluded.grams, retired = excluded.retired, "
+            "rev = dart_sets.rev + 1, chg = excluded.chg"
             + ("" if keep else ", details = excluded.details"),
             (darts_id, d["player"], name, grams, int(d.get("created") or now_ms()), int(bool(d.get("retired"))),
-             json.dumps(details) if details else None))
+             json.dumps(details) if details else None, _tick(db)))
         return _dart_set(db.execute("SELECT * FROM dart_sets WHERE id = ?", (darts_id,)).fetchone())
 
 
@@ -414,9 +508,9 @@ def _first_board(db):
 
 
 def list_boards() -> list[dict]:
-    """Every board, taken down ones too, oldest first."""
+    """Every board, taken down ones too, oldest first; same-ms ties keep insertion order (rowid)."""
     with connect() as db:
-        return [_board(r) for r in db.execute("SELECT * FROM boards ORDER BY created, id")]
+        return [_board(r) for r in db.execute("SELECT * FROM boards ORDER BY created, rowid")]
 
 
 def _int_or_none(v):
@@ -441,13 +535,18 @@ def save_board(board_id: str, b: dict) -> dict:
             old = db.execute("SELECT up, down FROM boards WHERE id = ?", (board_id,)).fetchone()
             up, down = (old["up"], old["down"]) if old else (None, 0)
         elif down is None:
-            db.execute("UPDATE boards SET down = ? WHERE down IS NULL AND id <> ?", (up if up is not None else now_ms(), board_id))
+            for r in db.execute("SELECT id FROM boards WHERE down IS NULL AND id <> ?", (board_id,)).fetchall():
+                db.execute("UPDATE boards SET down = ?, rev = rev + 1, chg = ? WHERE id = ?",
+                           (up if up is not None else now_ms(), _tick(db), r["id"]))
+        fields = (details.get("brand"), details.get("model"), details.get("bought"), details.get("notes"), up, down)
+        before = db.execute("SELECT brand, model, bought, notes, up, down FROM boards WHERE id = ?", (board_id,)).fetchone()
         db.execute(
             "INSERT INTO boards (id, brand, model, bought, notes, up, down, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(id) DO UPDATE SET brand = excluded.brand, model = excluded.model, bought = excluded.bought, "
             "notes = excluded.notes, up = excluded.up, down = excluded.down",
-            (board_id, details.get("brand"), details.get("model"), details.get("bought"), details.get("notes"),
-             up, down, int(b.get("created") or now_ms())))
+            (board_id, *fields, int(b.get("created") or now_ms())))
+        if before is None or tuple(before) != fields:  # (saved as it was: nothing new to tell)
+            db.execute("UPDATE boards SET rev = rev + 1, chg = ? WHERE id = ?", (_tick(db), board_id))
         return _board(db.execute("SELECT * FROM boards WHERE id = ?", (board_id,)).fetchone())
 
 
@@ -463,6 +562,18 @@ def delete_board(board_id: str):
         if db.execute("SELECT 1 FROM matches WHERE board = ?", (board_id,)).fetchone():
             raise Invalid("games were played on this board: it can be taken down, not removed")
         db.execute("DELETE FROM boards WHERE id = ?", (board_id,))
+        _bury_board(db, board_id, b["rev"])
+
+
+def _bury_board(db, board_id: str, rev: int) -> bool:
+    """Leave (or bring up to date) the tombstone of a board removed as its copy number `rev`.
+    Returns False if the one there is at least as new."""
+    if db.execute("SELECT 1 FROM tombstones WHERE id = ? AND seq >= ?", (board_id, rev)).fetchone():
+        return False
+    db.execute("INSERT INTO tombstones (id, seq, chg, players, what) VALUES (?, ?, ?, NULL, 'board') "
+               "ON CONFLICT(id) DO UPDATE SET seq = excluded.seq, chg = excluded.chg, what = 'board'",
+               (board_id, rev, _tick(db)))
+    return True
 
 
 def move_games(board_id: str, start: int | None, end: int | None, only: list | None) -> int:
@@ -485,7 +596,11 @@ def move_games(board_id: str, start: int | None, end: int | None, only: list | N
     with connect() as db:
         if not db.execute("SELECT 1 FROM boards WHERE id = ?", (board_id,)).fetchone():
             raise NotFound("no such board")
-        return db.execute(f"UPDATE matches SET board = ? WHERE {' AND '.join(where)}", (board_id, *args)).rowcount
+        moved = [r["id"] for r in db.execute(f"SELECT id FROM matches WHERE {' AND '.join(where)}", args)]
+        for match_id in moved:  # each is told on its own: its board and board_rev go up
+            db.execute("UPDATE matches SET board = ?, board_rev = board_rev + 1, chg = ? WHERE id = ?",
+                       (board_id, _tick(db), match_id))
+        return len(moved)
 
 
 # ---------- tournaments ----------
@@ -509,6 +624,12 @@ def save_tournament(tid: str, t: dict) -> bool:
     reads a tournament's players (entrants) and matches (slots) wherever it lists one, so a record
     without them would stop its menu being drawn; and a number that is not JSON (NaN, Infinity)
     could be stored but never sent again, which would fail every later list of tournaments."""
+    with connect() as db:
+        return _put_tournament(db, tid, t)
+
+
+def _put_tournament(db, tid: str, t: dict) -> bool:
+    """save_tournament()'s checks and write, inside the caller's transaction."""
     name = (t.get("name") or "").strip()
     if not name or len(name) > 40:
         raise Invalid("a tournament needs a name of 1 to 40 characters")
@@ -521,21 +642,20 @@ def save_tournament(tid: str, t: dict) -> bool:
         bracket = json.dumps(data, allow_nan=False)
     except ValueError:
         raise Invalid("a tournament's numbers must be ones that can be written down")
-    with connect() as db:
-        if t.get("winner") is not None and not db.execute(
-                "SELECT 1 FROM players WHERE id = ?", (t["winner"],)).fetchone():
-            raise Invalid("unknown player id")
-        old = db.execute("SELECT seq FROM tournaments WHERE id = ?", (tid,)).fetchone()
-        if old and old["seq"] >= t["seq"]:
-            return False
-        db.execute(
-            "INSERT INTO tournaments (id, seq, name, data, created, finished, abandoned, winner_id) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
-            "ON CONFLICT(id) DO UPDATE SET seq = excluded.seq, name = excluded.name, data = excluded.data, "
-            "finished = excluded.finished, abandoned = excluded.abandoned, winner_id = excluded.winner_id",
-            (tid, t["seq"], name, bracket, int(t["created"]),
-             None if t.get("finished") is None else int(t["finished"]),
-             int(bool(t.get("abandoned"))), t.get("winner")))
+    if t.get("winner") is not None and not db.execute(
+            "SELECT 1 FROM players WHERE id = ?", (t["winner"],)).fetchone():
+        raise Invalid("unknown player id")
+    old = db.execute("SELECT seq FROM tournaments WHERE id = ?", (tid,)).fetchone()
+    if old and old["seq"] >= t["seq"]:
+        return False
+    db.execute(
+        "INSERT INTO tournaments (id, seq, name, data, created, finished, abandoned, winner_id, chg) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT(id) DO UPDATE SET seq = excluded.seq, name = excluded.name, data = excluded.data, "
+        "finished = excluded.finished, abandoned = excluded.abandoned, winner_id = excluded.winner_id, chg = excluded.chg",
+        (tid, t["seq"], name, bracket, int(t["created"]),
+         None if t.get("finished") is None else int(t["finished"]),
+         int(bool(t.get("abandoned"))), t.get("winner"), _tick(db)))
     return True
 
 
@@ -559,8 +679,27 @@ def get_settings() -> dict:
         return {r["key"]: json.loads(r["value"]) for r in db.execute("SELECT * FROM settings")}
 
 
+def _player_settings_changed(db, value):
+    """The settings blob is about to become `value`: the players whose flag changed go up a rev, and those
+    whose career (or its reset) changed are told too (syncdata.py). Only players here; nothing for no change."""
+    row = db.execute("SELECT value FROM settings WHERE key = 'settings'").fetchone()
+    old = json.loads(row["value"]) if row else None
+    old, new = (v if isinstance(v, dict) else {} for v in (old, value))
+    changed = {}
+    for part in ("flags", "careers", "careerResets"):
+        a, b = (v.get(part) if isinstance(v.get(part), dict) else {} for v in (old, new))
+        for k in a.keys() | b.keys():
+            if a.get(k) != b.get(k):
+                changed[k] = changed.get(k, False) or part == "flags"
+    for k, flag in changed.items():
+        if str(k).isdigit() and db.execute("SELECT 1 FROM players WHERE id = ?", (int(k),)).fetchone():
+            db.execute("UPDATE players SET rev = rev + ?, chg = ? WHERE id = ?", (int(flag), _tick(db), int(k)))
+
+
 def set_setting(key: str, value):
     with connect() as db:
+        if key == "settings":
+            _player_settings_changed(db, value)
         db.execute("INSERT INTO settings (key, value) VALUES (?, ?) "
                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, json.dumps(value)))
 
@@ -575,8 +714,23 @@ def save_match(match_id: str, m: dict) -> bool:
     board it was played on; left out or unknown, the one on the wall), winner (index into players, or None), duration (ms the game took,
     kept only once it is won), throws (list of dicts with player index, round,
     seg, mult, x, y, src, bust, ts).
-    Returns False if a newer copy is already stored.
+    Returns False if a newer copy is already stored, or the match was thrown
+    away as this copy or a newer one.
     """
+    with connect() as db:
+        return _put_match(db, match_id, m)
+
+
+def _stale(db, match_id: str, seq: int) -> bool:
+    """Whether the match is already stored, or was thrown away, as this copy or a newer one."""
+    return any(db.execute(f"SELECT 1 FROM {table} WHERE id = ? AND seq >= ?", (match_id, seq)).fetchone()
+               for table in ("matches", "tombstones"))
+
+
+def _put_match(db, match_id: str, m: dict, synced: bool = False) -> bool:
+    """save_match()'s checks and write, inside the caller's transaction. synced: the copy is
+    from a linked account (syncdata.py), so it says when it finished (ms, or None), and a new
+    one is on no board here (one already stored keeps the board it has)."""
     ids = m["players"]
     if not ids or len(set(ids)) != len(ids):
         raise Invalid("players must be a list of different player ids")
@@ -584,43 +738,45 @@ def save_match(match_id: str, m: dict) -> bool:
         raise Invalid("winner is not one of the players")
     if any(not 0 <= t["player"] < len(ids) for t in m["throws"]):
         raise Invalid("a throw belongs to a player who is not in the match")
-    with connect() as db:
-        known = db.execute(f"SELECT COUNT(*) FROM players WHERE id IN ({','.join('?' * len(ids))})",
-                           ids).fetchone()[0]
-        if known != len(ids):
-            raise Invalid("unknown player id")
-        old = db.execute("SELECT seq, finished FROM matches WHERE id = ?", (match_id,)).fetchone()
-        if old and old["seq"] >= m["seq"]:
-            return False
-        winner_id = finished = duration = None
-        if m["winner"] is not None:
-            winner_id = ids[m["winner"]]
-        if m["winner"] is not None or m.get("finished"):
-            if m.get("duration") is not None:
-                duration = max(0, int(m["duration"]))
-            finished = (old and old["finished"]) or now_ms()
-        db.execute(
-            "INSERT INTO matches (id, seq, game_id, game_name, opts, log, started, finished, winner_id, duration, board) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
-            "ON CONFLICT(id) DO UPDATE SET seq = excluded.seq, opts = excluded.opts, log = excluded.log, "
-            "finished = excluded.finished, winner_id = excluded.winner_id, duration = excluded.duration, "
-            "board = COALESCE(matches.board, excluded.board)",  # (kept: the games may have been moved since)
-            (match_id, m["seq"], m["game_id"], m["game_name"], json.dumps(m["opts"]),
-             json.dumps(m["log"]), int(m["started"]), finished, winner_id, duration, _board_for(db, m.get("board"))))
-        given = list(m.get("darts") or [])[:len(ids)]
-        given += [None] * (len(ids) - len(given))
-        theirs = {(r["id"], r["player_id"]) for r in db.execute(
-            f"SELECT id, player_id FROM dart_sets WHERE id IN ({','.join('?' * len(ids))})", given)}
-        darts = [d if (d, pid) in theirs else None for d, pid in zip(given, ids)]
-        db.execute("DELETE FROM match_players WHERE match_id = ?", (match_id,))
-        db.executemany("INSERT INTO match_players (match_id, position, player_id, darts) VALUES (?, ?, ?, ?)",
-                       [(match_id, i, pid, d) for i, (pid, d) in enumerate(zip(ids, darts))])
-        db.execute("DELETE FROM throws WHERE match_id = ?", (match_id,))
-        db.executemany(
-            "INSERT INTO throws (match_id, player_id, round, seg, mult, x, y, src, bust, ts) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [(match_id, ids[t["player"]], t["round"], t["seg"], t["mult"], t.get("x"), t.get("y"),
-              t.get("src"), int(bool(t.get("bust"))), t.get("ts")) for t in m["throws"]])
+    known = db.execute(f"SELECT COUNT(*) FROM players WHERE id IN ({','.join('?' * len(ids))})",
+                       ids).fetchone()[0]
+    if known != len(ids):
+        raise Invalid("unknown player id")
+    if _stale(db, match_id, m["seq"]):
+        return False
+    old = db.execute("SELECT finished FROM matches WHERE id = ?", (match_id,)).fetchone()
+    winner_id = finished = duration = None
+    if m["winner"] is not None:
+        winner_id = ids[m["winner"]]
+    if m["winner"] is not None or m.get("finished"):
+        if m.get("duration") is not None:
+            duration = max(0, int(m["duration"]))
+        finished = (old and old["finished"]) or now_ms()
+    if synced:
+        finished = m["finished"]
+    db.execute(
+        "INSERT INTO matches (id, seq, game_id, game_name, opts, log, started, finished, winner_id, duration, board, chg) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT(id) DO UPDATE SET seq = excluded.seq, opts = excluded.opts, log = excluded.log, "
+        "finished = excluded.finished, winner_id = excluded.winner_id, duration = excluded.duration, chg = excluded.chg, "
+        "board = COALESCE(matches.board, excluded.board)",  # (kept: the games may have been moved since)
+        (match_id, m["seq"], m["game_id"], m["game_name"], json.dumps(m["opts"]),
+         json.dumps(m["log"]), int(m["started"]), finished, winner_id, duration,
+         None if synced else _board_for(db, m.get("board")), _tick(db)))
+    given = list(m.get("darts") or [])[:len(ids)]
+    given += [None] * (len(ids) - len(given))
+    theirs = {(r["id"], r["player_id"]) for r in db.execute(
+        f"SELECT id, player_id FROM dart_sets WHERE id IN ({','.join('?' * len(ids))})", given)}
+    darts = [d if (d, pid) in theirs else None for d, pid in zip(given, ids)]
+    db.execute("DELETE FROM match_players WHERE match_id = ?", (match_id,))
+    db.executemany("INSERT INTO match_players (match_id, position, player_id, darts) VALUES (?, ?, ?, ?)",
+                   [(match_id, i, pid, d) for i, (pid, d) in enumerate(zip(ids, darts))])
+    db.execute("DELETE FROM throws WHERE match_id = ?", (match_id,))
+    db.executemany(
+        "INSERT INTO throws (match_id, player_id, round, seg, mult, x, y, src, bust, ts) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [(match_id, ids[t["player"]], t["round"], t["seg"], t["mult"], t.get("x"), t.get("y"),
+          t.get("src"), int(bool(t.get("bust"))), t.get("ts")) for t in m["throws"]])
     return True
 
 
@@ -673,11 +829,35 @@ def delete_match(match_id: str) -> bool:
     A finished game is left alone. Returns True if something was removed.
     """
     with connect() as db:
-        if not db.execute("SELECT 1 FROM matches WHERE id = ? AND finished IS NULL", (match_id,)).fetchone():
+        old = db.execute("SELECT seq FROM matches WHERE id = ? AND finished IS NULL", (match_id,)).fetchone()
+        if not old:
             return False
-        db.execute("DELETE FROM throws WHERE match_id = ?", (match_id,))
-        db.execute("DELETE FROM match_players WHERE match_id = ?", (match_id,))
-        db.execute("DELETE FROM matches WHERE id = ?", (match_id,))
+        ids = _seated(db, match_id)
+        _drop_match(db, match_id)
+        _bury(db, match_id, old["seq"], ids)
+    return True
+
+
+def _seated(db, match_id: str) -> list:
+    """A match's player ids in throwing order (none if there is no such match)."""
+    return [r["player_id"] for r in db.execute(
+        "SELECT player_id FROM match_players WHERE match_id = ? ORDER BY position", (match_id,))]
+
+
+def _drop_match(db, match_id: str):
+    db.execute("DELETE FROM throws WHERE match_id = ?", (match_id,))
+    db.execute("DELETE FROM match_players WHERE match_id = ?", (match_id,))
+    db.execute("DELETE FROM matches WHERE id = ?", (match_id,))
+
+
+def _bury(db, match_id: str, seq: int, players: list) -> bool:
+    """Leave (or bring up to date) the tombstone of a match thrown away as copy `seq`; players
+    are the ids that were in it. Returns False if the one there is at least as new."""
+    if db.execute("SELECT 1 FROM tombstones WHERE id = ? AND seq >= ?", (match_id, seq)).fetchone():
+        return False
+    db.execute("INSERT INTO tombstones (id, seq, chg, players) VALUES (?, ?, ?, ?) "
+               "ON CONFLICT(id) DO UPDATE SET seq = excluded.seq, chg = excluded.chg, players = excluded.players",
+               (match_id, seq, _tick(db), json.dumps(players)))
     return True
 
 
@@ -686,23 +866,28 @@ def recent_matches(limit: int = 20) -> list[dict]:
     with connect() as db:
         out = []
         for r in db.execute(
-                "SELECT m.*, w.name AS winner FROM matches m LEFT JOIN players w ON w.id = m.winner_id "
+                "SELECT m.*, w.name AS winner, w.standin AS winner_standin FROM matches m LEFT JOIN players w ON w.id = m.winner_id "
                 "WHERE m.finished IS NOT NULL ORDER BY m.finished DESC LIMIT ?", (limit,)).fetchall():
-            names = [p["name"] for p in db.execute(
-                "SELECT p.name FROM match_players mp JOIN players p ON p.id = mp.player_id "
+            names = [_shown_name(p["name"], p["standin"]) for p in db.execute(
+                "SELECT p.name, p.standin FROM match_players mp JOIN players p ON p.id = mp.player_id "
                 "WHERE mp.match_id = ? ORDER BY mp.position", (r["id"],))]
             out.append({"id": r["id"], "game": r["game_name"], "when": r["finished"],
-                        "players": names, "winner": r["winner"], "duration": r["duration"]})
+                        "players": names, "winner": _shown_name(r["winner"], r["winner_standin"]),
+                        "duration": r["duration"]})
         return out
 
 
 def total_darts() -> int:
     """Every dart on record, everyone's. A visit typed in as one number has no
-    single darts to count (the same rule as a player's own stats), and a
-    computer player's darts were never thrown at all."""
+    single darts to count (the same rule as a player's own stats), a computer
+    player's darts were never thrown at all, and a stand-in's are counted where
+    they were thrown."""
     with connect() as db:
+        # By name, not the standin column: host.py's tally reads files not yet brought up to date.
         return db.execute(
-            "SELECT COUNT(*) FROM throws WHERE COALESCE(src, '') NOT IN ('visit', 'bot')").fetchone()[0]
+            "SELECT COUNT(*) FROM throws WHERE COALESCE(src, '') NOT IN ('visit', 'bot') "
+            "AND player_id NOT IN (SELECT id FROM players WHERE name GLOB ?)",
+            (STANDIN_NAME + "*~*~*",)).fetchone()[0]
 
 
 # ---------- stats ----------
@@ -767,7 +952,8 @@ def _history(db, player_id: int, game_id: str | None, darts: str | None = None,
 
 
 def _names(db) -> dict:
-    return {r["id"]: r["name"] for r in db.execute("SELECT id, name FROM players")}
+    return {r["id"]: _shown_name(r["name"], r["standin"])
+            for r in db.execute("SELECT id, name, standin FROM players")}
 
 
 def _bots(db) -> dict:

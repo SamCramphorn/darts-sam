@@ -9,6 +9,7 @@ folder, as it always was. Built into one program (tools/build_exe.py), the
 app's files are unpacked somewhere temporary each time it starts, so what must
 be kept (config.json, data/) goes in the user's own folder instead:
 %LOCALAPPDATA%\\DartsSAM on Windows.
+DARTSSAM_HOME=<folder> keeps them there instead, either way: for a throwaway try.
 """
 import os
 import sys
@@ -27,6 +28,7 @@ def _kept() -> Path:
 
 CODE = Path(__file__).resolve().parent.parent
 BUNDLE = Path(getattr(sys, "_MEIPASS", CODE))  # holds web/
-HOME = _kept() if FROZEN else CODE             # holds config.json and data/
-if FROZEN:
+_SET = os.environ.get("DARTSSAM_HOME")
+HOME = Path(_SET).resolve() if _SET else _kept() if FROZEN else CODE  # holds config.json and data/
+if FROZEN or _SET:
     HOME.mkdir(parents=True, exist_ok=True)

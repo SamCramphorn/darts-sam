@@ -398,6 +398,17 @@ When an autonomous agent picks up work from this roadmap:
 - **Dependencies:** `UX-02`
 - **Autonomy:** `safe`
 
+### `SYNC-01` — Account Sync Between a Paired Home Server and the Hosted Account
+- **Status:** `[ ]`
+- **Goal & Player Value:** One set of stats and gear for a player who uses both the home server (desktop app) and app.dartssam.co.uk. Pairing links the two.
+- **Scope & Key Files:** `server/link.py`, `server/host.py`, `server/hoststore.py`, `server/db.py`, `web/sync.js`, `web/screens/cameras.js`, `web/privacy.html`, `docs/setup.md`.
+- **Decisions:** at pairing, ask which local player is the account holder and whether to upload games already played; sync that player's matches and gear both ways, offline first; other household players stay local; disconnecting keeps both copies.
+- **Acceptance Criteria:**
+  - Automated tests verify no match is counted twice after a re-pair or offline catch-up, and no other household player's name or games reach the account.
+  - Local hand-try: pair a home server to a throwaway account on a local host and see the same stats and gear on both.
+- **Dependencies:** None
+- **Autonomy:** `needs-sam` (planned as generation phase 2.10, not for overnight pickup)
+
 ### `OPS-01` — Post-2.2.2 Release Ops & Store Gates (from `INBOX.md`)
 - **Status:** `[ ]`
 - **Goal & Player Value:** Complete pending production ops items so Facebook login, desktop installers, analytics, and Google Play production are live.

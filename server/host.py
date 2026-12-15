@@ -29,7 +29,7 @@ from fastapi import FastAPI, HTTPException, Query, Request, Response, WebSocket,
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import admin, auth, build, data_api, db, hoststore, limits, mail, reportsync, rooms, seo
+from . import admin, auth, build, data_api, db, hoststore, limits, mail, reportsync, rooms, seo, syncdata
 from .relay import FORGOTTEN, NoHelper, Relay, TimedOut
 from .version import Compress, WebFiles, vision_files, web_version
 
@@ -73,6 +73,13 @@ class Code(BaseModel):
 class Collect(BaseModel):
     code: str
     secret: str
+
+
+class HelperSync(BaseModel):
+    """One round of account sync from the home server: what it has, and where it had got to."""
+    cursor: int = Field(0, ge=0, le=2**62)
+    records: list = []
+    limit: int | None = Field(None, ge=1)
 
 
 class Events(BaseModel):
@@ -347,7 +354,7 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
             try:
                 nickname = hoststore.clean_nickname(name or "")
             except ValueError:
-                nickname, named = "Player", False  # they gave no name
+                nickname, named = syncdata.DEFAULT_NAME, False  # they gave no name
             acc, new = store.create_account(sub, nickname, admin), True
             with db.at(store.account_db(acc["id"])):
                 db.add_player(nickname[:db.NAME_MAX].strip())
@@ -465,18 +472,37 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
         h = store.helper(account_id)
         return h and {"connected": relay.connected(account_id), "cameras": h["cameras"], "platform": h["platform"]}
 
+    def holder_of(acc: dict) -> int | None:
+        """The player in the account's games (the database now in use) who is the account."""
+        mine = store.helper_holder(acc["id"])
+        if mine is None:
+            old = acc["nickname"][:db.NAME_MAX].strip()
+            mine = next((p["id"] for p in db.list_players() if p["name"] == old), None)
+        return mine
+
+    def rename_in_account(request: Request, player_id: int, name: str) -> dict:
+        """A rename in the player list: the account holder's renames the account too, as PATCH /api/me does."""
+        acc = signed_in(request)
+        mine = holder_of(acc)
+        was = syncdata.holder_name(player_id)
+        player = db.rename_player(player_id, name)  # refused: the nickname stays
+        if player_id == mine and syncdata.holder_name(player_id) != was:
+            store.rename(acc["id"], player["name"])
+        return player
+
     @app.patch("/api/me")
     def rename(request: Request, body: Nickname):
         acc = signed_in(request)
         try:
             nickname = hoststore.clean_nickname(body.nickname)
-            if body.player:
+            paired = store.helper(acc["id"])  # its holder's name is shared with the computer at home
+            if body.player or paired:
                 # the player first: if a player of that name exists already, nothing changes
                 with db.at(store.account_db(acc["id"])):
-                    old = acc["nickname"][:db.NAME_MAX].strip()
-                    mine = next((p for p in db.list_players() if p["name"] == old), None)
-                    if mine:
-                        db.rename_player(mine["id"], nickname[:db.NAME_MAX].strip())
+                    new = nickname[:db.NAME_MAX].strip()
+                    mine = holder_of(acc)
+                    if mine is not None and syncdata.holder_name(mine) != new:
+                        db.rename_player(mine, new)
             return {"account": store.rename(acc["id"], nickname)}
         except (ValueError, db.Invalid) as e:
             raise HTTPException(400, str(e))
@@ -610,6 +636,50 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
         store.delete_account(install(request))
         return {"ok": True}
 
+    # ---------- account sync with a paired home server (syncdata.py) ----------
+    # By the helper's token only: a sign-in cookie counts for nothing here.
+    def linked(request: Request) -> dict:
+        link = store.helper_link(bearer(request))
+        if link is None:
+            raise HTTPException(401, "Not paired.")
+        return link
+
+    @app.post("/api/helper/sync")
+    def helper_sync(request: Request, body: HelperSync):
+        """Take in what the home server sends, then answer with what has changed here since its cursor."""
+        link = linked(request)
+        path = store.account_db(link["account_id"])
+        if body.records and full(path):
+            raise HTTPException(507, "This account has no room left for more games.")
+        with db.at(path):
+            try:
+                was = syncdata.holder_name(link["holder"])
+                taken = syncdata.apply_changes(body.records, link["holder"], link["link_id"])
+                name = syncdata.holder_name(link["holder"])
+                if name != was:  # renamed at home: the account is called that too
+                    store.rename(link["account_id"], name)
+            except (db.Invalid, ValueError, KeyError, TypeError) as e:  # a record of the wrong shape, too
+                raise HTTPException(400, f"Those records could not be read: {e}")
+            if taken["applied"]:
+                relay.poke(link["account_id"], helper=False)  # the apps; the helper sent it, and is not told back
+            return {**syncdata.changes_since(body.cursor, link["holder"], body.limit), **taken}
+
+    @app.get("/api/helper/players")
+    def helper_players(request: Request):
+        """The account's people, for the home server's linking screen: ids and names, nothing else
+        (no stand-ins, no online-only players)."""
+        link = linked(request)
+        with db.at(store.account_db(link["account_id"])):
+            return syncdata.people(link["holder"])
+
+    @app.delete("/api/helper/sync")
+    async def helper_forgets_itself(request: Request):
+        """The home server disconnects itself: its token is not let back in."""
+        account_id = linked(request)["account_id"]
+        store.forget_helper(account_id)
+        await relay.drop_helper(account_id)
+        return {"ok": True}
+
     @app.post("/api/helper/reports/{report_id}")
     async def report_up(report_id: str, request: Request):
         """A helper sends a problem report: a zip of its folder (reportsync.py). Sent again, it is laid over the first.
@@ -682,7 +752,8 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
                  "/api/reports", "/api/reports/{rest:path}"):
         app.add_api_route(path, cameras, methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
 
-    app.include_router(data_api.make_router(account_file))
+    app.include_router(data_api.make_router(account_file, rename=rename_in_account,
+                                         wrote=lambda request: relay.poke(signed_in(request)["id"])))
 
     # ---------- online play rooms (server/rooms.py) ----------
     def room_http_error(e: rooms.RoomError) -> HTTPException:

@@ -6,7 +6,7 @@ Please don't open a public issue for a security problem. Report it privately,
 either way:
 
 - On GitHub: the repository's **Security** tab → **Report a vulnerability**.
-- By email: sonicsamshop@gmail.com
+- By email: hello@dartssam.co.uk
 
 Say what you found, how to make it happen, and what someone could do with it.
 A proof of concept helps; please don't try it against other people's accounts

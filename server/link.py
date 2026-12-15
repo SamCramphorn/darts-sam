@@ -44,11 +44,12 @@ def ALLOWED(path: str) -> bool:
 class Link:
     """answer(method, path, content_type, body) -> (status, content_type, body):
     asks this server; an ordinary blocking function. hello() -> what to tell the
-    site about this helper now. forgotten(): the site no longer knows us."""
+    site about this helper now. forgotten(): the site no longer knows us. changed(): the site says the
+    account's data was written there (sync now); it may be called on the loop's thread."""
 
-    def __init__(self, host: str, token: str, answer, hello, forgotten=lambda: None):
+    def __init__(self, host: str, token: str, answer, hello, forgotten=lambda: None, changed=lambda: None):
         self.host, self.token = host, token
-        self.answer, self.hello, self.forgotten = answer, hello, forgotten
+        self.answer, self.hello, self.forgotten, self.changed = answer, hello, forgotten, changed
         self.connected = False
         self._ws = None
         self._loop = None
@@ -111,6 +112,9 @@ class Link:
     async def _serve(self, ws, text: str):
         try:
             m = json.loads(text)
+            if m["t"] == "changed":
+                self.changed()
+                return
             if m["t"] != "req":
                 return
             rid, method, path = m["id"], m["method"], m["path"]

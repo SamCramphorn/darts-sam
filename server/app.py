@@ -16,6 +16,7 @@ app over a WebSocket. docs/architecture.md says where everything else is.
 import argparse
 import asyncio
 import copy
+import hashlib
 import json
 import math
 import os
@@ -37,7 +38,7 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
-from . import autocalib, board, boardowner, build, cameras, camhealth, camlist, data_api, db, detect_nn, guard, limits, link, paths, release, report, reportsync, share
+from . import accountsync, autocalib, board, boardowner, build, cameras, camhealth, camlist, data_api, db, detect_nn, guard, limits, link, paths, release, report, reportsync, share, syncdata
 from .awake import keep_awake
 from . import calib
 from .tracker import STABLE_FRAMES, Tracker
@@ -62,7 +63,12 @@ CONFIG_PATH = paths.HOME / "config.json"
 # "auto_calibrate_on_start": every lined-up camera finds the board again as the server
 # starts, if its board is empty (start_calibration; default on).
 # "host": the hosted site's address; "link": {"token"} once paired with an
-# account there (see link.py). "share": whether its owner agreed to send what
+# account there (see link.py), and with "holder" (the player here who is that
+# account), "upload_past", "push" and "pull" (cursors) once games are kept in
+# step with it (accountsync.py; only when "everyone" is true, set by POST /api/link/players
+# once the people here and there were matched), "name_first" until the holder's name and the account's are
+# settled and "last_sync" after a good round; "holder": null
+# means the pairing is for the cameras only. "share": whether its owner agreed to send what
 # it records without an account (see share.py). Without "link" or a yes in
 # "share" this server contacts nothing.
 DEFAULTS = {"devices": None, "added": [], "off": [], "order": [], "width": 1280, "height": 720, "fps": 15,
@@ -134,6 +140,11 @@ def _cv_threads() -> int:
 def load_config():
     if CONFIG_PATH.exists():
         config.update(json.loads(CONFIG_PATH.read_text()))
+    paired = config.get("link") or {}
+    if paired.get("holder") is not None and "name_first" not in paired:
+        # Paired before holders' names were synced: a first sync for the names. Pulled from
+        # the start, as the account's name may already be behind the cursor.
+        config["link"] = {**paired, "name_first": True, "pull": 0}
     tracker.use_nn = _detector() == "nn"
     tracker.stable_frames = _stable_frames()
 
@@ -1185,10 +1196,12 @@ async def simulate_takeout():
 # Only for someone who wants these cameras to score in the hosted app. Nothing
 # below contacts the site until they ask to be paired.
 the_link: link.Link | None = None
+the_sync: accountsync.Sync | None = None  # keeps games in step with the account, once its player here is named
 uploader: reportsync.Uploader | None = None  # sends problem reports up while paired, or sharing
 sharer: share.Sharer | None = None  # sends games up while sharing without an account
 pairing: dict | None = None   # {"code", "url"} while a code is waiting to be typed on the site
 pair_at_start = False         # --pair
+pair_choice: "PairIn | None" = None  # who is the account here, asked for with the latest pairing
 host_override: str | None = None  # --host
 own_address = "http://127.0.0.1:8000"  # where this server answers itself
 
@@ -1214,13 +1227,23 @@ def _hello() -> dict:
     return {"cameras": len(cams), "calibrated": scoring_cameras(), "platform": sys.platform, "version": web_version(WEB)}
 
 
-def _forgotten():
-    """The site no longer knows this helper (the person disconnected it there)."""
-    global the_link
-    the_link = None
+def _drop_link() -> str | None:
+    """Stop using the account, keeping every game here. Returns the token that was in use."""
+    token = (config.get("link") or {}).get("token")
+    stop_link()
     config["link"] = None
     save_config()
     start_uploader()
+    return token
+
+
+def _forgotten(token: str):
+    """The site no longer knows this helper (the person disconnected it there)."""
+    if (config.get("link") or {}).get("token") != token:
+        return  # already dropped, or paired again since
+    _drop_link()
+    if site():
+        threading.Thread(target=accountsync.disconnect, args=(site(), token), daemon=True).start()
     print("link: disconnected from the online account")
 
 
@@ -1244,9 +1267,64 @@ def start_uploader():
 
 def start_link():
     global the_link
-    the_link = link.Link(site(), config["link"]["token"], _answer, _hello, _forgotten)
+    token = config["link"]["token"]
+    the_link = link.Link(site(), token, _answer, _hello, lambda: _forgotten(token), nudge_sync)
     asyncio.run_coroutine_threadsafe(the_link.run(), loop)
     start_uploader()
+    start_sync()
+
+
+def _save_cursors(token: str, cursors: dict):
+    if (config.get("link") or {}).get("token") == token:
+        config["link"] = {**config["link"], **cursors}
+        save_config()
+
+
+def start_sync():
+    """Only for a pairing that names a player here and whose people were confirmed ("everyone"); otherwise
+    nothing is synced."""
+    global the_sync
+    stop_sync()
+    paired = config.get("link") or {}
+    if paired.get("holder") is None or not paired.get("everyone") or not site():
+        return
+    token = paired["token"]
+    the_sync = accountsync.Sync(site(), token, paired["holder"],
+                                {"push": paired.get("push", 0), "pull": paired.get("pull", 0)},
+                                lambda cursors: _save_cursors(token, cursors), lambda: _forgotten(token),
+                                name_first=paired.get("name_first", False), applied=_synced_here)
+    asyncio.run_coroutine_threadsafe(the_sync.run(), loop)
+
+
+def stop_sync():
+    global the_sync
+    if the_sync:
+        the_sync.stop()
+        the_sync = None
+
+
+def _synced_here():
+    """A round took records in from the site: tell this server's open apps to read them."""
+    asyncio.run_coroutine_threadsafe(broadcast_local({"type": "synced"}), loop)
+
+
+def nudge_sync():
+    """A match was saved here."""
+    if the_sync:
+        the_sync.nudge()
+
+
+def _linked(token: str, holder: int | None, upload_past: bool) -> dict:
+    """config["link"] for a pairing. Without upload_past, what is here already stays here."""
+    if holder is None:
+        return {"token": token}
+    return {"token": token, "holder": holder, "upload_past": upload_past, "name_first": True,
+            "push": 0 if upload_past else syncdata.clock(), "pull": 0}
+
+
+def _check_holder(holder: int):
+    if holder not in [p["id"] for p in db.list_players()]:
+        raise HTTPException(400, "No such player.")
 
 
 async def _pair(announce=False):
@@ -1266,7 +1344,8 @@ async def _pair(announce=False):
     pairing = None
     if token:
         stop_link()
-        config["link"] = {"token": token}
+        choice = pair_choice
+        config["link"] = _linked(token, choice and choice.holder, bool(choice and choice.upload_past))
         save_config()
         start_link()
         print("link: paired with an online account", flush=True)
@@ -1275,6 +1354,7 @@ async def _pair(announce=False):
 def stop_link():
     global the_link
     stop_uploader()
+    stop_sync()
     if the_link:
         the_link.stop()
         the_link = None
@@ -1283,14 +1363,35 @@ def stop_link():
 @app.get("/api/link")
 def link_status():
     waiting = pairing if pairing and "code" in pairing else None
-    return {"host": site(), "paired": bool(config.get("link")), "connected": bool(the_link and the_link.connected),
-            "code": waiting and waiting["code"], "url": waiting and waiting["url"]}
+    paired = config.get("link") or {}
+    holder = paired.get("holder")
+    name = next((p["name"] for p in db.list_players() if p["id"] == holder), None) if holder is not None else None
+    return {"host": site(), "paired": bool(paired), "connected": bool(the_link and the_link.connected),
+            "code": waiting and waiting["code"], "url": waiting and waiting["url"],
+            "holder": holder, "holder_name": name,
+            "chosen": "holder" in paired,  # a choice was saved, "cameras only" (holder null) included
+            "needs_confirm": holder is not None and not paired.get("everyone"),
+            "everyone": bool(paired.get("everyone")),  # every player here is synced (the linking sheet was confirmed)
+            "last_sync": paired.get("last_sync")}
+
+
+class PairIn(BaseModel):
+    holder: int | None = None  # the player here who is the account; none: games are not synced
+    upload_past: bool = False  # send the games already here too
+
+
+class HolderIn(BaseModel):
+    holder: int | None  # null: cameras only, no games are synced
+    upload_past: bool = False
 
 
 @app.post("/api/link/pair")
-def start_pairing():
+def start_pairing(body: PairIn | None = None):
     """Ask the site for a code to type there. This is the first moment this server contacts the site."""
-    global pairing
+    global pairing, pair_choice
+    if body and body.holder is not None:
+        _check_holder(body.holder)
+    pair_choice = body
     if not site():
         raise HTTPException(409, 'No address is set for the online site. Start the server with --host, '
                                  'or set "host" in config.json.')
@@ -1306,13 +1407,75 @@ def start_pairing():
     return link_status()
 
 
+@app.post("/api/link/holder")
+def set_holder(body: HolderIn):
+    """For a server already paired: say which player here is the account, and start syncing,
+    or (holder null) that nobody is: the pairing stays for the cameras alone."""
+    if not config.get("link"):
+        raise HTTPException(409, "These cameras are not paired with an account.")
+    if body.holder is not None:
+        _check_holder(body.holder)
+    stop_sync()  # first: nothing of the old round's is saved over the new choice
+    token = config["link"]["token"]
+    config["link"] = ({"token": token, "holder": None} if body.holder is None
+                      else _linked(token, body.holder, body.upload_past))
+    save_config()
+    start_sync()
+    return link_status()
+
+
+class PairsIn(BaseModel):
+    holder: int
+    pairs: list[list[str]] = []  # [[uid here, uid there], ...]: people confirmed to be the same
+
+
+@app.get("/api/link/players")
+def link_players():
+    """The linking screen's two lists: {"home": [{uid, id, name, bot, archived}] (the players here), "account":
+    the online account's people (the site's list, passed on; its own player says "own": true)}."""
+    paired = config.get("link") or {}
+    if not paired.get("token") or not site():
+        raise HTTPException(409, "These cameras are not paired with an account.")
+    try:
+        status, answer = share.call(site() + "/api/helper/players", paired["token"], "GET", timeout=10)
+    except OSError:
+        raise HTTPException(502, "The online site didn't answer.")
+    if status != 200 or not isinstance(answer, list):
+        raise HTTPException(502, f"The online site answered {status}.")
+    holder = paired.get("holder")
+    with db.connect() as c:
+        here = {r["uid"]: r["id"] for r in c.execute("SELECT id, uid FROM players")}
+    home = [{"uid": p["id"], "id": here[p["id"]], "name": p["name"], "bot": p["bot"], "archived": p["archived"]}
+            for p in syncdata.people(holder if holder is not None else -1)]
+    return {"home": home, "account": answer}
+
+
+@app.post("/api/link/players")
+def confirm_players(body: PairsIn):
+    """The linking screen's last step: which player here is the account, and which people here and
+    there are the same. Joins them, marks the pairing as for everyone and starts the sync, past games included."""
+    paired = config.get("link") or {}
+    if not paired.get("token"):
+        raise HTTPException(409, "These cameras are not paired with an account.")
+    _check_holder(body.holder)
+    token = paired["token"]
+    stop_sync()
+    try:
+        syncdata.join([tuple(p) for p in body.pairs if len(p) == 2], hashlib.sha256(token.encode()).hexdigest()[:16])
+    except (db.Invalid, db.NotFound, ValueError, KeyError) as e:
+        raise HTTPException(400, f"Those people could not be matched: {e}")
+    config["link"] = {**_linked(token, body.holder, True), "everyone": True, "push": 0, "pull": 0}
+    save_config()
+    start_sync()
+    return link_status()
+
+
 @app.delete("/api/link")
 def unlink():
     """Stop using these cameras with the online account."""
-    stop_link()
-    config["link"] = None
-    save_config()
-    start_uploader()
+    token = _drop_link()
+    if token and site():
+        accountsync.disconnect(site(), token)
     return {"ok": True}
 
 
@@ -1419,7 +1582,7 @@ def share_feedback(body: FeedbackIn):
 
 
 # ---------- saved data: players, settings, matches, stats (see data_api.py) ----------
-app.include_router(data_api.make_router(lambda request: None, reports=report.count))
+app.include_router(data_api.make_router(lambda request: None, reports=report.count, saved=nudge_sync))
 
 
 # ---------- a newer version of the desktop app (see release.py) ----------

@@ -21,6 +21,8 @@ The helper's line carries JSON messages (bodies as base64, "" for none):
                   {"t": "event", "event": {...}}        a dart or a take-out
                   {"t": "res", "id", "status", "type", "body"}
   host -> helper  {"t": "req", "id", "method", "path", "type", "body"}
+                  {"t": "changed"}                      the account's data was written on the site: sync now
+and to each app of the account {"type": "synced"} (poke) when its data changed.
 """
 import asyncio
 import base64
@@ -31,6 +33,7 @@ from .boardowner import BoardOwner
 
 REPLACED = 4000   # close code: another helper took this account's place
 FORGOTTEN = 4401  # close code: not (or no longer) paired; forget your token
+POKE = 1.0        # seconds the writes of one moment are gathered into one poke
 
 
 class NoHelper(Exception):
@@ -49,6 +52,8 @@ class Relay:
         self._owners: dict[str, BoardOwner] = {}        # account id -> which of its apps scores the board
         self._versions: dict[object, str] = {}          # app socket -> the web files stamp it is told
         self._waiting: dict[str, tuple[str, asyncio.Future]] = {}  # request id -> (account id, its answer)
+        self._poking: dict[str, bool] = {}              # account id -> a poke is waiting (True: the helper is to be told too)
+        self._loop = None                               # the host's loop, for poke() from other threads
 
     def connected(self, account_id: str) -> bool:
         return account_id in self._helpers
@@ -68,6 +73,31 @@ class Relay:
                 await socket.send_text(json.dumps(message or self._hello(account_id, socket)))
             except Exception:
                 self.app_left(account_id, socket)
+
+    def poke(self, account_id: str, helper: bool = True):
+        """The account's data was written: its apps are told {"type": "synced"} and, if `helper`, its helper
+        {"t": "changed"}, once POKE seconds on (writes in between share it). Any thread; lost if nobody ever connected."""
+        loop = self._loop
+        if loop is not None and not loop.is_closed():
+            loop.call_soon_threadsafe(self._poke, account_id, helper)
+
+    def _poke(self, account_id: str, helper: bool):
+        if account_id in self._poking:
+            self._poking[account_id] |= helper
+            return
+        self._poking[account_id] = helper
+        asyncio.ensure_future(self._poked(account_id))
+
+    async def _poked(self, account_id: str):
+        await asyncio.sleep(POKE)
+        helper = self._poking.pop(account_id, False)
+        socket = self._helpers.get(account_id) if helper else None
+        if socket is not None:
+            try:
+                await socket.send_text(json.dumps({"t": "changed"}))
+            except Exception:
+                pass  # the line broke: the helper's own 60 s round catches up
+        await self._tell(account_id, {"type": "synced"})
 
     async def _tell_board(self, account_id: str, event: dict):
         """A dart or take-out: to the app that owns the board, or to all while none does."""
@@ -101,6 +131,7 @@ class Relay:
         return True
 
     async def app_joined(self, account_id: str, socket, version: str):
+        self._loop = asyncio.get_running_loop()
         self._apps.setdefault(account_id, set()).add(socket)
         self._versions[socket] = version
         await socket.send_text(json.dumps(self._hello(account_id, socket)))
@@ -115,6 +146,7 @@ class Relay:
 
     # ---------- the helper ----------
     async def helper_joined(self, account_id: str, socket):
+        self._loop = asyncio.get_running_loop()
         old = self._helpers.get(account_id)
         self._helpers[account_id] = socket
         if old is not None and old is not socket:

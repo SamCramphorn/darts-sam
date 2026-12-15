@@ -99,9 +99,15 @@ def _db(fn, *args):
         raise HTTPException(400, str(e))
 
 
-def make_router(db_file: Callable[[Request], Path | None], reports: Callable[[], int] = lambda: 0) -> APIRouter:
+def make_router(db_file: Callable[[Request], Path | None], reports: Callable[[], int] = lambda: 0,
+                saved: Callable[[], None] = lambda: None,
+                rename: Callable[[Request, int, str], dict] | None = None,
+                wrote: Callable[[Request], None] = lambda request: None) -> APIRouter:
     """db_file says which database a request is for (None: the usual one), or
-    refuses it by raising HTTPException. reports counts saved problem reports."""
+    refuses it by raising HTTPException. reports counts saved problem reports;
+    saved is told when anything has been written (a player, darts, a board, a tournament, a setting, a match),
+    wrote the same with the request (the site tells that account's helper and apps). rename renames a player in place
+    of db.rename_player, inside the request's database."""
     router = APIRouter()
 
     @router.get("/api/players")
@@ -112,18 +118,26 @@ def make_router(db_file: Callable[[Request], Path | None], reports: Callable[[],
     @router.post("/api/players")
     def add_player(request: Request, body: Name):
         with db.at(db_file(request)):
-            return _db(db.add_player, body.name, body.bot)
+            made = _db(db.add_player, body.name, body.bot)
+        saved()
+        wrote(request)
+        return made
 
     @router.patch("/api/players/{player_id}")
     def rename_player(request: Request, player_id: int, body: Name):
         with db.at(db_file(request)):
-            return _db(db.rename_player, player_id, body.name)
+            done = _db(rename, request, player_id, body.name) if rename else _db(db.rename_player, player_id, body.name)
+        saved()
+        wrote(request)
+        return done
 
     @router.delete("/api/players/{player_id}")
     def remove_player(request: Request, player_id: int):
         with db.at(db_file(request)):
             _db(db.remove_player, player_id)
-            return {"ok": True}
+        saved()
+        wrote(request)
+        return {"ok": True}
 
     @router.get("/api/players/{player_id}/stats")
     def player_stats(request: Request, player_id: int, game: str | None = None, darts: str | None = None,
@@ -143,7 +157,10 @@ def make_router(db_file: Callable[[Request], Path | None], reports: Callable[[],
     def save_darts(request: Request, darts_id: str, body: DartsIn):
         with db.at(db_file(request)):
             # (details left out, not sent as nothing: an older app keeps a set's details as they are)
-            return _db(db.save_darts, darts_id, body.model_dump(exclude={"details"} if "details" not in body.model_fields_set else None))
+            kept = _db(db.save_darts, darts_id, body.model_dump(exclude={"details"} if "details" not in body.model_fields_set else None))
+        saved()
+        wrote(request)
+        return kept
 
     @router.get("/api/boards")
     def boards(request: Request):
@@ -154,17 +171,25 @@ def make_router(db_file: Callable[[Request], Path | None], reports: Callable[[],
     def save_board(request: Request, board_id: str, body: BoardIn):
         with db.at(db_file(request)):
             # (up and down left out: details changed on a device that may not know of a swap; kept as they are)
-            return _db(db.save_board, board_id, body.model_dump(exclude_unset=True))
+            kept = _db(db.save_board, board_id, body.model_dump(exclude_unset=True))
+        saved()
+        wrote(request)
+        return kept
 
     @router.delete("/api/boards/{board_id}", status_code=204)
     def delete_board(request: Request, board_id: str):
         with db.at(db_file(request)):
             _db(db.delete_board, board_id)
+        saved()
+        wrote(request)
 
     @router.post("/api/boards/{board_id}/games")
     def move_games(request: Request, board_id: str, body: MoveIn):
         with db.at(db_file(request)):
-            return {"moved": _db(db.move_games, board_id, body.start, body.end, body.only)}
+            moved = _db(db.move_games, board_id, body.start, body.end, body.only)
+        saved()
+        wrote(request)
+        return {"moved": moved}
 
     @router.get("/api/tournaments")
     def tournaments(request: Request):
@@ -179,7 +204,10 @@ def make_router(db_file: Callable[[Request], Path | None], reports: Callable[[],
     @router.put("/api/tournaments/{tid}")
     def put_tournament(request: Request, tid: str, body: TournamentIn):
         with db.at(db_file(request)):
-            return {"ok": True, "saved": _db(db.save_tournament, tid, body.model_dump())}
+            kept = _db(db.save_tournament, tid, body.model_dump())
+        saved()
+        wrote(request)
+        return {"ok": True, "saved": kept}
 
     @router.get("/api/settings")
     def get_settings(request: Request):
@@ -190,12 +218,17 @@ def make_router(db_file: Callable[[Request], Path | None], reports: Callable[[],
     def put_setting(request: Request, key: str, body: Setting):
         with db.at(db_file(request)):
             db.set_setting(key, body.value)
-            return {"ok": True}
+        saved()
+        wrote(request)
+        return {"ok": True}
 
     @router.put("/api/matches/{match_id}")
     def put_match(request: Request, match_id: str, body: MatchIn):
         with db.at(db_file(request)):
-            return {"ok": True, "saved": _db(db.save_match, match_id, body.model_dump())}
+            kept = _db(db.save_match, match_id, body.model_dump())
+        saved()
+        wrote(request)
+        return {"ok": True, "saved": kept}
 
     @router.delete("/api/matches/{match_id}")
     def delete_match(request: Request, match_id: str):
@@ -203,7 +236,9 @@ def make_router(db_file: Callable[[Request], Path | None], reports: Callable[[],
             deleted = db.delete_match(match_id)
             if deleted:
                 photos.drop(db.file(), match_id)  # its pictures go with it
-            return {"ok": True, "deleted": deleted}
+        saved()
+        wrote(request)
+        return {"ok": True, "deleted": deleted}
 
     @router.get("/api/matches")
     def matches(request: Request, limit: int = 20):

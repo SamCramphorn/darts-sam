@@ -51,6 +51,7 @@ through them:
 |---|---|
 | `app.py` | Starts the cameras and the vision loop, serves `web/`, and answers `/api/...` (camera pictures, calibration, reports, pairing) and `/ws` (darts as they land). |
 | `data_api.py`, `db.py` | Players, their darts, settings, matches and stats: the addresses, and the SQLite behind them. Shared with the hosted site. |
+| `syncdata.py` | What changed since a given point, and applying a linked account's changes: the data side of account sync. Every household player travels by a shared id (names, darts, flags, careers, games, boards, tournaments); online opponents only as unnamed stand-ins. |
 | `photos.py` | A picture of the board kept with a game, taken when a dart the cameras scored earned an achievement. |
 | `guard.py`, `limits.py` | No sign-in here, so: only names a home network uses are answered, and no request may be huge. |
 | `paths.py` | Where the code, the app's files and the kept data are (different once built into one program). |
@@ -64,10 +65,10 @@ It must run without OpenCV installed (`requirements-host.txt`).
 
 | File | What it does |
 |---|---|
-| `host.py` | Signing in, each account's data, pairing, the downloads, and the welcome page's numbers. |
+| `host.py` | Signing in, each account's data, pairing, the downloads, and the welcome page's numbers. A paired computer syncs everything (players, darts, flags, boards, games, tournaments) by its token at `/api/helper/sync`, and lists the account's players at `GET /api/helper/players` for the linking screen. |
 | `hoststore.py` | Accounts and sessions (`host.db`). Each account's games are in a database of its own, so deleting an account is deleting a folder. |
 | `auth.py`, `mail.py` | Checking a Google or Apple sign-in; sending the sign-in code by email. |
-| `relay.py` | The switchboard between a person's cameras at home and their open apps. |
+| `relay.py` | The switchboard between a person's cameras at home and their open apps; also `poke(account)`, which tells the helper `changed` and the apps `synced` after the account's data was written. |
 | `rooms.py` | In-memory hub for online play rooms, event validation and WebSocket room routing. |
 | `admin.py`, `insight.py` | The private pages for whoever runs the site, and the accuracy numbers on them. |
 
@@ -76,8 +77,33 @@ It must run without OpenCV installed (`requirements-host.txt`).
 | File | What it does |
 |---|---|
 | `link.py` | The home server's line to the site once paired: darts go up, the app's questions come down. Nothing runs until someone asks to pair. |
+| `accountsync.py` | Keeps a paired home server's games and its account's alike: sends what changed here, takes in what changed there. Only once the pairing names which player here the account is and the people on both sides were confirmed (`config["link"]["everyone"]`, set by `POST /api/link/players`). |
 | `reportsync.py` | Sends problem reports from a paired home server to the site. |
 | `share.py` | Sends games and reports without an account, only after the owner says yes. |
+
+How account sync flows: the home server does all the asking. Its loop
+(`accountsync.py`) posts a page of what changed there to the site's
+`POST /api/helper/sync`, with the pairing's token as a bearer token, and takes in
+the page of changes that comes back (`syncdata.py` on both ends). How far it has
+got each way is kept with the pairing (`link` in `config.json`). It runs at start,
+every minute, and shortly after anything is saved here: every home data write
+calls `data_api`'s `saved()` (`nudge_sync` in `app.py`), which brings the next
+round forward to a few seconds later. Otherwise it is the 60 s round; changes made
+on the host side arrive live: a write on the site (`data_api`'s `wrote`, or a round the
+helper posted) is passed by `relay.poke` a second later as `{"t":"changed"}` down the helper's line
+(`link.py` calls `nudge_sync`) and `{"type":"synced"}` to the account's apps; a round that took records in
+here tells this server's apps the same (`applied` in `accountsync.py`), and an app answers `synced` with
+`data.sync(true)`. The 60 s round stays as the fallback.
+While the site can't be reached it waits longer between tries and then carries on
+from the same place.
+
+Who is who: every player has one shared id, `players.uid`, minted by a trigger when
+the row is inserted. Where a confirmed pair says a home player is another uid on the
+account, the per-link map `sync_ids` holds it, so nobody is counted twice. A page of
+changes is a list of records, each of one kind: `player`, `pair`, `name`, `darts`,
+`board`, `match`, `tournament` or `gone` (a deletion). The holder's name goes both
+ways (the higher revision wins); in the first round after the holder is chosen the
+account's name is taken, unless it is the default `Player`.
 
 ## The app: `web/`
 
@@ -149,6 +175,7 @@ hardware. [CONTRIBUTING.md](../CONTRIBUTING.md) says how to run them.
 | `tools/sign_release.py` | Signs a build so the apps can tell an update is genuine. |
 | `tools/fetch_apps.py` | On a site's server: fetches the newest builds for its download page. |
 | `tools/fetch_pyodide.py` | Where the app is served from: fetches Python for the browser (checked against pinned hashes) for phones' cameras. |
+| `tools/sync_try.py` | Tries account sync with a throwaway home server and site: seeds them, or (`headless`) starts both and checks them. `DARTSSAM_HOME=<folder>` puts a server's `config.json` and `data/` in that folder. |
 | `tools/backup.sh` | On a site's server: a dated copy of everything it keeps. |
 | `tools/calib_figures.py` | Makes the pictures in [calibration.md](calibration.md) again. |
 | `tools/linux/install.sh` | Puts the Linux build in the app menu. |

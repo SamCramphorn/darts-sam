@@ -315,3 +315,14 @@ test('app: fit() on the desktop home grid zooms only overflowing columns, leavin
     globalThis.getComputedStyle = prevGcs;
   }
 });
+
+test('app: a change heard from elsewhere is not drawn over a field being typed in, or a game being scored', () => {
+  const on = tag => ({ activeElement: { tagName: tag } });
+  assert.equal(app.redrawHeld(on('INPUT'), 'home'), true);
+  assert.equal(app.redrawHeld(on('TEXTAREA'), 'settings'), true);
+  assert.equal(app.redrawHeld(on('SELECT'), 'players'), true);
+  assert.equal(app.redrawHeld(on('BODY'), 'game'), true);
+  assert.equal(app.redrawHeld(on('BODY'), 'home'), false);
+  assert.equal(app.redrawHeld({ activeElement: null }, 'players'), false);
+  app.drawHeld();  // nothing waiting: nothing happens
+});

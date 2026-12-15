@@ -481,6 +481,12 @@ connected to the site. Nothing needs opening on their router: the connection
 goes out from their home. The site keeps these connections in memory, so after
 a restart every helper reconnects by itself within half a minute.
 
+A paired computer whose owner has saved the linking sheet also syncs every
+player's games, darts, flags, career progress and the boards, at `POST /api/helper/sync` (`DELETE` on the same
+address is the computer disconnecting itself). Only the pairing's token opens it,
+not a sign-in cookie, and a request may be at most 4 MB. An account with no room
+left is answered 507, and the computer keeps what it has and tries again.
+
 ## The apps to download
 
 `https://dartssam.co.uk/download.html` offers the Mac, Windows and Linux apps (the
@@ -563,6 +569,26 @@ python -m server.host                # http://localhost:8000
 
 Google's button only works on addresses listed in the client's **Authorised
 JavaScript origins**; add `http://localhost` and `http://localhost:8000`.
+
+For a try that leaves your real accounts and settings alone, give the site a
+throwaway folder and settings file:
+
+```bash
+cp host.example.json /path/to/scratch/host.json    # then edit it as above
+python -m server.host --data /path/to/scratch/data --settings /path/to/scratch/host.json
+```
+
+To try pairing a computer with it, never use your real `config.json`: pairing
+and sync are written there, and into the games database. `DARTSSAM_HOME=<folder>`
+makes the home server keep both in that folder instead:
+
+```bash
+DARTSSAM_HOME=/path/to/scratch/home python -m server.app --no-cameras --port 8612 --host http://localhost:8000
+```
+
+`tools/sync_try.py` seeds such a pair of servers with players and games and says
+what each holds; `sync_try.py headless` starts both itself and checks pairing and
+sync from end to end.
 
 With `"dev": true` and no `"resend_key"`, a sign-in email is not sent but
 printed in the terminal the host is running in, so signing in by email can be

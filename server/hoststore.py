@@ -79,7 +79,8 @@ CREATE TABLE IF NOT EXISTS helpers (
   version    TEXT,
   cameras    INTEGER,
   calibrated INTEGER,
-  last_seen  INTEGER NOT NULL
+  last_seen  INTEGER NOT NULL,
+  holder     INTEGER                     -- the player in the account's games that account sync is about
 );
 -- A helper being paired: it shows the code, the person types it when signed in.
 CREATE TABLE IF NOT EXISTS pair_codes (
@@ -222,6 +223,8 @@ class Store:
         with self.connect() as c:
             c.execute("PRAGMA journal_mode = WAL")
             c.executescript(SCHEMA)
+            if "holder" not in [r["name"] for r in c.execute("PRAGMA table_info(helpers)")]:
+                c.execute("ALTER TABLE helpers ADD COLUMN holder INTEGER")
 
     @contextmanager
     def connect(self):
@@ -419,9 +422,36 @@ class Store:
                 return None
             token = secrets.token_urlsafe(32)
             c.execute("DELETE FROM pair_codes WHERE code = ?", (row["code"],))
-            c.execute("INSERT OR REPLACE INTO helpers (account_id, token_hash, last_seen) VALUES (?,?,?)",
-                      (row["account_id"], _hash(token), db.now_ms()))  # an earlier helper is replaced
+            nickname = c.execute("SELECT nickname FROM accounts WHERE id = ?", (row["account_id"],)).fetchone()[0]
+            c.execute("INSERT OR REPLACE INTO helpers (account_id, token_hash, last_seen, holder) VALUES (?,?,?,?)",
+                      (row["account_id"], _hash(token), db.now_ms(),  # an earlier helper is replaced
+                       self._pick_holder(row["account_id"], nickname)))
             return token
+
+    def _pick_holder(self, account_id: str, nickname: str) -> int:
+        """The account's own player: the one called by its nickname, else the first
+        there is (stand-ins are archived, so never listed), else one made now."""
+        name = nickname[:db.NAME_MAX].strip()
+        with db.at(self.account_db(account_id)):
+            players = db.list_players()
+            mine = next((p for p in players if p["name"] == name), None) or min(players, key=lambda p: p["id"], default=None)
+            return (mine or db.add_player(name))["id"]
+
+    def helper_link(self, token: str | None) -> dict | None:
+        """What account sync needs to know of a helper's token: its account, the
+        holder, and a name for this pairing (a new one each time it pairs)."""
+        if not token:
+            return None
+        with self.connect() as c:
+            row = c.execute("SELECT h.account_id, h.holder, h.token_hash, a.nickname FROM helpers h "
+                            "JOIN accounts a ON a.id = h.account_id WHERE h.token_hash = ?", (_hash(token),)).fetchone()
+            if row is None:
+                return None
+            holder = row["holder"]
+            if holder is None:  # paired before the holder was recorded
+                holder = self._pick_holder(row["account_id"], row["nickname"])
+                c.execute("UPDATE helpers SET holder = ? WHERE account_id = ?", (holder, row["account_id"]))
+        return {"account_id": row["account_id"], "holder": holder, "link_id": row["token_hash"][:16]}
 
     def helper_account(self, token: str | None) -> str | None:
         if not token:
@@ -435,6 +465,12 @@ class Store:
             row = c.execute("SELECT platform, version, cameras, calibrated, last_seen FROM helpers WHERE account_id = ?",
                             (account_id,)).fetchone()
             return row and dict(row)
+
+    def helper_holder(self, account_id: str) -> int | None:
+        """The account's player that games and the name are synced for; None: not paired, or not recorded yet."""
+        with self.connect() as c:
+            row = c.execute("SELECT holder FROM helpers WHERE account_id = ?", (account_id,)).fetchone()
+            return row and row["holder"]
 
     def helper_seen(self, account_id: str, hello: dict):
         """What a paired helper says of itself. It is somebody else's program

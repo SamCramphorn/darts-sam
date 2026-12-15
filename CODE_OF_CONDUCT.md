@@ -18,7 +18,7 @@ In short:
 
 ## Reporting
 
-If someone's behaviour here worries you, write to sonicsamshop@gmail.com. Say
+If someone's behaviour here worries you, write to hello@dartssam.co.uk. Say
 what happened and where (a link helps). It will be read by the maintainer, kept
 private, and acted on as the Covenant's
 [enforcement guidelines](https://www.contributor-covenant.org/version/2/1/code_of_conduct/#enforcement-guidelines)

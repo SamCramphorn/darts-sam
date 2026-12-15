@@ -18,7 +18,7 @@ sys.modules["numpy"] = None  # …or numpy: importing either now fails
 from fastapi.testclient import TestClient  # noqa: E402
 from starlette.websockets import WebSocketDisconnect  # noqa: E402
 
-from server import auth, host, hoststore, mail  # noqa: E402
+from server import auth, db, host, hoststore, mail  # noqa: E402
 
 PEOPLE = {"tok-ann": {"sub": "g-1", "email": "ann@example.com", "name": " Ann "},
           "tok-bob": {"sub": "g-2", "email": "bob@example.com", "name": "Bob"},
@@ -54,7 +54,84 @@ def android_links():
             raise AssertionError(f"took {bad}")
 
 
+def account_sync():
+    """A paired home server's data route (server/syncdata.py), on a host of its own."""
+    with tempfile.TemporaryDirectory() as tmp:
+        app = host.create(Path(tmp), {"google_client_id": "client-123", "dev": True}, check_google=check)
+        store = app.state.store
+        ann, nobody = TestClient(app), TestClient(app)
+        acc = ann.post("/auth/google", json={"credential": "tok-ann"}).json()["account"]
+        holder = ann.get("/api/players").json()[0]["id"]
+
+        def pair():
+            p = nobody.post("/api/pair/start").json()
+            assert ann.post("/api/pair/claim", json={"code": p["code"]}).json() == {"ok": True}
+            token = nobody.post("/api/pair/collect", json={"code": p["code"], "secret": p["secret"]}).json()["token"]
+            return {"Authorization": f"Bearer {token}"}
+
+        def sync(auth_header, client=nobody, **body):
+            return client.post("/api/helper/sync", headers=auth_header, json=body)
+
+        bearer = pair()
+        with store.connect() as c:  # recorded when the token was collected
+            assert c.execute("SELECT holder FROM helpers WHERE account_id = ?", (acc["id"],)).fetchone()[0] == holder
+        for header in ({}, {"Authorization": "Bearer nope"}):
+            assert sync(header).status_code == 401 and sync(header, ann).status_code == 401  # a cookie is no help
+        assert nobody.get("/api/players", headers=bearer).status_code == 401  # nor the token anywhere else
+
+        with db.at(store.account_db(acc["id"])), db.connect() as c:
+            holder_uid = c.execute("SELECT uid FROM players WHERE id = ?", (holder,)).fetchone()[0]
+        at_home = {"kind": "match", "id": "home-1", "seq": 1, "game_id": "x01", "game_name": "X01", "opts": {"start": 101},
+                   "log": [], "started": 500, "finished": 9500, "duration": 9000, "winner": 0,
+                   "seats": [{"player": holder_uid, "darts": None}, {"standin": 1}],
+                   "throws": [{"seat": s, "round": 1, "seg": 20, "mult": 1, "x": None, "y": None, "src": "tap",
+                               "bust": False, "ts": 1000 + s} for s in (0, 1)]}
+        r = sync(bearer, records=[at_home])
+        assert r.status_code == 200 and (r.json()["applied"], r.json()["skipped"], r.json()["more"]) == (1, 0, False), r.text
+        assert [m["id"] for m in r.json()["records"] if m["kind"] == "match"] == ["home-1"]
+        with db.at(store.account_db(acc["id"])):
+            assert [m["id"] for m in db.stats(holder)["matches"]] == ["home-1"]
+        cursor = r.json()["cursor"]
+
+        game = {"seq": 1, "game_id": "x01", "game_name": "X01", "opts": {}, "log": [], "started": 1,
+                "players": [holder], "throws": [], "winner": None, "duration": None}
+        assert ann.put("/api/matches/site-1", json=game).status_code == 200
+        r = sync(bearer, cursor=cursor).json()
+        assert [m["id"] for m in r["records"] if m["kind"] == "match"] == ["site-1"] and r["cursor"] > cursor and r["applied"] == 0, r
+        assert sync(bearer, records=[{"kind": "match"}]).status_code == 400
+
+        def nickname_after(player_id, name, status=200):
+            assert ann.patch(f"/api/players/{player_id}", json={"name": name}).status_code == status
+            return ann.get("/api/me").json()["account"]["nickname"]
+
+        other = ann.post("/api/players", json={"name": "Bea"}).json()["id"]
+        assert nickname_after(holder, "Annie") == "Annie"  # the holder in the player list is the account
+        assert nickname_after(other, "Bee") == "Annie"
+        assert nickname_after(holder, "Bee", 400) == "Annie"  # refused: nothing changes
+
+        # the players route: the token only, and only people (the stand-in "home-1" made is not listed)
+        assert nobody.get("/api/helper/players").status_code == 401
+        assert ann.get("/api/helper/players").status_code == 401  # a cookie is no help
+        assert nobody.get("/api/helper/players", headers={"Authorization": "Bearer nope"}).status_code == 401
+        listed = nobody.get("/api/helper/players", headers=bearer).json()
+        assert [(p["name"], p["bot"], p["archived"]) for p in listed] == [("Annie", None, False), ("Bee", None, False)], listed
+        assert all(isinstance(p["id"], str) and set(p) - {"own"} == {"id", "name", "bot", "archived"} for p in listed)
+        assert listed[0]["id"] == holder_uid and listed[0].get("own") is True and "own" not in listed[1]  # the account's own player is marked
+
+        assert ann.delete("/api/helper").json() == {"ok": True}  # "Disconnect cameras" on the site
+        assert nobody.get("/api/helper/players", headers=bearer).status_code == 401
+        assert sync(bearer).status_code == 401
+        bearer = pair()
+        assert nobody.delete("/api/helper/sync").status_code == 401
+        assert ann.delete("/api/helper/sync").status_code == 401  # nor by cookie
+        assert nobody.delete("/api/helper/sync", headers=bearer).json() == {"ok": True}
+        assert sync(bearer).status_code == 401 and nobody.delete("/api/helper/sync", headers=bearer).status_code == 401
+        assert ann.get("/api/me").json()["helper"] is None
+        assert nickname_after(holder, "Ann") == "Ann"  # not paired: known by the nickname
+
+
 def main():
+    account_sync()
     with tempfile.TemporaryDirectory() as tmp:
         settings = {"google_client_id": "client-123", "admins": ["bob@example.com", "eve@example.com"], "dev": True,
                     "downloads": str(Path(tmp) / "apps")}

@@ -6,8 +6,13 @@ Built by `tools/phaseend_index.py history` from the PhaseEnds and rebuilt at eac
 
 - 2.1 | 2026-12-12 | Camera trust: tune the knock check, line cameras up at takeout, one game per board | Phase 2.1 (camera trust): T1 confirmed the five review fixes on main.
 - 2.2 | 2026-12-13 | Shell polish: finish the review's theme, phone, help and low findings in five themes | Phase 2.2 (Shell polish), closed on Sam's yes after his try-out on server-sam:8001 ("looks v good", marked passed; no per-item answers, so H3, R166 and R169 were not confirmed one by one).
+- 2.10 | 2026-12-15 | Account sync: a linked home server and the online account share every player, game, dart set and board | Phase 2.10 Account sync, closed on Sam's yes.
 
 ## This generation's recaps (2, newest first)
+
+### 2.10: Account sync: a linked home server and the online account share every player, game, dart set and board (2026-12-15)
+
+Phase 2.10 Account sync, closed on Sam's yes. Every player on a linked home server now syncs with the online account: names, flags, careers, darts, games, tournaments and boards, matched on a confirmed linking screen (never by name alone). One-click linking (T10) and live updates within seconds (T11) are in. Past games always upload. Offline catch-up, Disconnect and linking again double nothing. Sam passed T7, T14 and T16 by hand. Privacy page, FAQ, setup, player guide and release note say everyone's data goes online. Also fixed the test_boards flake (T1). Not pushed or deployed. Open: share.py shares games with opponent stand-ins; recent-darts and insight counts include stand-in throws and synced games; a board deleted on one side while the other has games on it comes back on both; a stale settings blob can bring back an old flag; the new de, it, nl and ja strings are unreviewed; old headless Chrome processes from 2.1 are still running; Mario gets sync only after Sam's release and website deploy. Practice servers on 8611 and 8612 were stopped before the close.
 
 ### 2.2: Shell polish: finish the review's theme, phone, help and low findings in five themes (2026-12-13)
 

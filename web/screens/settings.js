@@ -11,6 +11,7 @@ import { guestWall } from './guest.js';
 import { accountPanel, feedbackBox } from './accountpanel.js';
 import { renderLanding } from './landing.js';
 import { playersPanel } from './playerspanel.js';
+import { linkPanel, linkStatus, refreshLink } from './linkflow.js';
 import { SWATCH } from './welcome.js';
 import {
   $app, THEMES, account, applyTheme, cast, depth, esc, fit, icon, mark, pageFoot, pageHead, players, refreshStatus,
@@ -166,7 +167,8 @@ export function renderSettings(jump) {
     [['look', t('Theme'), t('Theme'), t(theme.name), look],
       ['lang', t('Language'), t('Language'), langInfo().native, langSec],
       ['game', t('In game'), t('In game'), soundStatus, game]],
-    [...(!account.hosted && share ? [['share', t('Sharing'), t('Sharing'), share.on ? t('On') : t('Off'), sharePanel()]] : []),
+    [...(account.hosted ? [] : [['online', t('Online account'), t('Online account'), linkStatus(), linkPanel()]]),
+      ...(!account.hosted && share ? [['share', t('Sharing'), t('Sharing'), share.on ? t('On') : t('Off'), sharePanel()]] : []),
       ...(canFeedBack() ? [['feedback', t('Send feedback'), t('Feedback'), '', `<div class="settings">${feedbackBox()}</div>`]] : []),
       ['help', t('Help'), t('Help'), '', `<div class="settings"><div class="row"><a class="btn ghost" href="howto.html" target="_blank" rel="noopener">${t('How to')}</a><a class="btn ghost" href="faq.html" target="_blank" rel="noopener">${t('FAQ')}</a></div></div>`],
       ['whatsnew', t("What's new"), t("What's new"), '', whatsNewPanel()],
@@ -193,6 +195,8 @@ export function renderSettings(jump) {
   if (was?.dataset.view === view) document.querySelector('.setbody').scrollTop = was.scrollTop;  // a tap redraws: stay where it was
   refreshStatus();
   fit();
+  // the server is asked about the online account as Settings opens, and the screen drawn again if it says otherwise
+  if (!was && !account.hosted) refreshLink().then(changed => { if (changed && screen === 'settings') renderSettings(); });
 }
 // A section opened from the list (on a phone, a step that Back undoes), and the way back to the list.
 export function openSection(id) {

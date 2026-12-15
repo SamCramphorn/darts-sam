@@ -185,6 +185,32 @@ And about the rest:
   the voice under **Voice** (British English ones come first when the app is in
   English) and tap **Test this voice** to hear it.
 
+## Settings > Online account
+
+On a computer running it at home, **Settings > Online account** connects it to your
+account on the online site, with or without a camera. Press **Connect to your
+account**. It shows a code and an **Open** button: press it and the site opens with
+the code filled in (sign in there if asked), says that this computer and your account
+will share all their players, games and darts, and waits for you to press **Connect**.
+Or type the code yourself on the site's **Cameras** screen, on any device. A sheet then
+says what happens: every player on this computer, with their names, games, darts,
+country flags and boards, is copied to your online account, and your account's
+players come here. Each player here has a row: pick the **Account holder** (your
+account's own player; they take your account's name, and an account still called
+**Player** takes theirs instead) and, for the others, which player on the account
+they are. Players with the same name start paired; set one to **New on the account**
+to keep them apart. Computer players are paired with the account's of the same
+level. The games already played go up too. The section then shows that every player
+syncs and when it last did; **Change** opens the sheet again, and **Disconnect**
+stops it, leaving both copies where they are.
+
+While it syncs, games you play at home show up in your account and games in your
+account show up at home, usually within a minute while both are online. In the
+copy on the other side, anyone in a game who is not a player here shows as
+**Opponent** (**Opponent 2** and so on) or **Computer**, with their scores; they are
+not added to your list of players. Deleting a game on one side deletes it on the
+other.
+
 ## Backing up
 
 Copy the database file. From a Linux computer running it from the code, to your laptop:

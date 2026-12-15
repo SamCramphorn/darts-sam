@@ -14,7 +14,9 @@ const THEMES = ['chalk', 'stage', 'arcade', 'sheet', 'classic'];
 const SIZES = { phone: [390, 844], ipad: [768, 1024], 'ipad-land': [1024, 768], desktop: [1440, 900] };
 const SCREENS = ['hub', 'play', 'game', 'bull-off', 'settings', 'about', 'help', 'whatsnew', 'updated', 'stats', 'cameras',
   // the dialogs
-  'first', 'quit', 'view', 'boardask', 'camsheet', 'photos', 'share', 'hubsheet', 'abandon'];
+  'first', 'quit', 'view', 'boardask', 'camsheet', 'photos', 'share', 'hubsheet', 'abandon',
+  // Settings > Online account (from a faked GET /api/link), and its row as Cameras draws it
+  'online', 'online-code', 'online-choose', 'online-paired', 'online-sheet', 'online-sheet-old', 'online-disconnect', 'online-row'];
 const [outA, themesA, sizesA, screensA] = process.argv.slice(2);
 if (!outA) { console.error('usage: node tools/shoot_app.mjs <outdir> [themes] [sizes] [screens]'); process.exit(2); }
 const out = path.resolve(outA);
@@ -79,7 +81,7 @@ async function run() {
   ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id && pend[m.id]) pend[m.id](m); };
   const send = (method, params = {}) => new Promise(r => { const i = ++id; pend[i] = r; ws.send(JSON.stringify({ id: i, method, params })); }).then(m => { if (m.error) throw new Error(method + ': ' + m.error.message); return m.result; });
   const ev = async expr => (await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true })).result?.value;
-  let fakeUpdate = false, fakeShare = false;
+  let fakeUpdate = false, fakeShare = false, fakeLink = null;
   await send('Page.enable');
   await send('Network.enable');
   await send('Network.setBypassServiceWorker', { bypass: true });
@@ -91,6 +93,16 @@ async function run() {
     const u = m.params.request.url;
     if (fakeShare && /\/api\/share$/.test(u) && m.params.request.method === 'GET') {  // the 'share' screen: a computer not yet asked
       send('Fetch.fulfillRequest', { requestId: m.params.requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: Buffer.from('{"asked":false,"on":false,"paired":false}').toString('base64') }).catch(() => {});
+      return;
+    }
+    if (fakeLink && /\/api\/link$/.test(u) && m.params.request.method === 'GET') {  // the 'online' screens: no server is paired
+      send('Fetch.fulfillRequest', { requestId: m.params.requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: Buffer.from(JSON.stringify(fakeLink)).toString('base64') }).catch(() => {});
+      return;
+    }
+    if (fakeLink && /\/api\/link\/players$/.test(u) && m.params.request.method === 'GET') {  // the linking sheet: people here and on the account
+      const home = ['Alex', 'bea', 'Cyd', 'Dee Dee'].map((name, i) => ({ uid: `h${i}`, id: i + 1, name, bot: null, archived: false }));
+      const account = [{ id: 'a0', name: 'Alex', own: true }, { id: 'a1', name: 'Bea' }, { id: 'a2', name: 'Fran' }].map(a => ({ bot: null, archived: false, ...a }));
+      send('Fetch.fulfillRequest', { requestId: m.params.requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: Buffer.from(JSON.stringify({ home, account })).toString('base64') }).catch(() => {});
       return;
     }
     if (fakeUpdate && /\/api\/update$/.test(u) && m.params.request.method === 'GET') {  // the 'updated' screen: a release with many notes
@@ -153,7 +165,26 @@ async function run() {
     if (!await waitFor('.game .side', 8000)) throw new Error('game did not open');
     await sleep(1500);
   };
+  // Settings > Online account, the server saying `extra` of its pairing.
+  const toOnline = async extra => {
+    fakeLink = { host: 'https://app.dartssam.co.uk', paired: true, connected: true, code: null, url: null, holder: null, holder_name: null, chosen: false, everyone: false, needs_confirm: false, last_sync: null, ...extra };
+    await load(); await clickSel('[data-nav="settings"]'); await waitFor('.setpage');
+    await clickSel('[data-sopen="online"], [data-stab="online"]'); await sleep(800);
+  };
+  const syncing = async () => ({ chosen: true, everyone: true, holder: (await api('GET', '/api/players'))[0].id, holder_name: 'Alex', last_sync: Math.floor(Date.now() / 1000) - 90 });
   const reach = {
+    online: () => toOnline({ paired: false, connected: false }),
+    'online-code': () => toOnline({ paired: false, connected: false, code: 'ABC234', url: 'https://app.dartssam.co.uk/?pair=ABC234' }),
+    'online-choose': () => toOnline({}),
+    'online-paired': async () => toOnline(await syncing()),
+    'online-sheet': async () => { await toOnline({}); await clickSel('.sect [data-act="link-choose"]'); await waitFor('.linkask'); },
+    'online-sheet-old': async () => { await toOnline({ chosen: true, holder: 1, holder_name: 'Alex', needs_confirm: true }); await clickSel('.sect [data-act="link-choose"]'); await waitFor('.linkask'); },
+    'online-disconnect': async () => { await toOnline(await syncing()); await clickSel('.sect [data-act="link-unpair"]'); await waitFor('.linkask'); },
+    'online-row': async () => {  // the Cameras row shows with cameras: put under the screen as it is without
+      await toOnline(await syncing());
+      await clickSel('[data-nav="cameras"]'); await sleep(1500);
+      await ev(`import('/screens/linkflow.js').then(m => document.querySelector('.cams-page .camwizard').insertAdjacentHTML('beforeend', m.linkRow()))`);
+    },
     hub: async () => { await load(); },
     play: toPlay,
     game: toGame,
@@ -228,6 +259,7 @@ async function run() {
       await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: W < 600 });
       for (const sc of screens) {
         n++;
+        fakeLink = null;
         try {
           await reach[sc]();
           await sleep(500);

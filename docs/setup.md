@@ -298,10 +298,26 @@ app can reach them:
 1. Start the server at home as usual. It knows the site is
    `https://app.dartssam.co.uk`; for a site of your own use `--host URL` or
    `"host"` in `config.json`.
-2. Open its own page, **Cameras → Connect to your account** (the button is
-   beside a camera's picture, so a camera has to be found first). It
-   shows a 6-letter code. (`--pair` prints one in the terminal instead.)
-3. On the site, signed in: **Cameras**, type the code.
+2. Open its own page, **Settings > Online account → Connect to your account**.
+   This works with no camera. (The same button is on the **Cameras** screen once
+   a camera has been found.) It shows a 6-letter code. (`--pair` prints one in
+   the terminal instead.)
+3. Press **Open** next to the code: the site opens in a new tab (sign in there if
+   asked) on **Cameras** with the code filled in. It says that this computer and
+   your account will share all their players, games and darts; press **Connect**
+   only if you started this on your own computer. Opening the link never pairs
+   by itself. Or, on any device, signed in to the site: **Cameras**, type the code.
+   A code that is wrong or has run out (10 minutes) is refused: get a new one on
+   the computer.
+4. Back on the computer, a sheet called **Sync your players** says what is
+   shared: every player here, with their names, games, darts, country flags,
+   career progress and the household's boards, is copied to your account, and
+   your account's players come here. For each player here pick which player on
+   the account they are, or **New on the account**. The **Account holder** goes
+   with your account's own player. Players with the same name start paired.
+   Press **Save**, or **Not now** to leave it for later. (With `--pair`, or for
+   a computer paired before, press **Change** under **Settings > Online
+   account**.)
 
 From then on darts, calibration and problem reports work in the hosted app on
 any device signed in to that account, and the pairing is remembered in
@@ -311,6 +327,20 @@ unless its owner agreed to share (below): it only reaches the site once you
 press Connect. (The desktop app also asks the site, each time it starts,
 whether there is a newer version. That question says only which kind of
 computer it is.)
+
+Once you have saved the sheet, every player's name, games, darts, country flag,
+career progress and the boards are kept the same on the computer and in the
+account. The computer checks when it starts, about once a minute, and shortly
+after anything is saved; if the site can't be reached it keeps trying and
+catches up later. Games already played on the computer always go up, and the
+account's games are copied down. People in a game who are not players here
+appear as **Opponent** or **Computer**, with their scores, never by name.
+Deleting a game on one side deletes it on the other.
+
+**Settings > Online account** shows that every player syncs and when it last did, with
+**Change** to open the sheet again and **Disconnect**. Disconnecting stops the syncing
+and leaves both copies where they are. Deleting the online account deletes the
+online copy only.
 
 While paired, each problem report made with **Report** is also sent to the site
 (pictures included) so whoever runs it can see what went wrong; see

@@ -106,6 +106,7 @@ export async function load(url, ctx, next) {
     appRelease: '() => "1.0.0"',
     boardsPanel: '() => ""',
     wallName: '() => ""',
+    refreshLink: 'async () => false',
   };
   return {
     format: 'module',

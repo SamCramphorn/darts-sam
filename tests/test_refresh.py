@@ -74,7 +74,8 @@ def main():
     def no_network(*a, **k):
         raise AssertionError("an unpaired server tried to reach the online site")
     app.link.Link = app.link.pair = no_network
-    assert app.link_status() == {"host": "https://app.dartssam.co.uk", "paired": False, "connected": False, "code": None, "url": None}
+    assert app.link_status() == {"host": "https://app.dartssam.co.uk", "paired": False, "connected": False, "code": None, "url": None,
+                                 "holder": None, "holder_name": None, "chosen": False, "needs_confirm": False, "everyone": False, "last_sync": None}
     app.config["host"] = "https://my-own.example"  # someone running their own site
     assert app.link_status()["host"] == "https://my-own.example"
     app.config["host"], app.link.DEFAULT_HOST = None, None  # and with no site at all, pairing says so

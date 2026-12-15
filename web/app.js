@@ -22,12 +22,14 @@ import { createPhoneUi } from './phoneui.js';
 import { camChipLabel, camStatusSheet, closeViewSheet, openViewSheet, viewSheetTap } from './camchip.js';
 import { createBoardClaim } from './boardclaim.js';
 import { knockHold } from './knockhold.js';
+import { keepPairCode, keptPairCode, pairCodeIn } from './pairkeep.js';
 import { deleteShared, loadShare, openDetail, setShare, share, sharing } from './screens/sharing.js';
 import { accountDo, acct, sendFeedback } from './screens/accountpanel.js';
 import {
-  addCamera, autoCalibrate, calibTap, camScreen, camStatus, alertKnock, cameraKnocked, cameraLineup, knockAlert, cameraLineupDone, changeCameras, checkKnocked, drawCameras, knocked, lineUpKnocked, linkDo,
+  addCamera, autoCalibrate, calibTap, camScreen, camStatus, alertKnock, cameraKnocked, cameraLineup, knockAlert, cameraLineupDone, changeCameras, checkKnocked, drawCameras, knocked, lineUpKnocked,
   cameraSettings, findAll, setAutoStart, nudgeCalibPoint, pairCameras, pairing, placeCamera, refreshCameras, renderCameras, resetCameraControls, resetDetection, saveManualCalib, selectCalibPoint, undoCalibPoint, unpairCameras, updateCameraControl, usbChosen
 } from './screens/cameras.js';
+import { askUnlink, linkHooks, linkPair, openChoice } from './screens/linkflow.js';
 import { appleSignIn, facebookSignIn, landing, mailTo, renderLanding, sendCode, signIn } from './screens/landing.js';
 import {
   addDarts, addPlayer, changeDarts, removePlayer, renamePlayer, roster, saveDarts
@@ -70,6 +72,8 @@ export const store = {
     try { localStorage.setItem(k, text); unsaved.delete(k); } catch { unsaved.set(k, text); }
   },
 };
+// This tab's own storage (what a pair link brought, pairkeep.js); none if the browser refuses it.
+export const pairStore = (() => { try { return sessionStorage; } catch { return { getItem: () => null, setItem() {}, removeItem() {} }; } })();
 navigator.storage?.persist?.().catch(() => {});  // ask the browser not to clear it when space runs short
 // Scoring with this phone's own camera (Beta): its screen is a sheet of its own (phoneui.js).
 // Once a game has a dart from this phone's camera, the trial is told (admin's Set-up).
@@ -411,7 +415,7 @@ export function queueSync() {
 }
 // After each sync: pick up what it changed (the server's numbers for players made
 // offline, the server's lists) and redraw if anything on screen is different.
-let warmed = 0;
+let warmed = 0, liveAsked = false;  // liveAsked: the next pull was asked for by a `synced` message
 function synced({ remapped, pulled, sent, tournaments }) {
   tracker.flush();  // the site was just reached: send the trial's notes too
   // (tournaments are read from the saved copy wherever they are drawn, and the sync has written that
@@ -452,15 +456,37 @@ function synced({ remapped, pulled, sent, tournaments }) {
   if (pulled && (sent || Date.now() - warmed > 600000)) whenIdle(warmStats);
   if (sent) { avgAsked.clear(); hubResetCache(); if (screen === 'home') loadAverages(); }  // a game just went in: the averages may have moved
   const moved = shown() !== before;
-  if (!moved && !tournaments) return;
-  if (screen === 'hub') redraw(renderHub);
-  if (screen === 'home') redraw(renderHome);  // (its line about the tournament going, too)
-  if (screen === 'tournament') redraw(renderTournament);
-  if (!moved) return;  // a tournament alone is on no other screen
-  if (screen === 'players') redraw(renderPlayers);
-  if (screen === 'career') redraw(renderCareer);  // a career played on another device, or the players it needs
-  if (screen === 'settings' && (sectShown('players') || listShown())) redraw(renderSettings);
+  const games = pulled && liveAsked;  // a game may have come in from elsewhere: the stats and the games list are stale
+  if (pulled) liveAsked = false;
+  if (!moved && !tournaments && !(games && screen === 'players')) return;
+  const draw = () => {
+    if (moved || tournaments) {
+      if (screen === 'hub') redraw(renderHub);
+      if (screen === 'home') redraw(renderHome);  // (its line about the tournament going, too)
+      if (screen === 'tournament') redraw(renderTournament);
+    }
+    if (screen === 'players' && games) redraw(renderPlayers);  // the stats and the games list: a game may have come in
+    if (!moved) return;  // a tournament alone is on no other screen
+    if (screen === 'players') redraw(renderPlayers);
+    if (screen === 'career') redraw(renderCareer);  // a career played on another device, or the players it needs
+    if (screen === 'settings' && (sectShown('players') || listShown())) redraw(renderSettings);  // (players, darts and boards)
+  };
+  if (redrawHeld()) later = { screen, draw }; else { later = null; draw(); }
 }
+// The screen is not redrawn under someone's hands: while they type in a field, or score a game.
+// Held, it is drawn once when the field loses focus (the data is read already; leaving the game draws a fresh screen).
+let later = null;
+export function redrawHeld(doc = typeof document === 'undefined' ? null : document, at = screen) {
+  const el = doc?.activeElement;
+  return at === 'game' || !!el && ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName);
+}
+export function drawHeld() {
+  const held = later;
+  if (!held || held.screen !== screen || redrawHeld()) return;
+  later = null;
+  held.draw();
+}
+if (typeof document !== 'undefined') document.addEventListener('focusout', () => setTimeout(drawHeld, 0));
 // Redraw without losing what is being typed.
 export function redraw(draw) {
   const at = document.activeElement?.id, typed = at && document.activeElement.value;
@@ -625,6 +651,10 @@ function connect() {
   if (!location.host) return;
   // A camera newly flagged knocked/swapped: one short alert and a flash, in a game only (cameras.js: once per flag).
   knockAlert.on = () => { if (alertKnock({ inGame: screen === 'game' && !!match, soundOn: sfxOn(), sfx })) renderGame(); };
+  linkHooks.redraw = () => {  // the online account changed (screens/linkflow.js)
+    if (screen === 'settings') renderSettings();
+    else if (screen === 'cameras' && !Object.keys(camScreen.calib).length && camScreen.autoCal == null) renderCameras();
+  };
   // The hosted version with nobody signed in: the server has nothing to send them. Look again
   // in a while (they may have signed in), without knocking on its door every three seconds.
   if (account.signedOut || (account.hosted && !account.account)) return void setTimeout(connect, 3000);
@@ -682,6 +712,7 @@ function connect() {
       if (screen === 'cameras' && !Object.keys(camScreen.calib).length && camScreen.autoCal == null) renderCameras();
       return;
     }
+    if (ev.type === 'synced') { liveAsked = true; return void data.sync(true); }  // another of this account's places saved something (sync.js runs one at a time, one more queued)
     if (ev.type === 'board') { boardClaim.onMessage(ev); return syncBoardClaim(); }
     if (ev.type === 'live') return onLiveSnapshot(ev.state);
     if (ev.type === 'pong' || ev.type === 'presence' || ev.type?.startsWith('room.')) return online.onWsMessage(ev);
@@ -962,7 +993,7 @@ function fromHash() {
   if (a === 'career' && !b) return { screen: 'career' };
   if (a === 'start' && !b) return { screen: 'start' };
   // the link the cameras' computer shows when pairing: Cameras with its code filled in
-  if (a === 'pair' && /^[A-Za-z0-9]{6}$/.test(b ?? '')) { pairing.code = b.toUpperCase(); return { screen: 'cameras' }; }
+  if (a === 'pair' && pairCodeIn(location.hash)) { pairing.code = pairCodeIn(location.hash); keepPairCode(pairStore, pairing.code, Date.now()); return { screen: 'cameras' }; }
   if (word.test(a ?? '') && word.test(b ?? '')) return { screen: 'game', id: b, name: a };
   return { screen: 'hub' };
 }
@@ -1026,6 +1057,7 @@ addEventListener('popstate', e => {
 // have a camera (see "the first time the desktop app is opened"). Someone who
 // has just signed up on the hosted site is asked about the camera too.
 export function begin() {
+  if (!pairing.code) pairing.code = keptPairCode(pairStore, Date.now());  // from a pair link before signing in
   // "Sign in" on the site's pages arrives as #signin: the sign-in page, for someone who would
   // otherwise be let straight in to play without an account.
   if (location.hash === '#signin' && account.guest) {
@@ -1037,7 +1069,9 @@ export function begin() {
   if (seatGuest({ account, players, setup, data, store, name: t('Guest') })) { loadPlayers(); saveSetup(); }
   if (welcomeDue() || nameDue()) return renderWelcome();
   if (history.state?.screen) { depth = history.state.depth ?? 0; return show(history.state); }
-  const want = fromHash();
+  let want = fromHash();
+  // a code kept from a pair link (signed in since, perhaps by a way that left the address): on to Cameras with it
+  if (want.screen === 'hub' && account.hosted && pairing.code) want = { screen: 'cameras' };
   if (want.screen !== 'start') return open(want);
   beginDesktop();
 }
@@ -1536,8 +1570,9 @@ $app.addEventListener('click', e => {
     case 'unpair': pairing.unpairAsk = true; return renderCameras();
     case 'unpair-no': pairing.unpairAsk = false; return renderCameras();
     case 'unpair-yes': return unpairCameras();
-    case 'link-pair': return linkDo('POST', '/link/pair');
-    case 'link-unpair': return linkDo('DELETE', '/link');
+    case 'link-pair': return linkPair();
+    case 'link-choose': return openChoice();
+    case 'link-unpair': return askUnlink();
     case 'feedback': return sendFeedback();
     case 'apple': return appleSignIn();
     case 'facebook': return facebookSignIn();
@@ -1774,6 +1809,9 @@ cleanSetup();
 connect();
 // Opened by the link in a sign-in email (#/in/<what the link carries>): it is
 // used once the server has said nobody is signed in here, and is not left in the address.
+// A pair link's code is kept for 10 minutes (pairkeep.js), so signing in, which may leave the page, doesn't lose it.
+const linkedCode = pairCodeIn(location.hash);
+if (linkedCode) keepPairCode(pairStore, linkedCode, Date.now());
 const mailLink = location.hash.match(/^#\/in\/([\w-]+)$/)?.[1];
 if (mailLink) try { history.replaceState(null, '', '#/'); } catch { location.hash = '#/'; }
 // Is this the hosted version, and is anyone signed in? (The server at home has no such thing.)
