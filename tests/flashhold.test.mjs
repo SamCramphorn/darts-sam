@@ -93,7 +93,7 @@ export async function load(url, ctx, next) {
     const realBoard = new URL('../board.js', u.searchParams.get('from')).href;
     return {
       format: 'module',
-      source: 'export { dartLabel, label, spoken, value } from ' + JSON.stringify(realBoard) + '; export const buildBoard = () => ({ showDarts() {}, showTarget() {}, viewBox: () => [0, 0, 100, 100] });',
+      source: 'export { dartLabel, label, spoken, value } from ' + JSON.stringify(realBoard) + '; export const buildBoard = (_el, onTap) => { globalThis.__flashHoldState.boardTap = onTap; return { showDarts() {}, showTarget() {}, viewBox: () => [0, 0, 100, 100] }; };',
       shortCircuit: true,
     };
   }
@@ -913,4 +913,140 @@ test('Total box: shown in X01 and Count-Up, left out where the sum means nothing
     assert.equal(html.includes('turn nototal'), !shown, `${gameId}: three columns without it`);
   }
   state.settings.entry = 'board';
+});
+
+test('local tap-slot edit: fix Dart 1 mid-visit or during camera pullWait without undoing later darts', () => {
+  appStub.__setCam(true, 2);
+  const m = setupMatch(['Sam'], null, 'x01', { start: 501, out: 'double' });
+  // Throw 2 darts: Dart 1 misread as Miss, Dart 2 is T20
+  game.push({ t: 'dart', seg: 0, mult: 0, src: 'cam' });
+  game.push({ t: 'dart', seg: 20, mult: 3, src: 'cam' });
+  assert.ok(sideEl.innerHTML.includes('data-act="local-edit-slot" data-idx="0" data-slot="1"'));
+  assert.ok(sideEl.innerHTML.includes('data-act="local-edit-slot" data-idx="1" data-slot="2"'));
+
+  // Tap Dart 1 slot -> enters edit mode with banner
+  game.localGameAct('local-edit-slot', { idx: '0', slot: '1' });
+  assert.equal(game.localEditing(), true);
+  assert.ok(sideEl.innerHTML.includes('Edit Dart 1'));
+  assert.ok(sideEl.innerHTML.includes('slot editable editing'));
+
+  // Tap the board on S20 -> replaces Dart 1, keeps Dart 2 (T20), still 1 dart left
+  game.commitLocalBoardEdit({ seg: 20, mult: 1, x: 0, y: 120 });
+  assert.equal(game.localEditing(), false);
+  assert.equal(m.log.length, 2);
+  assert.deepEqual([m.log[0].seg, m.log[0].mult, m.log[0].src], [20, 1, 'tap']);
+  assert.deepEqual([m.log[1].seg, m.log[1].mult], [20, 3]);
+  assert.equal(compute(m).score[0], 501 - 20 - 60);
+  assert.equal(compute(m).turn.length, 2);
+
+  // Throw Dart 3 (camera) -> pullWait holds all 3 darts in the slots
+  game.push({ t: 'dart', seg: 19, mult: 1, src: 'cam' });
+  assert.equal(game.pullWaiting(), true);
+  assert.ok(sideEl.innerHTML.includes('data-act="local-edit-slot" data-idx="0" data-slot="1"'));
+  assert.ok(sideEl.innerHTML.includes('data-act="local-edit-slot" data-idx="2" data-slot="3"'));
+
+  // Fix Dart 1 during pullWait (e.g. change S20 to T20) without touching Darts 2 & 3
+  game.localGameAct('local-edit-slot', { idx: '0', slot: '1' });
+  game.commitLocalBoardEdit({ seg: 20, mult: 3, x: 0, y: 103 });
+  assert.equal(game.localEditing(), false);
+  assert.equal(game.pullWaiting(), true);
+  assert.equal(m.log.length, 3);
+  assert.deepEqual([m.log[0].seg, m.log[0].mult], [20, 3]);
+  assert.deepEqual([m.log[1].seg, m.log[1].mult], [20, 3]);
+  assert.deepEqual([m.log[2].seg, m.log[2].mult], [19, 1]);
+  assert.equal(compute(m).score[0], 501 - 60 - 60 - 19);
+
+  // Miss button in edit mode replaces the selected dart with Miss
+  game.localGameAct('local-edit-slot', { idx: '1', slot: '2' });
+  game.localGameAct('local-edit-miss');
+  assert.deepEqual([m.log[1].seg, m.log[1].mult, m.log[1].src], [0, 0, 'miss']);
+  assert.equal(compute(m).score[0], 501 - 60 - 0 - 19);
+
+  // Cancel exits edit mode without modifying the log
+  game.localGameAct('local-edit-slot', { idx: '2', slot: '3' });
+  assert.equal(game.localEditing(), true);
+  game.localGameAct('local-edit-cancel');
+  assert.equal(game.localEditing(), false);
+  assert.equal(m.log.length, 3);
+
+  // Remove deletes just the selected dart and exits pullWait so the 3rd dart can be thrown
+  game.localGameAct('local-edit-slot', { idx: '0', slot: '1' });
+  game.localGameAct('local-edit-remove');
+  assert.equal(game.localEditing(), false);
+  assert.equal(game.pullWaiting(), false);
+  assert.equal(m.log.length, 2);
+  assert.deepEqual([m.log[0].seg, m.log[0].mult], [0, 0]);
+  assert.deepEqual([m.log[1].seg, m.log[1].mult], [19, 1]);
+  assert.equal(compute(m).turn.length, 2);
+
+  // Bot darts are never editable
+  const botMatch = setupMatch(['Sam', 'Bot'], [null, 5], 'x01', { start: 501, out: 'double' });
+  game.push({ t: 'dart', seg: 20, mult: 1, src: 'bot' });
+  assert.ok(!sideEl.innerHTML.includes('data-act="local-edit-slot"'));
+  assert.equal(botMatch.log.length, 1);
+
+  appStub.__setCam(false, 0);
+});
+
+test('local Fix last visit and bounce-out confirmation prompt', () => {
+  appStub.__setCam(false, 0);
+  const m = setupMatch(['Sam'], null, 'x01', { start: 501, out: 'double' });
+  // Throw 3 manual darts -> visit finishes and slots clear (visitHold = 0)
+  game.push({ t: 'dart', seg: 20, mult: 1, src: 'tap' });
+  game.push({ t: 'dart', seg: 20, mult: 1, src: 'tap' });
+  game.push({ t: 'dart', seg: 20, mult: 1, src: 'tap' });
+  assert.equal(compute(m).turn.length, 0);
+  assert.ok(sideEl.innerHTML.includes('data-act="local-fix-open"'), 'Fix last visit prompt shown after visit clears');
+
+  // Open Fix last visit picker, pick Dart 1, replace with T20
+  game.localGameAct('local-fix-open');
+  assert.ok(sideEl.innerHTML.includes('Fix last visit:'));
+  assert.ok(sideEl.innerHTML.includes('data-act="local-edit-slot" data-idx="0" data-slot="1"'));
+  game.localGameAct('local-edit-slot', { idx: '0', slot: '1' });
+  game.commitLocalBoardEdit({ seg: 20, mult: 3, x: 0, y: 103 });
+  assert.equal(compute(m).score[0], 501 - 60 - 20 - 20);
+
+  // Bounce-out prompt: shows Count as Miss / Ignore, and Count as Miss logs a miss dart
+  assert.equal(game.onBounce(), true);
+  assert.ok(sideEl.innerHTML.includes('Bounce-out?'));
+  assert.ok(sideEl.innerHTML.includes('data-act="bounce-miss"'));
+  game.localGameAct('bounce-ignore');
+  assert.ok(!sideEl.innerHTML.includes('Bounce-out?'));
+  assert.equal(m.log.length, 3);
+
+  assert.equal(game.onBounce(), true);
+  game.localGameAct('bounce-miss');
+  assert.ok(!sideEl.innerHTML.includes('Bounce-out?'));
+  assert.equal(m.log.length, 4);
+  assert.deepEqual([m.log[3].seg, m.log[3].mult, m.log[3].src], [0, 0, 'miss']);
+});
+
+test('botPullWait setting: off by default; when on with camera, bot waits until darts are pulled out', () => {
+  delete state.settings.botPullWait;
+  assert.equal(game.botPullWaitOn(), false);
+
+  state.settings.botPullWait = true;
+  state.settings.botHold = 0;
+  appStub.__setCam(true, 2);
+  const m = setupMatch(['Sam', 'Bot'], [null, 5], 'x01', { start: 501, out: 'double' });
+  game.push({ t: 'dart', seg: 20, mult: 1, src: 'cam' });
+  game.push({ t: 'dart', seg: 20, mult: 1, src: 'cam' });
+  game.push({ t: 'dart', seg: 20, mult: 1, src: 'cam' });
+  assert.equal(game.pullWaiting(), true);
+  assert.ok(sideEl.innerHTML.includes('Bot is waiting for you to pull your darts.'));
+
+  // Calling botThrow while still waiting for pull-out does not throw
+  game.botThrow();
+  assert.equal(m.log.length, 3);
+
+  // Pulling darts out clears pullWait so the bot can throw
+  assert.equal(game.onTakeout(), true);
+  assert.equal(game.pullWaiting(), false);
+  game.botThrow();
+  assert.equal(m.log.length, 4);
+  assert.equal(m.log[3].src, 'bot');
+
+  delete state.settings.botPullWait;
+  delete state.settings.botHold;
+  appStub.__setCam(false, 0);
 });

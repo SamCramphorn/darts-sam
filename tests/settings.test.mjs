@@ -76,6 +76,7 @@ export async function load(url, ctx, next) {
       source: [
         'export const BOT_HOLD_MAX = 30, BOT_HOLD_USUAL = 8, TURN_HOLD_MAX = 30, TURN_HOLD_USUAL = 4, VISIT_HOLD_MAX = 15;',
         'export const botHoldSecs = () => 8;',
+        'export const botPullWaitOn = () => globalThis.__settingsTestState.settings.botPullWait === true;',
         'export const turnHoldSecs = () => 4;',
         'export const visitHoldSecs = () => 0;',
         'export const flashOn = () => globalThis.__settingsTestState.settings.visitFlash !== false;',

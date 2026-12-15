@@ -167,6 +167,14 @@ test('knockedBanner: the server\'s own line-up (camera_lineup) started, ok, fail
   assert.match(failed, /Line it up again/);
   assert.match(failed, /data-act="knocked-hand"/);
   assert.match(failed, /Mark it by hand/);
+
+  // Low-accuracy auto-calibration shows "Calibrating, please wait…" and does not raise a knocked flag on failure
+  resetState();
+  cameraLineup({ camera: 0, name: 'usb:0', reason: 'low_accuracy', state: 'started' });
+  assert.match(knockedBanner(false), /Calibrating, please wait/);
+  cameraLineup({ camera: 0, name: 'usb:0', reason: 'low_accuracy', state: 'failed' });
+  assert.equal(knockedBanner(false), '');
+  assert.equal(knocked.flags[0], undefined);
 });
 
 test('syncKnocked: swap takes precedence over health', () => {

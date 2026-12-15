@@ -73,7 +73,7 @@ CONFIG_PATH = paths.HOME / "config.json"
 # "share" this server contacts nothing.
 DEFAULTS = {"devices": None, "added": [], "off": [], "order": [], "width": 1280, "height": 720, "fps": 15,
             "standby": 15, "detector": "nn", "calibration": {}, "camera_controls": {}, "camera_levels": {},
-            "needs_lineup": [], "legacy": {}, "cameras_named": False, "anchors": {}, "auto_calibrate_on_start": True, "host": None, "link": None, "share": None}
+            "needs_lineup": [], "legacy": {}, "cameras_named": False, "anchors": {}, "auto_calibrate_on_start": True, "auto_calibrate_low_accuracy": True, "host": None, "link": None, "share": None}
 SIZES = [(640, 360), (1280, 720), (1920, 1080)]  # all one shape, so calibration scales from one to another
 RATES = [15, 30]
 STANDBY = [0, 5, 15, 30, 60]
@@ -259,7 +259,7 @@ def scoring_cameras() -> int:
 
 async def broadcast_local(event: dict):
     """Push an event only to open browser tabs/overlays on this server (a dart or take-out: the board's owner only)."""
-    for ws in (board_owner.targets(clients) if event.get("type") in ("dart", "takeout", "removed") else list(clients)):
+    for ws in (board_owner.targets(clients) if event.get("type") in ("dart", "takeout", "removed", "bounce") else list(clients)):
         try:
             await ws.send_json(event)
         except Exception:
@@ -273,8 +273,19 @@ async def broadcast(event: dict):
 
 
 LINEUP_CALM = 3.0  # seconds the board must be calm (no dart/removed/takeout) before a knocked camera finds the board again
-_lineup_pending: set[int] = set()  # camera ids flagged moved at a takeout, waiting for a calm, empty board
+LOW_ACCURACY_PCT = 90  # camera agreement % below which idle auto-calibration runs between turns
+_lineup_pending: set[int] = set()  # camera ids flagged moved or low accuracy at a takeout, waiting for a calm, empty board
 _lineup_quiet = time.time()  # when the last dart/removed/takeout event came
+
+
+def _needs_low_accuracy_lineup(name: str) -> bool:
+    """Whether `name` has enough recent darts and sits below LOW_ACCURACY_PCT with the option on."""
+    if not config.get("auto_calibrate_low_accuracy", True):
+        return False
+    acc = health.accuracy(name)
+    if not acc or acc["status"] == "warming":
+        return False
+    return acc["agree_pct"] is not None and acc["agree_pct"] < LOW_ACCURACY_PCT
 
 
 def _lineup_emit(ev: dict):
@@ -285,7 +296,8 @@ def _lineup_emit(ev: dict):
 
 def note_lineup_events(active, events, now: float | None = None):
     """Called with each batch of tracker events. Any event restarts the calm; a takeout marks every active
-    camera that is flagged moved/moved_far as pending (once per takeout, so a failed try waits for the next)."""
+    camera that is flagged moved/moved_far or below 90% agreement as pending (once per takeout, so a failed
+    try waits for the next)."""
     global _lineup_quiet
     now = time.time() if now is None else now
     if not events:
@@ -293,7 +305,8 @@ def note_lineup_events(active, events, now: float | None = None):
     _lineup_quiet = now
     if any(ev.get("type") == "takeout" for ev in events):
         for c in active:
-            if health.flag(camlist.name(c.device)):
+            name = camlist.name(c.device)
+            if health.flag(name) or _needs_low_accuracy_lineup(name):
                 _lineup_pending.add(c.id)
 
 
@@ -312,9 +325,12 @@ def run_lineups(now: float | None = None) -> list[dict]:
         name = key(cam_id)
     except HTTPException:
         return sent
-    if not health.flag(name):  # already lined up (set_anchor) since the takeout
+    flagged = bool(health.flag(name))
+    low_acc = _needs_low_accuracy_lineup(name)
+    if not flagged and not low_acc:  # already lined up (set_anchor) since the takeout
         return sent
-    ev = {"type": "camera_lineup", "camera": cam_id, "name": name}
+    reason = "low_accuracy" if (low_acc and not flagged) else "moved"
+    ev = {"type": "camera_lineup", "camera": cam_id, "name": name, "reason": reason}
     sent.append({**ev, "state": "started"})
     _lineup_emit(sent[-1])
     try:
@@ -634,6 +650,7 @@ def status():
         "settings": {"width": config["width"], "height": config["height"], "fps": config["fps"],
                      "standby": config.get("standby") or 0, "detector": _detector(),
                      "auto_calibrate_on_start": bool(config.get("auto_calibrate_on_start", True)),
+                     "auto_calibrate_low_accuracy": bool(config.get("auto_calibrate_low_accuracy", True)),
                      "cast_app_id": str(config.get("cast_app_id") or "").strip().upper() or None},
         "controls": {camlist.name(c.device): _controls_for(camlist.name(c.device)) for c in cams.values()},
         "refused": {camlist.name(c.device): c.refused for c in cams.values()},  # settings a camera would not take
@@ -841,6 +858,14 @@ def set_auto_calibrate_on_start(body: AutoCalibrateOnStart):
     config["auto_calibrate_on_start"] = body.on
     save_config()
     return {"ok": True, "auto_calibrate_on_start": body.on}
+
+
+@app.post("/api/cameras/auto-calibrate-low-accuracy")
+def set_auto_calibrate_low_accuracy(body: AutoCalibrateOnStart):
+    """Whether a camera below 90% agreement auto-calibrates between turns."""
+    config["auto_calibrate_low_accuracy"] = body.on
+    save_config()
+    return {"ok": True, "auto_calibrate_low_accuracy": body.on}
 
 
 class CameraControls(BaseModel):

@@ -339,6 +339,9 @@ def locate(lines: list[DartLine]) -> tuple[np.ndarray, float] | None:
     return None if found is None else (_wire_vote(found[0], lines), found[1])
 
 
+SHALLOW_SIN = 0.25  # ~14.5 deg: 2-camera crossing shallower than this amplifies angle noise
+
+
 def _cross(lines: list[DartLine]) -> tuple[np.ndarray, float] | None:
     """Where two or more cameras' lines cross, and how sure that is."""
 
@@ -359,7 +362,17 @@ def _cross(lines: list[DartLine]) -> tuple[np.ndarray, float] | None:
 
     x = intersect(lines)
     if x is None:
-        return np.mean([ln.tip for ln in lines], axis=0), 0.3
+        ws = np.array([max(0.1, ln.weight) for ln in lines], dtype=np.float64)
+        return np.average([ln.tip for ln in lines], axis=0, weights=ws), 0.3
+    if len(lines) == 2:
+        d0, d1 = lines[0].direction, lines[1].direction
+        sin_theta = abs(float(d0[0] * d1[1] - d0[1] * d1[0]))
+        if sin_theta < SHALLOW_SIN:
+            ws = np.array([max(0.1, lines[0].weight), max(0.1, lines[1].weight)], dtype=np.float64)
+            tip_avg = np.average([lines[0].tip, lines[1].tip], axis=0, weights=ws)
+            alpha = (sin_theta / SHALLOW_SIN) ** 2
+            x = alpha * x + (1.0 - alpha) * tip_avg
+            return x, round(0.35 + 0.45 * alpha, 2)
     res = residual(x, lines)
     if len(lines) >= 3 and res > 4.0:
         # One camera probably saw something odd; try dropping each in turn.

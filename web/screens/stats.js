@@ -13,6 +13,7 @@ import { ENOUGH, X01_TILES, boardsSideBySide, dartTable, headToHead, isFinished,
 import { boardName } from '../boards.js';
 import { renderLanding } from './landing.js';
 import { achTab, achievementView, achievementsPane } from './achievements.js';
+import { hubResetCache } from './hub.js';
 import {
   $app, Machine, account, boards, connected, dartsName, data, esc, grams, loadStats, mark, nameOf, pageFoot, pageHead, machine,
   players, refreshStatus, screen, setScreen, setsOf, settings, setup, shelf, statsPath, store
@@ -41,6 +42,8 @@ export const statsView = {
 };
 export let statsData = null;
 let statsFailed = false;
+let matchDelArmed = null;
+let matchDelBusy = false;
 // (The list of players, to add to, rename and remove from, and their darts, is a tab of the settings: see playersPanel().)
 // Each game's own figures, in the order shown: [label, field in the server's reply, unit].
 // (X01's are worked out here instead, from the history the server sends: see stats.js.)
@@ -346,6 +349,65 @@ function listHtml(kind, rows, top) {
 // One game, visit by visit: a line per round, everyone side by side. An X01
 // match is shown leg by leg, with what each visit left. top: its level of
 // `drill`, which may name a visit (at) or a leg to point out.
+function deleteMatchHtml(id) {
+  if (!id || store.get('match', null)?.id === id) return '';
+  if (matchDelArmed === id) {
+    return `<div class="row match-del"><span class="muted small">${t('Delete this game and its stats?')}</span>
+      <button class="danger" data-act="match-del-go" data-id="${esc(id)}" ${matchDelBusy ? 'disabled' : ''}>${t('Delete')}</button>
+      <button class="ghost" data-act="match-del-cancel" ${matchDelBusy ? 'disabled' : ''}>${t('Cancel')}</button></div>`;
+  }
+  return `<div class="row match-del"><button class="ghost" data-act="match-del-arm" data-id="${esc(id)}">${t('Delete game')}</button></div>`;
+}
+function savedGamesHtml(matches) {
+  if (!matches.length) return '';
+  const activeId = store.get('match', null)?.id;
+  const rows = [...matches].sort((a, b) => (b.finished ?? b.started ?? 0) - (a.finished ?? a.started ?? 0)).slice(0, 50);
+  return `<h2 class="saved-games-head">${t('Saved games')}</h2>
+    <table class="plain saved-games"><thead><tr><th>${t('When')}</th><th>${t('Game')}</th><th>${t('Your darts')}</th><th></th></tr></thead>
+    ${rows.map(m => {
+      const canDel = m.id && m.id !== activeId;
+      const act = !canDel ? '' : matchDelArmed === m.id
+        ? `<button class="danger" data-act="match-del-go" data-id="${esc(m.id)}" ${matchDelBusy ? 'disabled' : ''}>${t('Delete')}</button> <button class="ghost" data-act="match-del-cancel" ${matchDelBusy ? 'disabled' : ''}>${t('Cancel')}</button>`
+        : `<button class="ghost" data-act="match-del-arm" data-id="${esc(m.id)}">${t('Delete')}</button>`;
+      return `<tr${opens({ v: 'match', id: m.id })}>
+        <td>${when(m.finished ?? m.started)}</td>
+        <td>${matchTitle(m)}${!isFinished(m) ? ` <span class="muted small">· ${t('not finished')}</span>` : ''}</td>
+        <td>${myDarts(m)}</td>
+        <td class="num match-del-cell">${act}</td>
+      </tr>`;
+    }).join('')}</table>`;
+}
+export async function deleteMatchAct(act, id) {
+  const redraw = () => {
+    if (screen === 'sheet' && sheet) drawSheet();
+    else if (screen === 'players') drawPlayers();
+  };
+  if (act === 'match-del-arm') { matchDelArmed = id || null; return redraw(); }
+  if (act === 'match-del-cancel') { matchDelArmed = null; return redraw(); }
+  if (act !== 'match-del-go' || !id || matchDelBusy) return;
+  matchDelBusy = true;
+  redraw();
+  try {
+    data.quitMatch({ id, seq: 0 });
+    await data.sync(true).catch(() => {});
+    statsData = null;
+    also.clear();
+    hubResetCache();
+  } finally {
+    matchDelArmed = null;
+    matchDelBusy = false;
+  }
+  if (screen === 'sheet') {
+    sheet = null;
+    await renderPlayers();
+    mark();
+    return;
+  }
+  if (screen === 'players') {
+    if (statsView.drill.at(-1)?.v === 'match' && statsView.drill.at(-1)?.id === id) statsView.drill.pop();
+    await renderPlayers();
+  }
+}
 function matchHtml(m, top) {
   const legs = m.game === 'x01' ? x01Legs(m) : null, game = gameById(m.game), wide = legs ? 2 : 1;
   const facts = [when(m.started), ...(legs ? [t(m.opts.out === 'straight' ? 'straight out' : 'double out')] : []),
@@ -367,7 +429,8 @@ function matchHtml(m, top) {
     <table class="plain sheet"><thead><tr><th>${t('Round')}</th>${m.players.map(p => `<th colspan="${wide}">${esc(p)}</th>`).join('')}</tr></thead>
     ${!legs ? rounds(visitsOf(m)) : legs.map(l => `${legs.length > 1 ? `<tr class="legrow"><td colspan="${1 + 2 * m.players.length}" class="${
       l.n === top.leg && top.at == null ? 'at' : ''}">${t('Leg {n}', { n: l.n })} · ${l.winner == null ? t('not finished')
-      : t('{name} in {darts} darts', { name: esc(m.players[l.winner]), darts: l.sides[l.winner].darts })}</td></tr>` : ''}${rounds(l.visits)}`).join('')}</table>`;
+      : t('{name} in {darts} darts', { name: esc(m.players[l.winner]), darts: l.sides[l.winner].darts })}</td></tr>` : ''}${rounds(l.visits)}`).join('')}</table>
+    ${m.id && !m.saved ? deleteMatchHtml(m.id) : ''}`;
 }
 // The match player by player (matchSummary in stats.js): a column each, the best
 // figure on a line in bold, and for X01 a line per leg with each player's average.
@@ -463,7 +526,7 @@ export function drawPlayers() {
       `<tr${opens(gamesOf(g.game))}><td>${esc(t(g.game))}</td><td>${g.played}</td><td>${g.won}</td>
        <td>${g.avg_ms != null ? clock(g.avg_ms) : '–'}</td><td>${g.best_ms != null ? clock(g.best_ms) : '–'}</td>
        <td class="wide">${g.total_ms ? timeSpent(g.total_ms) : '–'}</td></tr>`).join('')}</table>`
-      : `<p class="muted">${t('No finished games yet.')}</p>`}${gearHtml(st, game)}${boardsHtml(st, game, !!gearHtml(st, game))}</div>
+      : `<p class="muted">${t('No finished games yet.')}</p>`}${savedGamesHtml(deep(st).matches)}${gearHtml(st, game)}${boardsHtml(st, game, !!gearHtml(st, game))}</div>
     <div class="p-board">${st.recent.length ? `<h2>${t('Heat map')} · ${game ? `${t(game.name)}, ` : ''}${
       st.recent.length === 1 ? t('1 dart') : st.recent.length < 5000 ? t('{n} darts', { n: st.recent.length }) : t('last {n} darts', { n: st.recent.length })}</h2>
     <div class="row heatmode">${HEAT_MODES.map(([id, name]) =>

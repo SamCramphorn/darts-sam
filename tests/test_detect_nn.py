@@ -198,6 +198,129 @@ def test_nn_takeout_without_classic_fallback():
         detect_nn.find_dart = orig
 
 
+def test_nn_refine_axis_corrects_noisy_tail():
+    from server import calib
+    mask = np.zeros((360, 640), dtype=np.uint8)
+    # Clean vertical dart shaft at x=320, y=120..220 (tip at bottom y=220)
+    mask[120:220, 317:324] = 255
+    tip_px = np.array([320.0, 220.0])
+    noisy_tail_px = np.array([336.0, 120.0])  # ~9 deg off true vertical axis
+    tail_s, quality = detect_nn._refine_axis(mask, tip_px, noisy_tail_px, calib.view(np.eye(3)))
+    assert abs(tail_s[0] - 320.0) < 2.0, f"expected vertical axis near x=320, got {tail_s}"
+    assert quality > 0.5
+
+
+def test_two_cam_shallow_angle_guard():
+    # Two near-parallel lines (~4 deg apart) whose raw intersection shoots ~60 mm away from both tips
+    l0 = detect.DartLine(point=np.array([0.0, 100.0]), direction=np.array([0.0, 1.0]),
+                         tip=np.array([0.0, 100.0]), area=400, weight=1.5)
+    d1 = np.array([np.sin(np.radians(4.0)), np.cos(np.radians(4.0))])
+    l1 = detect.DartLine(point=np.array([4.0, 100.0]), direction=d1,
+                         tip=np.array([4.0, 100.0]), area=400, weight=1.5)
+    found = detect.locate([l0, l1])
+    assert found is not None
+    xy, conf = found
+    # Guard pulls position near the tips instead of y ~ 157 mm
+    assert abs(xy[1] - 100.0) < 10.0, f"expected shallow-angle guard near y=100, got {xy}"
+    assert conf < 0.6
+
+
+def test_tracker_bounce_out_and_pull_to_reveal():
+    H = {0: np.eye(3), 1: np.eye(3)}
+    t = Tracker(H, use_nn=False)
+    empty = np.zeros((180, 320, 3), dtype=np.uint8)
+    t.update({0: empty, 1: empty})
+    for _ in range(STABLE_FRAMES):
+        t.update({0: empty, 1: empty})
+
+    # Brief localized motion (bounce-out) that settles back to empty
+    blip = empty.copy()
+    blip[70:110, 140:165] = 255
+    evs = []
+    evs.extend(t.update({0: blip, 1: blip}))
+    for _ in range(STABLE_FRAMES + 2):
+        evs.extend(t.update({0: empty, 1: empty}))
+    assert [e["type"] for e in evs] == ["bounce"], evs
+
+    # Pull-blocking-dart-to-reveal:
+    # 1) Throw Dart 1 (seen by both cameras)
+    d1_c0 = empty.copy()
+    d1_c0[40:100, 60:72] = 255
+    d1_c1 = empty.copy()
+    d1_c1[60:72, 40:100] = 255
+    evs = []
+    for _ in range(STABLE_FRAMES + 2):
+        evs.extend(t.update({0: d1_c0, 1: d1_c1}))
+    assert [e["type"] for e in evs] == ["dart"], evs
+
+    # 2) Throw Dart 2 hidden from cam 1 (only cam 0 sees it -> "one camera only", occluded=True)
+    d12_c0 = d1_c0.copy()
+    d12_c0[90:150, 120:132] = 255
+    d12_c1 = d1_c1.copy()  # cam 1 still only sees d1
+    evs = []
+    for _ in range(STABLE_FRAMES + 2):
+        evs.extend(t.update({0: d12_c0, 1: d12_c1}))
+    assert evs == []
+    assert t.occluded is True
+
+    # 3) Pull Dart 1 out: cam 0 now has only Dart 2, cam 1 now uncovers Dart 2 -> removed + revealed dart
+    d2_c0 = empty.copy()
+    d2_c0[90:150, 120:132] = 255
+    d2_c1 = empty.copy()
+    d2_c1[120:132, 90:150] = 255
+    evs = []
+    for _ in range(STABLE_FRAMES + 2):
+        evs.extend(t.update({0: d2_c0, 1: d2_c1}))
+    assert [e["type"] for e in evs] == ["removed", "dart"], evs
+    assert evs[1].get("revealed") is True
+    assert t.occluded is False
+
+
+def test_tracker_takeout_with_speckle_and_large_pull():
+    # 1) Takeout succeeds even when scattered light/board-shift speckle exceeds unit * len(frames)
+    H = {0: np.eye(3), 1: np.eye(3)}
+    t = Tracker(H, use_nn=False)
+    empty = np.zeros((180, 320, 3), dtype=np.uint8)
+    t.update({0: empty, 1: empty})
+    for _ in range(STABLE_FRAMES):
+        t.update({0: empty, 1: empty})
+
+    d1_c0 = empty.copy()
+    d1_c0[40:100, 60:72] = 255
+    d1_c1 = empty.copy()
+    d1_c1[60:72, 40:100] = 255
+    evs = []
+    for _ in range(STABLE_FRAMES + 2):
+        evs.extend(t.update({0: d1_c0, 1: d1_c1}))
+    assert [e["type"] for e in evs] == ["dart"], evs
+
+    # Empty board with scattered speckle (> 300 px total across 2 cams, but nothing dart-shaped)
+    noisy_empty = empty.copy()
+    for y in range(10, 170, 20):
+        for x in range(10, 310, 40):
+            noisy_empty[y:y + 3, x:x + 3] = 80
+    evs = []
+    for _ in range(STABLE_FRAMES + 2):
+        evs.extend(t.update({0: noisy_empty, 1: noisy_empty}))
+    assert [e["type"] for e in evs] == ["takeout"], evs
+
+    # 2) Pulling 3 big darts at once (> MAX_DART_FRACTION of frame) still emits takeout
+    t2 = Tracker({0: np.eye(3)}, use_nn=False)
+    t2.update({0: empty})
+    for _ in range(STABLE_FRAMES):
+        t2.update({0: empty})
+    # Seed tracker with 3 darts covering > 12% of the 320x180 frame
+    big = empty.copy()
+    big[20:160, 40:95] = 255  # 7700 px > 12% of 57600 (6912 px)
+    t2.darts = 3
+    t2.ref = {0: big}
+    t2.area_vs_empty = 7700
+    evs = []
+    for _ in range(STABLE_FRAMES + 2):
+        evs.extend(t2.update({0: empty}))
+    assert [e["type"] for e in evs] == ["takeout"], evs
+
+
 if __name__ == "__main__":
     test_crop_box_and_decode_roundtrip()
     test_crop_box_ignores_distant_specks()
@@ -206,4 +329,8 @@ if __name__ == "__main__":
     test_camera_settings_detector_switch()
     test_nn_falls_back_to_classic()
     test_nn_takeout_without_classic_fallback()
+    test_nn_refine_axis_corrects_noisy_tail()
+    test_two_cam_shallow_angle_guard()
+    test_tracker_bounce_out_and_pull_to_reveal()
+    test_tracker_takeout_with_speckle_and_large_pull()
     print("OK")

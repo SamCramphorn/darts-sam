@@ -17,7 +17,7 @@ import {
   $app, THEMES, account, applyTheme, cast, depth, esc, fit, icon, mark, pageFoot, pageHead, players, refreshStatus,
   screen, setScreen, settings, sfxOn, store, voice
 } from '../app.js';
-import { BOT_HOLD_MAX, BOT_HOLD_USUAL, TURN_HOLD_MAX, TURN_HOLD_USUAL, VISIT_HOLD_MAX, botHoldSecs, flashHoldOn, flashOn, simpleOn, turnHoldSecs, visitHoldSecs } from './game.js';
+import { BOT_HOLD_MAX, BOT_HOLD_USUAL, TURN_HOLD_MAX, TURN_HOLD_USUAL, VISIT_HOLD_MAX, botHoldSecs, botPullWaitOn, flashHoldOn, flashOn, simpleOn, turnHoldSecs, visitHoldSecs } from './game.js';
 import { achievementsOn, photosOn } from './earned.js';
 import { aboutPanel, appRelease, whatsNewPanel } from './release.js';
 import { boardsPanel, wallName } from './boardspanel.js';
@@ -145,6 +145,7 @@ export function renderSettings(jump) {
       </div>` : ''}`)}
     ${setGroup(t('Against the computer'), `
       ${switchRow(t('Show the bot\'s darts landing'), settings.flight !== false, `data-flight="${settings.flight !== false ? 'off' : 'on'}"`, t('Against the computer, each of its darts flies in to where it lands on the board.'))}
+      ${switchRow(t('Wait for darts to be pulled'), botPullWaitOn(), `data-botpullwait="${botPullWaitOn() ? 'off' : 'on'}"`, t('When using a camera, wait until you pull your darts out before the bot throws.'))}
       ${botHoldPicker()}`)}
     ${setGroup(t('Achievements'), `
       ${switchRow(t('Show achievements as they are earned'), achievementsOn(), `data-achievements="${achievementsOn() ? 'off' : 'on'}"`, t('A first 180, a big finish and the like are shown, and called, as they happen. Off, they are still kept on the Stats page.'))}

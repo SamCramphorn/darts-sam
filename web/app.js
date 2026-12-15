@@ -27,7 +27,7 @@ import { deleteShared, loadShare, openDetail, setShare, share, sharing } from '.
 import { accountDo, acct, sendFeedback } from './screens/accountpanel.js';
 import {
   addCamera, autoCalibrate, calibTap, camScreen, camStatus, alertKnock, cameraKnocked, cameraLineup, knockAlert, cameraLineupDone, changeCameras, checkKnocked, drawCameras, knocked, lineUpKnocked,
-  cameraSettings, findAll, setAutoStart, nudgeCalibPoint, pairCameras, pairing, placeCamera, refreshCameras, renderCameras, resetCameraControls, resetDetection, saveManualCalib, selectCalibPoint, undoCalibPoint, unpairCameras, updateCameraControl, usbChosen
+  cameraSettings, findAll, setAutoLowAcc, setAutoStart, nudgeCalibPoint, pairCameras, pairing, placeCamera, refreshCameras, renderCameras, resetCameraControls, resetDetection, saveManualCalib, selectCalibPoint, undoCalibPoint, unpairCameras, updateCameraControl, usbChosen
 } from './screens/cameras.js';
 import { askUnlink, linkHooks, linkPair, openChoice } from './screens/linkflow.js';
 import { appleSignIn, facebookSignIn, landing, mailTo, renderLanding, sendCode, signIn } from './screens/landing.js';
@@ -37,7 +37,7 @@ import {
 import { closeSection, listShown, openSection, renderSettings, sectShown, settingsView } from './screens/settings.js';
 import { boardAct } from './screens/boardspanel.js';
 import { loadRelease } from './screens/release.js';
-import { deep, drawPlayers, exportStatsCsv, renderPlayers, renderSheet, sheet, statsData, statsView } from './screens/stats.js';
+import { deep, deleteMatchAct, drawPlayers, exportStatsCsv, renderPlayers, renderSheet, sheet, statsData, statsView } from './screens/stats.js';
 import { avgAsked, careerEnabled, followSuggestion, loadAverages, loadRules, loadTotals, menu, onlineEnabled, renderHome, switchHomeTab, tabOfGame } from './screens/home.js';
 import { closeHubSheet, hubAct, hubResetCache, renderHub } from './screens/hub.js';
 import { createOnlineClient, parseOnlineHash } from './online.js';
@@ -47,7 +47,7 @@ import { slipTapped } from './screens/earned.js';
 import {
   applyOnlineChat, applyOnlineCorrectReq, applyOnlineCorrectRes, applyOnlineError, applyOnlineEvent, applyOnlineReact, applyOnlineRematch, applyOnlineSnap, applyOnlineState,
   askQuit, botThrow, botTimer, botUp, bustVisit, closeQuit, confirmNewGame, endHold, finishWarmup, handleVoice,
-  isOnlineMatch, micState, noScore, numPad, onlineGameAct, onlineHolding, onlineWait, onTakeout, padCommit, padKey, padQuick,
+  isOnlineMatch, localEditing, localGameAct, micState, noScore, numPad, onBounce, onlineGameAct, onlineHolding, onlineWait, onTakeout, padCommit, padKey, padQuick,
   pullWaiting, push, renderGame, toggleArcadeBoard, toggleMatchStats, toggleRealtime, undo, unmountArcade, viewOptions
 } from './screens/game.js';
 import {
@@ -742,6 +742,7 @@ function onBoardEvent(ev) {
     for (const d of knockHold.release(gameKey())) push(d);  // a dart read true: the held ones before it
     push(dart);
   }
+  if (ev.type === 'bounce') return onBounce();
   // A takeout with no darts thrown is just someone touching the board.
   if (ev.type === 'takeout') {
     if (knockHold.list(gameKey()).length) { knockHold.deferTakeout(gameKey()); return renderGame(); }
@@ -1232,6 +1233,12 @@ $app.addEventListener('click', e => {
   if (d.act?.startsWith('online-edit') || d.act?.startsWith('online-correct') || d.act?.startsWith('online-react') || d.act?.startsWith('online-rematch') || d.act === 'online-dart-cams') {
     return onlineGameAct(d.act, d);
   }
+  if (d.act?.startsWith('local-edit') || d.act === 'local-fix-open' || d.act === 'bounce-miss' || d.act === 'bounce-ignore') {
+    return localGameAct(d.act, d);
+  }
+  if (d.act?.startsWith('match-del-')) {
+    return deleteMatchAct(d.act, d.id);
+  }
   if (d.hub) {
     return hubAct(d.hub, d, {
       confirmNewGame,
@@ -1342,7 +1349,9 @@ $app.addEventListener('click', e => {
   if (d.flashhold) { settings.flashHold = d.flashhold === 'on'; saveSettings(); return renderSettings(); }
   if (d.simple) { settings.simple = d.simple === 'on'; saveSettings(); return renderSettings(); }
   if (d.flight) { settings.flight = d.flight === 'on'; saveSettings(); return renderSettings(); }
+  if (d.botpullwait) { settings.botPullWait = d.botpullwait === 'on'; saveSettings(); return renderSettings(); }
   if (d.autostart) return setAutoStart(d.autostart === 'on');
+  if (d.autolowacc) return setAutoLowAcc(d.autolowacc === 'on');
   if (d.botlevel) { setup.bot = botLevel(botAt().level + +d.botlevel).level; setup.botAuto = false; saveSetup(); return renderHome(); }
   if (d.act === 'botsuggest') { setup.botAuto = true; followSuggestion(); saveSetup(); return renderHome(); }
   if (d.act === 'voicetest') return voice.say(t('One hundred and eighty'));  // the chosen voice, Sound on or off
@@ -1534,14 +1543,14 @@ $app.addEventListener('click', e => {
     case 'cast-toggle':
       cast.toggle();
       return;
-    case 'miss': return botUp() || onlineWait() || pullWaiting() || compute(match).turnOver ? undefined : push({ t: 'dart', seg: 0, mult: 0, src: 'miss' });
+    case 'miss': return localEditing() ? localGameAct('local-edit-miss') : botUp() || onlineWait() || pullWaiting() || compute(match).turnOver ? undefined : push({ t: 'dart', seg: 0, mult: 0, src: 'miss' });
     case 'warmup-skip': return finishWarmup();
     case 'noscore': return noScore();
     case 'bust': return bustVisit();
     case 'holdgo': return isOnlineMatch(match) && onlineHolding(match) ? online.sendHandoff() : endHold();
     case 'rt-toggle': return toggleRealtime();
     case 'arcade-board': return toggleArcadeBoard();
-    case 'botgo': return botUp() ? (clearTimeout(botTimer), botThrow()) : undefined;
+    case 'botgo': return botUp() ? (clearTimeout(botTimer), onTakeout({ render: false }), botThrow()) : undefined;
     case 'next':
       if (onlineWait()) return;
       if (pullWaiting()) {

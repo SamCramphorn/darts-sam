@@ -174,6 +174,45 @@ def _refine_tip(mask: np.ndarray, tip_px: np.ndarray, tail_px: np.ndarray,
     return refined
 
 
+def _refine_axis(mask: np.ndarray, tip_px: np.ndarray, tail_px: np.ndarray,
+                 view) -> tuple[np.ndarray, float]:
+    """Fit the barrel/shaft direction from `mask` pixels in the NN dart corridor.
+
+    Returns (tail_straight, quality) in straightened pixel coordinates. Falls back
+    to the raw NN `tail_px` when the mask is too sparse or disagrees by > 25 deg.
+    """
+    ends_s = view.straighten(np.vstack([tip_px, tail_px]))
+    tip_s, tail_s = ends_s[0], ends_s[1]
+    vec = tail_s - tip_s
+    length = float(np.linalg.norm(vec))
+    if length < 12.0:
+        return tail_s, 1.0
+    u = vec / length
+    n_vec = np.array([-u[1], u[0]])
+    h, w = mask.shape[:2]
+    pad = 24
+    x0 = max(0, int(min(tip_px[0], tail_px[0])) - pad)
+    x1 = min(w, int(max(tip_px[0], tail_px[0])) + pad + 1)
+    y0 = max(0, int(min(tip_px[1], tail_px[1])) - pad)
+    y1 = min(h, int(max(tip_px[1], tail_px[1])) + pad + 1)
+    ys, xs = np.nonzero(mask[y0:y1, x0:x1])
+    if len(xs) < 24:
+        return tail_s, 1.0
+    pts_s = view.straighten(np.column_stack([xs + x0, ys + y0])).astype(np.float32)
+    rel = pts_s - tip_s
+    proj = rel @ u
+    perp = rel @ n_vec
+    in_corridor = (np.abs(perp) <= 18.0) & (proj >= -4.0) & (proj <= length + 16.0)
+    if int(in_corridor.sum()) < 24:
+        return tail_s, 1.0
+    _o, d_s, quality = detect._axis(pts_s[in_corridor])
+    if float(d_s @ u) < 0.0:
+        d_s = -d_s
+    if float(d_s @ u) < 0.90:  # > ~25 deg off NN axis: likely shadow/noise
+        return tail_s, 1.0
+    return tip_s + d_s * length, quality
+
+
 def find_dart(after: np.ndarray, mask: np.ndarray, H,
               strength: np.ndarray | None = None) -> "detect.DartLine | None":
     """Predict (tip, tail) on the changed crop and return a `detect.DartLine`."""
@@ -204,18 +243,21 @@ def find_dart(after: np.ndarray, mask: np.ndarray, H,
     tip_px, tail_px, conf = decoded
     view = calib.view(H)
     tip_px = _refine_tip(dart_mask, tip_px, tail_px, view=view, strength=strength)
-    ends_straight = view.straighten(np.vstack([tip_px, tail_px]))
+    tip_s = view.straighten(np.vstack([tip_px]))[0]
+    tail_s, quality = _refine_axis(dart_mask, tip_px, tail_px, view)
+    ends_straight = np.vstack([tip_s, tail_s])
     a, b = detect.to_board(view.H, ends_straight)
     direction = b - a
     norm = float(np.linalg.norm(direction))
     if norm < 1e-6:
         return None
+    tail_px_out = view.bend(tail_s)[0]
     return detect.DartLine(
         point=a,
         direction=direction / norm,
         tip=a,
         area=area,
-        ends_px=np.vstack([tip_px, tail_px]),
+        ends_px=np.vstack([tip_px, tail_px_out]),
         tip_px=tip_px,
-        weight=1.0 + conf,
+        weight=max(0.5, quality) * (1.0 + conf),
     )

@@ -412,6 +412,27 @@ def test_lineup_after_takeout():
             assert app.run_lineups(400.0) == [] and calls == [0, 0]
             app.note_lineup_events([cam], takeout, 500.0)
             assert [e["state"] for e in app.run_lineups(504.0)] == ["started", "failed"] and len(calls) == 3
+
+            # Low accuracy (< 90%): triggers between turns when enabled (default on), skipped when disabled
+            app.health.set_anchor(name)
+            outcome[0] = "ok"
+            # Seed 5 darts: 4 agreed, 1 disagreed -> 80% (< 90%)
+            from types import SimpleNamespace as _NS
+            for i in range(5):
+                tip = np.array([0.0, 100.0]) if i < 4 else np.array([50.0, 100.0])
+                app.health.record_dart([name, "other"], {name: _NS(tip=tip), "other": _NS(tip=np.array([0.0, 100.0]))}, (0.0, 100.0))
+            assert app.health.accuracy(name)["agree_pct"] == 80
+            # Off: skipped
+            app.config["auto_calibrate_low_accuracy"] = False
+            app.note_lineup_events([cam], takeout, 600.0)
+            assert app.run_lineups(604.0) == []
+            # On (default): auto-calibrates between turns with reason="low_accuracy"
+            app.config["auto_calibrate_low_accuracy"] = True
+            app.note_lineup_events([cam], takeout, 700.0)
+            sent = app.run_lineups(704.0)
+            assert [e["state"] for e in sent] == ["started", "ok"], sent
+            assert all(e["reason"] == "low_accuracy" for e in sent), sent
+            assert app.health.accuracy(name) is None  # reset after recalibration
     finally:
         app.config, app.cams, app.health, app.autocalibrate, app.loop, app.tracker.H, app.tracker.darts, app.tracker.calm = saved
         app._lineup_pending.clear()

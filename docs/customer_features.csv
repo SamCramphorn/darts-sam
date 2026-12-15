@@ -1,0 +1,69 @@
+Area,Feature,What it does for the customer,Why customers like it,Where to find it,Status
+Scoring,Automatic camera scoring (USB webcams),"Two or three cheap USB webcams round the board spot each dart, work out the segment and move to the next player when darts are pulled.","No tapping or typing during a game; works with cheap webcams, not special hardware.",Cameras screen,Live
+Scoring,Phone camera scoring,"A phone's own camera scores darts on the hosted site with no computer and nothing to install; asks 'Which bed?' with likelihoods when unsure and offers Change after a dart.","Zero hardware cost and no setup; honest about uncertainty instead of guessing.",Cameras > Use this Device Camera,Beta
+Scoring,Phone camera setup help,"Tap-to-focus, focus and exposure lock, mount lock, auto-realign when the phone is moved, checklist for lighting and tripod placement.","Stays accurate for a whole session and tells you what to change if the board is too dark or small.",Phone camera screen and setup guide,Beta
+Scoring,One-tap board finding,"Each camera finds the board itself from the red and green rings, corrects wide-lens bend, needs one tap on the 20 per camera.","No stickers, markers or wire clicking; accurate to a fraction of a millimetre in simulation.",Cameras > Find the board,Live
+Scoring,Find the board on all cameras at once,"Lines up every camera in one go; a camera that can't see the 20 can use any number it can see.","Quick re-setup after a knock or a move.",Cameras screen,Live
+Scoring,Trained dart-detection model,"Choose the classic detector or a trained pose model, retrained from players' reports.","Better accuracy on difficult darts, with a choice if you prefer the old one.",Cameras > Dart detection,Beta
+Scoring,Stable camera names and knock detection,"Cameras are remembered by USB port or serial; the server notices a knocked camera and offers to line it up again.","Cameras no longer swap places silently and a knocked camera is caught.",Cameras screen and game banner,In testing
+Scoring,Per-camera picture controls,"Set exposure, focus, white balance, brightness, contrast, gain, zoom and crop, size and frame rate per camera; settings are saved.","Tune for your lighting once and forget it.",Cameras screen,Live
+Scoring,Cameras rest and wake automatically,"Idle cameras sleep after a set time and wake when a game starts.","Saves power and heat on a home computer.",Cameras screen,Live
+Scoring,Pause camera scoring,"Switch to hand scoring for the rest of a game by tapping the camera status.","A bad light or a faulty camera never stops a game.",Game header,Live
+Scoring,Tap-the-board and typed scoring,"Tap where a dart landed, or type a visit as one number.","Works with no cameras at all; fixes any wrong dart in seconds.",Game screen,Live
+Scoring,Report a wrongly scored dart,"Saves what each camera saw, shows it marked up and asks what the dart should have been.","Every report helps improve the detection for everyone.",Game top bar,Live
+Scoring,Voice scoring,"Call darts or visit totals aloud from the oche using the microphone button (or press V).","Hands-free scoring when throwing.",Game header,Live
+Scoring,Delay between turns and keep score up,"Throws wait a few seconds after a visit so pulling darts is not double-counted; the big visit score stays up until darts are out.","Fewer phantom darts and an easy read from the oche.",Settings > In a game,Live
+Games,X01 (301/501 etc.),"Double-out X01 with legs and sets, checkout hints from the standard chart, bust handling, suggested set-up shots when you cannot finish.","The game most players play, done properly.",Play > Matches,Live
+Games,Cricket,"Marks drawn as a chalker does (stroke, cross, ringed cross), marks per round stat.","Classic look and feel on every device.",Play > Matches,Live
+Games,Killer,"Needs two or more players; options to become a killer with a treble and to take lives with any part of a number.","Pub favourite with rule options.",Play > Matches,Live
+Games,Gotcha,"Race to exactly 301 or 501; land on another player's score and they go back to zero.","Fun and cut-throat party game.",Play > Matches,Live
+Games,Around the Clock,"Hit 1 to 20 in order; Round the World option for doubles only or trebles only; the number you need is called out.","Simple training for accuracy.",Play > Training,Live
+Games,Bob's 27,"Classic doubles practice with its own score and stats.","Builds checkout skill.",Play > Training,Live
+Games,Shanghai,"Practice game across the numbers with its own scoring.","Variety in practice.",Play > Training,Live
+Games,Bermuda,"Training game with targets that change each round.","Variety in practice.",Play > Training,Live
+Games,Segment Training,"Practise one segment with points per dart tracked.","Targeted practice on a weak number.",Play > Training,Live
+Games,99 Darts,"Pick a number or the bull and throw 33, 66 or 99 darts at it, counting singles, doubles and trebles.","Volume practice with proper stats.",Play > Training,Live
+Games,Bullseye,"2 points for the bull, 1 for the outer; darts limit or target-score race.","Quick bull practice.",Play > Training,Live
+Games,Random Checkout,"Random finish targets with checkout rate counted per dart at a double.","Practise finishing against surprise targets.",Play > Training,Live
+Games,121 Checkout,"Check out the target in 3 darts; clear banner shows how the last target went and what is next; multi-player head to head.","The standard way to sharpen finishing.",Play > Training,Live
+Games,Count Up,"Score as much as possible over a set number of rounds.","Easy warm-up with an average.",Play > Training,Live
+Games,Random Targets,"Throw at random targets.","Variety in practice.",Play > Training,Live
+Games,Free Mode,"Throw freely with every dart recorded in your stats.","Good for casual throwing.",Play > Training,Live
+Games,How to play and option help,"Every game has written rules, and every option has a ? explaining what it changes.","Learn any game without leaving the menu.",Play screen,Live
+Games,Daily warm-up,"A ready-made routine such as 121 Checkout with set rounds and darts.","Gets you throwing the same way every day.",Play screen,Live
+Players,Players and quick start,"Add players, tap who is playing in throwing order; Guest play without typing a name.","Start a game in seconds.",Home screen,Live
+Players,Who throws first,"Closest to bull (one dart each, ties rethrown) or random.","Fair, authentic start to every match.",Start screen,Live
+Players,Play the computer (Bot),"Bot levels 1 to 15 (about 18 to 110 average); suggested level matches your own average; darts shown landing on the board.","A real opponent whenever you practise alone.",Home screen > Bot,Live
+Players,Tournaments,"Knockout for 3 to 16 players, people and bots, on one board; the bracket fits a phone screen.","Run a club or family night with no paperwork.",Modes tab,Live
+Players,Player flags,"Pick any country (plus England, Scotland, Wales, N. Ireland) shown on the scoreboard and share cards.","Personal touch.",Settings > Players,Live
+Players,Darts and boards inventory,"Record each set (brand, tungsten, barrel, grip, shaft, flight, notes) and each board with a wall date.","Compare which darts and board you really throw best on.","Settings > Players, darts and boards",Live
+Stats,Pro-style X01 stats,"Three-dart and first-nine averages, 180s, 140+, 100+, 60+, checkout rate, highest checkout, legs with and against the throw, best leg.","The same figures the PDC publishes.",Stats > X01,Live
+Stats,Drill into any figure,"Tap a figure to see the legs, visits and darts behind it and open full scoresheets.","Every number can be checked.",Stats screens,Live
+Stats,Heat map and dart dots,"Show where darts landed as a heat map, dots or both.","See your grouping and weak spots at a glance.",Stats,Live
+Stats,Trend charts,"3-dart average over time scales with tooltips.","See improvement over weeks.",Stats,Live
+Stats,Darts and board comparison,"Stats side by side per dart set or board, with a 'not yet' until enough darts are thrown.","Honest comparison with no false 'best darts'.",Stats > Games,Live
+Stats,Time played and match time,"Clock from Game on to winning dart; average, quickest and total time per game.","Know how long a leg really takes.",Top bar and Stats,Live
+Stats,Achievements,"First 180, 170 finish, first game of each kind and more, called as they happen and listed per player.","Small goals to chase.",Stats > Achievements,Live
+Experience,Simple and Detailed mode,"Simple shows just visit score, remaining and checkout hints; Detailed adds stats and controls.","Calm screen for casual players, depth for keen ones.",Game screen,Live
+Experience,TV view,"Big animated scoreboard on a second screen or TV browser, with zooming camera close-ups on a checkout or 180 and remaining score with checkout route.","Looks like a televised match at home.",Settings or game cast button,Live
+Experience,Chromecast cast,"Cast the TV view to a Chromecast.","No cables to the TV.",Cast button,Live where host enables it
+Experience,OBS streaming overlay,"A transparent live scoreboard for streamers.","Stream matches with a pro overlay.",#/overlay (desktop app),Live
+Experience,Calls the score,"Spoken visit totals, optional each dart, who throws first and checkouts; British caller preferred, voice picker and test button.","Feels like a real caller.",Settings > In a game,Live
+Experience,Real recorded sound effects,"Dart landings, busts, 180s and wins with crowd cheers and coughs.","Atmosphere in the room.",Settings > In a game,Live
+Experience,Themes,"Several looks including Classic, Chalk & Oche, League Scoresheet and Soft-tip Arcade; pick on the welcome screen.","Make it fit your room.",Welcome screen and Settings,Live
+Experience,Languages,"English, German, Italian, Dutch and Japanese across screens, rules and the caller.","Play in your own language.",Language picker,Live
+Experience,Dart animations,"Computer's tungsten steel-tip darts fly onto the board.","Satisfying to watch.",In a game,Live
+Experience,Shareable images and link previews,"Links shared to chats show the app picture.","Easy to invite friends.",Site,Live
+Platform,Browser app,"Play at dartssam.co.uk on any device; installs to the home screen.","Nothing to download.",Website,Live
+Platform,Desktop apps,"Mac, Windows and Linux apps for the computer the cameras plug into, with signed updates that tell you what changed.","Reliable camera hosting and safe updates.",Download page,Live
+Platform,Android app,"Available on Google Play.","Easy to install on phones.",Google Play,Live
+Platform,Works offline,"Changes are saved on the device first and synced later.","Nothing is lost if the network drops.",Whole app,Live
+Platform,Command-line tool,"Run the server headless, check cameras, take snapshots and calibrate.","For tinkerers and home-lab users.",python -m server.cli,Live
+Platform,Open source,"AGPL-3.0, free, no adverts.","Trust and no cost.",GitHub,Live
+Accounts,Sign in options,"Google, Apple, Facebook or email; guests can play and save games when they sign in.","Use whichever login you already have.",Site,Live
+Accounts,Sync across devices,"Players, games and stats follow your account.","Same history on phone, tablet and PC.",Account,Live
+Accounts,Pair a home server,"Connect the desktop app to your account with a 6-letter code.","Camera scoring on every signed-in screen.",Settings,Live
+Privacy,Your data stays yours,"At home everything is one file on your computer; analytics only for people who consent, never names or scores.","Respects privacy.",Privacy page,Live
+Career,Career mode,"Five tiers from Pub League to World Championship, seasons with a league then a knockout cup, Order of Merit, trophies, promotion, pub or arena atmosphere and opponent banter.","Long-term goal for solo players.",Modes tab,Built; not on menu yet
+Arcade,Zombie Siege,"Co-op zombie arcade game thrown with real darts, daily run and TV co-op strip.","A fun game for families.",Arcade,Built; not on menu yet
+Online,Online play,"Private rooms with QR and invite links, live-synced X01, reconnect, reactions, rematch, friends, chat, voice and 3-dart live camera close-up view.","Play friends anywhere.",#/online,Planned/in build; not on menu yet

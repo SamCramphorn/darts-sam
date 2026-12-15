@@ -220,7 +220,9 @@ function camGrid(status, cams) {
       ${status.fixed ? '' : `<button class="ghost camnew" data-act="camadd">${t('+ Add a camera')}</button>`}
     </div>
     ${cams.some(c => c.points) ? `<div class="camextra">${switchRow(t('Auto-calibrate on start'), autoStart(),
-      `data-autostart="${autoStart() ? 'off' : 'on'}"`, t('Every camera finds the board again each time the app opens.'))}</div>` : ''}
+      `data-autostart="${autoStart() ? 'off' : 'on'}"`, t('Every camera finds the board again each time the app opens.'))}
+      ${switchRow(t('Auto-calibrate below 90% accuracy'), autoLowAcc(),
+        `data-autolowacc="${autoLowAcc() ? 'off' : 'on'}"`, t('Automatically recalibrate a camera between turns when its agreement drops below 90%.'))}</div>` : ''}
     ${linkRow()}${account.hosted && account.helper ? `<div class="camextra">${unpairButton()}</div>` : ''}`;
 }
 // Each picture side by side is fetched again about once a second, the new one
@@ -243,6 +245,11 @@ function liveTiles() {
 function autoStart() { return camStatus?.settings?.auto_calibrate_on_start !== false; }
 export async function setAutoStart(on) {
   await api('/cameras/auto-calibrate-on-start', 'POST', { on }).catch(() => {});
+  drawCameras(await api('/status', 'GET', undefined, 4000).catch(() => camStatus));
+}
+function autoLowAcc() { return camStatus?.settings?.auto_calibrate_low_accuracy !== false; }
+export async function setAutoLowAcc(on) {
+  await api('/cameras/auto-calibrate-low-accuracy', 'POST', { on }).catch(() => {});
   drawCameras(await api('/status', 'GET', undefined, 4000).catch(() => camStatus));
 }
 // "Find the board on all": each camera that has been lined up finds it again,
@@ -436,7 +443,9 @@ function camPanel(status, cams, cam) {
         ${status.fixed ? '' : extra(t(cam.kind === 'added' ? 'Not using this camera any more?' : "Not for the board (a laptop's own webcam, say)?"),
           `<button data-camoff="${esc(cam.name)}">${t('Switch off')}</button>${cam.kind === 'added' ? `<button class="danger" data-camremove="${esc(cam.name)}">${t('Remove')}</button>` : ''}`)}
         ${cams.some(c => c.points) ? `<div class="camextra">${switchRow(t('Auto-calibrate on start'), autoStart(),
-          `data-autostart="${autoStart() ? 'off' : 'on'}"`, t('Every camera finds the board again each time the app opens.'))}</div>` : ''}
+          `data-autostart="${autoStart() ? 'off' : 'on'}"`, t('Every camera finds the board again each time the app opens.'))}
+          ${switchRow(t('Auto-calibrate below 90% accuracy'), autoLowAcc(),
+            `data-autolowacc="${autoLowAcc() ? 'off' : 'on'}"`, t('Automatically recalibrate a camera between turns when its agreement drops below 90%.'))}</div>` : ''}
         ${linkRow()}${account.hosted && account.helper ? `<div class="camextra">${unpairButton()}</div>` : ''}`}
       </div>
     </div>`;
@@ -631,6 +640,7 @@ export const knocked = {
   hidden: {},  // camera id -> the player said "not now"
   cams: [],  // every camera the status listed: { id, name, need } (need: line-up wanted); the game's camera chip sheet reads it
   auto: null,  // the camera id the server is finding the board for by itself (camera_lineup 'started')
+  autoReason: null,  // 'moved' | 'low_accuracy'
   found: false,  // the server just found the board again (camera_lineup 'ok'): a short note, cleared by cameraLineupDone
   alerted: {},  // camera id -> true while its flag has already raised the alert; dropped when that flag clears
   flashUntil: 0,  // Date.now() until which the game's camera chip and banner flash (a new flag)
@@ -661,9 +671,11 @@ export function cameraKnocked(ev) {
 // The server's own line-up after a take-out (camera_lineup: started | ok | failed). A failure leaves the
 // knocked banner with its buttons, so the player can line it up again or mark the board by hand.
 export function cameraLineup(ev) {
-  if (ev.state === 'started') { knocked.auto = ev.camera; knocked.found = false; return; }
+  if (ev.state === 'started') { knocked.auto = ev.camera; knocked.autoReason = ev.reason || null; knocked.found = false; return; }
   knocked.auto = null;
+  knocked.autoReason = null;
   if (ev.state === 'ok') { delete knocked.flags[ev.camera]; knocked.found = true; trackKnocked(); return; }
+  if (ev.reason === 'low_accuracy') return;
   knocked.flags[ev.camera] ??= { reason: 'moved', camera: ev.camera };
   knocked.hidden[ev.camera] = false; knocked.failed = true; knocked.note = t("Couldn't find the board");
   trackKnocked();
@@ -688,7 +700,10 @@ export async function checkKnocked() {
 }
 // The banner for a game's side panel: '' when no camera looks knocked/swapped, or darts are in this visit.
 export function knockedBanner(visitStarted) {
-  if (knocked.auto !== null) return `<div class="knocked"><p class="warn">${esc(t('Finding the board again…'))}</p></div>`;
+  if (knocked.auto !== null) {
+    const msg = knocked.autoReason === 'low_accuracy' ? t('Calibrating, please wait…') : t('Finding the board again…');
+    return `<div class="knocked"><p class="warn">${esc(msg)}</p></div>`;
+  }
   if (knocked.found) return `<div class="knocked"><p>${esc(t('Board found again'))}</p></div>`;
   const id = Object.keys(knocked.flags).find(k => !knocked.hidden[k]);
   if (id === undefined || visitStarted) return '';

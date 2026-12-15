@@ -3457,3 +3457,8 @@ button.online-step:hover { border-color: var(--accent); color: var(--text); }
 
 /* Cameras opened from a game: the way back stands clear of the top edge and the header. */
 .page .cams-back { margin-top: 12px; }
+
+.match-del { margin-top: 16px; justify-content: flex-end; align-items: center; gap: 8px; }
+.saved-games-head { margin-top: 22px; }
+.match-del-cell { white-space: nowrap; }
+.match-del-cell button { padding: 4px 10px; font-size: 12px; }

@@ -64,6 +64,8 @@ let onlineGraceTick = 0;
 let onlineHoldTick = 0;
 let onlineCorrectTick = 0;
 let onlineEdit = null; // { mode: 'edit' | 'correct', index: number | null, slotNum: number, ev: object | null }
+let localEdit = null;  // { mode?: 'pick', darts?: Array, index?: number, slotNum?: number, ev?: object }
+let bouncePrompt = null;  // { id, at, until } while asking whether a bounce-out should count as Miss
 let onlineReaction = null; // { fromName, emoji, label, seq, until }
 let onlineReactionTimer = 0;
 let onlineToast = null; // { text, bad, until }
@@ -475,6 +477,174 @@ function onlineBannerHtml(s) {
     parts.push(`<div class="online-banner ${onlineToast.bad ? 'bad' : 'info'}" role="status">${esc(onlineToast.text)}</div>`);
   }
   return parts.join('');
+}
+function localEditBannerHtml() {
+  if (!localEdit || !match || isOnlineMatch(match)) return '';
+  if (localEdit.mode === 'pick') {
+    const btns = (localEdit.darts || []).map((d, i) =>
+      `<button class="ghost" data-act="local-edit-slot" data-idx="${d.idx}" data-slot="${i + 1}">${t('Dart {n}', { n: i + 1 })}: ${esc(dartLabel(d.ev))}</button>`
+    ).join('');
+    return `<div class="online-banner info online-correct-banner" role="status">
+      <span>${t('Fix last visit:')}</span>
+      <span class="online-correct-acts">${btns}<button class="ghost" data-act="local-edit-cancel">${t('Cancel')}</button></span>
+    </div>`;
+  }
+  return `<div class="online-banner info online-correct-banner" role="status">
+    <span>${t('Edit Dart {n} ({dart}): tap the board to replace', {
+      n: localEdit.slotNum,
+      dart: `<b>${esc(formatEvLabel(localEdit.ev))}</b>`,
+    })}</span>
+    <span class="online-correct-acts">
+      <button class="ghost" data-act="local-edit-miss">${t('Miss')}</button>
+      <button class="ghost" data-act="local-edit-remove">${t('Remove')}</button>
+      <button class="ghost" data-act="local-edit-cancel">${t('Cancel')}</button>
+    </span>
+  </div>`;
+}
+function bounceBannerHtml() {
+  if (!bouncePrompt || !match || bouncePrompt.id !== match.id || bouncePrompt.at !== match.log.length || Date.now() >= bouncePrompt.until) {
+    bouncePrompt = null;
+    return '';
+  }
+  return `<div class="online-banner warn online-correct-banner" role="status">
+    <span>${t('Bounce-out?')}</span>
+    <span class="online-correct-acts">
+      <button class="primary" data-act="bounce-miss">${t('Count as Miss')}</button>
+      <button class="ghost" data-act="bounce-ignore">${t('Ignore')}</button>
+    </span>
+  </div>`;
+}
+export function onBounce() {
+  if (screen !== 'game' || !match || warmupActive(match) || pullWaiting() || botUp() || onlineWait()) return false;
+  const s = compute(match);
+  if (s.winner != null || s.turnOver || s.turn.length >= 3) return false;
+  bouncePrompt = { id: match.id, at: match.log.length, until: Date.now() + 12000 };
+  renderGame();
+  return true;
+}
+function localVisitDartsFor(m, count) {
+  if (!m || isOnlineMatch(m) || !count) return [];
+  const out = [];
+  for (let idx = m.log.length - 1; idx >= 0 && out.length < count; idx--) {
+    const ev = m.log[idx];
+    if (ev?.t === 'tick') continue;
+    if (ev?.t !== 'dart' || ev.src === 'bot') break;
+    out.push({ idx, ev });
+  }
+  out.reverse();
+  return out.length === count ? out : [];
+}
+function finishLocalEdit(prevWon, hadPull, hadHeld) {
+  localEdit = null;
+  flash = null;
+  clearTurnWait();
+  const game = gameById(match.gameId);
+  const after = compute(match);
+  if (after.winner == null && hadPull && (!after.turn.length || after.turnOver) && match.log.length > 0 && match.log.at(-1)?.t === 'dart') {
+    const beforeLast = compute({ ...match, log: match.log.slice(0, -1) });
+    pullWait = { ...pullWait, at: match.log.length, preview: buildPullPreview(game, beforeLast, after, match.log.at(-1)) };
+  } else {
+    pullWait = null;
+  }
+  if (after.winner == null && hadHeld && !after.turn.length && match.log.length > 0 && match.log.at(-1)?.t === 'dart') {
+    const beforeLast = compute({ ...match, log: match.log.slice(0, -1) });
+    const darts = [...beforeLast.turn, match.log.at(-1)];
+    held = {
+      at: match.log.length,
+      player: beforeLast.current,
+      darts,
+      total: darts.reduce((sum, d) => sum + value(d), 0),
+      bust: after.bust != null || after.noOut != null,
+      until: Date.now() + Math.max(1, visitHoldSecs()) * 1000,
+    };
+  } else {
+    held = null;
+  }
+  dropSlips();
+  forgetEnded(match.id);
+  dropPictures();
+  if (after.winner != null) {
+    endedHere();
+    recordPracticeDay(store);
+  }
+  store.set('match', match);
+  queueSync();
+  if (prevWon && after.winner == null) {
+    if (match.opts?.tournament) onMatchUndone(match);
+    if (match.opts?.career) onCareerUndone(match);
+  } else if (!prevWon && after.winner != null) {
+    if (match.opts?.tournament) onMatchWon(match);
+    if (match.opts?.career) onCareerWon(match);
+  }
+  renderGame();
+}
+export function commitLocalBoardEdit(d) {
+  if (!localEdit || localEdit.index == null || !match || isOnlineMatch(match)) return;
+  const idx = localEdit.index;
+  if (idx < 0 || idx >= match.log.length || match.log[idx]?.t !== 'dart') {
+    localEdit = null;
+    return renderGame();
+  }
+  const prevWon = compute(match).winner != null;
+  const hadPull = pullWaiting();
+  const hadHeld = holding();
+  const oldEv = match.log[idx];
+  const newEv = { t: 'dart', seg: d.seg, mult: d.mult, ts: oldEv.ts ?? Date.now(), src: d.src ?? 'tap' };
+  if (d.x != null && d.y != null) { newEv.x = d.x; newEv.y = d.y; }
+  match.log[idx] = newEv;
+  tracker.undone(match.id, oldEv);
+  tracker.entered(match.id, newEv);
+  finishLocalEdit(prevWon, hadPull, hadHeld);
+}
+export const localEditing = () => !!localEdit && localEdit.index != null && !!match && !isOnlineMatch(match);
+export function localGameAct(act, dataset = {}) {
+  if (act === 'bounce-miss') {
+    bouncePrompt = null;
+    if (!match || botUp() || onlineWait() || pullWaiting() || compute(match).turnOver) return renderGame();
+    return push({ t: 'dart', seg: 0, mult: 0, src: 'miss' });
+  }
+  if (act === 'bounce-ignore') {
+    bouncePrompt = null;
+    return renderGame();
+  }
+  if (!match || isOnlineMatch(match)) return;
+  bouncePrompt = null;
+  if (act === 'local-fix-open') {
+    const s = compute(match);
+    const prev = previousVisit(s);
+    const darts = prev && !prev.typed ? localVisitDartsFor(match, prev.darts.length) : [];
+    if (!darts.length) return;
+    localEdit = { mode: 'pick', darts };
+    return renderGame();
+  }
+  if (act === 'local-edit-slot') {
+    const idx = +dataset.idx;
+    const slotNum = +dataset.slot || 1;
+    const ev = match.log[idx];
+    if (!ev || ev.t !== 'dart' || ev.src === 'bot') return;
+    localEdit = localEdit && localEdit.index === idx ? null : { index: idx, slotNum, ev };
+    return renderGame();
+  }
+  if (act === 'local-edit-cancel') {
+    localEdit = null;
+    return renderGame();
+  }
+  if (act === 'local-edit-miss') {
+    if (!localEdit) return;
+    return commitLocalBoardEdit({ seg: 0, mult: 0, src: 'miss' });
+  }
+  if (act === 'local-edit-remove') {
+    const idx = localEdit?.index;
+    if (!Number.isInteger(idx) || idx < 0 || idx >= match.log.length || match.log[idx]?.t !== 'dart') {
+      localEdit = null;
+      return renderGame();
+    }
+    const prevWon = compute(match).winner != null;
+    const oldEv = match.log[idx];
+    match.log.splice(idx, 1);
+    tracker.undone(match.id, oldEv);
+    return finishLocalEdit(prevWon, false, false);
+  }
 }
 function syncOnlineGraceTimer() {
   clearOnlineGraceTimer();
@@ -1053,12 +1223,15 @@ export let botTimer = 0;
 let botTick = 0;
 let botHold = null;  // {at: match.log.length, due: time} while waiting after a person's visit
 let botFlight = false;  // the dart about to be drawn is the computer's: show it landing
+export const botPullWaitOn = () => settings.botPullWait === true;
+const botPullWaiting = (s = compute(match)) => botPullWaitOn() && !!botUp(s) && pullWaiting();
 function botSoon() {
   clearTimeout(botTimer);
   clearInterval(botTick);
   if (screen !== 'game' || !match) return;
   const s = compute(match);
   if (!botUp(s)) { botHold = null; return; }
+  if (botPullWaiting(s)) { botHold = null; return; }
   if (!botHolds(s)) {
     botHold = null;
     botTimer = setTimeout(botThrow, s.turn.length ? BOT_PACE : BOT_WAIT);
@@ -1080,7 +1253,7 @@ export function botThrow() {
   clearInterval(botTick);
   botHold = null;
   if (screen !== 'game' || !match) return;
-  if (quitAsk) return botSoon();  // being asked whether to quit: wait for the answer
+  if (quitAsk || localEdit || botPullWaiting()) return botSoon();  // being asked whether to quit, editing, or waiting for pull-out
   const s = compute(match), level = botUp(s), game = gameById(match.gameId);
   if (!level || !game.bot) return;
   botFlight = true;
@@ -1113,6 +1286,8 @@ export function onTakeout({ render = true } = {}) {
   const hadFlash = !!flash?.onPull;
   const hadPull = !!pullWait && pullWait.id === match?.id;
   if (!hadFlash && !hadPull && !hadOnlineHold) return false;
+  localEdit = null;
+  bouncePrompt = null;
   if (hadFlash) {
     flash = null;
     clearTimeout(flashTimer);
@@ -1273,9 +1448,9 @@ export function visitHoldSecs() {
 }
 let held = null;  // {at: match.log.length, player, darts, total, bust, until} while it is up
 let heldTick = 0;
-const holding = () => !!held && held.at === match?.log.length && Date.now() < held.until;
+const holding = () => !!held && held.at === match?.log.length && (Date.now() < held.until || !!localEdit);
 const heldLeft = () => Math.max(1, Math.ceil((held.until - Date.now()) / 1000));
-export function endHold() { held = null; onTakeout({ render: false }); flash = null; clearTimeout(flashTimer); flashTimer = 0; renderGame(); }
+export function endHold() { localEdit = null; held = null; onTakeout({ render: false }); flash = null; clearTimeout(flashTimer); flashTimer = 0; renderGame(); }
 function holdVisit(before, after, ev) {
   held = null;
   const secs = visitHoldSecs();
@@ -1663,6 +1838,8 @@ export function push(ev) {
   }
   const before = compute(match);
   if (before.winner != null) return;
+  localEdit = null;
+  bouncePrompt = null;
   if (isOnlineMatch(match) && !ev._remote) {
     if (onlineWait(match, before)) return;
     if (ev.t === 'next' && !ev.force && before.lastVisit?.auto) return;
@@ -1870,6 +2047,8 @@ export function undo() {
   flash = null;
   pullWait = null;
   held = null;
+  localEdit = null;
+  bouncePrompt = null;
   tracker.undone(match.id, gone?.t === 'dart' ? gone : undefined);  // a camera dart undone may be about to be put right
   // Whatever those darts earned goes with them: it is worked out again from the darts that are left.
   dropSlips();
@@ -2335,6 +2514,7 @@ export function renderGame() {
     });
     gameBoard.ui = buildBoard(document.getElementById('board'), d => {
       if (onlineEdit && onlineEdit.index != null && isOnlineMatch(match)) return commitOnlineBoardEdit(d);
+      if (localEdit && localEdit.index != null && !isOnlineMatch(match)) return commitLocalBoardEdit(d);
       if (!botUp() && !onlineWait()) push({ t: 'dart', ...d, src: 'tap' });
     }, { onPan });
   }
@@ -2400,7 +2580,14 @@ export function renderGame() {
     pad,
     summary,
   });
-  const forceBoardForEdit = isOnline && !!onlineEdit && onlineEdit.index != null && onlineEdit.ev?.t === 'dart' && !summary;
+  if (localEdit && (isOnlineMatch(match)
+      || (localEdit.mode === 'pick'
+        ? !(localEdit.darts?.length && localEdit.darts.every(d => match.log[d.idx] === d.ev))
+        : (localEdit.index < 0 || localEdit.index >= match.log.length || match.log[localEdit.index] !== localEdit.ev)))) {
+    localEdit = null;
+  }
+  const forceBoardForEdit = ((isOnline && !!onlineEdit && onlineEdit.index != null && onlineEdit.ev?.t === 'dart')
+    || (!isOnline && !!localEdit && localEdit.index != null)) && !summary;
   document.getElementById('board').toggleAttribute('hidden', (pad && !forceBoardForEdit) || summary);
   const padBox = document.querySelector('.pad');
   padBox.toggleAttribute('hidden', !pad || forceBoardForEdit || summary);
@@ -2448,6 +2635,10 @@ export function renderGame() {
   // a dart that has just come into its slot drops in; one an Undo has given back fades back in
   const came = i => (grew || shrank) && i >= seen.turn ? (grew ? ' pop' : ' back') : '';
   const canEditOnlineSlots = isOnlineMatch(match) && connected && canOnlineUndo(match.online, myId, match.log.length) && onlineVisitDarts.length > 0;
+  const localVisitDarts = !isOnline && !warming ? localVisitDartsFor(match, inSlots.length) : [];
+  const canEditLocalSlots = localVisitDarts.length > 0;
+  const localPrevDarts = !isOnline && !warming && !held && !pulling && !inSlots.length && view.winner == null && !botUp(s) && prev && !prev.typed
+    ? localVisitDartsFor(match, prev.darts.length) : [];
   // darts a possibly moved camera saw (knockhold.js): greyed, in the empty slots after the visit's own, to count or remove
   const knockDarts = warming || held || onHold ? [] : knockHold.list(match.id ?? match.started);
   const slots = [0, 1, 2].map(i => {
@@ -2460,6 +2651,11 @@ export function renderGame() {
         const logIdx = onlineVisitDarts[i].idx;
         const editing = onlineEdit?.mode === 'edit' && onlineEdit.index === logIdx;
         return `<button type="button" class="slot editable${editing ? ' editing' : ''}${held || onHold ? '' : came(i)}" data-act="online-edit-slot" data-idx="${logIdx}" data-slot="${i + 1}" title="${esc(t('Tap to edit dart'))}"><b>${dartLabel(inSlots[i])}</b><small>${t('Dart {n}', { n: i + 1 })}</small></button>`;
+      }
+      if (canEditLocalSlots && localVisitDarts[i]) {
+        const logIdx = localVisitDarts[i].idx;
+        const editing = localEdit?.index === logIdx;
+        return `<button type="button" class="slot editable${editing ? ' editing' : ''}${held || onHold ? '' : came(i)}" data-act="local-edit-slot" data-idx="${logIdx}" data-slot="${i + 1}" title="${esc(t('Tap to edit dart'))}"><b>${dartLabel(inSlots[i])}</b><small>${t('Dart {n}', { n: i + 1 })}</small></button>`;
       }
       return `<div class="slot${held || onHold ? '' : came(i)}"><b>${dartLabel(inSlots[i])}</b><small>${t('Dart {n}', { n: i + 1 })}</small></div>`;
     }
@@ -2575,6 +2771,8 @@ export function renderGame() {
       ${castButtonHtml()}
       <button class="ghost soundbtn ${sfxOn() ? 'on' : ''}" data-act="sfx-toggle" title="${esc(t(sfxOn() ? 'Mute sound effects' : 'Turn on sound effects'))}" aria-label="${esc(t(sfxOn() ? 'Mute sound effects' : 'Turn on sound effects'))}">${sfxIcon}</button></div>
     ${onlineBannerHtml(s)}
+    ${localEditBannerHtml()}
+    ${bounceBannerHtml()}
     ${shotClockHtml(s)}
     ${flashing && tv ? `<div class="players tv-flash">${flashHtml(view, game, shown)}</div>` : ''}
     ${flashing && !tv ? '<div class="flashwrap"><div class="underflash" aria-hidden="true">' : ''}
@@ -2619,8 +2817,14 @@ export function renderGame() {
       <button data-act="holdgo">${t('Carry on')}</button></div>` : ''}
     ${isOnlineMatch(match) && connected && !onlineEdit && canRequestCorrection(match.online, myId, match.log.length)
       ? `<div class="botwait online-correct-prompt"><span>${t('Spotted a wrong dart?')}</span><button data-act="online-correct-open">${t('Fix last visit')}</button></div>` : ''}
+    ${!isOnline && !localEdit && localPrevDarts.length > 0
+      ? `<div class="botwait online-correct-prompt"><span>${t('Spotted a wrong dart?')}</span><button data-act="local-fix-open">${t('Fix last visit')}</button></div>` : ''}
     ${turnWaiting() ? `<div class="botwait turnwait"><span>${t('{name} throws in {s}s.', { name: esc(s.players[s.current]), s: `<b>${turnWaitLeft()}</b>` })}</span></div>` : ''}
-    ${botHolds(s) ? `<div class="botwait"><span>${t('{name} throws in {s}s. Score wrong? Undo it now.', {
+    ${botPullWaiting(s) ? `<div class="botwait"><span>${t('{name} is waiting for you to pull your darts.', {
+      name: esc(s.players[s.current]),
+    })}</span>
+      <button data-act="botgo">${t('Throw now')}</button></div>`
+      : botHolds(s) ? `<div class="botwait"><span>${t('{name} throws in {s}s. Score wrong? Undo it now.', {
       name: esc(s.players[s.current]),
       s: `<b>${botHold?.at === match.log.length ? botHoldLeft() : botHoldSecs()}</b>`,
     })}</span>

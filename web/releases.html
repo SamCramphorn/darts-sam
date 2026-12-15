@@ -32,10 +32,24 @@
   <h1>What's new</h1>
   <p class="lead">Every version of Darts S.A.M and what changed in it, newest first. The site is always the newest;
     the app on the computer by your board offers each new version when it starts.</p>
-  <p class="jump">Versions: <a href="#v2.5">2.5</a> · <a href="#v2.4">2.4</a> · <a href="#v2.3">2.3</a> · <a href="#v2.2.3">2.2.3</a> · <a href="#v2.2.2">2.2.2</a> · <a href="#v2.2.1">2.2.1</a> · <a href="#v2.2">2.2</a> · <a href="#v2.1">2.1</a> · <a href="#v2.0.2">2.0.2</a> · <a href="#v2.0.1">2.0.1</a> · <a href="#v2.0">2.0</a> · <a href="#v1.11">1.11</a> · <a href="#v1.10.2">1.10.2</a> · <a href="#v1.10.1">1.10.1</a> · <a href="#v1.10">1.10</a> · <a href="#v1.9.1">1.9.1</a> · <a href="#v1.9">1.9</a> · <a href="#v1.8.4">1.8.4</a> · <a href="#v1.8.3">1.8.3</a> · <a href="#v1.8.2">1.8.2</a> · <a href="#v1.8.1">1.8.1</a> · <a href="#v1.8">1.8</a> · <a href="#v1.7.3">1.7.3</a> · <a href="#v1.7.2">1.7.2</a> · <a href="#v1.7.1">1.7.1</a> · <a href="#v1.7">1.7</a> · <a href="#v1.6">1.6</a> · <a href="#v1.5">1.5</a> · <a href="#v1.4">1.4</a> · <a href="#v1.3">1.3</a> · <a href="#v1.2">1.2</a> · <a href="#v1.1">1.1</a> · <a href="#v1.0">1.0</a></p>
+  <p class="jump">Versions: <a href="#v2.6">2.6</a> · <a href="#v2.5">2.5</a> · <a href="#v2.4">2.4</a> · <a href="#v2.3">2.3</a> · <a href="#v2.2.3">2.2.3</a> · <a href="#v2.2.2">2.2.2</a> · <a href="#v2.2.1">2.2.1</a> · <a href="#v2.2">2.2</a> · <a href="#v2.1">2.1</a> · <a href="#v2.0.2">2.0.2</a> · <a href="#v2.0.1">2.0.1</a> · <a href="#v2.0">2.0</a> · <a href="#v1.11">1.11</a> · <a href="#v1.10.2">1.10.2</a> · <a href="#v1.10.1">1.10.1</a> · <a href="#v1.10">1.10</a> · <a href="#v1.9.1">1.9.1</a> · <a href="#v1.9">1.9</a> · <a href="#v1.8.4">1.8.4</a> · <a href="#v1.8.3">1.8.3</a> · <a href="#v1.8.2">1.8.2</a> · <a href="#v1.8.1">1.8.1</a> · <a href="#v1.8">1.8</a> · <a href="#v1.7.3">1.7.3</a> · <a href="#v1.7.2">1.7.2</a> · <a href="#v1.7.1">1.7.1</a> · <a href="#v1.7">1.7</a> · <a href="#v1.6">1.6</a> · <a href="#v1.5">1.5</a> · <a href="#v1.4">1.4</a> · <a href="#v1.3">1.3</a> · <a href="#v1.2">1.2</a> · <a href="#v1.1">1.1</a> · <a href="#v1.0">1.0</a></p>
 
-  <section id="v2.5" class="latest">
-    <h2>Version 2.5 <span class="tag">Latest</span></h2>
+  <section id="v2.6" class="latest">
+    <h2>Version 2.6 <span class="tag">Latest</span></h2>
+    <p class="when">15 December 2026</p>
+    <p>Sharper camera dart detection, bounce-out prompts, single-dart editing in local games, and automatic camera recalibration.</p>
+    <ul>
+      <li>More accurate camera dart detection: updated the trained dart-detection model, improved dart-angle fitting and shallow-angle camera crossings, made empty-board takeouts more reliable, and automatically reveal a dart that was hidden behind another when the blocking dart is pulled.</li>
+      <li>Bounce-out prompt: when cameras spot brief motion with no dart left in the board, the game asks "Bounce-out?" so you can count it as a Miss or ignore it with one tap.</li>
+      <li>Fix any dart in a local game: tap a dart in the current or last visit to replace it on the board, mark it as a Miss, or remove it without undoing the rest of the visit.</li>
+      <li>Auto-calibrate below 90% accuracy: cameras whose agreement drops below 90% now recalibrate themselves between turns once the board is empty and still (switch it on or off on the Cameras screen).</li>
+      <li>Wait for darts to be pulled: a new setting under Settings › Against the computer lets the bot wait until you pull your darts out before throwing when cameras are scoring.</li>
+      <li>Delete saved games: Stats now lists your saved games with a Delete button (and on each match sheet) so you can tidy up unwanted or unfinished games.</li>
+    </ul>
+  </section>
+
+  <section id="v2.5">
+    <h2>Version 2.5</h2>
     <p class="when">15 December 2026</p>
     <p>Keep your computer and online account in step automatically, with one-click linking and live sync across devices.</p>
     <ul>

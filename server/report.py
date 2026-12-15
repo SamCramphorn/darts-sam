@@ -36,6 +36,7 @@ SAFE_FILE = re.compile(r"^[\w-]+\.(png|jpg|json)$")
 OUTCOMES = {
     "takeout": "darts pulled out",
     "removed": "one dart gone (fell out or pulled)",
+    "bounce": "brief motion with no dart left (possible bounce-out)",
     "one camera only": "ignored, only one camera saw a dart",
     "no position": "ignored, the cameras' lines gave no position",
     "nothing new": "ignored, the pictures changed but nothing was added to the board",
