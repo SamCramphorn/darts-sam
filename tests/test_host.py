@@ -180,6 +180,7 @@ def main():
         assert [(d["id"], d["file"], d["size"]) for d in there] == [("windows", "DartsSAM.exe", 100)] and there[0]["updated"]
         r = nobody.get("/downloads/DartsSAM.exe")
         assert r.content == b"MZ" * 50 and "attachment" in r.headers["content-disposition"]
+        assert app.state.store.downloads() == {"windows": 1}
         assert nobody.get("/downloads/secret.txt").status_code == 404
         assert nobody.get("/downloads/..%2Fhost.db").status_code == 404
         # which version each app is, for the desktop apps to offer a newer one (fetch_apps.py writes releases.json)
@@ -207,9 +208,11 @@ def main():
         assert r.status_code == 401 and "ds_session" not in r.cookies
 
         # first time: the account is made there and then, called by their first name, with a player of that name
-        r = ann.post("/auth/google", json={"credential": "tok-ann", "name": "Not Ann"})  # Google's word, not the page's
+        r = ann.post("/auth/google", headers={"user-agent": "Mozilla/5.0 (iPhone) Mobile"},
+                     json={"credential": "tok-ann", "name": "Not Ann"})  # Google's word, not the page's
         acc = r.json()["account"]
         assert r.json()["new"] is True and r.json()["named"] is True
+        assert app.state.store.events(acc["id"], "signup")[0]["detail"] == {"device": "Phone"}
         assert acc["nickname"] == "Ann" and acc["admin"] is False and "email" not in acc
         cookie = r.headers["set-cookie"].lower()
         assert "httponly" in cookie and "samesite=lax" in cookie and "max-age=7776000" in cookie
@@ -385,12 +388,14 @@ def main():
 
         # --- the private pages: for admins (Bob), and not there at all for anyone else ---
         ann.patch("/api/me", json={"nickname": "<b>Ann</b>"})
-        pages = ["/admin", "/admin/reports", "/admin/feedback", f"/admin/reports/{acc['id']}/r1",
+        pages = ["/admin", "/admin/retention", "/admin/reports", "/admin/feedback", f"/admin/reports/{acc['id']}/r1",
                  f"/admin/reports/{acc['id']}/r1/frame-01.png", f"/admin/reports/{acc['id']}/r1/download.zip"]
         for path in pages:
             assert ann.get(path).status_code == 404, path
             assert nobody.get(path).status_code == 404, path
             assert bob.get(path).status_code == 200, path
+        report = bob.get("/admin/retention").text
+        assert "Signup device" in report and "Phone" in report and "windows 1" in report
         got = bob.get("/admin")
         assert "default-src 'none'" in got.headers["content-security-policy"]  # no script runs there, even one let through
         home = got.text

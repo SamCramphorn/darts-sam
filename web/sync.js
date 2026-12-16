@@ -305,6 +305,8 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
   }
   // A game that was quit: the server is told to forget it.
   function quitMatch(match) {
+    const results = get('practiceResults', []);
+    if (results.some(r => r.id === match.id)) set('practiceResults', results.filter(r => r.id !== match.id));
     set('pending', { ...get('pending', {}), [match.id]: { seq: (match.seq || 0) + 1, quit: true } });
   }
 

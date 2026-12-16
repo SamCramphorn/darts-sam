@@ -30,6 +30,7 @@ import { onMatchQuit, onMatchUndone, onMatchWon, openTournament, quitTerms } fro
 import { careerResultHtml, onCareerUndone, onCareerWon, openCareer } from './career.js';
 import { publishLive } from './overlay.js';
 import { accentFor, banterClipUrl, careerIntensity, coughPlan, pickBanterEntry, tierAtmosphere } from '../banter.js';
+import { resultHtml, savePractice } from '../practice.js';
 import { WARMUP_STEPS, recordPracticeDay, warmupDart, warmupNext, warmupUndo } from '../routine.js';
 import {
   achieved, achievementsOn, askPhotos, bases, dropPictures, dropSlips, earnedLine, endedHere, forgetEnded,
@@ -569,6 +570,7 @@ function finishLocalEdit(prevWon, hadPull, hadHeld) {
   }
   store.set('match', match);
   queueSync();
+  savePractice(store, match, after);
   if (prevWon && after.winner == null) {
     if (match.opts?.tournament) onMatchUndone(match);
     if (match.opts?.career) onCareerUndone(match);
@@ -1880,6 +1882,7 @@ export function push(ev) {
     gameEvent('game_end', 'finished');
     endedHere();
     recordPracticeDay(store);
+    savePractice(store, match, after);
     const winId = match.playerIds?.[after.winner];
     if (winId != null && !match.bots?.[after.winner]) store.set('lastPlayer', winId);
     guestGameWon(after);
@@ -2056,6 +2059,7 @@ export function undo() {
   dropPictures();
   store.set('match', match);
   queueSync();
+  if (won) savePractice(store, match, null);
   if (won && match.opts?.tournament) onMatchUndone(match);  // the winning dart undone: so is the result
   if (won && match.opts?.career) onCareerUndone(match);
   if (gone) extendShotClock(10);
@@ -2594,7 +2598,10 @@ export function renderGame() {
   padBox.innerHTML = pad && !forceBoardForEdit && !summary ? padHtml(view) : '';
   const statsBox = document.querySelector('.matchstats');
   statsBox.toggleAttribute('hidden', !summary);
-  statsBox.innerHTML = summary ? `<h2>${t('Match stats')}</h2>${summaryHtml(matchSheet(match))}` : '';
+  if (summary) {
+    const sheet = matchSheet(match);
+    statsBox.innerHTML = `${resultHtml(match, s, store, sheet)}<h2>${t('Match stats')}</h2>${summaryHtml(sheet)}`;
+  } else statsBox.innerHTML = '';
   // Play moves on with the third dart. The dart slots start again empty for the
   // new visit; the board keeps the old darts marked until the next one lands,
   // and the old visit is listed in small print under the slots.
@@ -2855,7 +2862,7 @@ export function renderGame() {
                 ? `<button class="primary" data-act="career-back">${t('Back to Career')}</button>`
                 : nextWarmup
                   ? `<button class="primary" data-act="warmup-next">${t('Next: {name} ›', { name: esc(t(nextWarmup.short)) })}</button>`
-                  : `<button class="primary" data-act="rematch">${t('Play again')}</button>`}`
+                  : `<button class="primary" data-act="${match.opts.practice ? 'practice-again' : 'rematch'}">${t('Play again')}</button>`}`
           : pad ? '' : `<button data-act="miss" ${botUp(s) || onlineWait(match, s) || view.turnOver ? 'disabled' : ''}>${t('Miss')}</button>
              <button class="${view.turnOver ? 'primary ready ' : ''}end" data-act="next" ${botUp(s) || onlineWait(match, s) ? 'disabled' : ''}>${t('End turn')}</button>`}
     </div>

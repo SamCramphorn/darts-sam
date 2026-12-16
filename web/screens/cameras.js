@@ -24,6 +24,7 @@ import { linkRow, refreshLink } from './linkflow.js';
 // (lining up with the board, a tap on the picture, nothing: it is ready).
 // Adding a camera is a step aside from both.
 export const camScreen = {
+  guided: false,  // connecting an auto-scorer from signup
   calib: {},  // camera id -> points tapped so far
   calibSel: null,  // selected point index during manual 4-point calibration
   autoCal: null,  // camera id waiting for a tap on the 20, for auto-calibration
@@ -51,7 +52,7 @@ export async function renderCameras() {
   if (account.locked) return renderLanding();
   if (account.guest) return guestWall('cameras', backToGame);
   setScreen('cameras');
-  if (!document.querySelector('.camstage, .camsetup')) drawCameras(undefined);  // something to look at meanwhile
+  if (!document.querySelector('.cams-page .camstage, .cams-page .camsetup')) drawCameras(undefined);  // something to look at meanwhile
   if (account.hosted && account.account) await account.refresh().catch(() => {});  // are their cameras connected?
   if (!account.hosted) await refreshLink();  // the helper's own page: its row (linkflow.js)
   let status = null;
@@ -60,6 +61,25 @@ export async function renderCameras() {
   if (screen !== 'cameras') return;
   drawCameras(status);
 }
+function setupGuide(status, cams) {
+  if (!camScreen.guided || status === undefined) return '';
+  const ready = status?.scoring > 0 && cams.some(c => c.ok)
+    && cams.every(c => !c.ok || (c.points && !c.needs_lineup && !c.health && !c.diagnostics?.swap));
+  const step = !status ? 1 : !cams.length ? 2 : ready ? 4 : 3;
+  const hint = [
+    account.helper || pairWaiting ? t('Waiting for your cameras…') : t('Pair your computer using the code below.'),
+    t('Choose how your cameras connect.'),
+    t('Clear the board. Open each camera and choose Find the board.'),
+    t('Try a few darts and check the scores. Use Undo to correct a dart.'),
+  ][step - 1];
+  return `<div class="setup-guide">
+    <div><b>${t('Auto-scoring · {n} of 4', { n: step })}</b> · ${hint}</div>
+    ${ready ? `<button class="primary" data-act="guided-practice">${t('Start 15-dart practice')}</button>` : ''}
+    <button class="link" data-act="feature-tour">${t('Take a quick tour')}</button>
+    <button class="link" data-act="home">${ready ? t('Done') : t('Not now')}</button>
+  </div>`;
+}
+
 export function drawCameras(status) {
   const cams = status?.cameras ?? [];
   const cam = cams.find(c => c.id === camScreen.shown) ?? cams[0];
@@ -68,6 +88,7 @@ export function drawCameras(status) {
   $app.innerHTML = `<div class="page cams-page">
     ${pageHead('cameras')}
     ${backToGame()}
+    ${setupGuide(status, cams)}
     ${camSearch ? wait(t('Looking for cameras…'))
       : status === undefined ? wait(account.hosted ? t('Looking for your cameras…') : t('Looking for cameras…'))
       : account.hosted && !status ? hostedCameras()

@@ -1545,3 +1545,24 @@ body:has(> #app > :is(.page, .site)) .install button.ghost { border-color: trans
   .t-arcade #app .game .players > .pcard:only-child { min-height: 134px; align-content: center; }
   .t-sheet #app .game .players > .pcard:only-child { min-height: 149px; align-content: center; }
 }
+
+.practice-result { padding: 12px; border: 1px solid currentColor; border-radius: 10px; margin-bottom: 12px; }
+.practice-result p { margin: 5px 0; }
+.practice-result b { font-size: 1.2em; }
+.practice-box .hub-warmup-top { flex-wrap: wrap; }
+.practice-dialog { width: min(92vw, 440px); max-height: 92dvh; box-sizing: border-box; overflow: auto;
+  background: var(--s-charcoal-2, #19221f); color: var(--s-cream, #fff); border-radius: 16px;
+  border: 1px solid var(--s-hair, #888); text-align: center; padding: 18px; }
+.practice-dialog::backdrop { background: #000b; }
+.practice-dialog form:first-child { float: right; }
+.practice-dialog h2 { text-align: left; margin: 4px 0 16px; }
+.practice-dialog p { clear: both; padding-top: 8px; }
+.practice-dialog svg { touch-action: none; width: min(100%, 48dvh); aspect-ratio: 1; }
+.practice-dialog output { display: block; font-size: 1.4em; margin-bottom: 12px; }
+.practice-dialog input { max-width: 100%; padding: 8px; box-sizing: border-box; }
+.practice-links { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.feature-tour img { display: block; width: 100%; max-height: 36dvh; object-fit: contain; clear: both; border-radius: 8px; }
+.feature-tour h3 { margin: 14px 0 0; }
+.feature-tour p { margin-top: 0; }
+.setup-guide { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 0; }
+.setup-guide > div { flex: 1 1 260px; }

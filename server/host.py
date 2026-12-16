@@ -345,7 +345,7 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
     def is_admin(email: str) -> bool:
         return email.lower() in admins  # the address is looked at, never kept
 
-    def enter(sub: str, name: str | None, admin: bool, response: Response) -> dict:
+    def enter(request: Request, sub: str, name: str | None, admin: bool, response: Response) -> dict:
         """Sign in the person a sign-in was checked for. Someone new gets an account
         there and then, called by their first name, and a first player of that name.
         "named" is false when the sign-in said no name: the app asks for one."""
@@ -358,7 +358,7 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
             acc, new = store.create_account(sub, nickname, admin), True
             with db.at(store.account_db(acc["id"])):
                 db.add_player(nickname[:db.NAME_MAX].strip())
-            store.event(acc["id"], "signup")
+            store.event(acc["id"], "signup", {"device": hoststore.device_type(request.headers.get("user-agent"))})
         else:
             store.seen(acc["id"], admin)
             store.event(acc["id"], "signin")  # a sign-up is the first sign-in, so is not counted twice
@@ -367,15 +367,15 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
         return {"account": acc, "new": new, "named": named}
 
     @app.post("/auth/google")
-    def sign_in(body: SignIn, response: Response):
+    def sign_in(request: Request, body: SignIn, response: Response):
         try:
             who = check_google(body.credential, client_id)
         except auth.Rejected:
             raise HTTPException(401, "Google sign-in was not accepted. Try again.")
-        return enter(who["sub"], who.get("name"), is_admin(who.get("email", "")), response)
+        return enter(request, who["sub"], who.get("name"), is_admin(who.get("email", "")), response)
 
     @app.post("/auth/facebook")
-    def sign_in_facebook(body: SignIn, response: Response):
+    def sign_in_facebook(request: Request, body: SignIn, response: Response):
         if not facebook_id:
             raise HTTPException(404, "Continue with Facebook is not set up here.")
         try:
@@ -383,10 +383,10 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
         except auth.Rejected:
             raise HTTPException(401, "Facebook sign-in was not accepted. Try again.")
         # "facebook:" keeps Facebook's numbers apart from the others in the one column; no email: never admin
-        return enter("facebook:" + who["sub"], who["name"] or body.name, False, response)
+        return enter(request, "facebook:" + who["sub"], who["name"] or body.name, False, response)
 
     @app.post("/auth/apple")
-    def sign_in_apple(body: SignIn, response: Response):
+    def sign_in_apple(request: Request, body: SignIn, response: Response):
         if not apple_id:
             raise HTTPException(404, "Sign in with Apple is not set up here.")
         try:
@@ -394,7 +394,7 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
         except auth.Rejected:
             raise HTTPException(401, "Apple sign-in was not accepted. Try again.")
         # "apple:" keeps Apple's numbers apart from Google's in the one column
-        return enter("apple:" + who["sub"], body.name, is_admin(who.get("email", "")), response)
+        return enter(request, "apple:" + who["sub"], body.name, is_admin(who.get("email", "")), response)
 
     # By email: 1. the person gives their address and is sent a code and a link
     # 2. they type the code where they asked for it, or open the link anywhere.
@@ -422,7 +422,7 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
         return {"sent": True}
 
     @app.post("/auth/email")
-    def email_code(body: EmailCode, response: Response):
+    def email_code(request: Request, body: EmailCode, response: Response):
         try:
             sub = hoststore.email_sub(body.email)
         except ValueError:
@@ -431,7 +431,7 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
             typed = "".join(ch for ch in body.code if ch.isdigit())
             if review_wrong[0] < REVIEW_WRONG and code_tries.another("review") \
                     and hmac.compare_digest(typed, review_code):
-                return enter(sub, None, False, response)
+                return enter(request, sub, None, False, response)
             review_wrong[0] += 1
             raise HTTPException(401, "That code isn't right, or it has run out. Check the email, or ask for a new one.")
         try:
@@ -440,14 +440,14 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
             who = None
         if who is None:
             raise HTTPException(401, "That code isn't right, or it has run out. Check the email, or ask for a new one.")
-        return enter(who["sub"], None, who["admin"], response)
+        return enter(request, who["sub"], None, who["admin"], response)
 
     @app.post("/auth/email/link")
-    def email_link(body: EmailLink, response: Response):
+    def email_link(request: Request, body: EmailLink, response: Response):
         who = store.use_email_link(body.token)
         if who is None:
             raise HTTPException(401, "That link has been used or has run out. Ask for a new email.")
-        return enter(who["sub"], None, who["admin"], response)
+        return enter(request, who["sub"], None, who["admin"], response)
 
     @app.post("/auth/signout")
     def sign_out(request: Request, response: Response):
@@ -1062,10 +1062,15 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
                 "url": f"/downloads/{file}", "sha256": there.get("sha256"), "signature": there.get("signature")}
 
     @app.get("/downloads/{file}")
-    def download(file: str):
+    def download(file: str, request: Request):
         # only the names above: nothing else in the folder, or outside it, can be asked for
         if file not in DOWNLOADS.values() or not (downloads / file).is_file():
             raise HTTPException(404, "No such download.")
+        if "range" not in request.headers:
+            try:
+                store.count_download(next(key for key, name in DOWNLOADS.items() if name == file))
+            except sqlite3.Error:
+                pass  # An unavailable counter must not prevent a download.
         return FileResponse(downloads / file, filename=file, media_type="application/octet-stream")
 
     # ---------- for an uptime checker (no signing in needed; see docs/hosting.md, "Being told") ----------

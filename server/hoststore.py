@@ -57,6 +57,10 @@ ACTIVE_ROOM_STATUSES = ("lobby", "playing", "confirming")
 _UNSET = object()
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS download_counts (
+  day INTEGER NOT NULL, platform TEXT NOT NULL, requests INTEGER NOT NULL,
+  PRIMARY KEY(day, platform)
+);
 CREATE TABLE IF NOT EXISTS accounts (
   id        TEXT PRIMARY KEY,            -- 16 random hex characters; also its folder's name
   sub       TEXT NOT NULL UNIQUE,        -- Google's number for the person's account, "apple:" and Apple's, or email_sub()
@@ -215,6 +219,22 @@ def _number(v):
 
 def _text(v):
     return str(v)[:40] if isinstance(v, str) else None
+
+def device_type(agent, touch=False):
+    """Coarse browser hints only. No stable identifier or model lookup."""
+    ua = agent.lower() if isinstance(agent, str) else ""
+    if any(word in ua for word in ("bot", "crawler", "spider")):
+        return "Unknown"
+    if "ipad" in ua or "tablet" in ua or "kindle" in ua or ("macintosh" in ua and touch):
+        return "Tablet"
+    if any(word in ua for word in ("iphone", "ipod", "windows phone", "mobile")):
+        return "Phone"
+    if "android" in ua:
+        return "Tablet" if "tv" not in ua else "Unknown"
+    if any(word in ua for word in ("windows nt", "macintosh", "x11", "cros")):
+        return "Computer"
+    return "Unknown"
+
 
 class Store:
     def __init__(self, folder: Path):
@@ -381,6 +401,46 @@ class Store:
             reports = {r["account_id"]: r["n"] for r in c.execute(
                 "SELECT account_id, COUNT(*) AS n FROM reports GROUP BY account_id")}
         return {"accounts": accounts, "helpers": helpers, "counts": counts, "calibrated": cal, "reports": reports}
+
+    def count_download(self, platform):
+        with self.connect() as c:
+            c.execute("""INSERT INTO download_counts VALUES (?, ?, 1)
+                         ON CONFLICT(day, platform) DO UPDATE SET requests=requests+1""",
+                      (db.now_ms() // DAY_MS, platform))
+
+    def downloads(self):
+        with self.connect() as c:
+            return dict(c.execute("SELECT platform, SUM(requests) FROM download_counts GROUP BY platform ORDER BY platform"))
+
+    def usage(self, now):
+        """Separate anonymous desktop installs from people. Open events may arrive out of order."""
+        with self.connect() as c:
+            rows = c.execute("""
+                SELECT a.id, a.sub LIKE 'install:%' AS install, h.account_id AS helper, h.platform,
+                  (SELECT detail FROM events WHERE account_id=a.id AND kind='signup' LIMIT 1) AS signup,
+                  (SELECT detail FROM events WHERE account_id=a.id AND kind='open' AND ts BETWEEN a.created AND ?
+                   ORDER BY ts DESC, id DESC LIMIT 1) AS latest
+                FROM accounts a LEFT JOIN helpers h ON h.account_id=a.id""", (now,))
+            result = {}
+            for row in rows:
+                signup = json.loads(row["signup"] or "{}").get("device", "Unknown")
+                latest = json.loads(row["latest"] or "{}")
+                if not isinstance(latest, dict):
+                    latest = {}
+                device = device_type(latest.get("browser"), latest.get("touch") is True)
+                if row["install"]:
+                    mode = "Desktop sharing"
+                    device = "Computer"
+                elif latest.get("installed") is True:
+                    mode = "Installed web app"
+                elif latest.get("installed") is False:
+                    mode = "Browser"
+                else:
+                    mode = "Unknown"
+                result[row["id"]] = dict(signup=signup, device=device, mode=mode,
+                                         install=bool(row["install"]), linked=row["helper"] is not None and not row["install"],
+                                         platform=row["platform"])
+            return result
 
     def accounts(self) -> list[dict]:
         with self.connect() as c:

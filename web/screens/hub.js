@@ -6,6 +6,7 @@
 // secondary action (Find an Opponent / Quick Bot Match), recent matches, and
 // tournaments & daily warm-up routine.
 
+import { challengePlay, challengeScore, dailyGoal, practicePlay, weeklyScores } from '../practice.js';
 import { compute, gameById } from '../engine.js';
 import { levelFor } from '../bot.js';
 import { x01Stats } from '../stats.js';
@@ -294,6 +295,10 @@ export function renderHub() {
   const st = player ? hubCache.get(player.id)?.summary ?? null : null;
   const notified = !!store.get('onlineNotify', false);
   const { days, doneToday } = practiceStreak(store);
+  const scores = store.get('practiceResults', []);
+  const goal = dailyGoal(scores, player?.id);
+  const challenge = challengeScore(location.hash);
+  const ranks = weeklyScores(scores).filter(([pid]) => players.some(p => p.id === pid));
   const cup = currentTournament();
   const cupNext = cup && tourMarked(cup);
   const botLvl = st?.average != null ? levelFor(st.average).level : (setup.bot ?? 4);
@@ -421,11 +426,28 @@ export function renderHub() {
     <div class="hub-scroll">
       ${account.guest ? `<p class="guestnote muted small">${t('Your games are kept on this device only. {signin} to keep them and see your stats.',
         { signin: `<button class="link" data-act="guest-signin">${t('Sign in')}</button>` })}</p>` : ''}
+      ${player && challenge != null ? `<button class="primary" data-hub="challenge">${t('Challenge · {n} points in 15 darts', { n: challenge })}</button>` : ''}
       ${renderPlayerBand(player, st)}
       <section class="hub-actions" aria-label="${esc(t('Primary actions'))}">
         ${primaryHero}
         ${secondaryHero}
       </section>
+      ${player ? `<div class="hub-warmup-box practice-box">
+        <div class="hub-warmup-top">
+          <b>${goal.best >= goal.target ? '✓ ' : ''}${t('Daily challenge · {n} points in 15 darts', { n: goal.target })}</b>
+          ${goal.best != null ? `<span class="hub-streak-tag">${t('Best today: {n}', { n: goal.best })}</span>` : ''}
+        </div>
+        <button data-hub="practice" data-target="${goal.target}">${t('Start 15-dart practice')}</button>
+        ${ranks.length ? `<details><summary>${t('Weekly leaderboard on this device')}</summary>
+          ${ranks.map(([pid, points]) => `<div class="hub-warmup-top"><b>${esc(nameOf(pid))} · ${points}</b>
+            <button class="link" data-act="practice-share" data-score="${points}">${t('Challenge a friend')}</button></div>`).join('')}
+        </details>` : ''}
+        <div class="practice-links">
+          <button class="ghost" data-act="feature-tour">${t('Take a quick tour')}</button>
+          <button class="ghost" data-act="practice-demo">${t('Try the demo')}</button>
+          <button class="ghost" data-act="practice-reminder">${t('Practice reminder')}</button>
+        </div>
+      </div>` : ''}
       <section class="hub-lower">
         <div>
           <div class="hub-sec-head">
@@ -503,6 +525,16 @@ export function hubAct(act, d, { confirmNewGame, startMatch, openSheet, goPlay }
       setup.bot = lvl;
       setup.opts = { ...setup.opts, start: 501, out: 'double', legs: 2, sets: 1 };
       confirmNewGame(() => startMatch('start', { gameId: 'x01', ids: [pid, BOT], opts: { start: 501, out: 'double', legs: 2, sets: 1 } }));
+      return true;
+    }
+    case 'challenge': {
+      const pid = primaryPlayer()?.id, score = challengeScore(location.hash);
+      if (pid != null && score != null) confirmNewGame(() => startMatch('start', challengePlay(pid, score)));
+      return true;
+    }
+    case 'practice': {
+      const pid = primaryPlayer()?.id;
+      if (pid != null) confirmNewGame(() => startMatch('start', practicePlay(pid, { rounds: 5, target: Number(d.target) })));
       return true;
     }
     case 'warmup-step': {

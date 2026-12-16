@@ -24,11 +24,11 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse
 
-from . import build, insight, reportsync
+from . import build, insight, reportsync, retention
 
 STYLE = """
 body { font: 15px/1.45 system-ui, sans-serif; margin: 0; background: #f6f5f1; color: #1c1c1c; }
-header { background: #1c1c1c; color: #fff; padding: 10px 20px; display: flex; gap: 22px; align-items: baseline; }
+header { background: #1c1c1c; color: #fff; padding: 10px 20px; display: flex; flex-wrap: wrap; gap: 22px; align-items: baseline; }
 header a { color: #fff; } header b { font-size: 18px; }
 main { padding: 16px 20px 60px; max-width: 1280px; }
 table { border-collapse: collapse; width: 100%; background: #fff; }
@@ -72,7 +72,7 @@ def page(title: str, body: str) -> HTMLResponse:
     return HTMLResponse(f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
 <title>{e(title)} · Darts S.A.M trial</title><style>{STYLE}</style></head><body>
-<header><b>Darts S.A.M trial</b><a href="/admin">People</a><a href="/admin/reports">Reports</a>
+<header><b>Darts S.A.M trial</b><a href="/admin">People</a><a href="/admin/retention">Retention</a><a href="/admin/reports">Reports</a>
 <a href="/admin/feedback">Feedback</a><a href="/">The app</a><span style="margin-left:auto;color:#aaa">Version {e(build.label())}</span></header><main><h1>{e(title)}</h1>{body}</main></body></html>""",
                         headers=HEADERS)
 
@@ -163,6 +163,7 @@ def make_router(store, relay, account) -> APIRouter:
 
     def people() -> list[dict]:
         snap = store.admin_people_data()
+        usage = store.usage(int(time.time() * 1000))
         helpers, counts, cal, reports = snap["helpers"], snap["counts"], snap["calibrated"], snap["reports"]
         out = []
         for acc in snap["accounts"]:
@@ -176,12 +177,67 @@ def make_router(store, relay, account) -> APIRouter:
                      "checks": counts.get((aid, "phone-check"), 0)}
             # only the phone camera asks "Which bed?": that shows it was used before games were counted
             phone["used"] = phone["found"] > 0 or phone["games"] > 0 or counts.get((aid, "asked"), 0) > 0
-            out.append({**acc, "helper": helper, "connected": relay.connected(aid), "n": n, "phone": phone,
+            out.append({**acc, "usage": usage.get(aid), "helper": helper, "connected": relay.connected(aid), "n": n, "phone": phone,
                         "steps": insight.steps(acc, helper, n, calibrated, phone["found"]),
                         # signing up signs you in; sign-ins after that were only counted from 1.4 on
                         "signins": counts.get((aid, "signup"), 0) + counts.get((aid, "signin"), 0),
                         "reports": reports.get(aid, 0)})
         return out
+
+    @router.get("/admin/retention")
+    def retention_report(request: Request):
+        admin(request)
+        total, weeks, methods, segments = retention.groups(store, int(time.time() * 1000))
+
+
+        def table(label, groups, columns):
+            head = "".join(f"<th>{e(key)}</th>" for key in columns)
+            body = []
+            for name, group in groups:
+                cells = []
+                for key in columns:
+                    eligible = [row[key] for row in group if row[key] is not None]
+                    hits, n = sum(eligible), len(eligible)
+                    value = f"<b>{pct(hits / n)}</b><br>{hits}/{n}" if n else "–"
+                    cells.append(f'<td class="n">{value}</td>')
+                body.append(f"<tr><th>{e(name)}</th><td>{len(group)}</td>{''.join(cells)}</tr>")
+            return (f'<div style="overflow:auto"><table><tr><th>{label}</th><th>Accounts</th>{head}</tr>'
+                    + "".join(body) + "</table></div>")
+
+        downloads = ", ".join(f"{e(platform)} {count}" for platform, count in store.downloads().items())
+        breakdown = "<h2>Devices and desktop use</h2><p>Device types are estimates. Older signups have unknown devices. " \
+                    "Latest device and web session use the last reported app open after signup. A linked computer " \
+                    "can work alongside a browser or installed web app.</p>"
+        for title, groups in segments.items():
+            if title == "Desktop sharing":
+                breakdown += ("<h2>Desktop downloads and sharing</h2><p>Download requests since counting began · "
+                              + (downloads or "None") + ". Excludes range requests. Updates and retries may count. "
+                              "A request does not prove installation.</p><p>Unlinked desktop installs that opted into "
+                              "sharing are counted separately from signups. Days here start when sharing began.</p>")
+            if groups:
+                breakdown += table(title, sorted(groups.items()), ["Scored", "Finished", "2+ days", "Day 7"])
+        if not total:
+            return page("Retention", "<p>No non-admin signups yet.</p>" + breakdown)
+        overall = [("All signups", total)]
+        return page("Retention",
+            "<p>Non-admin accounts with synced play measured from signup. Each percentage shows "
+            "accounts meeting the goal over eligible accounts. A dash means nobody is eligible yet.</p>"
+            "<h2>Play since signup</h2>"
+            + table("Group", overall, ["Scored", "Finished", "One finished, no other game", "2+ games", "2+ days"])
+            + "<p>Scored includes a manual visit or a miss. Empty games and bot throws are excluded. "
+            "These lifetime totals include recent signups, so use the fixed windows below to compare weeks.</p>"
+            "<h2>Signup week</h2><p>Weeks start Monday. Day 1, 7 and 30 measure play on that exact UTC "
+            "date after signup. Repeat means play on at least two dates from signup day through day 7. "
+            "Each column waits for its full window to close.</p>"
+            + table("Week of", overall + sorted(weeks.items(), reverse=True),
+                    ["Scored in 24h", "Repeat by day 7", "Day 1", "Day 7", "Day 30"])
+            + breakdown + "<h2>First game scoring method</h2>"
+            + (table("Method", sorted(methods.items()), ["Finished", "2+ days", "Day 7", "Day 30"])
+               if methods else "<p>No scores yet.</p>")
+            + "<p>Camera means a camera score was saved in the first game on its first play date. "
+            "Manual includes all other scoring. Finished counts any completed game. "
+            "Unsynced and pre-signup scores are excluded. Shared boards can include other players. "
+            "Scores missing a timestamp use the game start.</p>")
 
     @router.get("/admin")
     def home(request: Request, q: str = "", setup: str = "", reached: str = "", seen: str = "",
@@ -230,6 +286,13 @@ def make_router(store, relay, account) -> APIRouter:
                 warned = f', {ph["checks"]} warned' if ph["checks"] else ""
                 parts.append(f'phone camera ({ph["found"]} found the board{warned}, {ph["games"]} game{"s" if ph["games"] != 1 else ""})')
             setup = "; ".join(parts) or "no cameras"
+            usage = p["usage"]
+            if usage:
+                if usage["install"]:
+                    setup += "<br>Desktop sharing"
+                else:
+                    setup += (f'<br>Signup · {e(usage["signup"])}'
+                              f'<br>Latest open · {e(usage["device"])} / {e(usage["mode"])}')
             steps = "".join(f'<span class="{"on" if on else ""}" title="{e(name)}"></span>' for on, name in zip(p["steps"], insight.STEPS))
             games = ", ".join(f"{e(g)} {c}" for g, c in n["by_game"].items())
             comparing = f' ({n["comparing"]} comparing)' if n["comparing"] else ""

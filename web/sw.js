@@ -7,7 +7,7 @@
 // It still tries the server first, so editing files on the server updates the app; if
 // the server doesn't answer quickly the saved copy is used instead.
 // Browsers only run this over https or on localhost (see docs/setup.md).
-const CACHE = 'dartssam-v33-231';
+const CACHE = 'dartssam-v33-233';
 // Python for the browser, for the phone's camera (Beta): 27 MB that never
 // change for a given version (tools/fetch_pyodide.py's VERSION), so they are
 // kept apart, not thrown away with each new version of the app, and only
@@ -26,7 +26,8 @@ const WAIT = 2500;             // ms to give the server before using the saved c
 // Everything the app needs to start. Files not listed here (a new game module,
 // say) are still saved the first time they are loaded.
 const FILES = [
-  './', 'index.html', 'version.json', 'app.js', 'api.js', 'account.js', 'guestplay.js', 'track.js', 'update.js', 'sync.js', 'stats.js', 'achievements.js', 'engine.js', 'board.js', 'tv-camera.js', 'boards.js', 'bot.js', 'tournament.js', 'career.js', 'banter.js', 'install.js', 'voice.js', 'speech.js', 'sfx.js', 'cast.js', 'cast-tv.js', 'sharecard.js', 'routine.js', 'theme.js', 'i18n.js', 'online.js', 'rtc.js', 'camchip.js', 'boardclaim.js', 'knockhold.js', 'pairkeep.js',
+  'shots/cameras.webp', 'shots/game.webp', 'shots/stats.webp',
+  './', 'index.html', 'version.json', 'app.js', 'api.js', 'account.js', 'guestplay.js', 'track.js', 'update.js', 'sync.js', 'stats.js', 'achievements.js', 'engine.js', 'board.js', 'tv-camera.js', 'boards.js', 'bot.js', 'tournament.js', 'career.js', 'banter.js', 'install.js', 'voice.js', 'speech.js', 'sfx.js', 'cast.js', 'cast-tv.js', 'sharecard.js', 'routine.js', 'practice.js', 'theme.js', 'i18n.js', 'online.js', 'rtc.js', 'camchip.js', 'boardclaim.js', 'knockhold.js', 'pairkeep.js',
   'locales/de.js', 'locales/it.js', 'locales/nl.js', 'locales/ja.js',
   'phoneui.js', 'phonecam.js', 'ask.js', 'phonecam.css',
   'screens/sharing.js', 'screens/accountpanel.js', 'screens/cameras.js', 'screens/linkflow.js', 'screens/landing.js', 'screens/achievements.js',

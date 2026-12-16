@@ -178,6 +178,7 @@ export function renderLanding() {
   // The top of the page, as on web/home.html. On the app's own address only the sign-in card shows: signing in happens there.
   const hero = `<div class="acts"${account.front ? ' id="signin"' : ''}>
         <button class="btn primary" data-act="land-top">${t('Open the app')}</button>
+      <button class="ghost" data-act="practice-demo">${t('No board? Try the demo')}</button>
         <a class="btn" href="download.html">${t('Download for webcam scoring')}</a>
       </div>
       <p class="muted small">${t('Phone camera scoring is in Beta.')} ${t('Free, no adverts, open source. Open the app and play straight away; sign in with Google, Apple or an email code to keep your games and stats.')}
@@ -200,6 +201,7 @@ export function renderLanding() {
           : `<button class="mail" data-act="mail">${MAIL_LOGO}<span>${t('Continue with email')}</span></button>`}
       </div>
       ${landing.note ? `<p class="warn">${esc(landing.note)}</p>` : ''}
+      <button class="ghost" data-act="practice-demo">${t('No board? Try the demo')}</button>
       <p class="guest-go"><button class="ghost" data-act="guest-play">${account.guest && (store.get('players', []).length || store.get('match', null)) ? t('Carry on without signing in') : t('Play without signing in')}</button></p>
       <p class="muted small">${t('No forms to fill in. Your games and stats, and any problem reports you choose to send, are stored for this trial. Without signing in, your games stay on this device.')} <a href="privacy.html" target="_blank" rel="noopener">${t('What is stored about you')}</a></p>
     </div>`;

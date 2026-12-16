@@ -35,7 +35,13 @@ export default {
     if (s.round === s.opts.rounds && s.current === s.players.length - 1) finish(s);
   },
 
+  result(s) {
+    return s.opts.practice ? t('{n} points in 15 darts', { n: s.total[0] }) : null;
+  },
+
   summary(s, i) {
-    return { big: s.total[i], small: t('round {r}/{n}', { r: Math.min(s.round, s.opts.rounds), n: s.opts.rounds }) };
+    const round = t('round {r}/{n}', { r: Math.min(s.round, s.opts.rounds), n: s.opts.rounds });
+    const target = s.opts.practice?.target;
+    return { big: s.total[i], small: Number.isInteger(target) ? round + ' · ' + t('Target {n}', { n: target }) : round };
   },
 };

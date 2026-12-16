@@ -58,7 +58,8 @@ import { labEvent, renderAccuracy } from './screens/accuracy.js';
 import { openTournament, renderTournament, tourAct, tourRemapped, tourView } from './screens/tournament.js';
 import { careerAct, careerRemapped, careerView, openCareer, renderCareer } from './screens/career.js';
 import { onLiveSnapshot, publishLive, renderOverlay } from './screens/overlay.js';
-import { finishWelcome, nameDue, renderWelcome, welcomeDue, welcomeForm, welcomeNamed } from './screens/welcome.js';
+import { challengePlay, challengeScore, demo, reminder, practicePlay, shareChallenge } from './practice.js';
+import { featureTour, finishWelcome, nameDue, renderWelcome, welcomeDue, welcomeForm, welcomeNamed } from './screens/welcome.js';
 
 export const $app = document.getElementById('app');
 export const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -160,6 +161,7 @@ export const setScreen = v => {
   // Cameras opened from a game offers the way back to it (kept through the accuracy test, a step off Cameras).
   if (v === 'cameras' && screen === 'game' && match) camScreen.fromGame = { depth };
   else if (v !== 'cameras' && v !== 'accuracy') camScreen.fromGame = null;
+  if (screen === 'cameras' && v !== 'cameras') camScreen.guided = false;
   screen = v;
   if (v !== 'overlay') {
     document.documentElement?.classList?.remove('obs-overlay');
@@ -433,6 +435,8 @@ function synced({ remapped, pulled, sent, tournaments }) {
   speech?.setLang?.(speechLangFor(getLang()));
   match = store.get('match', null);
   for (const [old, id] of remapped) {
+    const results = store.get('practiceResults', []);
+    if (results.some(r => r.pid === old)) store.set('practiceResults', results.map(r => r.pid === old ? { ...r, pid: id } : r));
     if (statsView.player === old) statsView.player = id;
     if (settings.flags?.[old]) {
       settings.flags = { ...settings.flags, [id]: settings.flags[old] };
@@ -959,7 +963,7 @@ function place() {
     url = m ? gameUrl(m.game, m.opts, m.id) : '#/stats';
   }
   if (screen === 'home') url = '#/play';
-  if (screen === 'hub') url = '#/';
+  if (screen === 'hub') url = challengeScore(location.hash) == null ? '#/' : location.hash;
   if (screen === 'settings') { Object.assign(at, { settingsTab: settingsView.tab, settingsOpen: settingsView.open, fromList: settingsView.fromList }); url = '#/settings'; }
   if (screen === 'cameras') url = '#/cameras';
   if (screen === 'accuracy') url = '#/accuracy';
@@ -1073,6 +1077,7 @@ export function begin() {
   let want = fromHash();
   // a code kept from a pair link (signed in since, perhaps by a way that left the address): on to Cameras with it
   if (want.screen === 'hub' && account.hosted && pairing.code) want = { screen: 'cameras' };
+  if (want.screen === 'cameras' && pairing.code) camScreen.guided = true;
   if (want.screen !== 'start') return open(want);
   beginDesktop();
 }
@@ -1092,7 +1097,7 @@ const camerasReady = () => account.hosted ? Promise.resolve(true)
   }, () => true);
 export function open(want) {
   if (account.locked) return renderLanding();
-  if ((want.screen === 'hub' || want.screen === 'home') && match) want = { screen: 'game', id: match.id };
+  if ((want.screen === 'hub' || want.screen === 'home') && match && challengeScore(location.hash) == null) want = { screen: 'game', id: match.id };
   screen = 'hub';
   mark();
   if (want.screen === 'hub') return renderHub();
@@ -1432,6 +1437,31 @@ $app.addEventListener('click', e => {
     case 'rematch':
       cleanSetup();
       return confirmNewGame(() => (seats().length > 1 ? askFirst(d.act, homePlay()) : startMatch(d.act, homePlay())));
+    case 'practice-share':
+      return shareChallenge(Number(d.score), account.hosted ? location.origin : 'https://app.dartssam.co.uk');
+    case 'feature-tour': return featureTour();
+    case 'guided-practice': {
+      const pid = players.find(p => p.name === account.account?.nickname)?.id ?? players[0]?.id;
+      if (pid == null) return goHome();
+      return confirmNewGame(() => startMatch('start', practicePlay(pid)));
+    }
+    case 'practice-demo': return demo();
+    case 'practice-reminder': return reminder();
+    case 'welcome-quick':
+      return confirmNewGame(() => finishWelcome(false, () => {
+        const pid = account.hosted ? players.find(p => p.name === account.account?.nickname)?.id ?? players[0]?.id : setup.players[0];
+        if (pid == null) return open({ screen: 'home' });
+        const score = challengeScore(location.hash);
+        startMatch('start', score == null ? practicePlay(pid) : challengePlay(pid, score));
+      }));
+    case 'practice-next':
+      if (match && compute(match).winner != null)
+        return startMatch('rematch', practicePlay(match.playerIds[Number(d.seat ?? 0)], { rounds: 5, target: Number(d.score) }));
+      return;
+    case 'practice-again':
+      if (match?.opts?.practice && compute(match).winner != null)
+        return startMatch('rematch', practicePlay(match.playerIds[0], match.opts.practice));
+      return;
     case 'warmup': {
       cleanSetup();
       const pid = seats().find(id => id !== BOT) ?? players[0]?.id;
@@ -1471,6 +1501,8 @@ $app.addEventListener('click', e => {
     case 'findall': return findAll(!!d.ask);
     case 'welcome-name': return welcomeNamed();
     case 'welcome-back': welcomeForm.step = welcomeForm.note = ''; return renderWelcome();
+    case 'welcome-phone':
+      return finishWelcome(true, () => { camScreen.guided = false; open({ screen: 'hub' }); phone.open(); });
     case 'welcome-cam': return finishWelcome(true);
     case 'welcome-nocam': return finishWelcome(false);
     case 'cam-phone': camScreen.step = 'phone'; camScreen.note = ''; renderCameras().then(() => document.getElementById('cam-address')?.focus()); return;
