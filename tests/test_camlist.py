@@ -168,8 +168,11 @@ def lineup_flag_in_the_app():
 
     real = (app.CONFIG_PATH, app.cameras.Camera, app.cameras.discover, app.config, app.cams, app.sources)
     with tempfile.TemporaryDirectory() as tmp:
-        sysfs = make_sysfs(tmp, {0: ("1-8", "0bda", "5844", "S"), 2: ("1-12", "0bda", "5844", "S")})
-        real_sysfs, camlist.SYSFS = camlist.SYSFS, sysfs
+        # Exercise Linux port migration on every runner. The filesystem layout
+        # (including colons and symlinks) is covered by names_by_identity.
+        identify, usb_info = camlist.identify, camlist._usb_info
+        camlist.identify = lambda found: identify(found, platform="linux")
+        camlist._usb_info = lambda i, root: {"id": "0bda:5844", "serial": "S", "port": {0: "1-8", 2: "1-12"}[i]}
         try:
             app.CONFIG_PATH = Path(tmp) / "config.json"
             app.cameras.Camera, app.cameras.discover, app.sources = Cam, lambda: [0, 2], None
@@ -191,7 +194,7 @@ def lineup_flag_in_the_app():
             assert flags == {"usb:port-1-8": False, "usb:port-1-12": True}, flags
             assert "usb:port-1-12" in app.config["needs_lineup"] and "usb:port-1-8" not in app.config["needs_lineup"]
         finally:
-            camlist.SYSFS = real_sysfs
+            camlist.identify, camlist._usb_info = identify, usb_info
             app.CONFIG_PATH, app.cameras.Camera, app.cameras.discover, app.config, app.cams, app.sources = real
             camlist.identify([])
 
