@@ -1,11 +1,6 @@
 {
-  "version": "2.6",
-  "unreleased": [
-    "Follow the camera guide from choosing USB or network cameras to lining up the board and trying your first darts.",
-    "Start a 15-dart practice game from Home, see your next target and challenge a friend with a score link.",
-    "Try the interactive board demo without saving a game, or take a short tour of scoring and stats.",
-    "See your daily practice goal and weekly scores on this device, and add a practice reminder to your calendar."
-  ],
+  "version": "2.7",
+  "unreleased": [],
   "notes": {
     "1.0": [
       "First release."
@@ -255,6 +250,12 @@
       "Auto-calibrate below 90% accuracy: cameras whose agreement drops below 90% now recalibrate themselves between turns once the board is empty and still (switch it on or off on the Cameras screen).",
       "Wait for darts to be pulled: a new setting under Settings › Against the computer lets the bot wait until you pull your darts out before throwing when cameras are scoring.",
       "Delete saved games: Stats now lists your saved games with a Delete button (and on each match sheet) so you can tidy up unwanted or unfinished games."
+    ],
+    "2.7": [
+      "Follow the camera guide from choosing USB or network cameras to lining up the board and trying your first darts.",
+      "Start a 15-dart practice game from Home, see your next target and challenge a friend with a score link.",
+      "Try the interactive board demo without saving a game, or take a short tour of scoring and stats.",
+      "See your daily practice goal and weekly scores on this device, and add a practice reminder to your calendar."
     ]
   }
 }
