@@ -15,7 +15,8 @@ import { createSpeech } from './speech.js';
 import { getLang, initLang, langPickerHtml, localeFor, setLang, speechLangFor, t, tp } from './i18n.js';
 import { createSfx } from './sfx.js';
 import { buildTvPayload, createCast } from './cast.js';
-import { shareMatchCard } from './sharecard.js';
+import { missingClip, openReplay, stopReplay } from './replay.js';
+import { saveCheckout, shareMatchCard } from './sharecard.js';
 import { WARMUP_STEPS } from './routine.js';
 import { botLevel } from './bot.js';
 import { createPhoneUi } from './phoneui.js';
@@ -566,7 +567,7 @@ export const SOURCE = 'https://github.com/SamCramphorn/darts-sam';
 
 // ---------- link to the server ----------
 export let liveLine = null;
-function wsSend(msg) {
+export function wsSend(msg) {
   if (!liveLine || liveLine.readyState !== WebSocket.OPEN) return false;
   try {
     liveLine.send(typeof msg === 'string' ? msg : JSON.stringify(msg));
@@ -686,6 +687,7 @@ function connect() {
     const was = connected;
     connected = false;
     clearInterval(ping);
+    stopReplay();
     online.onWsClose();
     refreshStatus();
     if (was && screen === 'game' && match) onTakeout();
@@ -717,7 +719,17 @@ function connect() {
       return;
     }
     if (ev.type === 'synced') { liveAsked = true; return void data.sync(true); }  // another of this account's places saved something (sync.js runs one at a time, one more queued)
-    if (ev.type === 'board') { boardClaim.onMessage(ev); return syncBoardClaim(); }
+    if (ev.type === 'replay-missing') {
+      missingClip(ev.key);
+      if (screen === 'game' && match) renderGame();
+      return;
+    }
+    if (ev.type === 'board') {
+      boardClaim.onMessage(ev);
+      syncBoardClaim();
+      if (ev.owner && settings.visitVideo && screen === 'game' && match) renderGame();
+      return;
+    }
     if (ev.type === 'live') return onLiveSnapshot(ev.state);
     if (ev.type === 'pong' || ev.type === 'presence' || ev.type?.startsWith('room.')) return online.onWsMessage(ev);
     onBoardEvent(ev);
@@ -1368,6 +1380,11 @@ $app.addEventListener('click', e => {
     say(t('One hundred and eighty'));  // so the voice can be heard, and checked, from here
     return renderSettings();
   }
+  if (d.visitVideo) {
+    settings.visitVideo = d.visitVideo === 'on';
+    saveSettings();
+    return renderSettings();
+  }
   if (d.tvpip) {
     settings.tvPip = d.tvpip === 'on';
     saveSettings();
@@ -1520,6 +1537,8 @@ $app.addEventListener('click', e => {
       return renderGame();
     case 'matchstats': return toggleMatchStats();
     case 'export-csv': return exportStatsCsv();
+    case 'replay-video': return openReplay(match);
+    case 'save-checkout': return saveCheckout(match);
     case 'sharecard': return shareMatchCard(match);
     case 'tv': {
       const curTv = settings.view === 'tv' || (settings.view == null && settings.entry !== 'pad' && ((connected && cameraCount > 0) || phone.scoring()));

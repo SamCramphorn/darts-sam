@@ -8,6 +8,8 @@
 import { clock, compute, elapsed, gameById, previousVisit } from '../engine.js';
 import { buildBoard, dartLabel, label, spoken, value } from '../board.js';
 import { t, tp } from '../i18n.js';
+import { clipsFor, followVisit, replayDart, stopReplay } from '../replay.js';
+import { captureCheckout, checkoutFor } from '../sharecard.js';
 import { cameraForBed, cameraForDart, dartInView } from '../tv-camera.js';
 import { starterCall } from '../voice.js';
 import { parseSpeech } from '../speech.js';
@@ -38,7 +40,7 @@ import {
 } from './earned.js';
 import {
   $app, account, atmosphereOn, autoScoreOn, boardClaim, cameraCount, careerOpt, castButtonHtml, connected, dartsName, data, esc, fit, flagHtml, flagOf, gameEvent, goHome, guestGameWon, icon, mark, match, online, phone, publishTv, queueSync,
-  refreshStatus, rtc, saveSettings, say, sayBanter, screen, setMatch, setScreen, setsOf, settings, setup, sfx, sfxOn, speech, store, tracker
+  wsSend, refreshStatus, rtc, saveSettings, say, sayBanter, screen, setMatch, setScreen, setsOf, settings, setup, sfx, sfxOn, speech, store, tracker
 } from '../app.js';
 
 // ---------- online match turn ownership & live sync ----------
@@ -1618,7 +1620,7 @@ function loadArcadeMods() {
 export function unmountArcade() {
   stopRtCountdown();
   stopRtTimer();
-  if (screen !== 'game') revokeAllLocalDartSnaps();
+  if (screen !== 'game') { revokeAllLocalDartSnaps(); stopReplay(); }
   if (arcadeStage) { arcadeStage.unmount(); arcadeStage = null; }
   arcadeKey = '';
 }
@@ -1877,7 +1879,11 @@ export function push(ev) {
   const { _remote, ...logEv } = ev;
   match.log.push({ ...logEv, ts: logEv.ts ?? Date.now() });
   const after = compute(match);
+  if (connected && cameraCount > 0 && !isOnlineMatch(match) && CHECKOUT_GAMES.includes(match.gameId)) {
+    captureCheckout(match, before, after);
+  }
   const earned = sheetBefore ? achieved(before, sheetBefore, after, ev.src === 'cam') : [];  // said after the score: "Sam, Maximum"
+  replayDart(match, before, after, earned.length > 0, bases?.of?.[before.current]);
   if (after.winner != null) {
     gameEvent('game_end', 'finished');
     endedHere();
@@ -2714,7 +2720,14 @@ export function renderGame() {
   // the rest of the game's controls, out of the way under the buttons that score
   const camsOn = (connected && cameraCount > 0) || phone.scoring();
   const onOff = (label, on) => `${label}: ${on ? t('on') : t('off')}`;
+  if (settings.visitVideo && !account.hosted && !isOnline && connected && cameraCount > 0 &&
+      autoScoreOn() && !boardClaim.asking() && CHECKOUT_GAMES.includes(game.id)) {
+    followVisit(match, game, s, wsSend, !warming && !botUp(s) && !s.turnOver && s.winner == null);
+  } else stopReplay();
+  const savedFinish = checkoutFor(match);
   const matchTools = [
+    settings.visitVideo && clipsFor(match).length > 0 && `<button class="ghost" data-act="replay-video">${t('Video replay')}</button>`,
+    savedFinish && `<button class="ghost" data-act="save-checkout">${t('Save checkout')} · ${savedFinish.total}</button>`,
     s.winner != null && `<button class="ghost" data-act="matchstats">${statsUp(s) ? t('Show the board') : t('Match stats')}</button>`,
     s.winner != null && `<button class="ghost" data-act="sharecard">${t('Share card')}</button>`,
   ];

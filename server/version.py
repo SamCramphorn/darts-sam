@@ -37,8 +37,8 @@ class Compress(GZipMiddleware):
         super().__init__(app, minimum_size=500, compresslevel=6, **kwargs)
 
     async def __call__(self, scope, receive, send):
-        # The desktop apps to download are big and packed already: sent as they are, with their length.
-        if scope["type"] == "http" and scope["path"].startswith("/downloads/"):
+        # Desktop apps and MP4 replays are big and packed already: sent as they are, with their length.
+        if scope["type"] == "http" and scope["path"].startswith(("/downloads/", "/api/replay/")):
             return await self.app(scope, receive, send)
         await super().__call__(scope, receive, send)
 

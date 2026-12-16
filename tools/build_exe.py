@@ -150,6 +150,7 @@ options = [
     "--add-data", f"{ROOT / 'NOTICE'}{os.pathsep}.",
     # uvicorn picks its event loop, protocols and logging by name at run time
     "--collect-submodules", "uvicorn",
+    "--collect-all", "imageio_ffmpeg",
     "--collect-submodules", "websockets",
 ]
 if (ROOT / "release-key.pub").is_file():  # what updates are checked with (server/release.py)

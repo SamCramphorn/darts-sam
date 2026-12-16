@@ -1,5 +1,5 @@
 {
-  "version": "2.7",
+  "version": "2.8",
   "unreleased": [],
   "notes": {
     "1.0": [
@@ -256,6 +256,12 @@
       "Start a 15-dart practice game from Home, see your next target and challenge a friend with a score link.",
       "Try the interactive board demo without saving a game, or take a short tour of scoring and stats.",
       "See your daily practice goal and weekly scores on this device, and add a practice reminder to your calendar."
+    ],
+    "2.8": [
+      "Replay a camera-scored visit in local X01, 121 or Random Checkout. Turn on Video replay under Settings › In game, then save a landscape or portrait MP4 with your name, scores and dart labels.",
+      "Tap Save checkout to download one picture showing every dart of your finish in order, with the score for each throw.",
+      "Camera close-ups now follow the board calibration, so double 20 appears upright even when the camera is mounted upside down.",
+      "Video replay keeps your latest visit and a recent highlight, such as a checkout or a 180, in memory. Long pauses are trimmed. Save clips before leaving the game. Recording is off by default."
     ]
   }
 }

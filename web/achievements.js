@@ -68,6 +68,7 @@ export function tally(sheet, me, open = -1) {
   if (sheet.game === 'x01') {
     const legs = x01Legs({ ...sheet, me }), own = legs.flatMap(l => l.mine);
     scores = own.filter(v => !v.bust && v.i !== open).map(v => v.score);
+    if (scores.length) t.bestX01Visit = Math.max(...scores);
     const outs = own.filter(v => v.checkout && sheet.opts.out !== 'straight'), last = v => v.darts?.at(-1);
     count('out', outs.length);
     count('out100', outs.filter(v => v.score >= 100).length);
@@ -105,7 +106,10 @@ export function tally(sheet, me, open = -1) {
 
 export function add(a, b) {
   const t = { ...a };
-  for (const k of Object.keys(b)) t[k] = k.startsWith('day:') ? 1 : (t[k] ?? 0) + b[k];
+  for (const k of Object.keys(b)) {
+    if (k === 'bestX01Visit') t[k] = Math.max(t[k] ?? 0, b[k]);
+    else t[k] = k.startsWith('day:') ? 1 : (t[k] ?? 0) + b[k];
+  }
   return t;
 }
 

@@ -42,7 +42,24 @@ class DummyCam:
         pass
 
 
+def test_focus_orientation():
+    for angle in (0, 90, 180, 237):
+        transform = np.eye(3)
+        transform[:2] = cv2.getRotationMatrix2D((0, 0), angle, 1)
+        transform[:, 1] *= -1
+        transform[:2, 2] = 300
+        view = calib.view(np.linalg.inv(transform))
+        img = np.zeros((600, 600, 3), np.uint8)
+        for point, colour in [((0, 166), (255, 0, 0)), ((0, 190), (0, 255, 0)), ((32, 166), (0, 0, 255))]:
+            x, y = view.to_picture([point])[0]
+            cv2.circle(img, (round(x), round(y)), 4, colour, -1)
+        crop = app._focus_crop(img, view, *app._target_mm(20, 2), 48)
+        assert crop.shape == (270, 360, 3)
+        assert crop[135, 180, 0] and crop[67, 180, 1] and crop[135, 270, 2]
+
+
 def main():
+    test_focus_orientation()
     # 1. Digital crop preserves target frame size and shifts/zooms region
     img = np.zeros((360, 640, 3), dtype=np.uint8)
     img[140:220, 280:360] = (0, 255, 0)

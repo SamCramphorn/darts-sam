@@ -151,6 +151,7 @@ export function renderSettings(jump) {
       ${switchRow(t('Show achievements as they are earned'), achievementsOn(), `data-achievements="${achievementsOn() ? 'off' : 'on'}"`, t('A first 180, a big finish and the like are shown, and called, as they happen. Off, they are still kept on the Stats page.'))}
       ${switchRow(t('Keep a picture of the board with an achievement'), photosOn() === true, `data-photos="${photosOn() === true ? 'off' : 'on'}"`, t('When a camera scores the dart that earns one. Kept with your games and nowhere else, and deleted with the game.'))}`)}
     ${setGroup(account.hosted ? t('TV view') : t('TV view and streaming'), `
+      ${!account.hosted ? switchRow(t('Video replay'), !!settings.visitVideo, `data-visit-video="${settings.visitVideo ? 'off' : 'on'}"`, t('Keep the latest visit and highlight in memory during local X01, 121 and Random Checkout games. Camera scoring required. Long pauses are trimmed.')) : ''}
       ${switchRow(t('Camera close-up in TV view'), settings.tvPip !== false, `data-tvpip="${settings.tvPip !== false ? 'off' : 'on'}"`, t('When cameras are connected, show a zoomed live camera picture in TV view on a checkout or 180.'))}
       <div class="srow obsrow"><span><b>${t('TV display and Chromecast')}</b><small>${cast?.connected?.()
         ? t('Casting to {name}', { name: cast.deviceName?.() || 'TV' })

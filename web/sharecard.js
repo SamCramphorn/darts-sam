@@ -6,6 +6,8 @@
 // active theme's colours. Uses navigator.share({ files }) on mobile where
 // supported, and falls back to downloading the PNG on desktop.
 
+import { dartLabel, value } from './board.js';
+import { focusCropUrlFor } from './online.js';
 import { compute, gameById } from './engine.js';
 import { matchSheet } from './sync.js';
 import { matchSummary } from './stats.js';
@@ -150,4 +152,83 @@ function saidSaved() {
   note.setAttribute('role', 'status');
   document.body.appendChild(note);
   setTimeout(() => note.remove(), 4000);
+}
+
+// Keep only the current visit and the latest finish in memory. Sync can
+// reload the log between darts, so compare the stored throw, not object identity.
+let visit = [], latest = null, visitMatch;
+const sameThrow = (a, b) => a === b || (a?.ts != null && a.ts === b?.ts
+  && a.seg === b.seg && a.mult === b.mult && a.x === b.x && a.y === b.y && a.src === b.src);
+function picture(ev) {
+  const img = new Image();
+  return new Promise(resolve => {
+    const timer = setTimeout(() => resolve(null), 5000);
+    img.onload = () => { clearTimeout(timer); resolve(img); };
+    img.onerror = () => { clearTimeout(timer); resolve(null); };
+    img.src = focusCropUrlFor(ev) + '&t=' + Date.now();
+  });
+}
+
+export function captureCheckout(match, before, after) {
+  const ev = match.log.at(-1);
+  if (ev?.t !== 'dart' || ev.src !== 'cam') return;
+  const p = before.current;
+  const left = before.score?.[p] ?? before.left?.[p];
+  if (left > 180 || left == null) return;
+  const previous = before.turnOver ? [] : before.turn;
+  if (visitMatch !== match.id) visit = [];
+  visitMatch = match.id;
+  visit = previous.map((dart, i) => sameThrow(dart, visit[i]?.dart) ? visit[i] : { dart, image: null });
+  visit.push({ dart: ev, image: picture(ev) });
+  const won = match.gameId === 'x01'
+    ? (after.winner === p && !after.capWin) || (after.legWon?.player === p && !after.legWon.cap)
+    : match.gameId === 'c121' ? after.checks[p] > before.checks[p] : after.made[p] > before.made[p];
+  if (!won) return;
+  latest = {
+    id: match.id, slots: visit, name: match.players[p], end: match.log.length,
+    total: visit.reduce((sum, { dart }) => sum + value(dart), 0),
+  };
+}
+
+export function checkoutFor(match) {
+  if (!latest || !match || latest.id !== match.id) return null;
+  const { slots, end } = latest;
+  return slots.every(({ dart }, i) => sameThrow(dart, match.log[end - slots.length + i])) ? latest : null;
+}
+
+export async function saveCheckout(match) {
+  const card = checkoutFor(match);
+  if (!card) return;
+  const { slots, total, name } = card;
+  const images = await Promise.all(slots.map(s => s.image));
+  const canvas = document.createElement('canvas');
+  const width = canvas.width = 40 + slots.length * 372;
+  canvas.height = 456;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#101821';
+  ctx.fillRect(0, 0, width, 456);
+  ctx.fillStyle = '#66e6bc';
+  ctx.font = 'bold 30px system-ui';
+  ctx.fillText(t('Checkout') + ' · ' + total, 26, 43, width - 52);
+  ctx.fillStyle = '#fff';
+  ctx.font = '20px system-ui';
+  ctx.fillText(name, 26, 76, width - 210);
+  ctx.textAlign = 'right';
+  ctx.fillText('Darts S.A.M', width - 26, 76);
+  ctx.textAlign = 'center';
+  slots.forEach(({ dart }, i) => {
+    const x = 26 + i * 372;
+    if (images[i]) ctx.drawImage(images[i], x, 98, 360, 270);
+    else {
+      ctx.font = '20px system-ui';
+      ctx.fillText(t('No camera snap'), x + 180, 240, 340);
+    }
+    ctx.font = 'bold 28px system-ui';
+    ctx.fillText(dartLabel(dart) + '  ·  ' + value(dart), x + 180, 420);
+  });
+  const a = document.createElement('a');
+  a.download = 'dartssam-checkout-' + total + '.png';
+  a.href = canvas.toDataURL('image/png');
+  a.click();
+  saidSaved();
 }
