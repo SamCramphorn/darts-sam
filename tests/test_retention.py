@@ -70,3 +70,7 @@ class RetentionTests(unittest.TestCase):
             self.assertEqual(segments["Latest device"]["Computer"], total)
             self.assertEqual(segments["Latest web session"]["Installed web app"], total)
             self.assertEqual(len(segments["Desktop sharing"]["Windows"]), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

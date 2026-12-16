@@ -3,6 +3,31 @@
 What the app keeps and shows once it is running. Setting it up is in
 [setup.md](setup.md).
 
+## Getting started on a computer
+
+Open Darts S.A.M and choose whether to share anonymous games. This is
+independent of an online account and email preferences. Enter a player
+name and country, then choose **Set up a camera** or **Start 15-dart practice**.
+You can also take a tour or tap the demo board without saving scores.
+
+1. Choose **USB camera** for webcams plugged into the computer, or **Phone
+   or network camera** for a camera with a local network address.
+2. Remove the darts, check each picture shows the whole board and use
+   **Find the board**. Check that the green lines match the wires.
+3. Choose **Start 15-dart practice**. Check the score as you throw and
+   use **Undo** to correct mistakes.
+
+If a camera needs attention when the desktop app starts, the guide opens
+again. **Not now** skips it for this session. Choosing manual scoring
+keeps setup from opening automatically. You can open **Cameras** later.
+
+## Optional emails on the hosted site
+
+Choose **Email preferences** during signup or in **Settings → Account**.
+Select the topics you want, enter a contact address and enter the eight-digit
+code sent there. Both topics start off. To stop, clear both boxes and save.
+To switch addresses, remove the old one first, then confirm the new one.
+
 ## Players, history and stats
 
 Players, settings, finished games and **every dart thrown** are saved by the

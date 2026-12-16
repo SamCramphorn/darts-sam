@@ -24,7 +24,7 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse
 
-from . import build, insight, reportsync, retention
+from . import build, insight, reportsync, retention, subscriptions
 
 STYLE = """
 body { font: 15px/1.45 system-ui, sans-serif; margin: 0; background: #f6f5f1; color: #1c1c1c; }
@@ -82,6 +82,7 @@ def page(title: str, body: str) -> HTMLResponse:
 # so the page still needs no script.
 COLUMNS = [
     ("who", "Who", False, lambda p: (p["nickname"] or "").lower()),
+    ("email", "Email", False, lambda p: p["email"].lower()),
     ("path", "Path", False, lambda p: sum(p["steps"])),
     ("setup", "Set-up", False, lambda p: None if not (p["helper"] or p["phone"]["used"])
      else ((p["helper"] or {}).get("cameras") or 0, p["phone"]["games"])),
@@ -164,6 +165,9 @@ def make_router(store, relay, account) -> APIRouter:
     def people() -> list[dict]:
         snap = store.admin_people_data()
         usage = store.usage(int(time.time() * 1000))
+        with store.connect() as c:
+            emails = {r["account_id"]: subscriptions.masked(r["address"]) for r in
+                      c.execute("SELECT account_id, address FROM subscriptions")}
         helpers, counts, cal, reports = snap["helpers"], snap["counts"], snap["calibrated"], snap["reports"]
         out = []
         for acc in snap["accounts"]:
@@ -177,12 +181,24 @@ def make_router(store, relay, account) -> APIRouter:
                      "checks": counts.get((aid, "phone-check"), 0)}
             # only the phone camera asks "Which bed?": that shows it was used before games were counted
             phone["used"] = phone["found"] > 0 or phone["games"] > 0 or counts.get((aid, "asked"), 0) > 0
-            out.append({**acc, "usage": usage.get(aid), "helper": helper, "connected": relay.connected(aid), "n": n, "phone": phone,
+            out.append({**acc, "email": emails.get(aid, ""), "usage": usage.get(aid), "helper": helper, "connected": relay.connected(aid), "n": n, "phone": phone,
                         "steps": insight.steps(acc, helper, n, calibrated, phone["found"]),
                         # signing up signs you in; sign-ins after that were only counted from 1.4 on
                         "signins": counts.get((aid, "signup"), 0) + counts.get((aid, "signin"), 0),
                         "reports": reports.get(aid, 0)})
         return out
+
+    @router.post("/admin/email/{aid}")
+    def email_detail(request: Request, aid: str):
+        admin(request)
+        with store.connect() as c:
+            row = subscriptions.current(c, aid)
+        if not row:
+            raise HTTPException(404, "No active subscription.")
+        topics = ", ".join(label for key, label in (("updates", "Feature updates"), ("practice", "Practice and progress"))
+                           if row[key])
+        return page("Optional email", f'<p>{e(row["address"])}</p><p>Subscribed to {topics}.</p>'
+                    '<p>Use this address only for the selected emails.</p>')
 
     @router.get("/admin/retention")
     def retention_report(request: Request):
@@ -294,10 +310,13 @@ def make_router(store, relay, account) -> APIRouter:
                     setup += (f'<br>Signup · {e(usage["signup"])}'
                               f'<br>Latest open · {e(usage["device"])} / {e(usage["mode"])}')
             steps = "".join(f'<span class="{"on" if on else ""}" title="{e(name)}"></span>' for on, name in zip(p["steps"], insight.STEPS))
+            email = (f'<form method="post" action="/admin/email/{e(p["id"])}">'
+                     f'<button type="submit">{e(p["email"])}</button></form>' if p["email"] else "—")
             games = ", ".join(f"{e(g)} {c}" for g, c in n["by_game"].items())
             comparing = f' ({n["comparing"]} comparing)' if n["comparing"] else ""
             on_boards = f' ({n["comparing_boards"]} comparing)' if n["comparing_boards"] else ""
-            return (f'<tr><td><b>{e(p["nickname"])}</b>{" (admin)" if p["admin"] else ""}</td><td class=steps>{steps}</td>'
+            return (f'<tr><td><b>{e(p["nickname"])}</b>{" (admin)" if p["admin"] else ""}</td>'
+                    f'<td>{email}</td><td class=steps>{steps}</td>'
                     f'<td>{setup}</td><td class=n title="{games}">{n["games"]}</td><td class=n>{n["darts"]}</td>'
                     f'<td class=n>{n["kept"]}</td><td class=n>{n["corrected"]}</td><td class=n>{n["missed"]}</td>'
                     f'<td class=n><b>{pct(n["accuracy"])}</b></td><td class=n>{n["days_played"]}</td>'

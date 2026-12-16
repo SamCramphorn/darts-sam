@@ -1566,3 +1566,7 @@ body:has(> #app > :is(.page, .site)) .install button.ghost { border-color: trans
 .feature-tour p { margin-top: 0; }
 .setup-guide { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 0; }
 .setup-guide > div { flex: 1 1 260px; }
+.email-options label:not([hidden]) { display: block; text-align: left; margin: 14px 0; }
+.email-options input[type=checkbox] { width: 20px; height: 20px; vertical-align: middle; accent-color: currentColor; }
+.email-options input:not([type=checkbox]) { display: block; width: 100%; margin-top: 4px; font: inherit; }
+.email-options a { color: inherit; }

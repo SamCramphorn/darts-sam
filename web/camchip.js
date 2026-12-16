@@ -61,3 +61,11 @@ export function viewSheetTap(root, target) {
   if (target.closest('.view-sheet') && !target.closest('[data-act="view-close"]:not(.view-sheet-back)')) return false;
   return closeViewSheet(root);
 }
+
+// Shared by first-run guidance and desktop startup. A saved calibration can
+// outlive the camera that made it, or become invalid if the camera moves.
+export function camerasAligned(status) {
+  const cams = status?.cameras ?? [];
+  return status?.scoring > 0 && cams.length > 0 &&
+    cams.every(c => c.ok && c.points && !c.needs_lineup && !c.health && !c.diagnostics?.swap);
+}

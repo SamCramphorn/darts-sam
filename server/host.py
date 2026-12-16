@@ -29,7 +29,7 @@ from fastapi import FastAPI, HTTPException, Query, Request, Response, WebSocket,
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import admin, auth, build, data_api, db, hoststore, limits, mail, reportsync, rooms, seo, syncdata
+from . import admin, auth, build, data_api, db, hoststore, limits, mail, reportsync, rooms, seo, subscriptions, syncdata
 from .relay import FORGOTTEN, NoHelper, Relay, TimedOut
 from .version import Compress, WebFiles, vision_files, web_version
 
@@ -714,6 +714,7 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
         store.save_report(account_id, report_id, reportsync.folder_size(folder), reportsync.meta(folder))
         return {"ok": True}
 
+    app.include_router(subscriptions.router(store, signed_in, send_email, Tries(10)))
     app.include_router(admin.make_router(store, relay, account))
 
     @app.websocket("/helper")

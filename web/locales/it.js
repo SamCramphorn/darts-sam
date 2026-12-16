@@ -2534,4 +2534,12 @@ export default {
   'Tap where each dart landed or let your cameras score. Use Undo if a score needs changing.': 'Tocca dove arriva ogni freccetta o lascia contare le videocamere. Usa Annulla per correggere il punteggio.',
   'Open Stats to explore your averages and heat maps. Come back to Home for a daily target or challenge a friend.': 'Apri Statistiche per medie e mappe di calore. Torna alla home per un obiettivo giornaliero o per sfidare un amico.',
   'Next': 'Avanti',
+  'Email preferences': 'Preferenze email',
+  'Optional. We only keep a contact address for the emails you choose. Site admins can view it. Turn both off to remove it.': 'Facoltativo. Conserviamo l’indirizzo solo per le email scelte. Gli amministratori possono vederlo. Disattiva entrambe le opzioni per eliminarlo.',
+  'Email me about new Darts S.A.M features and improvements.': 'Inviami email sulle nuove funzioni e sui miglioramenti di Darts S.A.M.',
+  'Email me practice reminders and personal progress updates.': 'Inviami promemoria di allenamento e aggiornamenti sui miei progressi.',
+  'Confirmation code': 'Codice di conferma',
+  'Enter the eight-digit code we sent. It expires in 15 minutes.': 'Inserisci il codice di otto cifre ricevuto. Scade tra 15 minuti.',
+  'Email preferences saved.': 'Preferenze email salvate.',
+  'Auto-scoring · {n} of 3': 'Punteggio automatico · {n} di 3',
 };

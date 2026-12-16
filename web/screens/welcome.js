@@ -67,17 +67,19 @@ export function renderWelcome() {
     ${welcomeForm.note ? `<p class="warn">${esc(welcomeForm.note)}</p>` : ''}
     ${phone.offeredNow() ? `<p><button class="ghost" data-act="welcome-phone">${t('Use this Device Camera')} · Beta</button></p>` : ''}
     <p><button class="ghost" data-act="welcome-nocam">${t('Choose a game')}</button></p>
+    <p><button class="link" data-act="email-preferences">${t('Email preferences')}</button></p>
     <p class="practice-links"><button class="link" data-act="feature-tour">${t('Take a quick tour')}</button>
       <button class="link" data-act="practice-demo">${t('No board? Try the demo')}</button></p>`
     : !nameDue() && welcomeForm.step === 'camera' ? `<b class="camlead">${t('Ready to play?')}</b>
 
     <p class="dim">${t('Start with 15 darts. Tap the board to score, or set up a camera for automatic scoring.')}</p>
     ${welcomeForm.note ? `<p class="warn">${esc(welcomeForm.note)}</p>` : ''}
-    <p><button class="primary" data-act="welcome-quick">${score == null ? t('Start 15-dart practice') : t('Challenge · {n} points in 15 darts', { n: score })}</button></p>
     <div class="camkinds">
-      <button class="game-card" data-act="welcome-cam"><b>${t('Set up a camera')}</b></button>
-      <button class="game-card" data-act="welcome-nocam"><b>${t('Choose a game')}</b></button>
-    </div><p><button class="link" data-act="feature-tour">${t('Take a quick tour')}</button></p>
+      <button class="game-card" data-act="welcome-cam"><b>${t('Set up a camera')}</b><span>${t('Walk me through setup')}</span></button>
+      <button class="game-card" data-act="welcome-quick"><b>${t('Start 15-dart practice')}</b><span>${t('No camera: score by tapping the board')}</span></button>
+    </div>
+    <p><button class="ghost" data-act="welcome-nocam">${t('Choose a game')}</button></p>
+    <p><button class="link" data-act="feature-tour">${t('Take a quick tour')}</button></p>
     <p><button class="ghost" data-act="practice-demo">${t('No board? Try the demo')}</button></p>`
     : `<b class="camlead">${t('Welcome to Darts S.A.M')}</b>
     <p class="dim"><label for="welcome-name">${t('What\'s your name and country?')}</label></p>
@@ -161,8 +163,8 @@ export async function finishWelcome(camera, play) {
     return renderWelcome();
   }
   if (!account.hosted) store.set('welcomed', { camera });
-  // Keep a paired computer’s existing camera setup. Desktop users pick a camera type first.
-  camScreen.guided = camera && account.hosted;
+  // Paired computers keep their existing setup. Desktop users choose a camera type.
+  camScreen.guided = camera;
   camScreen.adding = camScreen.first = camera && !account.hosted;
   camScreen.step = camScreen.note = '';
   if (play) return play();

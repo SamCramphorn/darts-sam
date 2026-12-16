@@ -2522,4 +2522,12 @@ export default {
   'Tap where each dart landed or let your cameras score. Use Undo if a score needs changing.': '刺さった場所をタップするかカメラで採点します。得点を直すには「元に戻す」を使います。',
   'Open Stats to explore your averages and heat maps. Come back to Home for a daily target or challenge a friend.': '統計で平均点やヒートマップを確認できます。ホームでは今日の目標を確認したり、友達に挑戦したりできます。',
   'Next': '次へ',
+  'Email preferences': 'メール設定',
+  'Optional. We only keep a contact address for the emails you choose. Site admins can view it. Turn both off to remove it.': '任意です。選択したメールの配信用にのみ連絡先を保存し、サイト管理者が閲覧できます。両方をオフにすると削除されます。',
+  'Email me about new Darts S.A.M features and improvements.': 'Darts S.A.Mの新機能や改善のお知らせを受け取る。',
+  'Email me practice reminders and personal progress updates.': '練習リマインダーと自分の上達状況をメールで受け取る。',
+  'Confirmation code': '確認コード',
+  'Enter the eight-digit code we sent. It expires in 15 minutes.': 'メールで届いた8桁のコードを入力してください。有効期限は15分です。',
+  'Email preferences saved.': 'メール設定を保存しました。',
+  'Auto-scoring · {n} of 3': '自動採点 · {n} / 3',
 };

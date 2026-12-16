@@ -159,7 +159,7 @@ Collected (none of it is sold, none is used for adverts):
 | Data type | Required or optional | Why |
 |---|---|---|
 | Personal info → **Name** (first name from Google or Apple) | Required | App functionality, Account management |
-| Personal info → **Email address** (email sign-in only; kept scrambled) | Optional | Account management |
+| Personal info → **Email address** (fingerprint for sign-in, confirmed address for optional emails) | Optional | Account management, Developer communications, Marketing |
 | Personal info → **User IDs** (Google's or Apple's number for the account) | Required | Account management |
 | Photos and videos → **Photos** (board pictures in problem reports, and with achievements if allowed) | Optional | App functionality, Analytics |
 | App activity → **App interactions** (which screens are used, if Google Analytics is allowed) | Optional | Analytics |

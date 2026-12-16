@@ -2523,4 +2523,12 @@ export default {
   'Tap where each dart landed or let your cameras score. Use Undo if a score needs changing.': 'Tik waar elke pijl landt of laat de camera’s tellen. Gebruik Ongedaan maken om te corrigeren.',
   'Open Stats to explore your averages and heat maps. Come back to Home for a daily target or challenge a friend.': 'Bekijk gemiddelden en heatmaps in Statistieken. Ga naar Home voor je dagdoel of daag een vriend uit.',
   'Next': 'Volgende',
+  'Email preferences': 'E-mailvoorkeuren',
+  'Optional. We only keep a contact address for the emails you choose. Site admins can view it. Turn both off to remove it.': 'Optioneel. We bewaren je adres alleen voor de gekozen e-mails. Sitebeheerders kunnen het zien. Zet beide opties uit om het te verwijderen.',
+  'Email me about new Darts S.A.M features and improvements.': 'Mail me over nieuwe functies en verbeteringen van Darts S.A.M.',
+  'Email me practice reminders and personal progress updates.': 'Mail me trainingsherinneringen en mijn persoonlijke voortgang.',
+  'Confirmation code': 'Bevestigingscode',
+  'Enter the eight-digit code we sent. It expires in 15 minutes.': 'Voer de achtcijferige code in die we hebben gestuurd. Hij is 15 minuten geldig.',
+  'Email preferences saved.': 'E-mailvoorkeuren opgeslagen.',
+  'Auto-scoring · {n} of 3': 'Automatische telling · {n} van 3',
 };

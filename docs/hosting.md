@@ -155,6 +155,25 @@ each one and what became of it. The address someone types is used to send that
 one email and is not stored; the site keeps only a fingerprint of it, to know
 them next time.
 
+### Optional emails
+
+Sign-in addresses stay separate. Only a signed-in player can request a subscription
+verification code through **Email preferences** at signup or in **Settings → Account**.
+Both choices start off. The same Resend configuration delivers the separate eight-digit
+verification code. No scheduled messages or campaigns are enabled.
+
+The current notice is `email-v1`. Its two choices are “Email me about new Darts S.A.M
+features and improvements” and “Email me practice reminders and personal progress
+updates”. Keep this wording here for reference and change the notice version in
+`server/subscriptions.py` if the purposes change. The account event `email-choice`
+records both flags, time, source and notice version. Only current, confirmed
+addresses appear in **Admin → People**, masked until an admin opens a row.
+
+Use `subscriptions.optional_message` immediately before any future optional delivery.
+It checks the selected topic and includes a sign-in-free unsubscribe link. Do not
+queue addresses or send to a saved export. Protect host.db and its backups as
+personal data. After a restore, reconcile withdrawals before enabling any sends.
+
 ### Sign in with Apple
 
 This needs a paid Apple Developer account. At

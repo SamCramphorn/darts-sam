@@ -9,6 +9,7 @@ import {
   $app, account, api, call, cameraCount, data, esc, fit, pageFoot, pageHead, phone, refreshStatus,
   pairStore, screen, setCameraCount, setScreen, settings, tracker
 } from '../app.js';
+import { camerasAligned } from '../camchip.js';
 import { claimPairCode } from '../pairkeep.js';
 import { switchRow } from './settings.js';
 import { renderLanding } from './landing.js';
@@ -63,19 +64,21 @@ export async function renderCameras() {
 }
 function setupGuide(status, cams) {
   if (!camScreen.guided || status === undefined) return '';
-  const ready = status?.scoring > 0 && cams.some(c => c.ok)
-    && cams.every(c => !c.ok || (c.points && !c.needs_lineup && !c.health && !c.diagnostics?.swap));
-  const step = !status ? 1 : !cams.length ? 2 : ready ? 4 : 3;
+  const desktop = !account.hosted;
+  const adding = camScreen.adding || !cams.length;
+  const ready = !adding && camerasAligned(status);
+  const step = !desktop && !status ? 1 : adding ? 2 : ready ? 4 : 3;
   const hint = [
     account.helper || pairWaiting ? t('Waiting for your cameras…') : t('Pair your computer using the code below.'),
-    t('Choose how your cameras connect.'),
-    t('Clear the board. Open each camera and choose Find the board.'),
+    camScreen.step === 'usb' ? t('Plug in your USB camera') : t('Choose how your cameras connect.'),
+    cams.some(c => !c.ok) ? t('No picture. Check it is plugged in.') : t('Clear the board. Open each camera and choose Find the board.'),
     t('Try a few darts and check the scores. Use Undo to correct a dart.'),
   ][step - 1];
   return `<div class="setup-guide">
-    <div><b>${t('Auto-scoring · {n} of 4', { n: step })}</b> · ${hint}</div>
+    <div><b>${desktop ? t('Auto-scoring · {n} of 3', { n: step - 1 }) : t('Auto-scoring · {n} of 4', { n: step })}</b> · ${hint}</div>
     ${ready ? `<button class="primary" data-act="guided-practice">${t('Start 15-dart practice')}</button>` : ''}
     <button class="link" data-act="feature-tour">${t('Take a quick tour')}</button>
+    ${desktop && !ready ? `<button class="link" data-act="guided-manual">${t('No camera: score by tapping the board')}</button>` : ''}
     <button class="link" data-act="home">${ready ? t('Done') : t('Not now')}</button>
   </div>`;
 }
@@ -504,7 +507,7 @@ function camSetup(status, cam) {
         ${status.fixed ? '' : `<button class="game-card" data-act="cam-phone"><b>${t('Phone or network camera')}</b><span>${t('A phone running an IP-webcam app, on the same Wi-Fi.')}</span></button>`}
       </div>
       ${cam ? `${offRows('usb')}${offRows('added')}` : ''}
-      ${cam ? '' : `<p class="camskip"><button class="ghost" data-act="home">${t('No camera: score by tapping the board')}</button></p>`}
+      ${cam || (camScreen.guided && !account.hosted) ? '' : `<p class="camskip"><button class="ghost" data-act="home">${t('No camera: score by tapping the board')}</button></p>`}
       ${!cam && account.hosted && account.helper ? `<div class="row camlink">${unpairButton()}</div>` : ''}`;
   return `<div class="camsetup fill">${back ? `<div class="row">${back}</div>` : ''}<div class="camwizard">${step}</div></div>`;
 }

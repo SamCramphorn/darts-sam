@@ -35,6 +35,7 @@ export function accountPanel() {
   if (!account.account) return '';  // signed out is the welcome page's business
   return `<div class="settings">
     ${note}
+    <button class="ghost" data-act="email-preferences">${t('Email preferences')}</button>
     ${acct.signingOut ? `<p>${t('Are you sure you want to sign out?')}</p>
     <div class="row"><button data-act="acct-signout-yes">${t('Sign out')}</button><button data-act="acct-signout-no">${t('Stay signed in')}</button></div>`
     : acct.deleting ? '' : `<div class="rows"><button class="srow" data-act="acct-signout"><span><b>${t('Sign out')}</b></span></button></div>`}
@@ -70,4 +71,70 @@ export async function accountDo(what) {
   }
   acct.deleting = acct.signingOut = false;
   if (onAccountTab()) renderSettings();
+}
+
+// Keep address and code out of local storage, game sync, history and analytics.
+export async function emailPreferences() {
+  const owner = account.account?.id;
+  if (!owner) return;
+  const box = document.body.appendChild(document.createElement('dialog'));
+  box.className = 'practice-dialog email-options';
+  box.setAttribute('aria-label', t('Email preferences'));
+  box.innerHTML = `<form method="dialog"><button class="ghost">${t('Close')}</button></form>
+    <h2>${t('Email preferences')}</h2><p role="status">${t('Loading…')}</p>`;
+  box.onclose = () => box.remove();
+  box.showModal();
+  const url = '/api/email-preferences', note = box.querySelector('[role=status]');
+  const error = e => { note.textContent = e.status ? e.message : t('Could not reach the site. Try again.'); };
+  let state;
+  try { state = await call(url); } catch (e) { return error(e); }
+  if (!box.open || owner !== account.account?.id) return box.close();
+  const form = document.createElement('form');
+  form.innerHTML = `<p>${t('Optional. We only keep a contact address for the emails you choose. Site admins can view it. Turn both off to remove it.')}</p>
+    <label><input type="checkbox" name="updates"> ${t('Email me about new Darts S.A.M features and improvements.')}</label>
+    <label><input type="checkbox" name="practice"> ${t('Email me practice reminders and personal progress updates.')}</label>
+    <p><a href="privacy.html#optional-email" target="_blank" rel="noopener">${t('What is stored about you')}</a></p>
+    ${state.address ? `<p>${esc(state.address)}</p>` :
+      `<label>${t('Your email address')} <input name="address" type="email" maxlength="254" autocomplete="email" required></label>
+       <label hidden>${t('Confirmation code')} <input name="code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="one-time-code" disabled required></label>`}
+    <button class="primary" type="submit">${state.address ? t('Save') : t('Email me a code')}</button>`;
+  box.insertBefore(form, note);
+  note.textContent = '';
+  const { updates, practice, address, code } = form.elements;
+  const save = form.querySelector('.primary');
+  updates.checked = state.updates;
+  practice.checked = state.practice;
+  function reset() {
+    if (code) {
+      code.disabled = true;
+      code.value = '';
+      code.parentElement.hidden = true;
+      save.textContent = t('Email me a code');
+    }
+    save.disabled = !state.address && !updates.checked && !practice.checked;
+  }
+  reset();
+  form.oninput = e => { if (e.target !== code) reset(); };
+  form.onsubmit = async e => {
+    e.preventDefault();
+    if (account.account?.id !== owner) return box.close();
+    const body = { updates: updates.checked, practice: practice.checked, revision: state.revision,
+      address: address?.value.trim() ?? '', code: code?.value ?? '' };
+    save.disabled = true;
+    try {
+      const result = await call(url, 'POST', body);
+      if (!box.open) return;
+      if (result.pending) {
+        code.disabled = false;
+        code.parentElement.hidden = false;
+        save.textContent = t('Save');
+        note.textContent = t('Enter the eight-digit code we sent. It expires in 15 minutes.');
+        code.focus();
+      } else {
+        form.remove();
+        note.textContent = t('Email preferences saved.');
+      }
+    } catch (err) { error(err); }
+    finally { save.disabled = false; }
+  };
 }

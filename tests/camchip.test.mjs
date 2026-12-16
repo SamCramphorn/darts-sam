@@ -89,3 +89,14 @@ test('a guest on the Cameras wall has the way back too', () => {
   const guest = readFileSync(new URL('../web/screens/guest.js', import.meta.url), 'utf8');
   assert.ok(guest.indexOf('setScreen(place)') < guest.indexOf('${top()}'));
 });
+
+test('desktop readiness requires live aligned cameras, including every configured view', async () => {
+  const { camerasAligned } = await import('../web/camchip.js');
+  const good = { ok: true, points: [[1, 2]] };
+  assert.ok(camerasAligned({ scoring: 1, cameras: [good] }));
+  assert.equal(camerasAligned({ scoring: 0, cameras: [good] }), false);
+  for (const change of [{ ok: false }, { points: null }, { needs_lineup: true },
+    { health: { reason: 'moved_far' } }, { diagnostics: { swap: {} } }]) {
+    assert.equal(camerasAligned({ scoring: 1, cameras: [good, { ...good, ...change }] }), false);
+  }
+});

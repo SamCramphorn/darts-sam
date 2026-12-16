@@ -19,12 +19,12 @@ import { shareMatchCard } from './sharecard.js';
 import { WARMUP_STEPS } from './routine.js';
 import { botLevel } from './bot.js';
 import { createPhoneUi } from './phoneui.js';
-import { camChipLabel, camStatusSheet, closeViewSheet, openViewSheet, viewSheetTap } from './camchip.js';
+import { camerasAligned, camChipLabel, camStatusSheet, closeViewSheet, openViewSheet, viewSheetTap } from './camchip.js';
 import { createBoardClaim } from './boardclaim.js';
 import { knockHold } from './knockhold.js';
 import { keepPairCode, keptPairCode, pairCodeIn } from './pairkeep.js';
 import { deleteShared, loadShare, openDetail, setShare, share, sharing } from './screens/sharing.js';
-import { accountDo, acct, sendFeedback } from './screens/accountpanel.js';
+import { accountDo, acct, emailPreferences, sendFeedback } from './screens/accountpanel.js';
 import {
   addCamera, autoCalibrate, calibTap, camScreen, camStatus, alertKnock, cameraKnocked, cameraLineup, knockAlert, cameraLineupDone, changeCameras, checkKnocked, drawCameras, knocked, lineUpKnocked,
   cameraSettings, findAll, setAutoLowAcc, setAutoStart, nudgeCalibPoint, pairCameras, pairing, placeCamera, refreshCameras, renderCameras, resetCameraControls, resetDetection, saveManualCalib, selectCalibPoint, undoCalibPoint, unpairCameras, updateCameraControl, usbChosen
@@ -1088,13 +1088,15 @@ async function beginDesktop() {
   if (!account.hosted && !players.length && !store.get('welcomed', null)) return renderWelcome();
   // Someone who said they have no camera is not sent to the cameras each time.
   if (store.get('welcomed', null)?.camera === false) return open({ screen: 'hub' });
-  camerasReady().then(ready => open({ screen: ready ? 'hub' : 'cameras' }));
+  const ready = await camerasReady();
+  camScreen.guided = !ready;
+  open({ screen: ready ? 'hub' : 'cameras' });
 }
 const camerasReady = () => account.hosted ? Promise.resolve(true)
   : api('/status', 'GET', undefined, 3000).then(s => {
     if (s?.settings?.cast_app_id) cast.init(s.settings.cast_app_id);
-    return s.cameras.some(c => c.points);
-  }, () => true);
+    return camerasAligned(s);
+  }, () => false);
 export function open(want) {
   if (account.locked) return renderLanding();
   if ((want.screen === 'hub' || want.screen === 'home') && match && challengeScore(location.hash) == null) want = { screen: 'game', id: match.id };
@@ -1440,8 +1442,12 @@ $app.addEventListener('click', e => {
     case 'practice-share':
       return shareChallenge(Number(d.score), account.hosted ? location.origin : 'https://app.dartssam.co.uk');
     case 'feature-tour': return featureTour();
+    case 'guided-manual':
+      if (!account.hosted) store.set('welcomed', { camera: false });
+      return goHome();
     case 'guided-practice': {
-      const pid = players.find(p => p.name === account.account?.nickname)?.id ?? players[0]?.id;
+      const pid = (account.hosted ? players.find(p => p.name === account.account?.nickname)
+        : players.find(p => p.id === setup.players[0]))?.id ?? players[0]?.id;
       if (pid == null) return goHome();
       return confirmNewGame(() => startMatch('start', practicePlay(pid)));
     }
@@ -1630,6 +1636,7 @@ $app.addEventListener('click', e => {
     case 'sback': return closeSection();
     case 'openboard': case 'newboard': case 'closeboard': case 'askputup': case 'askbefore': case 'closeask':
     case 'saveboard': case 'putup': case 'playedbefore': case 'removeboard': return boardAct(d.act, d.id);
+    case 'email-preferences': return emailPreferences();
     case 'acct-signout': acct.signingOut = true; acct.note = ''; return renderSettings();
     case 'acct-signout-no': acct.signingOut = false; return renderSettings();
     case 'acct-signout-yes': return accountDo('signout');

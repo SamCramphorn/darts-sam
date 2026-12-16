@@ -1,6 +1,11 @@
 {
   "version": "2.6",
-  "unreleased": [],
+  "unreleased": [
+    "Follow the camera guide from choosing USB or network cameras to lining up the board and trying your first darts.",
+    "Start a 15-dart practice game from Home, see your next target and challenge a friend with a score link.",
+    "Try the interactive board demo without saving a game, or take a short tour of scoring and stats.",
+    "See your daily practice goal and weekly scores on this device, and add a practice reminder to your calendar."
+  ],
   "notes": {
     "1.0": [
       "First release."

@@ -2,10 +2,9 @@
 # AGPL v3: see LICENSE and NOTICE, or https://github.com/SonicSamShop/darts-sam
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""Sending the sign-in email.
+"""Delivering requested sign-in and email preference confirmation codes.
 
-The host sends one kind of email: the code (and link) someone asked for to
-sign in with. It goes through Resend (resend.com), over https, because cloud
+Mail goes through Resend (resend.com), over https, because cloud
 servers are not allowed to send mail themselves.
 """
 import html
