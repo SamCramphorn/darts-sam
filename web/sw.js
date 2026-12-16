@@ -28,7 +28,7 @@ const WAIT = 2500;             // ms to give the server before using the saved c
 const FILES = [
   'shots/cameras.webp', 'shots/game.webp', 'shots/stats.webp',
   './', 'index.html', 'version.json', 'app.js', 'api.js', 'account.js', 'guestplay.js', 'track.js', 'update.js', 'sync.js', 'stats.js', 'achievements.js', 'engine.js', 'board.js', 'tv-camera.js', 'boards.js', 'bot.js', 'tournament.js', 'career.js', 'banter.js', 'install.js', 'voice.js', 'speech.js', 'sfx.js', 'cast.js', 'cast-tv.js', 'sharecard.js', 'replay.js', 'routine.js', 'practice.js', 'theme.js', 'i18n.js', 'online.js', 'rtc.js', 'camchip.js', 'boardclaim.js', 'knockhold.js', 'pairkeep.js',
-  'locales/de.js', 'locales/it.js', 'locales/nl.js', 'locales/ja.js',
+  'omni.js', 'locales/de.js', 'locales/it.js', 'locales/nl.js', 'locales/ja.js',
   'phoneui.js', 'phonecam.js', 'ask.js', 'phonecam.css',
   'screens/sharing.js', 'screens/accountpanel.js', 'screens/cameras.js', 'screens/linkflow.js', 'screens/landing.js', 'screens/achievements.js',
   'screens/home.js', 'screens/hub.js', 'screens/start.js', 'screens/game.js', 'screens/earned.js', 'screens/report.js', 'screens/stats.js',

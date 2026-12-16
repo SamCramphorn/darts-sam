@@ -220,13 +220,31 @@ tried:** real USB cameras with the built program.
 
 ## 4. Cameras
 
-USB cameras are found by themselves, on Linux, a Mac or Windows (where they
-are opened through DirectShow, so several can share one USB hub). A camera you
-don't want used (a laptop's own webcam) can be switched off on the app's
+On a new Windows setup, choose **USB camera** to start looking for webcams.
+Windows skips virtual cameras and opens physical cameras through DirectShow,
+so several can share one USB hub. On Linux and Mac the search starts automatically.
+A camera you don't want used (a laptop's own webcam) can be switched off on the app's
 **Cameras** screen. On Linux a camera that comes back under another number
 after being replugged shows **No picture**: press **Look again**. Its
 calibration stays with the old number, so press **Find the board** for it and
 tap the 20 once more.
+
+### Target Omni
+
+Connect your computer and your Omni to the same network. The app reads scores
+and dart positions directly from the board. It doesn't need a camera feed.
+
+1. On the computer running the desktop app, open the scoring status at the bottom
+   left. Choose **Target Omni**. If you already have a camera, choose **Add a camera** first.
+2. Press **Find board** or type its local IP address, then **Connect**.
+3. If the board is idle, clear it and press **Start scoring**. Once it says
+   **Live**, press **Play** and start a game. Remove the darts after each visit.
+
+The app remembers the address and reconnects automatically. After a connection
+loss, check the score before continuing. Throws or board clears during the gap
+can be missed. Select **Disconnect** to forget the board and change scoring source.
+Omni controls are available on the computer itself, including at `localhost`.
+The hosted site doesn't receive the Omni feed.
 
 ### Phone camera (Beta): mount setup & hands-free play
 

@@ -55,6 +55,7 @@ class FakeCamera:
 
 app.CONFIG_PATH = tmp / "config.json"
 app.config.update({**app.DEFAULTS, "calibration": {}, "camera_controls": {}, "camera_levels": {}})
+app.config["usb_enabled"] = True  # this fixture has already chosen USB scoring
 app.extra_hosts = ["darts.example.com"]
 app.cameras.Camera = FakeCamera
 app.camlist.SYSFS = str(tmp / "no-sysfs")  # names by number, whatever cameras this computer has

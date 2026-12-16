@@ -111,6 +111,7 @@ def main():
             app.config = dict(app.DEFAULTS)
             app.config["calibration"] = {}
             app.config["camera_controls"] = {}
+            app.config["usb_enabled"] = True  # this fixture has already chosen USB scoring
             app.cameras.Camera = DummyCam
             app.cameras.discover = lambda: [0]
             app.camlist.SYSFS = "/nonexistent"  # named by number, whatever cameras this computer has

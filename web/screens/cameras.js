@@ -16,6 +16,7 @@ import { renderLanding } from './landing.js';
 import { t, tp } from '../i18n.js';
 import { guestWall } from './guest.js';
 import { linkRow, refreshLink } from './linkflow.js';
+import { omni, omniPanel, paintOmni } from '../omni.js';
 
 // ---------- cameras & calibration ----------
 // A screen of its own. First every camera side by side, each picture with its
@@ -97,10 +98,11 @@ export function drawCameras(status) {
       : account.hosted && !status ? hostedCameras()
       : !status ? `${wait(t("The cameras aren't answering. You can still score by tapping the board."))}
     <div class="row"><button data-act="pair-retry">${t('Try again')}</button></div>`
-      : camScreen.adding || !cam ? camSetup(status, cam) : camScreen.one ? camPanel(status, cams, cam) : camGrid(status, cams)}
+      : camScreen.adding || !cam || omni.ip ? camSetup(status, cam) : camScreen.one ? camPanel(status, cams, cam) : camGrid(status, cams)}
     ${pageFoot('cameras')}
   </div>`;
   refreshStatus();
+  paintOmni();
   fit();
   watchUsb(status);
   liveTiles();
@@ -480,6 +482,11 @@ function camPanel(status, cams, cam) {
 // up), and for a phone its address. Nothing can be added when the cameras were
 // named on the command line.
 function camSetup(status, cam) {
+  const local = !account.hosted && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  if (local && (camScreen.step === 'omni' || omni.ip)) {
+    return `<div class="camsetup fill"><div class="row"><button class="ghost" data-act="${omni.ip ? 'home' : 'cam-step'}">${omni.ip ? '‹ Play' : '‹ Back'}</button></div>
+      <div class="camwizard">${omniPanel(esc)}</div></div>`;
+  }
   if (camScreen.first) cam = null;
   const off = kind => (status.off ?? []).filter(o => (o.kind === 'added') === (kind === 'added'));
   const offRows = kind => off(kind).map(o => `<div class="camoff"><span><b>${esc(o.label)}</b> ${t('is switched off')}</span>
@@ -499,12 +506,13 @@ function camSetup(status, cam) {
         placeholder="http://192.168.1.50:8080/video" aria-label="${esc(t("The camera's address"))}" value="${esc(camAddress)}">
         <button class="primary" data-act="addcam">${t('Add camera')}</button></div>
       ${note}${offRows('added')}`
-    : `<b class="camlead">${t(cam ? 'Add a camera' : 'Which camera will you use?')}</b>
-      <p class="dim">${t(cam ? 'Which kind is it?' : 'Darts S.A.M scores by itself with a camera pointed at the board.')}</p>
+    : `<b class="camlead">${local ? 'How will you score?' : t(cam ? 'Add a camera' : 'Which camera will you use?')}</b>
+      <p class="dim">${local ? 'Choose a camera or connect your Target Omni for automatic scoring.' : t(cam ? 'Which kind is it?' : 'Darts S.A.M scores by itself with a camera pointed at the board.')}</p>
       ${note}
       <div class="camkinds">
         <button class="game-card" data-act="cam-usb"><b>${t('USB camera')}</b><span>${t('A webcam plugged in by the board. What most people use.')}</span></button>
         ${status.fixed ? '' : `<button class="game-card" data-act="cam-phone"><b>${t('Phone or network camera')}</b><span>${t('A phone running an IP-webcam app, on the same Wi-Fi.')}</span></button>`}
+        ${local ? '<button class="game-card" data-act="cam-omni"><b>Target Omni</b><span>Live scores from your Omni over Wi‑Fi.</span></button>' : ''}
       </div>
       ${cam ? `${offRows('usb')}${offRows('added')}` : ''}
       ${cam || (camScreen.guided && !account.hosted) ? '' : `<p class="camskip"><button class="ghost" data-act="home">${t('No camera: score by tapping the board')}</button></p>`}

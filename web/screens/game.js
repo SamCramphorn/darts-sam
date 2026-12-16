@@ -39,7 +39,7 @@ import {
   loadBases, photoAsk, photosOn, slipHtml
 } from './earned.js';
 import {
-  $app, account, atmosphereOn, autoScoreOn, boardClaim, cameraCount, careerOpt, castButtonHtml, connected, dartsName, data, esc, fit, flagHtml, flagOf, gameEvent, goHome, guestGameWon, icon, mark, match, online, phone, publishTv, queueSync,
+  $app, account, atmosphereOn, autoScoreOn, boardClaim, boardScoring, cameraCount, careerOpt, castButtonHtml, connected, dartsName, data, esc, fit, flagHtml, flagOf, gameEvent, goHome, guestGameWon, icon, mark, match, online, phone, publishTv, queueSync,
   wsSend, refreshStatus, rtc, saveSettings, say, sayBanter, screen, setMatch, setScreen, setsOf, settings, setup, sfx, sfxOn, speech, store, tracker
 } from '../app.js';
 
@@ -1283,7 +1283,7 @@ export const flashHoldOn = () => settings.flashHold !== false;
 let viewOptsHtml = '';
 export const viewOptions = () => viewOptsHtml;
 export const simpleOn = () => settings.simple === true;
-const usingCamera = () => autoScoreOn() && ((connected && cameraCount > 0) || phone.scoring());
+const usingCamera = () => autoScoreOn() && (boardScoring() || phone.scoring());
 export const pullWaiting = () => !!pullWait && pullWait.id === match?.id && pullWait.at === match?.log.length && usingCamera();
 export function onTakeout({ render = true } = {}) {
   const hadOnlineHold = connected && isOnlineMatch(match) && onlineHolding(match) && isMyOnlineTurn(match);
@@ -2355,7 +2355,7 @@ function padHtml(s) {
 // and the scores go in one scoreboard along the bottom, a line per player, the
 // way a match is shown on television.
 const canTv = (game, s) => game.kind !== 'arcade' && s.players.length <= 2;
-const autoTv = () => settings.view == null && settings.entry !== 'pad' && ((connected && cameraCount > 0) || phone.scoring());
+const autoTv = () => settings.view == null && settings.entry !== 'pad' && (boardScoring() || phone.scoring());
 const usingTv = (game, s) => canTv(game, s) && (settings.view === 'tv' || autoTv());
 const tvCamOn = () => settings.tvCam !== false;
 const tvPipOn = () => settings.tvPip !== false;
@@ -2718,7 +2718,7 @@ export function renderGame() {
   const arrive = (same && seen.current != null && view.current !== seen.current && view.winner == null) || targetArrived;
   const moved = i => i === won ? ' checkout' : i === ended ? ' busted' : arrive && i === view.current ? ' arrive' : '';
   // the rest of the game's controls, out of the way under the buttons that score
-  const camsOn = (connected && cameraCount > 0) || phone.scoring();
+  const camsOn = boardScoring() || phone.scoring();
   const onOff = (label, on) => `${label}: ${on ? t('on') : t('off')}`;
   if (settings.visitVideo && !account.hosted && !isOnline && connected && cameraCount > 0 &&
       autoScoreOn() && !boardClaim.asking() && CHECKOUT_GAMES.includes(game.id)) {
@@ -2820,7 +2820,7 @@ export function renderGame() {
     ${s.winner != null && match.opts?.career ? careerResultHtml(match) : ''}${s.winner != null ? earnedLine() : ''}
     <div class="statusslot"><div class="statusslot-in">
     ${micBar}
-    ${!warming && s.winner == null && !autoScoreOn() && ((connected && cameraCount > 0) || phone.scoring())
+    ${!warming && s.winner == null && !autoScoreOn() && (boardScoring() || phone.scoring())
       ? `<div class="micbar bad pausedbar" role="status">${t('Camera scoring is paused for this game.')}<button data-act="cam-toggle">${t('Resume')}</button></div>` : ''}
     ${knockDarts.length ? `<div class="knock-note">${t('Camera may have moved: darts held until it reads still')}</div>` : ''}
     ${slipHtml()}
