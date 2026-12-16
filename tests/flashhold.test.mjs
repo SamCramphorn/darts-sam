@@ -105,6 +105,7 @@ export async function load(url, ctx, next) {
       autoScoreOn: '() => globalThis.__flashHoldState.autoScore',
       boardClaim: '{ asking: () => false, taken: () => false }',
       cameraCount: '0',
+      boardScoring: '() => connected && cameraCount > 0',
       careerOpt: '() => false',
       connected: 'false',
       dartsName: '() => ""',

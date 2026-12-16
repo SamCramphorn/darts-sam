@@ -93,8 +93,9 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 ```
 
 Then open `http://localhost:8000` (from another device, the computer's name or
-address, such as `http://my-computer.local:8000`). It finds the USB cameras
-that are plugged in, and runs happily with none.
+address, such as `http://my-computer.local:8000`). On a new Windows setup,
+choose **USB camera** to look for webcams. If you have a [Target Omni](docs/setup.md#target-omni),
+choose it on the computer running the app. You can also play by tapping the board.
 [docs/setup.md](docs/setup.md) has the hardware to buy and the rest.
 
 ## Documentation

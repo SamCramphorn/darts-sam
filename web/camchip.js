@@ -23,7 +23,8 @@ export function camChipLabel(state) {
 export function camStatusSheet(state) {
   const kind = camChipKind(state);
   const lineup = new Set((state.lineup ?? []).map(c => c.id));
-  const head = kind === 'paused' ? t('Camera scoring is paused for this game.')
+  const head = state.omni ? (kind === 'paused' ? 'Target Omni scoring is paused.' : 'Target Omni scoring is on.')
+    : kind === 'paused' ? t('Camera scoring is paused for this game.')
     : kind === 'lineup' ? t('A camera needs lining up again.') : t('Camera scoring is on.');
   const cams = (state.cameras ?? []).map(c => `<li class="${lineup.has(c.id) ? 'warn' : 'ok'}"><i class="cam-pip ${lineup.has(c.id) ? 'warn' : 'ok'}"></i><span>${esc(c.name)}</span><b>${lineup.has(c.id) ? t('Needs line-up') : t('Lined up')}</b></li>`).join('');
   return `<div class="modal cam-sheet-back" data-act="cam-sheet-close"><div class="modal-card cam-sheet" role="dialog" aria-modal="true" aria-label="${esc(t('Camera status'))}">
@@ -32,7 +33,7 @@ export function camStatusSheet(state) {
     ${cams ? `<ul class="cam-sheet-list">${cams}</ul>` : ''}
     <div class="modal-actions">
       <button class="ghost" data-esc data-act="cam-sheet-close">${t('Close')}</button>
-      <button data-act="cam-sheet-cameras">${t('Cameras')}</button>
+      <button data-act="cam-sheet-cameras">${state.omni ? 'Target Omni' : t('Cameras')}</button>
       <button data-act="cam-sheet-toggle">${state.paused ? t('Resume scoring') : t('Pause scoring')}</button>
     </div></div></div>`;
 }

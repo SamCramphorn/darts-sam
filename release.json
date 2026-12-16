@@ -1,6 +1,8 @@
 {
   "version": "2.8",
-  "unreleased": [],
+  "unreleased": [
+    "Choose Target Omni for automatic scoring on your computer. On Windows, a new setup waits for you to choose USB before looking for webcams and skips virtual cameras."
+  ],
   "notes": {
     "1.0": [
       "First release."

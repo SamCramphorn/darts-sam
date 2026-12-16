@@ -37,10 +37,11 @@ import uvicorn
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from pydantic import BaseModel
+from websockets.exceptions import ConnectionClosed
 
 from . import accountsync, autocalib, board, boardowner, build, cameras, camhealth, camlist, data_api, db, detect_nn, guard, limits, link, paths, release, report, reportsync, share, syncdata
 from .awake import keep_awake
-from . import calib, visitvideo
+from . import calib, omni, visitvideo
 from .tracker import STABLE_FRAMES, Tracker
 from .version import Compress, WebFiles, vision_files, web_version
 
@@ -92,7 +93,15 @@ async def lifespan(_app):
     start_share()
     if pair_at_start:
         loop.create_task(_pair(announce=True))
-    yield
+    if config.get("omni_ip"):
+        try:
+            await ring.select(omni.address(config["omni_ip"]))
+        except ValueError as exc:
+            print("Target Omni:", exc)
+    try:
+        yield
+    finally:
+        await ring.select("")
 
 
 app = FastAPI(lifespan=lifespan)
@@ -177,7 +186,10 @@ def start_cameras():
         camlist.identify([])
         renamed = False
     else:
-        found = cameras.discover()
+        # First launch on Windows is manual. Do not probe every capture device
+        # before the user has even chosen a scoring source.
+        scan = sys.platform != "win32" or config.get("usb_enabled", bool(config["calibration"]))
+        found = cameras.discover() if scan and not config.get("omni_ip") else []
         camlist.identify(found)
         renamed = _name_cameras()  # before "order" and "off" are read below
         devices = camlist.ordered(camlist.running(found, config["added"], config["off"]), config["order"])
@@ -267,9 +279,45 @@ async def broadcast_local(event: dict):
 
 
 async def broadcast(event: dict):
+    if ring.ip and event.get("type") in ("dart", "takeout", "removed", "bounce"):
+        return  # only one automatic source may score this visit
     if the_link:
         the_link.send_event(event)  # and to the person's apps on the hosted site
     await broadcast_local(event)
+
+
+ring = omni.Omni(broadcast_local)
+
+
+class OmniCommand(BaseModel):
+    action: str
+    ip: str = ""
+    visit: int | None = None
+
+
+@app.post("/api/omni")
+async def omni_control(body: OmniCommand, request: Request):
+    if not request.client or request.client.host not in ("127.0.0.1", "::1"):
+        raise HTTPException(403, "Manage Target Omni on the computer running Darts S.A.M.")
+    if body.action == "find":
+        try:
+            return {"ip": await omni.discover()}
+        except (TimeoutError, OSError):
+            raise HTTPException(404, "No Omni announcement heard. Type its IP address instead.")
+    async with ring.control:
+        try:
+            if body.action in ("connect", "disconnect"):
+                ip = omni.address(body.ip) if body.action == "connect" else ""
+                if ring.owned and ring.socket and ip != ring.ip:
+                    await ring.action("stop")
+                await ring.select(ip)
+                config["omni_ip"] = ip
+                save_config()
+            else:
+                await ring.action(body.action, body.visit)
+        except (ValueError, ConnectionClosed) as exc:
+            raise HTTPException(409, str(exc))
+        return ring.status()
 
 
 LINEUP_CALM = 3.0  # seconds the board must be calm (no dart/removed/takeout) before a knocked camera finds the board again
@@ -549,7 +597,8 @@ async def replay_video(key: str, request: Request, portrait: bool = False):
 async def ws_endpoint(ws: WebSocket):
     await ws.accept()
     # version: lets an app that was already open see that its files have changed (web/update.js)
-    await ws.send_json({"type": "hello", "cameras": scoring_cameras(), "version": web_version(WEB)})
+    await ws.send_json({"type": "hello", "cameras": scoring_cameras(), "version": web_version(WEB),
+                        "omni": ring.status()})
     clients.add(ws)
     try:
         while True:
@@ -754,6 +803,8 @@ def _changeable():
 @app.post("/api/cameras/refresh")
 def refresh_cameras():
     """For a camera plugged in late, or back under another number."""
+    if sys.platform == "win32" and not ring.ip:
+        return change_cameras(lambda: config.update(usb_enabled=True))
     return change_cameras()
 
 

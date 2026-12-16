@@ -305,6 +305,18 @@ class Camera:
         self._thread.join(timeout)
 
 
+def windows_indices():
+    # Reading the DirectShow property bags does not open any capture filters.
+    # Preserve the actual indices even when a virtual device is in the middle.
+    try:
+        from cv2_enumerate_cameras import enumerate_cameras
+        return [d.index for d in enumerate_cameras(cv2.CAP_DSHOW)
+                if d.path and "virtual" not in d.name.lower() and "nvidia broadcast" not in d.name.lower()]
+    except Exception as exc:
+        print("Cannot list physical USB cameras:", exc)
+        return []
+
+
 def discover(max_index: int = 10, size: tuple = (1280, 720, 15)) -> list[int]:
     """Find the camera numbers that deliver pictures. On Linux each
     UVC camera usually exposes two /dev/video nodes, only one of which does, so
@@ -314,7 +326,10 @@ def discover(max_index: int = 10, size: tuple = (1280, 720, 15)) -> list[int]:
     found = []
     linux = sys.platform == "linux"
     misses = 0
-    for i in range(max_index):
+    indices = windows_indices() if sys.platform == "win32" else range(max_index)
+    for i in indices:
+        if i >= max_index:
+            continue
         # The same camera system as Camera uses, so the numbers match. On
         # Windows opened just as Camera opens it, so a camera that only gives
         # pictures in MJPG isn't missed.
@@ -325,6 +340,6 @@ def discover(max_index: int = 10, size: tuple = (1280, 720, 15)) -> list[int]:
         else:
             misses += 1
         cap.release()
-        if not linux and misses == 2:
+        if not linux and sys.platform != "win32" and misses == 2:
             break
     return found

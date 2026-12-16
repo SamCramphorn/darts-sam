@@ -21,6 +21,7 @@ import { WARMUP_STEPS } from './routine.js';
 import { botLevel } from './bot.js';
 import { createPhoneUi } from './phoneui.js';
 import { camerasAligned, camChipLabel, camStatusSheet, closeViewSheet, openViewSheet, viewSheetTap } from './camchip.js';
+import { omni, omniControl, omniLabel, omniLive, paintOmni } from './omni.js';
 import { createBoardClaim } from './boardclaim.js';
 import { knockHold } from './knockhold.js';
 import { keepPairCode, keptPairCode, pairCodeIn } from './pairkeep.js';
@@ -217,7 +218,7 @@ export function gameEvent(name, outcome) {
       game: routeName(match.gameId, match.opts),
       players: match.players.length,
       computer: match.bots?.some(b => b != null) ? 'yes' : 'no',
-      scoring: connected && cameraCount > 0 ? 'cameras' : phone.scoring() ? 'phone' : 'typed',
+      scoring: boardScoring() ? 'cameras' : phone.scoring() ? 'phone' : 'typed',
       ...(outcome ? { outcome } : {}),
     });
   } catch { /* counting never gets in the way */ }
@@ -537,6 +538,7 @@ async function warmStats() {
 
 export let connected = false;
 export let cameraCount = 0;
+export const boardScoring = () => connected && (omni.ip ? omniLive() : cameraCount > 0);
 export const setCameraCount = v => { cameraCount = v; };  // for screens/cameras.js
 export let helperLinked = false;  // hosted: the person's cameras' computer is connected to the site
 
@@ -632,7 +634,7 @@ export const rtc = createRtcManager({
   online,
   getAccountId: () => account.account?.id ?? null,
   getIceServers: () => account.iceServers,
-  hasMultiCam: () => connected && cameraCount > 0,
+  hasMultiCam: () => connected && !omni.ip && cameraCount > 0,
   onChange: () => {
     if (screen === 'online') renderOnline();
     else if (screen === 'game' && match) renderGame();
@@ -650,7 +652,7 @@ boardClaim = createBoardClaim({
 });
 export function syncBoardClaim() {
   const where = screen === 'game' ? !!match : screen === 'bull' ? !!bull : screen === 'accuracy';
-  boardClaim?.sync(where && connected && cameraCount > 0 && autoScoreOn());
+  boardClaim?.sync(where && boardScoring() && autoScoreOn());
 }
 function connect() {
   if (!location.host) return;
@@ -697,7 +699,17 @@ function connect() {
   ws.onmessage = e => {
     lastRx = Date.now();
     const ev = JSON.parse(e.data);
-    if (ev.type === 'hello') { cameraCount = ev.cameras; helperLinked = !!ev.helper; refreshStatus(); syncBoardClaim(); checkKnocked().then(refreshStatus); return updater.seen(ev.version); }
+    if (ev.type === 'omni' || ev.type === 'hello') {
+      const was = boardScoring();
+      if (ev.type === 'hello') { cameraCount = ev.cameras; helperLinked = !!ev.helper; }
+      Object.assign(omni, ev.type === 'hello' ? (ev.omni || { ip: '', phase: 'off' }) : ev);
+      paintOmni();
+      refreshStatus();
+      syncBoardClaim();
+      if (was !== boardScoring() && screen === 'game' && match) renderGame();
+      if (ev.type === 'hello') { checkKnocked().then(refreshStatus); updater.seen(ev.version); }
+      return;
+    }
     if (ev.type === 'camera_health') {
       cameraKnocked(ev);
       if (screen === 'game' && match) renderGame();
@@ -757,6 +769,9 @@ function onBoardEvent(ev) {
     if (ev.held) { knockHold.add(gameKey(), dart); return renderGame(); }  // a camera may have moved: aside, not in the log
     for (const d of knockHold.release(gameKey())) push(d);  // a dart read true: the held ones before it
     push(dart);
+    if (ev.omniVisit != null && ev.omniIndex < 2 && (!match || pullWaiting() || compute(match).winner != null)) {
+      api('/omni', 'POST', { action: 'finish', visit: ev.omniVisit }).catch(() => {});
+    }
   }
   if (ev.type === 'bounce') return onBounce();
   // A takeout with no darts thrown is just someone touching the board.
@@ -778,9 +793,9 @@ function heldDone() {
 }
 // What the game's camera chip and its status sheet show (camchip.js).
 function camChipState() {
-  const cams = connected && cameraCount > 0, auto = cams || phone.scoring();
+  const cams = connected && !omni.ip && cameraCount > 0, auto = boardScoring() || phone.scoring();
   const all = cams ? knocked.cams.map(c => ({ ...c, need: c.need || !!knocked.flags[c.id] })) : [];
-  return { auto, paused: auto && !autoScoreOn(), cameras: all, lineup: all.filter(c => c.need) };
+  return { auto, omni: !!omni.ip, paused: auto && !autoScoreOn(), cameras: all, lineup: all.filter(c => c.need) };
 }
 // The game's camera chip. Its words are its name too: on a short top bar only the pictures show.
 const CAM_ICO = icon('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>');
@@ -790,9 +805,11 @@ const gameChip = (dot, words, n) => {
 };
 export function refreshStatus() {
   document.querySelectorAll('.conn').forEach(n => {
-    const cams = connected && cameraCount > 0, auto = cams || phone.scoring(), owed = data.waiting();
+    const cams = connected && !omni.ip && cameraCount > 0, auto = boardScoring() || phone.scoring(), owed = data.waiting();
     const active = auto && autoScoreOn(), paused = auto && !autoScoreOn();
-    const full = (paused ? t('Auto-scoring paused · {source}', { source: cams ? tp(cameraCount, '{n} cam', '{n} cams') : t('Phone camera') })
+    const status = !connected ? 'Offline' : paused ? 'Paused' : omniLabel();
+    const full = (omni.ip ? 'Target Omni · ' + status
+      : paused ? t('Auto-scoring paused · {source}', { source: cams ? tp(cameraCount, '{n} cam', '{n} cams') : t('Phone camera') })
       : cams ? t('Auto-scoring · {source}', { source: tp(cameraCount, '{n} cam', '{n} cams') })
       : phone.on() ? phone.statusText()
       : account.guest ? t('Not signed in · scoring by hand')
@@ -807,7 +824,7 @@ export function refreshStatus() {
     n.title = full;
     if (n.tagName === 'BUTTON') n.setAttribute('aria-pressed', String(active));
     if (chip) {
-      const warn = !active && (!connected || helperLinked);
+      const warn = !active && (!connected || helperLinked || !!omni.ip);
       n.classList.toggle('warn', warn);
       const mobText = active ? (cams ? tp(cameraCount, '{n} Cam', '{n} Cams') : t('Phone cam'))
         : !connected ? t('Offline') : helperLinked ? t('Calib') : t('Manual');
@@ -815,10 +832,14 @@ export function refreshStatus() {
         : !connected ? t('Cameras offline') : helperLinked ? t('Needs calibration') : t('Manual scoring');
       const mEl = n.querySelector('.cam-m');
       const dEl = n.querySelector('.cam-d');
-      if (mEl) mEl.textContent = mobText;
-      if (dEl) dEl.textContent = deskText;
+      if (mEl) mEl.textContent = omni.ip ? 'Omni · ' + status : mobText;
+      if (dEl) dEl.textContent = omni.ip ? 'Omni · ' + status : deskText;
       const pip = n.querySelector('.cam-pip');
       if (pip) pip.className = `cam-pip ${active ? 'ok' : warn ? 'warn' : ''}`;
+      return;
+    }
+    if (omni.ip && n.dataset.act === 'cam-quick') {
+      n.innerHTML = gameChip(active ? 'ok' : 'warn', 'Omni · ' + status, n);
       return;
     }
     if (n.dataset.act === 'cam-quick' && auto) {  // the game's chip: scoring / paused / needs line-up
@@ -1422,6 +1443,15 @@ $app.addEventListener('click', e => {
     return renderCameras();
   }
   switch (d.act) {
+    case 'cam-omni':
+      camScreen.step = 'omni'; camScreen.note = '';
+      return renderCameras();
+    case 'omni-connect': case 'omni-find': case 'omni-start': case 'omni-stop':
+      return omniControl(d.act.slice(5), api);
+    case 'omni-disconnect':
+      return omniControl('disconnect', api).then(ok => {
+        if (ok && screen === 'cameras') { camScreen.step = ''; return renderCameras(); }
+      });
     case 'warmup-toggle':
       settings.warmupDarts = !settings.warmupDarts;
       saveSettings();
@@ -1541,7 +1571,7 @@ $app.addEventListener('click', e => {
     case 'save-checkout': return saveCheckout(match);
     case 'sharecard': return shareMatchCard(match);
     case 'tv': {
-      const curTv = settings.view === 'tv' || (settings.view == null && settings.entry !== 'pad' && ((connected && cameraCount > 0) || phone.scoring()));
+      const curTv = settings.view === 'tv' || (settings.view == null && settings.entry !== 'pad' && (boardScoring() || phone.scoring()));
       settings.view = curTv ? 'cards' : 'tv';
       saveSettings();
       return renderGame();
@@ -1564,7 +1594,7 @@ $app.addEventListener('click', e => {
       $app.querySelector('.cam-sheet-back')?.remove();
       // falls through
     case 'cam-quick':
-      if (d.act === 'cam-quick' && ((connected && cameraCount > 0) || phone.scoring())) {  // a status sheet: it never pauses by itself
+      if (d.act === 'cam-quick' && (boardScoring() || phone.scoring())) {  // a status sheet: it never pauses by itself
         $app.querySelector('.cam-sheet-back')?.remove();
         $app.insertAdjacentHTML('beforeend', camStatusSheet(camChipState()));
         $app.querySelector('.cam-sheet [data-esc]')?.focus?.();
@@ -1845,7 +1875,7 @@ document.addEventListener('keydown', e => {
   }
   if (k === 't' && s.players.length <= 2) {
     e.preventDefault();
-    const curTv = settings.view === 'tv' || (settings.view == null && settings.entry !== 'pad' && ((connected && cameraCount > 0) || phone.scoring()));
+    const curTv = settings.view === 'tv' || (settings.view == null && settings.entry !== 'pad' && (boardScoring() || phone.scoring()));
     settings.view = curTv ? 'cards' : 'tv';
     saveSettings();
     return renderGame();
