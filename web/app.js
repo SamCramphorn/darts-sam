@@ -301,17 +301,52 @@ export const BOT = 0;  // (no player has this id: the server's start at 1, and o
 export const botAt = () => botLevel(setup.bot ?? 5);
 const botsPlay = () => !!gameById(setup.gameId)?.bot;
 // Who is down to play, in throwing order: the computer only in a game it can play.
-export const seats = () => (setup.players ?? []).filter(id => id !== BOT || botsPlay());
+// Aussie Rules keeps each bot's chosen level in a distinct setup seat until the match starts.
+const BOT_SEAT = /^bot-seat:(\d+):(\d+)$/;
+export const botSeatInfo = id => {
+  const found = typeof id === 'string' && BOT_SEAT.exec(id);
+  return found ? { number: +found[1], level: botLevel(+found[2]).level } : null;
+};
+export const isBotSeat = id => botSeatInfo(id) != null;
+export const botSeatName = id => {
+  const seat = botSeatInfo(id);
+  return seat ? `${t('Bot')} ${seat.number} (L${seat.level})` : null;
+};
+export function makeBotSeat(level) {
+  const number = (Number.isSafeInteger(setup.botSeatSeq) ? setup.botSeatSeq : 0) + 1;
+  setup.botSeatSeq = number;
+  return `bot-seat:${number}:${botLevel(level).level}`;
+}
+export function stepBotSeat(id, delta) {
+  const seat = botSeatInfo(id), at = setup.players.indexOf(id);
+  if (!seat || at < 0) return null;
+  const level = botLevel(seat.level + delta).level;
+  if (level === seat.level) return id;
+  const next = `bot-seat:${seat.number}:${level}`;
+  setup.players[at] = next;
+  return next;
+}
+export const seats = () => (setup.players ?? []).filter(id =>
+  id === BOT ? botsPlay() : isBotSeat(id) ? setup.gameId === 'aussie-rules' : true);
 export const nameOf = id => id === BOT ? `Bot ${botAt().level}` : (players.find(p => p.id === id) ?? bots.find(p => p.id === id))?.name ?? '?';
 // Whether the computer throws for this seat: BOT on the menu, or a level's own player (a tournament's bots).
-export const isBotId = id => id === BOT || bots.some(b => b.id === id);
+export const isBotId = id => id === BOT || isBotSeat(id) || bots.some(b => b.id === id);
 // The level the computer throws at for this seat, or null for a person.
-export const levelOf = id => id === BOT ? botAt().level : bots.find(b => b.id === id)?.bot ?? null;
-// The player that the computer's games at this level are kept under, made if this is its first.
-export function botPlayer(level) {
-  const old = bots.find(b => b.bot === level);
-  if (old) return old.id;
-  for (const name of [`Bot ${level}`, `Computer ${level}`, `CPU level ${level}`]) {  // (a person may have the name)
+export const levelOf = id => botSeatInfo(id)?.level ?? (id === BOT ? botAt().level : bots.find(b => b.id === id)?.bot ?? null);
+// The player that the computer's games at this level are kept under; instance distinguishes party-game bots.
+export function botPlayer(level, instance) {
+  if (instance == null) {
+    const old = bots.find(b => b.bot === level);
+    if (old) return old.id;
+  }
+  const names = instance == null
+    ? [`Bot ${level}`, `Computer ${level}`, `CPU level ${level}`]
+    : [`Bot ${instance} L${level}`, `CPU ${instance} L${level}`, `AI ${instance} L${level}`];
+  if (instance != null) {
+    const old = bots.find(b => b.bot === level && names.includes(b.name));
+    if (old) return old.id;
+  }
+  for (const name of names) {  // (a person may have the name)
     try {
       const p = data.addPlayer(name, level);
       loadPlayers();
@@ -334,7 +369,7 @@ export function dartsFor(id) {
 export const grams = g => g == null ? '' : `${+g.toFixed(1)}g`;
 
 export function cleanSetup() {
-  setup.players = (setup.players ?? []).filter(id => id === BOT || players.some(p => p.id === id));
+  setup.players = (setup.players ?? []).filter(id => id === BOT || isBotSeat(id) || players.some(p => p.id === id));
   if (setup.first !== 'random' && setup.first !== 'bull') setup.first = null;  // (it was once a player)
 }
 // The players in the order they will throw: the order given (on the menu, the order they were tapped in),
@@ -1300,11 +1335,12 @@ $app.addEventListener('click', e => {
     // chosen: on to the next step, or to the players when nobody is down to play
     const g = gameById(d.game);
     const tab = tabOfGame(g);
+    if (d.game !== 'aussie-rules') setup.players = setup.players.filter(id => !isBotSeat(id));
     setup.gameId = d.game;
     setup.lastGame = { ...setup.lastGame, [tab]: d.game };
     menu.tab = tab;
     menu.optHelp = null;  // the "?" that was open belonged to the last game's options
-    menu.step = g.options.length ? 'options' : setup.players.length ? null : 'players';
+    menu.step = g.options.length ? 'options' : seats().length ? null : 'players';
     menu.stepMoved = true;
     saveSetup();
     return renderHome();
@@ -1319,6 +1355,19 @@ $app.addEventListener('click', e => {
     renderHome();
     return $app.querySelector(`[data-opthelp="${d.opthelp}"]`)?.focus({ preventScroll: true });  // (drawn again: the keyboard stays on it)
   }
+  if (d.botseatlevel && d.step) {
+    const changed = stepBotSeat(d.botseatlevel, +d.step);
+    if (changed && changed !== d.botseatlevel) { saveSetup(); renderHome(); }
+    return;
+  }
+  if (d.act === 'addbot') {
+    if (setup.gameId === 'aussie-rules' && seats().length < MAX_PLAYERS) {
+      setup.players.push(makeBotSeat(botAt().level));
+      saveSetup();
+      renderHome();
+    }
+    return;
+  }
   if (d.step && !d.opt) { menu.step = menu.step === d.step ? null : d.step; menu.stepMoved = true; return renderHome(); }
   if (d.step) {
     const o = gameById(setup.gameId).options.find(o => o.key === d.opt);
@@ -1331,9 +1380,9 @@ $app.addEventListener('click', e => {
   if (d.gear !== undefined) { statsView.darts = d.gear || null; statsView.drill = []; statsView.tab = 'stats'; renderPlayers(); return mark(); }
   if (d.onboard !== undefined) { statsView.board = d.onboard || null; statsView.drill = []; statsView.tab = 'stats'; renderPlayers(); return mark(); }
   if (d.pick) {
-    const id = +d.pick, at = setup.players.indexOf(id);
+    const id = isBotSeat(d.pick) ? d.pick : +d.pick, at = setup.players.indexOf(id);
     if (at >= 0) setup.players.splice(at, 1);
-    else if (setup.players.length < MAX_PLAYERS) setup.players.push(id);
+    else if (seats().length < MAX_PLAYERS) setup.players.push(id);
     saveSetup();
     renderHome();
     // the Bot level row is drawn just under the chips: on a tablet the menu scrolls, so bring it into view
@@ -1472,7 +1521,7 @@ $app.addEventListener('click', e => {
     // To the players' cards: with one player down to play theirs is open, and with nobody to list, the box for a name.
     case 'manageplayers':
       settingsView.tab = 'players';
-      roster.open = setup.players.length === 1 ? setup.players[0] : null;
+      roster.open = seats().filter(id => !isBotId(id)).length === 1 ? seats().find(id => !isBotId(id)) : null;
       roster.dartsForm = null;
       roster.adding = !players.length;
       renderSettings(true);

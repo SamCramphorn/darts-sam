@@ -6,7 +6,7 @@
 // of darts, removing them), and the box for a new player, which the menu has too.
 
 import {
-  MAX_PLAYERS, cleanSetup, countriesFor, data, esc, flagCode, flagHtml, grams, loadPlayers, nameOf, players, saveSetup, screen, setDarts,
+  MAX_PLAYERS, cleanSetup, countriesFor, data, esc, flagCode, flagHtml, grams, loadPlayers, nameOf, players, saveSetup, screen, seats, setDarts,
   setPlayerFlag, setsOf, setup, store
 } from '../app.js';
 import { DARTS_DETAILS } from '../sync.js';
@@ -94,7 +94,7 @@ export function addPlayer() {
     roster.adding = false;
     // Added on the menu, they are playing; added in the settings, they are only on the list
     // and their card opens, ready for their darts.
-    if (screen === 'home' && setup.players.length < MAX_PLAYERS) { setup.players.push(p.id); saveSetup(); }
+    if (screen === 'home' && seats().length < MAX_PLAYERS) { setup.players.push(p.id); saveSetup(); }
     if (screen === 'settings') { roster.open = p.id; roster.dartsForm = null; }
     if (screen === 'tournament') roster.tournament.added(p.id);  // added there, they are in it
     data.sync();

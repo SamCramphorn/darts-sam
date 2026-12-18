@@ -219,7 +219,7 @@ export function renderLanding() {
     return;
   }
   // The games, in the order of web/home.html's grid; each tile goes to its rules (the anchors there are the game ids).
-  const GRID_ORDER = ['x01', 'cricket', 'killer', 'gotcha', 'clock', 'bobs27', 'c121', 'shanghai', 'bermuda', 'rcheckout', 'segment', 'd99', 'bullseye', 'countup', 'random', 'free'];
+  const GRID_ORDER = ['x01', 'cricket', 'killer', 'gotcha', 'aussie-rules', 'clock', 'bobs27', 'c121', 'shanghai', 'bermuda', 'rcheckout', 'segment', 'd99', 'bullseye', 'countup', 'random', 'free'];
   const gameTiles = GRID_ORDER.map(id => LISTED_GAMES.find(g => g.id === id)).filter(Boolean).map((g, i) =>
     `<a class="gt${g.kind === 'match' ? ' m' : ''}" href="rules.html#${g.id}" style="--i:${i}"><i>${String(i + 1).padStart(2, '0')}</i>${g.id === 'x01' ? 'X01 (301 / 501 / 701)' : t(g.name)}</a>`).join('');
   const themesNum = getLang() === 'en' ? capsWords(THEMES.length) : THEMES.length;

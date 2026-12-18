@@ -17,7 +17,7 @@ import { BOT_WAIT, gameBoard, renderGame } from './game.js';
 import { onMatchStarted, openTournament, playBounced, playStands, tourName } from './tournament.js';
 import { getLang, t, tp } from '../i18n.js';
 import {
-  $app, BOT, botAt, botPlayer, bots, cleanSetup, dartsFor, data, esc, fit, isBotId, levelOf, mark, match, nameOf, players,
+  $app, BOT, botAt, botPlayer, botSeatInfo, botSeatName, bots, cleanSetup, dartsFor, data, esc, fit, isBotId, isBotSeat, levelOf, mark, match, nameOf, players,
   gameEvent, randomOrder, refreshStatus, saveSetup, say, screen, seats, setMatch, setScreen, settings, setup, store
 } from '../app.js';
 
@@ -101,7 +101,7 @@ const BULL_PAUSE = 4000;  // ms the result stays up before the game starts by it
 // (they catch up when the sync is over), and would be "?" for that moment.
 function bullName(id) {
   const t = bull?.play.tournament && data.tournament(bull.play.tournament.id);
-  return t ? tourName(t, id) : nameOf(id);
+  return t ? tourName(t, id) : botSeatName(id) ?? nameOf(id);
 }
 export function openBull(act, play) {
   bull = { act, play, ids: play.ids, darts: [], timer: 0, botTimer: 0 };
@@ -201,7 +201,7 @@ export function renderBull() {
 // menu, "Play again" at the end of a game (which takes that game's place in the history), or a tournament's match.
 export function startMatch(act, play, order) {
   // (the order settled a moment ago, less anyone removed since, on another device say)
-  const here = id => id === BOT || players.some(p => p.id === id) || bots.some(b => b.id === id);
+  const here = id => id === BOT || isBotSeat(id) || players.some(p => p.id === id) || bots.some(b => b.id === id);
   const seated = (order ?? play.ids).filter(id => play.ids.includes(id) && here(id));
   // A tournament's match is played by both its players or not at all, and only while the
   // bracket still waits for it: back to the bracket.
@@ -209,7 +209,14 @@ export function startMatch(act, play, order) {
   if (!seated.some(id => !isBotId(id))) return renderHome();
   // The computer takes its seat as the player its level's games are kept under.
   const level = botAt().level;
-  const ids = seated.map(id => id === BOT ? botPlayer(level) : id).filter(id => id != null);
+  const ids = seated.map(id => {
+    const seat = botSeatInfo(id);
+    return seat ? botPlayer(seat.level, seat.number) : id === BOT ? botPlayer(level) : id;
+  }).filter(id => id != null);
+  if (ids.length !== seated.length) {
+    say(t('Could not create all bot players. Check for conflicting player names and try again.'));
+    return renderHome();
+  }
   const pickedHuman = play.ids.find(pid => pid !== BOT && !isBotId(pid) && here(pid));
   if (pickedHuman != null) store.set('lastPlayer', pickedHuman);
   const opts = play.tournament ? { ...play.opts, tournament: play.tournament } : play.opts;

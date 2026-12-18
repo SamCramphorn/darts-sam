@@ -2957,7 +2957,7 @@ export function renderGame() {
   }
   Object.assign(seen, { id: match.id, len: match.log.length, throws: s.throws.length, turn: view.turn.length, current: view.current, targetKey: targetKey || null, pulling });
   gameBoard.ui.showDarts(shown, 5, botFlight && settings.flight !== false && !pad, fresh && !pad);
-  gameBoard.ui.showHighlights?.(arcade && s.winner == null ? (game.highlights?.(view) ?? []) : []);
+  gameBoard.ui.showHighlights?.(s.winner == null ? (game.highlights?.(view) ?? []) : []);
   const target = game.target?.(view) ?? null;
   const coOn = settings.checkouts !== false && settings.checkoutHighlight !== false;
   const coTarget = !target && !botUp(s) ? game.checkoutTarget?.(view, { checkouts: coOn }) ?? null : null;

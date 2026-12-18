@@ -397,7 +397,7 @@ export function createTvReceiver({
     if (boardUi && !won) {
       const fly = opts.flight !== false;
       boardUi.showDarts(shown, 5.5, fly, fresh);
-      boardUi.showHighlights?.(game.kind === 'arcade' ? (game.highlights?.(s) ?? []) : []);
+      boardUi.showHighlights?.(game.highlights?.(s) ?? []);
 
       const target = game.target?.(s) ?? null;
       const coOn = coHints && opts.checkoutHighlight !== false;

@@ -1,7 +1,8 @@
 {
   "version": "2.8",
   "unreleased": [
-    "Choose Target Omni for automatic scoring on your computer. On Windows, a new setup waits for you to choose USB before looking for webcams and skips virtual cameras."
+    "Choose Target Omni for automatic scoring on your computer. On Windows, a new setup waits for you to choose USB before looking for webcams and skips virtual cameras.",
+    "Play Aussie Rules with changing highlighted targets and multiple bots, see player flags and 501 averages in setup, and tap doubles and trebles more easily."
   ],
   "notes": {
     "1.0": [

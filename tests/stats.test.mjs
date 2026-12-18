@@ -80,6 +80,12 @@ test('x01 figures, and each tile counted from the list it opens', () => {
   assert.equal(x01Stats([match('c', [], { game: 'clock' })]), null);
 });
 
+test('X01 average can be limited to 501 games', () => {
+  const short = match('short', quick.visits, { opts: { start: 301, out: 'double' } });
+  assert.equal(x01Stats([quick, short], 501).average, x01Stats([quick]).average);
+  assert.equal(x01Stats([quick, short], 301).average, x01Stats([short]).average);
+});
+
 test('straight out has no darts at a double; nothing thrown gives no figures', () => {
   const s = x01Stats([match('e', [[0, 1, 1, 0, [S20, S20, D20]]], { opts: { start: 301, out: 'straight' }, winner: null })]);
   assert.equal(s.coDarts, 0);

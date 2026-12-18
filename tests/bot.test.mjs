@@ -20,6 +20,7 @@ function seeded(seed) {
   };
 }
 const x01 = gameById('x01');
+const aussieRules = gameById('aussie-rules');
 
 // Legs of 501 thrown alone by a bot, through the engine as the app plays them:
 // its three-dart average, and the darts the longest leg took.
@@ -120,6 +121,15 @@ test('bots: X01 aims by the checkout chart', () => {
   assert.deepEqual(at(95, [{ seg: 20, mult: 3 }, { seg: 0, mult: 0 }]), [3, 1]);     // 35 left, one dart: sets up D16
   // A perfect bot takes out 501 in nine darts.
   assert.equal(legs(perfect, 1, random).longest, 9);
+});
+
+test('Aussie Rules bot aims at the current quarter goal', () => {
+  for (const [round, goal] of [[1, 20], [2, 6], [3, 3], [4, 11]]) {
+    const log = Array.from({ length: (round - 1) * 3 }, () => ({ t: 'dart', seg: 0, mult: 0 }));
+    const s = compute({ ...newMatch('aussie-rules', ['Bot'], {}), log });
+    const d = aussieRules.bot(s, { spread: 0 }, () => 0.5);
+    assert.deepEqual([d.seg, d.mult], [goal, 3]);
+  }
 });
 
 test('bots: X01 takes as much care over the single that leaves a double as over the double', () => {

@@ -1,0 +1,168 @@
+// Darts S.A.M. Copyright (C) 2026 Sam Cramphorn. Free software under the GNU
+// AGPL v3: see LICENSE and NOTICE, or https://github.com/SonicSamShop/darts-sam
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// Four-quarter darts game: score on each quarter's goal and behind numbers.
+import { fullViewShot, tvCameraForTarget } from '../tv-camera.js';
+import { throwAt } from '../bot.js';
+import { t as tr } from '../i18n.js';
+
+const QUARTERS = [
+  { label: 'Q1', name: 'Quarter 1', goal: 20, behinds: [5, 1] },
+  { label: 'Q2', name: 'Quarter 2', goal: 6, behinds: [13, 10] },
+  { label: 'Q3', name: 'Quarter 3', goal: 3, behinds: [17, 19] },
+  { label: 'Q4', name: 'Quarter 4', goal: 11, behinds: [8, 14] },
+];
+
+const esc = text => String(text).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+
+function totalPoints(s, i) {
+  const goals = s.qGoals[i].reduce((a, b) => a + b, 0);
+  const behinds = s.qBehinds[i].reduce((a, b) => a + b, 0);
+  return goals * 6 + behinds;
+}
+
+function finish(s) {
+  const totals = s.players.map((_, i) => totalPoints(s, i));
+  const best = Math.max(...totals);
+  const leaders = totals.flatMap((score, i) => score === best ? [i] : []);
+  s.winner = leaders.length === 1 ? leaders[0] : -1;
+}
+
+export default {
+  id: 'aussie-rules',
+  kind: 'match',
+  name: 'Aussie Rules',
+  blurb: 'Four quarters with changing targets: gold is the goal (6 points), blue marks behinds (1 point). Doubles and trebles count multiple. Add several bots at different levels for a party game.',
+  showTotal: false,
+  options: [],
+
+  init(n) {
+    return {
+      qGoals: Array.from({ length: n }, () => Array(4).fill(0)),
+      qBehinds: Array.from({ length: n }, () => Array(4).fill(0)),
+      event: '',
+    };
+  },
+
+  turnStart(s) {
+    s.event = '';
+    if (s.round > QUARTERS.length) finish(s);
+  },
+
+  dart(s, d) {
+    const p = s.current;
+    const q = Math.min(QUARTERS.length - 1, Math.max(0, s.round - 1));
+    const target = QUARTERS[q];
+    s.event = '';
+
+    if (d.mult && d.seg === target.goal) {
+      s.qGoals[p][q] += d.mult;
+      s.event = d.mult === 3 ? tr('Three goals! 18 points')
+        : d.mult === 2 ? tr('Two goals! 12 points')
+        : tr('Goal! 6 points');
+    } else if (d.mult && target.behinds.includes(d.seg)) {
+      s.qBehinds[p][q] += d.mult;
+      s.event = d.mult > 1 ? tr('{n} behinds!', { n: d.mult }) : tr('Behind! 1 point');
+    }
+
+    const lastTurn = s.round === QUARTERS.length && s.current === s.players.length - 1;
+    if (lastTurn && s.turn.length === 3) finish(s);
+  },
+
+  summary(s, i) {
+    const goals = s.qGoals[i].reduce((a, b) => a + b, 0);
+    const behinds = s.qBehinds[i].reduce((a, b) => a + b, 0);
+    return {
+      big: goals * 6 + behinds,
+      small: `${goals}.${behinds} · Q${Math.min(QUARTERS.length, s.round)}/${QUARTERS.length}`,
+    };
+  },
+
+  result(s) {
+    if (s.winner < 0) return tr('Match drawn.');
+    const points = totalPoints(s, s.winner);
+    return s.players.length === 1
+      ? tr('You finished on {points} points.', { points })
+      : tr('{name} wins with {points} points.', { name: s.players[s.winner], points });
+  },
+
+  call(s) {
+    return s.event;
+  },
+
+  highlights(s) {
+    if (s.winner != null) return [];
+    const q = Math.min(QUARTERS.length - 1, Math.max(0, s.round - 1));
+    const target = QUARTERS[q];
+    return [
+      { seg: target.goal, tone: 'goal' },
+      ...target.behinds.map(seg => ({ seg, tone: 'behind' })),
+    ];
+  },
+
+  bot(s, skill, random) {
+    const q = Math.min(QUARTERS.length - 1, Math.max(0, s.round - 1));
+    return throwAt({ seg: QUARTERS[q].goal, mult: 3 }, skill.spread, random);
+  },
+
+  hint(s) {
+    const q = Math.min(QUARTERS.length - 1, Math.max(0, s.round - 1));
+    const target = QUARTERS[q];
+    const tip = tr('{q} · Goal: {goal} (6 pts) · Behinds: {b1}, {b2} (1 pt)', {
+      q: target.name,
+      goal: target.goal,
+      b1: target.behinds[0],
+      b2: target.behinds[1],
+    });
+    return [s.event, tip].filter(Boolean).join(' · ');
+  },
+
+  panel(s) {
+    const p = s.current;
+    const activeQ = Math.min(QUARTERS.length - 1, Math.max(0, s.round - 1));
+    const curTarget = QUARTERS[activeQ];
+
+    const banner = s.winner == null
+      ? `<div class="aussie-target-banner">
+           <strong class="aussie-target-heading">${tr('{q} · Current targets', { q: curTarget.name })}</strong>
+           <span class="aussie-target-goal">${tr('Goal {goal} · 6 points', { goal: curTarget.goal })}</span>
+           <span class="aussie-target-behind">${tr('Behinds {first} & {second} · 1 point', {
+             first: curTarget.behinds[0],
+             second: curTarget.behinds[1],
+           })}</span>
+           <small class="aussie-target-multiplier">${tr('Doubles score twice; trebles score three times.')}</small>
+         </div>`
+      : '';
+
+    const head = s.players.map((name, i) =>
+      `<th class="${i === p ? 'cur' : ''}">${esc(name)}</th>`
+    ).join('');
+
+    const rows = QUARTERS.map((qInfo, qIdx) => {
+      const isCur = qIdx === activeQ && s.winner == null;
+      const cells = s.players.map((_, pIdx) => {
+        const goals = s.qGoals[pIdx][qIdx];
+        const behinds = s.qBehinds[pIdx][qIdx];
+        const points = goals * 6 + behinds;
+        return `<td>${goals}.${behinds} (${points})</td>`;
+      }).join('');
+
+      return `<tr class="${isCur ? 'cur' : ''}">
+        <td><strong>${qInfo.label}</strong>: ${qInfo.goal} <small>(${qInfo.behinds[0]}/${qInfo.behinds[1]})</small></td>
+        ${cells}
+      </tr>`;
+    }).join('');
+
+    return `${banner}<table class="cricket">
+      <tr><th>${tr('Quarter')}</th>${head}</tr>
+      ${rows}
+    </table>`;
+  },
+
+  tvCamera(s) {
+    if (s.winner != null) return fullViewShot();
+    const q = Math.min(QUARTERS.length - 1, Math.max(0, s.round - 1));
+    return tvCameraForTarget({ seg: QUARTERS[q].goal, mult: 3 });
+  },
+};
