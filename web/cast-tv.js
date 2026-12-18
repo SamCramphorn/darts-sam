@@ -14,8 +14,9 @@ import { matchSummary } from './stats.js';
 import { createSfx } from './sfx.js';
 import { setLang, t, tp } from './i18n.js';
 import { CAST_NAMESPACE, TV_CHANNEL } from './cast.js';
+import { flagHtmlFor } from './flags.js';
 
-const THEMES = ['chalk', 'stage', 'arcade', 'sheet', 'classic'];
+const THEMES = ['chalk', 'stage', 'arcade', 'sheet', 'classic', 'dark-blue'];
 const FLASH_MS = 2600;
 const TV_PEEK_MS = 1800;
 
@@ -65,8 +66,7 @@ function visitFlashFrom(game, before, after, flashEnabled) {
 }
 
 function flagSpan(flags, i) {
-  const f = flags?.[i];
-  return f ? `<span class="flag" aria-hidden="true">${esc(f)}</span>` : '';
+  return flagHtmlFor(flags?.[i]);
 }
 
 function tvTableHtml(game, s, flags, simple) {
@@ -397,7 +397,7 @@ export function createTvReceiver({
     if (boardUi && !won) {
       const fly = opts.flight !== false;
       boardUi.showDarts(shown, 5.5, fly, fresh);
-      boardUi.showHighlights?.(game.kind === 'arcade' ? (game.highlights?.(s) ?? []) : []);
+      boardUi.showHighlights?.(game.highlights?.(s) ?? []);
 
       const target = game.target?.(s) ?? null;
       const coOn = coHints && opts.checkoutHighlight !== false;

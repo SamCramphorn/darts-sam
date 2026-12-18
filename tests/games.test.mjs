@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newMatch, compute, gameById, canStart, needsMore, elapsed, clock, timeSpent, previousVisit } from '../web/engine.js';
 import { checkout } from '../web/games/x01.js';
-import { scoreAt, value, label, spoken, half, heatGrid, bullUp, bullFar } from '../web/board.js';
+import { scoreAt, scoreTapAt, value, label, spoken, half, heatGrid, bullUp, bullFar } from '../web/board.js';
 import { GAMES, LISTED_GAMES } from '../web/games/index.js';
 import { targets as rcTargets } from '../web/games/rcheckout.js';
 import { WARMUP_STEPS } from '../web/routine.js';
@@ -24,6 +24,17 @@ test('board geometry', () => {
   assert.deepEqual(scoreAt(130, 0), { seg: 6, mult: 1 });
   assert.deepEqual(scoreAt(-130, 0), { seg: 11, mult: 1 });
   assert.deepEqual(scoreAt(0, 180), { seg: 0, mult: 0 });
+});
+
+test('tap scoring slightly widens double and treble rings only', () => {
+  assert.deepEqual(scoreTapAt(0, 98), { seg: 20, mult: 3 });
+  assert.deepEqual(scoreTapAt(0, 108), { seg: 20, mult: 3 });
+  assert.deepEqual(scoreTapAt(0, 108.1), { seg: 20, mult: 1 });
+  assert.deepEqual(scoreTapAt(0, 161), { seg: 20, mult: 2 });
+  assert.deepEqual(scoreTapAt(0, 171), { seg: 20, mult: 2 });
+  assert.deepEqual(scoreTapAt(0, 171.1), { seg: 0, mult: 0 });
+  assert.deepEqual(scoreAt(0, 108), { seg: 20, mult: 1 });
+  assert.deepEqual(scoreAt(0, 170.5), { seg: 0, mult: 0 });
 });
 
 test('x01: scoring, turns and averages', () => {
@@ -771,9 +782,39 @@ test('closest to the bull: what each card shows', () => {
 
 test('games are grouped into matches, training, and arcade', () => {
   const ids = (list, k) => list.filter(g => g.kind === k).map(g => g.id);
-  assert.deepEqual(ids(LISTED_GAMES, 'match'), ['x01', 'cricket', 'killer', 'gotcha']);
+  assert.deepEqual(ids(LISTED_GAMES, 'match'), ['x01', 'cricket', 'killer', 'gotcha', 'aussie-rules']);
   assert.deepEqual(ids(LISTED_GAMES, 'training'), ['clock', 'bobs27', 'shanghai', 'bermuda', 'segment', 'd99', 'bullseye', 'rcheckout', 'c121', 'countup', 'random', 'free']);
   assert.ok(GAMES.every(g => g.kind === 'match' || g.kind === 'training' || g.kind === 'arcade'));
+});
+
+test('Aussie Rules: multiplier scoring, four quarters, solo finish and tied draw', () => {
+  const game = gameById('aussie-rules');
+  const targets = [
+    [{ seg: 20, tone: 'goal' }, { seg: 5, tone: 'behind' }, { seg: 1, tone: 'behind' }],
+    [{ seg: 6, tone: 'goal' }, { seg: 13, tone: 'behind' }, { seg: 10, tone: 'behind' }],
+    [{ seg: 3, tone: 'goal' }, { seg: 17, tone: 'behind' }, { seg: 19, tone: 'behind' }],
+    [{ seg: 11, tone: 'goal' }, { seg: 8, tone: 'behind' }, { seg: 14, tone: 'behind' }],
+  ];
+  for (const [q, expected] of targets.entries()) {
+    const log = Array.from({ length: q * 3 }, () => D(0, 0));
+    assert.deepEqual(game.highlights(play('aussie-rules', ['A'], {}, log)), expected);
+  }
+
+  let s = play('aussie-rules', ['A'], {}, [D(20, 3), D(5, 2), D(0, 0)]);
+  assert.deepEqual(s.qGoals[0], [3, 0, 0, 0]);
+  assert.deepEqual(s.qBehinds[0], [2, 0, 0, 0]);
+  assert.deepEqual(game.summary(s, 0), { big: 20, small: '3.2 · Q2/4' });
+  assert.equal(s.winner, null);
+
+  const solo = [20, 0, 0, 6, 0, 0, 3, 0, 0, 11, 0, 0].map(seg => D(seg, seg ? 1 : 0));
+  s = play('aussie-rules', ['A'], {}, solo);
+  assert.equal(s.winner, 0);
+  assert.deepEqual(game.highlights(s), []);
+  assert.match(game.result(s), /You finished on 24 points/);
+
+  s = play('aussie-rules', ['A', 'B'], {}, Array.from({ length: 24 }, () => D(0, 0)));
+  assert.equal(s.winner, -1);
+  assert.equal(game.result(s), 'Match drawn.');
 });
 
 const miss3 = [D(0, 0), D(0, 0), D(0, 0)];

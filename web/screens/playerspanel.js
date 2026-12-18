@@ -6,7 +6,7 @@
 // of darts, removing them), and the box for a new player, which the menu has too.
 
 import {
-  MAX_PLAYERS, cleanSetup, countriesFor, data, esc, flagCode, flagHtml, grams, loadPlayers, nameOf, players, saveSetup, screen, setDarts,
+  MAX_PLAYERS, cleanSetup, countriesFor, data, esc, flagCode, flagHtml, grams, loadPlayers, nameOf, players, saveSetup, screen, seats, setDarts,
   setPlayerFlag, setsOf, setup, store
 } from '../app.js';
 import { DARTS_DETAILS } from '../sync.js';
@@ -54,7 +54,7 @@ export function newPlayerRow() {
   return `<div class="player-row newplayer-row"><input type="text" id="newplayer" placeholder="${esc(t('New player name'))}" aria-label="${esc(t('New player name'))}" maxlength="16" value="${esc(roster.draftName)}" ${bad('name')}>
     <select class="plain" id="newplayer-flag" aria-label="${esc(t('Country'))}" ${bad('flag')}>
       <option value="">${t('Country…')}</option>
-      ${countriesFor().map(([code, flag, name]) => `<option value="${code}" ${code === roster.draftFlag ? 'selected' : ''}>${flag} ${name}</option>`).join('')}
+      ${countriesFor().map(([code, , name]) => `<option value="${code}" ${code === roster.draftFlag ? 'selected' : ''}>${esc(name)}</option>`).join('')}
     </select>
     <button data-act="addplayer">${t('Add')}</button></div>
     ${error ? `<p class="warn" id="newplayer-error" role="alert">${esc(error)}</p>` : ''}`;
@@ -94,7 +94,7 @@ export function addPlayer() {
     roster.adding = false;
     // Added on the menu, they are playing; added in the settings, they are only on the list
     // and their card opens, ready for their darts.
-    if (screen === 'home' && setup.players.length < MAX_PLAYERS) { setup.players.push(p.id); saveSetup(); }
+    if (screen === 'home' && seats().length < MAX_PLAYERS) { setup.players.push(p.id); saveSetup(); }
     if (screen === 'settings') { roster.open = p.id; roster.dartsForm = null; }
     if (screen === 'tournament') roster.tournament.added(p.id);  // added there, they are in it
     data.sync();
@@ -140,7 +140,7 @@ export function playersPanel() {
       <h3>${t('Country flag')}</h3>
       <select class="plain" data-flag="${p.id}" aria-label="${esc(t('Country flag for {name}', { name: p.name }))}">
         <option value="">${t('None')}</option>
-        ${countries.map(([code, flag, name]) => `<option value="${code}" ${code === flagCode(p.id) ? 'selected' : ''}>${flag} ${name}</option>`).join('')}
+        ${countries.map(([code, , name]) => `<option value="${code}" ${code === flagCode(p.id) ? 'selected' : ''}>${esc(name)}</option>`).join('')}
       </select>
       <h3>${t('Darts')}</h3>
       ${sets.length || roster.dartsForm === 'new' ? '' : `<p class="muted small">${t('Add the darts they throw to see stats for each set.')}</p>`}

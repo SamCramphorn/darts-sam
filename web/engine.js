@@ -36,6 +36,7 @@
 //   result?(state)            -> optional end-of-game line, for games with no real winner
 //   out?(state, i)            -> optional: true if player i's turn is passed over
 //   call?(state)              -> optional: something to say after the last dart
+//   highlights?(state)        -> optional: [{seg, tone}] board segments to highlight
 //   target?(state)            -> optional: the bed {seg, mult, part?} to light up on the board
 //   aim?(state)               -> optional: that bed as the caller says it, called out when it changes
 //                                and at the start of each visit; needs no target()

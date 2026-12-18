@@ -8,15 +8,27 @@ import { t } from './i18n.js';
 export const SEGMENTS = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
 export const R = { bull: 6.35, outer: 15.9, tIn: 99, tOut: 107, dIn: 162, dOut: 170 };
 
+function segmentAt(x, y) {
+  const deg = (Math.atan2(x, y) * 180 / Math.PI + 360) % 360;
+  return SEGMENTS[Math.floor(((deg + 9) % 360) / 18)];
+}
+
 export function scoreAt(x, y) {
   const r = Math.hypot(x, y);
   if (r <= R.bull) return { seg: 25, mult: 2 };
   if (r <= R.outer) return { seg: 25, mult: 1 };
   if (r > R.dOut) return { seg: 0, mult: 0 };
-  const deg = (Math.atan2(x, y) * 180 / Math.PI + 360) % 360;
-  const seg = SEGMENTS[Math.floor(((deg + 9) % 360) / 18)];
+  const seg = segmentAt(x, y);
   const mult = r >= R.tIn && r <= R.tOut ? 3 : r >= R.dIn ? 2 : 1;
   return { seg, mult };
+}
+
+// Tap targets are 1 mm wider at each edge; scoreAt remains the physical board geometry.
+export function scoreTapAt(x, y) {
+  const r = Math.hypot(x, y);
+  if (r >= R.tIn - 1 && r <= R.tOut + 1) return { seg: segmentAt(x, y), mult: 3 };
+  if (r >= R.dIn - 1 && r <= R.dOut + 1) return { seg: segmentAt(x, y), mult: 2 };
+  return scoreAt(x, y);
 }
 
 export const value = d => d.seg * d.mult;
@@ -228,7 +240,7 @@ export function buildBoard(svg, onHit, { onPan } = {}) {  // leave onHit out for
   // A dart just landed: the bed it scored lights up and fades, and a puff of chalk where it went in.
   const land = d => {
     if (!svg.animate) return;
-    const t = scoreAt(d.x, d.y);
+    const t = { seg: d.seg, mult: d.mult };
     const lit = t.mult ? bed(t).map(p => el('path', { d: p, class: 'b-hit', 'fill-rule': 'evenodd' })) : [];
     const puff = el('g', { class: 'b-puff', transform: `translate(${d.x} ${-d.y})` });
     for (let k = 0; k < 9; k++) {
@@ -300,7 +312,7 @@ export function buildBoard(svg, onHit, { onPan } = {}) {  // leave onHit out for
       aim.setAttribute('transform', `translate(${p.x.toFixed(1)} ${(-p.y).toFixed(1)})`);
       // the finger covers the spot, so say what is under it; below it when there is no room above
       tag.setAttribute('y', -p.y - 36 < top ? 34 : -24);
-      tag.textContent = label(scoreAt(p.x, p.y));
+      tag.textContent = label(scoreTapAt(p.x, p.y));
     };
     const zoomIn = e => {
       const base = shown.slice();
@@ -362,7 +374,7 @@ export function buildBoard(svg, onHit, { onPan } = {}) {  // leave onHit out for
       if (press.panned) return release();
       const { x, y } = at(e);  // read before the zoom is undone
       release();
-      onHit({ ...scoreAt(x, y), x: +x.toFixed(1), y: +y.toFixed(1) });
+      onHit({ ...scoreTapAt(x, y), x: +x.toFixed(1), y: +y.toFixed(1) });
     });
     svg.addEventListener('pointercancel', e => { if (e.pointerId === press?.id) release(); });
     svg.addEventListener('contextmenu', e => e.preventDefault());  // a long press is ours

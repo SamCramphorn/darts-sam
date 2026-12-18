@@ -42,9 +42,19 @@ export let match = null, screen = 'tournament';
 export const setMatch = m => { match = m; }, setScreen = s => { screen = s; };
 export const gameEvent = () => {};  // (nothing is told to Google Analytics here)
 // What starting a game asks of the app as well (web/screens/start.js).
-export const BOT = 0, botAt = () => ({ level: 5 }), setup = { first: null, gameId: 'x01', opts: {}, players: [] };
-export const isBotId = id => id === BOT || bots.some(b => b.id === id);
-export const levelOf = id => (id === BOT ? botAt().level : bots.find(b => b.id === id)?.bot ?? null);
+export const BOT = 0, botAt = () => ({ level: 5 }), setup = { first: null, gameId: 'x01', opts: {}, players: [], botSeatSeq: 0 };
+export const botSeatInfo = id => {
+  const found = typeof id === 'string' && /^bot-seat:(\d+):(\d+)$/.exec(id);
+  return found ? { number: +found[1], level: +found[2] } : null;
+};
+export const isBotSeat = id => botSeatInfo(id) != null;
+export const botSeatName = id => {
+  const seat = botSeatInfo(id);
+  return seat ? `Bot ${seat.number} (L${seat.level})` : null;
+};
+export const makeBotSeat = level => `bot-seat:${++setup.botSeatSeq}:${level}`;
+export const isBotId = id => id === BOT || isBotSeat(id) || bots.some(b => b.id === id);
+export const levelOf = id => botSeatInfo(id)?.level ?? (id === BOT ? botAt().level : bots.find(b => b.id === id)?.bot ?? null);
 export const nameOf = id => (players.find(p => p.id === id) ?? bots.find(p => p.id === id))?.name ?? '?';
 export const dartsFor = () => null, randomOrder = ids => ids, saveSetup = () => {}, seats = () => setup.players;
 // What score calling was asked to say, in order.
@@ -52,7 +62,7 @@ export const said = [];
 export const say = text => { said.push(text); };
 // What the players' cards ask of the app as well (web/screens/playerspanel.js).
 export const MAX_PLAYERS = 8, cleanSetup = () => {}, grams = g => `${g} g`, setDarts = () => {}, setsOf = () => [];
-export const COUNTRIES = [], countriesFor = () => [], flagCode = () => '', flagOf = () => '', flagHtml = () => '', setPlayerFlag = () => {};
+export const COUNTRIES = [], countriesFor = () => [], flagCode = () => '', flagOf = () => '', flagHtml = () => '', flagHtmlFor = () => '', setPlayerFlag = () => {};
 export const speech = { supported: () => false, active: () => false, listening: () => false, stop: () => {}, toggle: () => false, setMuted: () => {} };
 // What the menu asks of the app as well (web/screens/home.js): nothing is fetched, and no new version looked for.
 export const connected = false, totals = null, setTotals = () => {}, statsPath = () => '', loadStats = async () => ({});

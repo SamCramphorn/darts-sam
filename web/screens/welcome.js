@@ -18,6 +18,7 @@ export const SWATCH = {
   classic: ['#111111', '#23804a', '#e9dfc3'],
   arcade: ['#050505', '#38f26b', '#ffb21a'],
   sheet: ['#eadfc4', '#17693b', '#17130f'],
+  'dark-blue': ['#0B0E14', '#38BDF8', '#F1F5F9'],
 };
 function themePickerHtml() {
   const cur = applyTheme().id;
@@ -86,7 +87,7 @@ export function renderWelcome() {
     <div class="row camadd"><input type="text" id="welcome-name" placeholder="${esc(t('Your name'))}" maxlength="16" autocomplete="off" value="${esc(welcomeForm.name)}">
       <select class="plain" id="welcome-flag" aria-label="${esc(t('Country'))}">
         <option value="">${t('Country…')}</option>
-        ${countries.map(([code, flag, name]) => `<option value="${code}" ${code === welcomeForm.flag ? 'selected' : ''}>${flag} ${name}</option>`).join('')}
+        ${countries.map(([code, , name]) => `<option value="${code}" ${code === welcomeForm.flag ? 'selected' : ''}>${esc(name)}</option>`).join('')}
       </select>
       <button class="primary" data-act="welcome-name">${t('Continue')}</button></div>
     ${welcomeForm.note ? `<p class="warn">${esc(welcomeForm.note)}</p>` : ''}`;

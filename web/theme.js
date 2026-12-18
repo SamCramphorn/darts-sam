@@ -16,6 +16,10 @@
     arcade: ['playpen-sans-100-800', 'source-sans-3-200-900', 'russo-one-400'],
     sheet: ['playpen-sans-100-800', 'source-sans-3-200-900', 'rokkitt-500-800'],
     classic: ['playpen-sans-100-800', 'source-sans-3-200-900'],
+    'dark-blue': [
+      'barlow-500', 'barlow-500-ext', 'barlow-600', 'barlow-600-ext', 'barlow-700', 'barlow-700-ext',
+      'barlow-condensed-700', 'barlow-condensed-700-ext', 'barlow-condensed-800', 'barlow-condensed-800-ext',
+    ],
   };
   let theme = 'chalk';
   try { theme = JSON.parse(localStorage.getItem('settings')).theme || theme; } catch { /* nothing saved: the usual look */ }

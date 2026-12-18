@@ -124,3 +124,7 @@ person's voice cloned).
     https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign
     https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base
     https://github.com/QwenLM/Qwen3-TTS
+
+Third-party country flags (web/flags/): flag-icons 7.9.0 by Panayiotis Lipiridis.
+  SVG flags and CSS: https://github.com/lipis/flag-icons
+  Licence: MIT; see web/flags/LICENSE.flag-icons.

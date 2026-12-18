@@ -102,8 +102,10 @@ export function x01Legs(m) {
 //   legs     every leg they threw in (finished or not), oldest first
 //   visits   every visit of theirs
 //   doubles  [{aim, hit, darts}] per double thrown at, most thrown at first
-export function x01Stats(matches) {
-  const legs = matches.filter(m => m.game === 'x01').flatMap(x01Legs).filter(l => l.mine.length);
+// A start score keeps averages comparable instead of mixing games such as 301 and 501.
+export function x01Stats(matches, start = null) {
+  const legs = matches.filter(m => m.game === 'x01' && (start == null || (m.opts?.start ?? 501) === start))
+    .flatMap(x01Legs).filter(l => l.mine.length);
   if (!legs.length) return null;
   const visits = legs.flatMap(l => l.mine);
   const doubles = new Map();

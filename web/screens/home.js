@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The menu (Play): the game, its options and who is playing, a step each, with
-// How to play, the computer's level and everyone's X01 average.
+// How to play, the computer's level and everyone's 501 average.
 
 import { GAMES } from '../games/index.js';
 import { canStart, compute, gameById, needsMore } from '../engine.js';
@@ -17,8 +17,9 @@ import { tierByIndex } from '../career.js';
 import { WARMUP_STEPS, practiceStreak } from '../routine.js';
 import { getLang, localeFor, rulesHtml, t, tp } from '../i18n.js';
 import {
-  $app, BOT, account, api, botAt, cleanSetup, connected, dartsFor, esc, fit, grams, loadStats, match, nameOf,
-  pageFoot, pageHead, players, redraw, refreshStatus, screen, seats, setMatch, setScreen, setTotals, setsOf, settings,
+  $app, BOT, MAX_PLAYERS, account, api, botAt, botSeatInfo, botSeatName, cleanSetup, connected, countriesFor, dartsFor, esc,
+  fit, flagCode, flagHtml, grams, isBotId, isBotSeat, loadStats, makeBotSeat, match, nameOf, pageFoot, pageHead, players,
+  redraw, refreshStatus, screen, seats, setMatch, setScreen, setTotals, setsOf, settings,
   setup, statsPath, store, totals, updater
 } from '../app.js';
 
@@ -112,8 +113,11 @@ export function renderHome() {
   }
   cleanSetup();
   followSuggestion();
+  if (game.id === 'aussie-rules' && setup.players.includes(BOT)) {
+    setup.players = setup.players.map(id => id === BOT ? makeBotSeat(botAt().level) : id);
+  }
   store.set('setup', setup);
-  const enough = canStart(game, seats().length), people = seats().some(id => id !== BOT);
+  const enough = canStart(game, seats().length), people = seats().some(id => !isBotId(id));
   // Why Start can't be pressed, said beside it: on a phone the players' step may be shut. (Nobody
   // picked at all needs no saying: that step's own line says it.)
   const why = needsMore(game, seats().length) ? t('{game} needs two or more players.', { game: t(game.name) })
@@ -191,21 +195,22 @@ export function renderHome() {
         o.help ? ` title="${esc(o.help(v, { ...setup.opts, [o.key]: v }))}"` : ''}>${t(l)}</button>`).join('')}</div>`
       : stepper(o)}</div>`).join('')}
     <button class="step-next" data-step="${after('options')[0]}">${t('Next: {step}', { step: getLang() === 'en' ? after('options')[1].toLowerCase() : after('options')[1] })}</button>`) : ''}
-    ${step('players', `${players.length ? `<div class="row">${players.map(p => {
-      const n = seats().indexOf(p.id);
-      return `<button class="chip ${n >= 0 ? 'on' : ''}" data-pick="${p.id}">${n >= 0 ? `<i>${n + 1}</i>` : ''}${esc(p.name)}</button>`;
-    }).join('')}${game.bot ? botChip() : ''}${roster.adding ? '' : `<button class="chip ghost" data-act="newplayer">${t('+ New')}</button>`}</div>
-    ${botRow()}
-    <p class="muted small">${t('Tap who is playing, in throwing order. With two or more, Start asks who throws first.')}</p>
-    ${averagesLine() ? `<p class="muted small averages">${averagesLine()}</p>` : ''}
+    ${step('players', `<div class="row player-add-row">${players.filter(p => !seats().includes(p.id)).map(p =>
+      `<button class="chip" data-pick="${p.id}">${flagHtml(p.id)}${esc(p.name)}</button>`).join('')}${
+      game.id === 'aussie-rules' ? aussieBotChips() : game.bot && !seats().includes(BOT) ? botChip() : ''
+    }${players.length && !roster.adding ? `<button class="chip ghost" data-act="newplayer">${t('+ Local')}</button>` : ''}</div>
+    ${seats().length ? `<div class="picked-players">${seats().map(pickedPlayer).join('')}</div>`
+      : `<p class="muted">${t('Add a player to get started.')}</p>`}
+    ${botNote(game)}
+    ${game.id === 'aussie-rules' ? `<p class="muted small">${t('Each bot has its own level. New bots start at level {level}.', { level: botAt().level })}</p>` : ''}
+    ${seats().length ? `<p class="muted small">${t('Tap who is playing, in throwing order. With two or more, Start asks who throws first.')}</p>` : ''}
     <button class="details-toggle" data-act="homedetails" aria-expanded="${menu.detailsOpen || hasDetails && menu.detailsOpen}">
       ${menu.detailsOpen ? '▾' : '▸'} ${t('Warm-up darts &amp; dart sets')}
     </button>
     ${menu.detailsOpen ? `<div class="details-panel">
       <button class="switchtick warmup-opt" role="switch" aria-checked="${!!settings.warmupDarts}" data-act="warmup-toggle"><span>${t('Throw 9 warm-up darts before the match')}</span><i class="switch"></i></button>
       ${dartsRows()}
-    </div>` : ''}`
-      : `<p class="muted">${t('Add a player to get started.')}</p>`}
+    </div>` : ''}
     ${roster.adding || !players.length ? newPlayerRow() : ''}`)}
     ${howToPlay(game, 'how-phone')}
     <span class="spacer"></span>
@@ -321,39 +326,65 @@ function optsBrief(game) {
 // Who is playing, in the order they will throw.
 function playersBrief() {
   if (!seats().length) return players.length ? t('Choose who is playing') : t('Add a player');
-  return esc(seats().map(nameOf).join(', '));
+  return esc(seats().map(id => botSeatName(id) ?? nameOf(id)).join(', '));
+}
+function aussieBotChips() {
+  return `<button class="chip ghost" data-act="addbot" ${seats().length >= MAX_PLAYERS ? 'disabled' : ''}>${t('+ Bot')}</button>`;
 }
 // The computer, among the players to tap (in a game it can play), and once it is playing, how good it is.
 function botChip() {
-  const n = seats().indexOf(BOT);
-  return `<button class="chip ${n >= 0 ? 'on' : ''}" data-pick="${BOT}" title="${esc(t('Play against the computer'))}">${n >= 0 ? `<i>${n + 1}</i>` : ''}${t('Bot')}</button>`;
+  return `<button class="chip ghost" data-pick="${BOT}" title="${esc(t('Play against the computer'))}">${t('+ Bot')}</button>`;
 }
-function botRow() {
+function pickedPlayer(id, i) {
+  const bot = isBotId(id), name = botSeatName(id) ?? nameOf(id);
+  const country = !bot && countriesFor().find(([code]) => code === flagCode(id));
+  const average = !bot && onX01() ? averages[id] : null;
+  const meta = [
+    country ? esc(country[2]) : '',
+    average == null ? '' : `${t('501 average')}: ${average.toFixed(1)}`,
+  ].filter(Boolean);
+  const details = meta.length ? `<small class="picked-player-meta">${meta.join('<span aria-hidden="true"> · </span>')}</small>` : '';
+  const controls = isBotSeat(id) ? botControls(id) : id === BOT ? botControls(id) : '';
+  return `<div class="picked-player">
+    <div class="picked-player-main"><i class="picked-order">${i + 1}</i><span><b>${bot ? '' : flagHtml(id)}${esc(name)}</b>${details}</span></div>
+    <div class="picked-player-actions">${controls}<button class="picked-remove ghost" data-pick="${esc(id)}"
+      aria-label="${esc(t('Remove {name}', { name }))}" title="${esc(t('Remove {name}', { name }))}">×</button></div>
+  </div>`;
+}
+function botControls(id) {
+  if (isBotSeat(id)) {
+    const { level } = botSeatInfo(id);
+    return `<div class="choices stepper picked-level">
+      <button data-botseatlevel="${esc(id)}" data-step="-1" aria-label="${esc(t('Easier'))}" ${level <= 1 ? 'disabled' : ''}>−</button>
+      <b>${level}</b><button data-botseatlevel="${esc(id)}" data-step="1" aria-label="${esc(t('Harder'))}" ${level >= LEVELS.length ? 'disabled' : ''}>+</button></div>`;
+  }
+  if (id !== BOT) return '';
+  const b = botAt();
+  return `<div class="choices stepper picked-level">
+      <button data-botlevel="-1" aria-label="${esc(t('Easier'))}" ${b.level <= 1 ? 'disabled' : ''}>−</button>
+      <b>${b.level}</b><button data-botlevel="1" aria-label="${esc(t('Harder'))}" ${b.level >= LEVELS.length ? 'disabled' : ''}>+</button></div>`;
+}
+function botNote(game) {
+  if (game.id === 'aussie-rules') return '';
   if (!seats().includes(BOT)) return '';
   const b = botAt();
-  return `<div class="opt botrow"><span>${t('Bot level')}</span><div class="choices stepper">
-      <button data-botlevel="-1" aria-label="${esc(t('Easier'))}" ${b.level <= 1 ? 'disabled' : ''}>−</button>
-      <b>${b.level}</b><button data-botlevel="1" aria-label="${esc(t('Harder'))}" ${b.level >= LEVELS.length ? 'disabled' : ''}>+</button></div></div>
-    <p class="muted small">${t('Level {level} of {total}: the computer averages about {avg} and hits about {pct}% of its darts at a double.', {
+  return `<p class="muted small">${t('Level {level} of {total}: the computer averages about {avg} and hits about {pct}% of its darts at a double.', {
       level: b.level, total: LEVELS.length, avg: b.average, pct: Math.round(b.checkout * 100),
     })}${suggestionNote(b)}</p>`;
 }
-// Each player's own X01 average, on the menu while X01 is the game, so that they know it and so
-// that the computer can be set to suit it. {player id: three-dart average, or null with no X01
-// thrown}, from the same history and the same sum as the stats screen's figure (stats.js), asked
-// for when the menu is drawn and again once a game has gone in. Kept only while the app is open:
-// until the answer comes (from the device's own copy, with no link) there is nothing to show.
+// Each player's 501 average, so it can identify their skill in any game. {player id: three-dart
+// average, or null with no 501 legs}, from the same history and calculation as stats.js, asked for
+// when the menu is drawn and again once a game has gone in. Kept only while the app is open.
 let averages = {};
 export const avgAsked = new Map();  // player id -> when theirs was last asked for
 const AVG_FRESH = 60000;
 const onX01 = () => setup.gameId === 'x01';
 export function loadAverages() {
-  if (!onX01()) return;
   for (const id of seats()) {
-    if (id <= 0 || Date.now() - (avgAsked.get(id) ?? 0) < AVG_FRESH) continue;  // (the bot, or a player made offline)
+    if (typeof id !== 'number' || id <= 0 || isBotId(id) || Date.now() - (avgAsked.get(id) ?? 0) < AVG_FRESH) continue;
     avgAsked.set(id, Date.now());
     loadStats(statsPath(id, 'x01'), connected ? 10000 : 2500).then(st => {
-      const average = x01Stats(st.matches ?? [])?.average ?? null;
+      const average = x01Stats(st.matches ?? [], 501)?.average ?? null;
       if (averages[id] === average) return;
       averages = { ...averages, [id]: average };
       if (screen === 'home') redraw(renderHome);
@@ -366,8 +397,8 @@ const averaged = () => onX01() ? seats().filter(id => id !== BOT && averages[id]
 function averagesLine() {
   const got = averaged();
   if (!got.length) return '';
-  return got.length === 1 ? t("{name}'s X01 average: {avg}", { name: esc(got[0][0]), avg: got[0][1].toFixed(1) })
-    : t('X01 averages: {list}', { list: got.map(([name, a]) => `${esc(name)} ${a.toFixed(1)}`).join(' · ') });
+  return got.length === 1 ? t("{name}'s 501 average: {avg}", { name: esc(got[0][0]), avg: got[0][1].toFixed(1) })
+    : t('501 averages: {list}', { list: got.map(([name, a]) => `${esc(name)} ${a.toFixed(1)}`).join(' · ') });
 }
 // The level that suits who is playing: {level, average, whose}, or null when nobody's average is
 // known. With more than one person playing it goes by their averages taken together.
@@ -376,8 +407,8 @@ function botSuggestion() {
   if (!got.length) return null;
   const average = got.reduce((t, [, a]) => t + a, 0) / got.length;
   const whose = got.length === 1
-    ? t("{name}'s average of {avg}", { name: esc(got[0][0]), avg: average.toFixed(1) })
-    : t("the players' average of {avg}", { avg: average.toFixed(1) });
+    ? t("{name}'s 501 average of {avg}", { name: esc(got[0][0]), avg: average.toFixed(1) })
+    : t("the players' 501 average of {avg}", { avg: average.toFixed(1) });
   return { level: levelFor(average).level, average, whose };
 }
 // The bot's level follows the suggestion (setup.botAuto) until the level is set by hand, and

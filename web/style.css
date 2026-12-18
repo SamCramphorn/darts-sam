@@ -135,6 +135,7 @@ button:disabled { opacity: .4; }
 .games-head h2 { margin: 0; }
 .games-head .export-csv { flex: 0 0 auto; min-height: 36px; padding: 4px 12px; font-size: 14px; }
 .flag { margin-right: 0.35em; font-style: normal; }
+.flag.fi { border: 1px solid rgba(255, 255, 255, 0.24); border-radius: 2px; vertical-align: -0.08em; }
 .micbar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: var(--round); background: var(--panel); font-size: 14px; color: var(--muted); }
 .micbar.ok { color: var(--text); }
 .micbar.bad { color: var(--warn); }
@@ -591,6 +592,25 @@ button.resume {
 .stepper b { flex: 1; text-align: center; font-family: var(--display); font-size: 24px; font-variant-numeric: tabular-nums; }
 .stepper .opt-num { flex: 1; min-width: 0; text-align: center; font-family: var(--display); font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; padding: 8px 6px; }
 .stepper .opt-num::placeholder { color: var(--muted); font-weight: 600; font-size: 16px; }
+.player-add-row { margin-bottom: 12px; }
+.picked-players { display: grid; gap: 8px; margin: 10px 0; }
+.picked-player {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0;
+  padding: 8px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--round);
+}
+.picked-player-main { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
+.picked-player-main > span { min-width: 0; }
+.picked-player-main b { display: block; overflow-wrap: anywhere; }
+.picked-order {
+  flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--accent);
+  color: var(--on-accent); font-style: normal; font-size: 13px; font-weight: 700; line-height: 24px; text-align: center;
+}
+.picked-player-meta { display: flex; flex-wrap: wrap; gap: 0 6px; margin-top: 2px; color: var(--muted); font-size: 13px; }
+.picked-player-actions { display: flex; align-items: center; gap: 8px; }
+.picked-level { width: 108px; flex: none; }
+.picked-level button { flex: 0 0 34px; min-height: 40px; padding: 4px; }
+.picked-level b { font-size: 20px; }
+.picked-remove { flex: none; width: 40px; height: 40px; min-height: 40px; padding: 0; font-size: 22px; line-height: 1; }
 .start { width: 100%; font-size: 20px; min-height: 60px; }
 /* why Start can't be pressed, said above it */
 .setup .startnote, .startbar .startnote { margin: 0 0 8px; }
@@ -1384,6 +1404,29 @@ table.cricket td:first-child { font-weight: 700; text-align: left; }
 table.cricket .mark { color: var(--accent-ink, var(--accent)); line-height: 0; }
 table.cricket .mark svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
 table.cricket tr.dead { opacity: .35; }
+.aussie-target-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 14px;
+  padding: 6px 8px;
+  margin-bottom: 6px;
+  text-align: center;
+}
+.aussie-target-heading { flex-basis: 100%; }
+.aussie-target-goal::before, .aussie-target-behind::before {
+  content: "";
+  display: inline-block;
+  width: .72em;
+  height: .72em;
+  margin-right: .4em;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+.aussie-target-goal::before { background: #facc15; }
+.aussie-target-behind::before { background: #38bdf8; }
+.aussie-target-multiplier { flex-basis: 100%; color: var(--muted); }
 
 /* ---------- board ---------- */
 .b-surround { fill: var(--b-surround); stroke: var(--b-num); stroke-width: 2; }  /* the ring round the outside */
@@ -1530,7 +1573,7 @@ html:has(.site) { overflow-x: clip; }
 /* larger 2-up gallery + phone shot */
 .site-gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; align-items: start; margin-top: 18px; }
 .site-gallery .shot.wide { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 3.2fr) minmax(0, 1fr); gap: 24px; align-items: start; }
-/* the 16 games as plain prose groups */
+/* the games as plain prose groups */
 .site-glist { display: grid; grid-template-columns: 1fr 1.5fr; gap: 18px 36px; margin: 16px 0 14px; }
 .site-glist h3, #app .site .site-glist h3 { margin: 0 0 6px; font-size: 16px; color: var(--muted); font-weight: 700; }
 .site-glist p { margin: 0; line-height: 1.6; }
@@ -1649,7 +1692,7 @@ html:has(.site) { overflow-x: clip; }
 .looks-grid .lg-stage { grid-area: stage; }
 .looks-grid .lg-stats { grid-area: stats; }
 .looks-grid .lg-phone { grid-area: phone; }
-/* the games: sixteen tiles, each to its rules; this grid is the page's one dealt moment */
+/* the games: tiles, each to its rules; this grid is the page's one dealt moment */
 .site .keys { display: flex; gap: 18px; margin: 0; color: var(--muted); font-size: 16px; }
 .key::before { content: ""; display: inline-block; width: 18px; height: 3px; margin: 0 8px 4px 0; border-radius: 2px; background: var(--line); }
 .key.m::before { background: var(--accent); }
@@ -2221,6 +2264,8 @@ svg#board .b-hl-boss { fill: #a855f7; stroke: #d8b4fe; fill-opacity: .4; animati
 svg#board .b-hl-item { fill: #22c55e; stroke: #4ade80; fill-opacity: .3; }
 svg#board .b-hl-barrel { fill: #f97316; stroke: #fde047; fill-opacity: .4; animation: hl-pulse .9s ease-in-out infinite; }
 svg#board .b-hl-bull { fill: #facc15; stroke: #fef08a; fill-opacity: .55; animation: hl-pulse .6s ease-in-out infinite; }
+svg#board .b-hl-goal { fill: #facc15; stroke: #fef08a; fill-opacity: .38; }
+svg#board .b-hl-behind { fill: #38bdf8; stroke: #7dd3fc; fill-opacity: .34; }
 @keyframes hl-pulse { 0%, 100% { fill-opacity: .24; } 50% { fill-opacity: .56; } }
 
 /* Full-screen takeover: replaces standard scoreboard layout entirely for arcade games */
@@ -3410,6 +3455,7 @@ button.online-step:hover { border-color: var(--accent); color: var(--text); }
 .modal .modal-card .view-opts button, #app .game .side .tools button { border: 1px solid var(--line); border-radius: var(--round); text-decoration: none; min-height: 44px; }
 .modal .modal-card .view-opts button[aria-pressed="true"] { border-color: var(--accent); }
 #app .chip.ghost { text-decoration: none; }  /* "+ New", "+ Bot": Chalk underlines its ghost buttons */
+#app .picked-remove { text-decoration: none; }
 @media (orientation: portrait), (max-width: 800px), (pointer: coarse) {
   #app .game button, #app .game .pad-keys button, #app .game .pad-quick button, #app .game .actions button,
   #app .game .quick-acts button, #app .game .tools button, #app .game .pad-fast button, #app .game .top button { min-height: 44px; }

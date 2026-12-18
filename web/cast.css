@@ -505,6 +505,10 @@ body.cast-tv.cast-preview {
   filter: drop-shadow(0 18px 42px rgba(0, 0, 0, 0.45));
 }
 
+svg#cast-board .b-hl { pointer-events: none; stroke-width: 2.4; fill-opacity: .34; }
+svg#cast-board .b-hl-goal { fill: #facc15; stroke: #fef08a; fill-opacity: .38; }
+svg#cast-board .b-hl-behind { fill: #38bdf8; stroke: #7dd3fc; }
+
 .cast-camtag {
   position: absolute;
   top: 0.8vh;

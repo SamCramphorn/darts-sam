@@ -35,6 +35,7 @@ test('service worker: every module the app starts with is kept for when there is
   const all = loaded();
   assert.ok(all.includes('screens/tournament.js') && all.includes('games/x01.js'), 'the walk finds the app\'s modules');
   assert.deepEqual(all.filter(f => !kept.has(f)), []);
+  assert.ok(kept.has('flags/flag-icons.min.css'), 'the local flag stylesheet is available offline');
   assert.deepEqual([...kept].filter(f => f.startsWith('arcade/')), [], 'arcade assets stay out of the main pre-cache');
   assert.deepEqual(all.filter(f => f.startsWith('arcade/')), [], 'arcade modules are loaded lazily, not statically at start');
 });
