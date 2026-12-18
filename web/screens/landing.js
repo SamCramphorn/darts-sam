@@ -162,7 +162,11 @@ function wireLandingExtras() {
   const heroVid = heroWrap?.querySelector('video'), heroBtn = heroWrap?.querySelector('.hero-play');
   if (heroVid && heroBtn) {
     heroVid.controls = false;
-    heroBtn.addEventListener('click', () => { heroVid.controls = true; heroVid.play(); }, { signal });
+    heroBtn.addEventListener('click', async () => {
+      heroVid.controls = true;
+      if (heroVid.error) heroVid.load();
+      try { await heroVid.play(); } catch { heroBtn.hidden = false; }
+    }, { signal });
     heroVid.addEventListener('play', () => { heroBtn.hidden = true; heroVid.controls = true; }, { signal });
     heroVid.addEventListener('ended', () => { heroBtn.hidden = false; }, { signal });
   }
@@ -237,7 +241,10 @@ export function renderLanding() {
       </div>
       <figure class="hero-media">
         <div class="hero-video">
-          <video src="shots/live-checkout.mp4" poster="shots/live-checkout-poster.webp" width="1260" height="960" controls playsinline preload="metadata" aria-label="${esc(t('Video of a real three-camera 121 checkout on Darts S.A.M: real dartboard on the left, iPad on the right scoring each dart automatically with checkout zoom and a live camera close-up'))}"></video>
+          <video poster="shots/live-checkout-poster.webp" width="1260" height="960" controls playsinline preload="metadata" aria-label="${esc(t('Video of a real three-camera 121 checkout on Darts S.A.M: real dartboard on the left, iPad on the right scoring each dart automatically with checkout zoom and a live camera close-up'))}">
+            <source src="shots/live-checkout.webm" type='video/webm; codecs="vp9, opus"' media="(max-width: 900px)">
+            <source src="shots/live-checkout.mp4" type="video/mp4">
+          </video>
           <button type="button" class="hero-play" aria-label="${esc(t('Play 3-camera 121 checkout video'))}"><svg viewBox="0 0 24 24" width="44" height="44" aria-hidden="true"><path d="M7.5 4.2v15.6a1 1 0 0 0 1.52.85l12.2-7.8a1 1 0 0 0 0-1.7L9.02 3.35A1 1 0 0 0 7.5 4.2Z" fill="currentColor"/></svg></button>
         </div>
         <figcaption>${t('Real 3-camera 121 checkout — or tap the board with no cameras.')}</figcaption>

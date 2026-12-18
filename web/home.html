@@ -35,7 +35,10 @@
     </div>
     <figure class="hero-media">
       <div class="hero-video">
-        <video src="shots/live-checkout.mp4" poster="shots/live-checkout-poster.webp" width="1260" height="960" controls playsinline preload="metadata" aria-label="Video of a real three-camera 121 checkout on Darts S.A.M: real dartboard on the left, iPad on the right scoring each dart automatically with checkout zoom and a live camera close-up"></video>
+        <video poster="shots/live-checkout-poster.webp" width="1260" height="960" controls playsinline preload="metadata" aria-label="Video of a real three-camera 121 checkout on Darts S.A.M: real dartboard on the left, iPad on the right scoring each dart automatically with checkout zoom and a live camera close-up">
+          <source src="shots/live-checkout.webm" type='video/webm; codecs="vp9, opus"' media="(max-width: 900px)">
+          <source src="shots/live-checkout.mp4" type="video/mp4">
+        </video>
         <button type="button" class="hero-play" aria-label="Play 3-camera 121 checkout video"><svg viewBox="0 0 24 24" width="44" height="44" aria-hidden="true"><path d="M7.5 4.2v15.6a1 1 0 0 0 1.52.85l12.2-7.8a1 1 0 0 0 0-1.7L9.02 3.35A1 1 0 0 0 7.5 4.2Z" fill="currentColor"/></svg></button>
       </div>
       <figcaption>Real 3-camera 121 checkout — or tap the board with no cameras.</figcaption>
@@ -171,8 +174,19 @@ fetch('api/tally').then(r => r.ok ? r.json() : null).then(t => {
   const wrap = document.querySelector('.hero-video');
   const v = wrap?.querySelector('video'), btn = wrap?.querySelector('.hero-play');
   if (!v || !btn) return;
+  // Older visits may still be controlled by the app's previous worker.
+  if (navigator.serviceWorker?.controller) {
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (v.error) v.load();
+    }, { once: true });
+    navigator.serviceWorker.getRegistration().then(reg => reg?.update()).catch(() => {});
+  }
   v.controls = false;
-  btn.addEventListener('click', () => { v.controls = true; v.play(); });
+  btn.addEventListener('click', async () => {
+    v.controls = true;
+    if (v.error) v.load();
+    try { await v.play(); } catch { btn.hidden = false; }
+  });
   v.addEventListener('play', () => { btn.hidden = true; v.controls = true; });
   v.addEventListener('ended', () => { btn.hidden = false; });
 })();

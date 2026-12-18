@@ -7,7 +7,7 @@
 // It still tries the server first, so editing files on the server updates the app; if
 // the server doesn't answer quickly the saved copy is used instead.
 // Browsers only run this over https or on localhost (see docs/setup.md).
-const CACHE = 'dartssam-v33-242';
+const CACHE = 'dartssam-v33-243';
 // Python for the browser, for the phone's camera (Beta): 27 MB that never
 // change for a given version (tools/fetch_pyodide.py's VERSION), so they are
 // kept apart, not thrown away with each new version of the app, and only
@@ -64,6 +64,9 @@ const ARCADE_FILES = [
   'arcade/audio/zombie-1.mp3', 'arcade/audio/zombie-2.mp3', 'arcade/audio/zombie-3.mp3', 'arcade/audio/zombie-4.mp3', 'arcade/audio/zombie-pain.mp3',
 ];
 const save = (cache, url) => cache.add(new Request(url, { cache: 'reload' })).catch(() => {});
+// Video streams use byte ranges. Cache.put rejects 206 and a cached whole
+// response cannot satisfy a seek. Leave playback to the browser.
+const isVideo = url => /\.(mp4|webm)$/i.test(url.pathname);
 const isArcadeUrl = u => { try { return new URL(u, location.href).pathname.startsWith('/arcade/'); } catch { return false; } };
 
 self.addEventListener('install', e => e.waitUntil(
@@ -85,7 +88,7 @@ self.addEventListener('message', e => {
     }));
   }
   if (!Array.isArray(e.data?.cache)) return;
-  const appUrls = e.data.cache.filter(u => !isArcadeUrl(u));
+  const appUrls = e.data.cache.filter(u => !isArcadeUrl(u) && !isVideo(new URL(u, location.href)));
   const arcadeUrls = e.data.cache.filter(isArcadeUrl);
   e.waitUntil(Promise.all([
     appUrls.length ? caches.open(CACHE).then(c => Promise.all(appUrls.map(u => save(c, u)))) : null,
@@ -98,6 +101,7 @@ self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/admin')
       || url.pathname.startsWith('/downloads/')) return;  // the apps to download are far too big to keep a copy of
+  if (e.request.destination === 'video' || isVideo(url)) return;
   if (url.pathname.startsWith('/vision/pyodide/')) {  // fixed files: the saved copy first
     e.respondWith(caches.open(VISION).then(async c => (await c.match(e.request)) || fetch(e.request).then(res => {
       if (res.ok) c.put(e.request, res.clone());
@@ -124,7 +128,7 @@ self.addEventListener('fetch', e => {
   }
   const bucket = url.pathname.startsWith('/arcade/') ? ARCADE : CACHE;
   const fresh = fetch(e.request).then(res => {
-    if (res.ok) { const copy = res.clone(); return caches.open(bucket).then(c => c.put(e.request, copy)).then(() => res); }
+    if (res.ok && res.status !== 206) { const copy = res.clone(); return caches.open(bucket).then(c => c.put(e.request, copy)).then(() => res); }
     return res;
   });
   e.waitUntil(fresh.catch(() => {}));  // a slow answer is still saved for next time

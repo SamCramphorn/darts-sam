@@ -46,3 +46,21 @@ test('service worker: lazy ARCADE_FILES covers every arcade script and vendored 
   const scripts = readdirSync(join(web, 'arcade')).filter(f => f.endsWith('.js')).map(f => `arcade/${f}`);
   assert.deepEqual([...scripts, ...vendor].filter(f => !arcadeKept.has(f)), []);
 });
+
+test('checkout video streams bypass the service worker cache on playback and seek', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const handlers = {};
+  const location = new URL('https://example.org/sw.js');
+  runInNewContext(read('sw.js'), {
+    URL, location, self: { addEventListener: (name, fn) => { handlers[name] = fn; } },
+  });
+  for (const ext of ['mp4', 'webm']) {
+    const path = 'shots/live-checkout.' + ext;
+    for (const page of ['home.html', 'screens/landing.js']) assert.ok(read(page).includes(path));
+    assert.ok(readFileSync(join(web, path)).length > 0);
+    for (const destination of ['video', '']) {
+      const request = { url: new URL(path, location).href, method: 'GET', destination };
+      handlers.fetch({ request, respondWith: assert.fail, waitUntil: assert.fail });
+    }
+  }
+});
