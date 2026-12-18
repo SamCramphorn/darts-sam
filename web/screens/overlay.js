@@ -10,7 +10,7 @@
 // in another tab of the same browser and nothing more, so Settings doesn't
 // offer it there.
 
-import { $app, THEMES, account, call, esc, screen, setScreen, store } from '../app.js';
+import { $app, THEMES, account, call, esc, flagHtmlFor, screen, setScreen, store } from '../app.js';
 import { t } from '../i18n.js';
 
 const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('dartssam-live') : null;
@@ -108,7 +108,7 @@ export function drawOverlay() {
   const rows = players.map((p, i) => {
     const cur = s.winner == null && i === s.current;
     const win = s.winner === i;
-    const flag = p.flag ? `<span class="flag" aria-hidden="true">${esc(p.flag)}</span>` : '';
+    const flag = flagHtmlFor(p.flag);
     const legs = p.legs != null ? `<span class="obs-legs">${p.sets != null ? `${p.sets}·` : ''}${p.legs}</span>` : '';
     const meta = [p.avg ? t('{avg} avg', { avg: p.avg }) : '', p.small ?? ''].filter(Boolean).join(' · ');
     return `<div class="obs-player ${win ? 'win' : cur ? 'cur' : ''}">

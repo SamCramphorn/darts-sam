@@ -17,7 +17,7 @@ import { renderLanding } from './landing.js';
 import { confirmNewGame, renderGame } from './game.js';
 import { switchRow } from './settings.js';
 import {
-  $app, account, atmosphereOn, botPlayer, careerOpt, connected, dartsFor, data, esc, flagHtml, flagOf, gameEvent, loadStats, mark, match, nameOf,
+  $app, account, atmosphereOn, botPlayer, careerOpt, connected, dartsFor, data, esc, flagHtmlFor, flagOf, gameEvent, loadStats, mark, match, nameOf,
   pageFoot, pageHead, players, refreshStatus, saveSettings, say, sayBanter, screen, setMatch, setScreen,
   settings, sfx, sfxOn, statsPath, store
 } from '../app.js';
@@ -146,7 +146,6 @@ async function playCareerMatch() {
       proName: up.pro.name,
       proNick: up.pro.nick,
       proCountry: up.pro.country,
-      proFlag: up.pro.flag,
       proLevel: up.pro.level,
       fixtureIdx: up.fixtureIdx ?? null,
       slotIdx: up.slotIdx ?? null,
@@ -276,9 +275,9 @@ function setupHtml(pid) {
 function cupBracketHtml(cup, playerName, playerFlag) {
   const labelOf = id => {
     if (!id) return `<span class="muted">${tr('TBD')}</span>`;
-    if (id === 'YOU') return `<b>${playerFlag ? `<span class="flag">${playerFlag}</span>` : ''}${esc(playerName)}</b>`;
+    if (id === 'YOU') return `<b>${flagHtmlFor(playerFlag)}${esc(playerName)}</b>`;
     const p = proById(id);
-    return `<span class="flag">${p.flag}</span>${esc(p.name)} <small class="muted">${tr('L{n}', { n: p.level })}</small>`;
+    return `${flagHtmlFor(p.country)}${esc(p.name)} <small class="muted">${tr('L{n}', { n: p.level })}</small>`;
   };
   const cols = [];
   for (let r = 0; r < cup.rounds; r++) {
@@ -315,7 +314,7 @@ function tourPane(career, playerName, playerFlag) {
         <span class="career-atm small">${esc(tr(atm.vibe))} · ${esc(tr(atm.venue))}</span>
       </div>
       <div class="career-vs">
-        <span class="flag">${up.pro.flag}</span>
+        ${flagHtmlFor(up.pro.country)}
         <div><b>${esc(up.pro.name)} "${esc(up.pro.nick)}"</b>
           <div class="muted small">${tr('Level {n}', { n: up.pro.level })} · ${tr('~{avg} avg', { avg: up.pro.average })}</div></div>
       </div>
@@ -347,7 +346,7 @@ function tourPane(career, playerName, playerFlag) {
       const p = proById(f.proId);
       const cls = f.played ? (f.won ? 'won' : 'lost') : (up?.fixtureIdx === i ? 'next' : '');
       const status = f.played ? `<b>${f.won ? tr('W') : tr('L')} ${f.score[0]}–${f.score[1]}</b>` : (up?.fixtureIdx === i ? `<span class="muted">${tr('Up next')}</span>` : `<span class="muted">${tr('Pending')}</span>`);
-      return `<div class="fixture ${cls}"><span><span class="flag">${p.flag}</span><b>${esc(p.name)}</b> <small class="muted">"${esc(p.nick)}" · ${tr('L{n}', { n: p.level })}</small></span><span>${status}</span></div>`;
+      return `<div class="fixture ${cls}"><span>${flagHtmlFor(p.country)}<b>${esc(p.name)}</b> <small class="muted">"${esc(p.nick)}" · ${tr('L{n}', { n: p.level })}</small></span><span>${status}</span></div>`;
     }).join('')}</div>`;
 
   const earned = promote && nextTier && !done
@@ -366,7 +365,7 @@ function rankingsPane(career, playerName, playerFlag) {
     <div class="career-table-wrap"><table class="plain career-rank"><tr><th>#</th><th>${tr('Player')}</th><th>${tr('Level')}</th><th class="num">${tr('Points')}</th></tr>
     ${rows.map(r => `<tr class="${r.isYou ? 'at' : ''}">
       <td><b>${r.rank}</b></td>
-      <td>${r.flag ? `<span class="flag">${r.flag}</span>` : ''}<b>${esc(r.name)}</b> <small class="muted">${r.isYou ? esc(tr(r.nick)) : `"${esc(r.nick)}"`}</small></td>
+      <td>${flagHtmlFor(r.flag)}<b>${esc(r.name)}</b> <small class="muted">${r.isYou ? esc(tr(r.nick)) : `"${esc(r.nick)}"`}</small></td>
       <td>${r.level ? tr('L{n}', { n: r.level }) : tr('You')}</td>
       <td class="num"><b>${r.points}</b></td>
     </tr>`).join('')}</table></div>`;
@@ -384,7 +383,7 @@ function trophiesPane(career) {
     ? `<h3>${tr('Recent career matches')}</h3><div class="career-table-wrap"><table class="plain"><tr><th>${tr('Event')}</th><th>${tr('Opponent')}</th><th>${tr('Score')}</th><th class="num">${tr('Avg')}</th><th class="num">${tr('Pts')}</th></tr>
       ${career.history.slice(0, 20).map(h => `<tr>
         <td>${esc(tr(h.event))}</td>
-        <td><span class="flag">${h.oppFlag}</span>${esc(h.opponent)}</td>
+        <td>${flagHtmlFor(h.oppFlag)}${esc(h.opponent)}</td>
         <td><b class="${h.won ? '' : 'warn'}">${h.won ? tr('W') : tr('L')} ${esc(h.score)}</b></td>
         <td class="num">${h.avg ? h.avg.toFixed(1) : '–'}</td>
         <td class="num">+${h.ptsEarned}</td>

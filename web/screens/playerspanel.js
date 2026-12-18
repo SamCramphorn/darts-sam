@@ -54,7 +54,7 @@ export function newPlayerRow() {
   return `<div class="player-row newplayer-row"><input type="text" id="newplayer" placeholder="${esc(t('New player name'))}" aria-label="${esc(t('New player name'))}" maxlength="16" value="${esc(roster.draftName)}" ${bad('name')}>
     <select class="plain" id="newplayer-flag" aria-label="${esc(t('Country'))}" ${bad('flag')}>
       <option value="">${t('Country…')}</option>
-      ${countriesFor().map(([code, flag, name]) => `<option value="${code}" ${code === roster.draftFlag ? 'selected' : ''}>${flag} ${name}</option>`).join('')}
+      ${countriesFor().map(([code, , name]) => `<option value="${code}" ${code === roster.draftFlag ? 'selected' : ''}>${esc(name)}</option>`).join('')}
     </select>
     <button data-act="addplayer">${t('Add')}</button></div>
     ${error ? `<p class="warn" id="newplayer-error" role="alert">${esc(error)}</p>` : ''}`;
@@ -140,7 +140,7 @@ export function playersPanel() {
       <h3>${t('Country flag')}</h3>
       <select class="plain" data-flag="${p.id}" aria-label="${esc(t('Country flag for {name}', { name: p.name }))}">
         <option value="">${t('None')}</option>
-        ${countries.map(([code, flag, name]) => `<option value="${code}" ${code === flagCode(p.id) ? 'selected' : ''}>${flag} ${name}</option>`).join('')}
+        ${countries.map(([code, , name]) => `<option value="${code}" ${code === flagCode(p.id) ? 'selected' : ''}>${esc(name)}</option>`).join('')}
       </select>
       <h3>${t('Darts')}</h3>
       ${sets.length || roster.dartsForm === 'new' ? '' : `<p class="muted small">${t('Add the darts they throw to see stats for each set.')}</p>`}

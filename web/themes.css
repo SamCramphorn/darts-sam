@@ -9,6 +9,10 @@
 @font-face { font-family: 'Anton'; font-weight: 400; font-display: swap; src: url(fonts/anton-400.woff2) format('woff2'); }
 @font-face { font-family: 'Barlow Condensed'; font-weight: 600; font-display: swap; src: url(fonts/barlow-condensed-600.woff2) format('woff2'); }
 @font-face { font-family: 'Barlow Condensed'; font-weight: 700; font-display: swap; src: url(fonts/barlow-condensed-700.woff2) format('woff2'); }
+@font-face { font-family: 'Barlow Condensed'; font-weight: 800; font-display: swap; src: url(fonts/barlow-condensed-800.woff2) format('woff2'); }
+@font-face { font-family: 'Barlow'; font-weight: 500; font-display: swap; src: url(fonts/barlow-500.woff2) format('woff2'); }
+@font-face { font-family: 'Barlow'; font-weight: 600; font-display: swap; src: url(fonts/barlow-600.woff2) format('woff2'); }
+@font-face { font-family: 'Barlow'; font-weight: 700; font-display: swap; src: url(fonts/barlow-700.woff2) format('woff2'); }
 @font-face { font-family: 'Bungee'; font-weight: 400; font-display: swap; src: url(fonts/bungee-400.woff2) format('woff2'); }
 @font-face { font-family: 'Playpen Sans'; font-weight: 100 800; font-display: swap; src: url(fonts/playpen-sans-100-800.woff2) format('woff2'); }
 @font-face { font-family: 'Rokkitt'; font-weight: 500 800; font-display: swap; src: url(fonts/rokkitt-500-800.woff2) format('woff2'); }
@@ -22,6 +26,10 @@
 @font-face { font-family: 'Anton'; font-weight: 400; font-display: swap; src: url(fonts/anton-400-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 @font-face { font-family: 'Barlow Condensed'; font-weight: 600; font-display: swap; src: url(fonts/barlow-condensed-600-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 @font-face { font-family: 'Barlow Condensed'; font-weight: 700; font-display: swap; src: url(fonts/barlow-condensed-700-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Barlow Condensed'; font-weight: 800; font-display: swap; src: url(fonts/barlow-condensed-800-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Barlow'; font-weight: 500; font-display: swap; src: url(fonts/barlow-500-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Barlow'; font-weight: 600; font-display: swap; src: url(fonts/barlow-600-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Barlow'; font-weight: 700; font-display: swap; src: url(fonts/barlow-700-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 @font-face { font-family: 'Bungee'; font-weight: 400; font-display: swap; src: url(fonts/bungee-400-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 @font-face { font-family: 'Playpen Sans'; font-weight: 100 800; font-display: swap; src: url(fonts/playpen-sans-100-800-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 @font-face { font-family: 'Rokkitt'; font-weight: 500 800; font-display: swap; src: url(fonts/rokkitt-500-800-ext.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
@@ -1570,3 +1578,80 @@ body:has(> #app > :is(.page, .site)) .install button.ghost { border-color: trans
 .email-options input[type=checkbox] { width: 20px; height: 20px; vertical-align: middle; accent-color: currentColor; }
 .email-options input:not([type=checkbox]) { display: block; width: 100%; margin-top: 4px; font: inherit; }
 .email-options a { color: inherit; }
+
+/* ================= Dark Blue: low-glare esports scoreboard ================= */
+.t-dark-blue {
+  --bg: #0B0E14; --panel: #12161F; --panel2: #18202C; --line: rgba(241, 245, 249, .08);
+  --text: #F1F5F9; --muted: #8291A6; --accent: #38BDF8; --on-accent: #0B0E14; --warn: #FB5474; --gold: #38BDF8;
+  --font: 'Barlow', 'Source Sans 3', system-ui, sans-serif; --display: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+  --b-surround: #080A0F; --b-dark: #12161F; --b-light: #18202C; --b-red: #E11D48; --b-green: #10B981;
+  --b-wire: #64748B; --b-num: #94A3B8; --mark: #38BDF8; --round: 6px;
+}
+.t-dark-blue body { font-weight: 500; }
+.t-dark-blue :is(.pcard, .slot, .clock, .lastvisit b, .camdiag) { font-variant-numeric: tabular-nums; }
+.t-dark-blue .players { grid-template-columns: 1fr; gap: 8px; }
+.t-dark-blue .pcard {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(110px, auto); grid-template-rows: auto auto;
+  align-items: center; gap: 0 12px; padding: 6px 10px 6px 12px;
+  background: var(--panel); border: 1px solid var(--line); border-left: 3px solid transparent;
+  border-radius: var(--round); opacity: .38; filter: grayscale(65%);
+}
+.t-dark-blue .pcard .name {
+  grid-column: 1; grid-row: 1; color: var(--text); align-self: end;
+  font: 700 clamp(17px, 2.2vw, 23px)/1.2 var(--font); letter-spacing: .06em; text-transform: uppercase;
+}
+.t-dark-blue .pcard > .big {
+  grid-column: 2; grid-row: 1 / span 2; min-width: 0; padding: 4px 12px;
+  background: rgba(0, 0, 0, .38); border: 1px solid var(--line); border-radius: 5px;
+  color: var(--text); text-align: right; font: 800 clamp(42px, 7vw, 72px)/.95 var(--display);
+}
+.t-dark-blue .pcard .small { grid-column: 1; grid-row: 2; min-height: 0; color: var(--muted); font: 600 13px/1.3 var(--font); }
+.t-dark-blue .pcard.cur {
+  background: var(--panel2); border-color: var(--line); border-left-color: var(--accent);
+  opacity: 1; filter: none;
+}
+.t-dark-blue .pcard.win { border-color: var(--accent); opacity: 1; filter: none; }
+.t-dark-blue .pcard .score-row { grid-column: 2; grid-row: 1 / span 2; display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+.t-dark-blue .pcard .score-row .big { min-width: 0; font-size: clamp(42px, 7vw, 72px); }
+.t-dark-blue .pcard .score-row .checkout-on {
+  margin: 0; padding: 4px 7px; border: 1px solid rgba(56, 189, 248, .38); border-radius: 4px;
+  background: rgba(56, 189, 248, .14); color: var(--accent); font: 700 clamp(11px, 1.2vw, 14px)/1.2 var(--font);
+  text-align: center; white-space: normal;
+}
+.t-dark-blue .pcard .online-turn-pill { grid-column: 1 / -1; }
+.t-dark-blue .boardwrap {
+  background: radial-gradient(circle at center, #18202C 0%, #10151D 52%, #0B0E14 78%);
+  border: 1px solid var(--line); border-radius: var(--round);
+}
+.t-dark-blue .b-dark, .t-dark-blue .b-light, .t-dark-blue .b-red, .t-dark-blue .b-green {
+  filter: brightness(.76) saturate(.8);
+}
+.t-dark-blue .b-mark { stroke: #080A0F; }
+.t-dark-blue .b-mark.last { fill: var(--mark); }
+.t-dark-blue .visit { background: var(--panel); border: 1px solid var(--line); border-radius: var(--round); }
+.t-dark-blue .visit .slot, .t-dark-blue .slot { background: rgba(0, 0, 0, .38); border: 1px solid var(--line); border-radius: 4px; }
+.t-dark-blue .slot.empty { color: #64748B; }
+.t-dark-blue .slot.total { background: rgba(56, 189, 248, .12); border-color: rgba(56, 189, 248, .38); color: var(--accent); }
+.t-dark-blue .slot.bust { color: var(--warn); border-color: var(--warn); }
+.t-dark-blue .hint:not(:empty) {
+  align-self: stretch; padding: 6px 10px; border: 1px solid rgba(56, 189, 248, .38); border-radius: 4px;
+  background: rgba(56, 189, 248, .12); color: var(--accent); font-weight: 700;
+}
+.t-dark-blue .banner.target { background: rgba(56, 189, 248, .12); border-color: var(--accent); color: var(--text); }
+.t-dark-blue .banner.win { border-color: var(--accent); color: var(--accent); }
+.t-dark-blue .game-card.on { background: var(--panel2); border-color: var(--accent); }
+.t-dark-blue .game-card.on b, .t-dark-blue .pickrow.on u { color: var(--accent); }
+.t-dark-blue button.on { border-color: var(--accent); color: var(--accent); }
+.t-dark-blue button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+
+html.t-dark-blue {
+  --s-charcoal-0: #0B0E14; --s-charcoal-1: #12161F; --s-charcoal-2: #18202C; --s-charcoal-3: #202A39;
+  --s-cream: #F1F5F9; --s-muted: #8291A6; --s-subtle: #8291A6;
+  --s-yellow: #38BDF8; --s-yellow-hover: #7DD3FC; --s-on-yellow: #0B0E14;
+  --s-forest-deep: #102A3A; --s-forest-mid: #16435A; --s-forest-line: #38BDF8; --s-forest-bright: #38BDF8;
+  --s-on-forest: #F1F5F9; --s-pick: #7DD3FC;
+  --s-warn-bg: #3A1D29; --s-warn-line: #FB5474; --s-warn-text: #FF9AAC;
+  --s-hair: rgba(241, 245, 249, .08); --s-hair-strong: rgba(241, 245, 249, .16);
+  --s-display: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+  --s-ui: 'Barlow', 'Source Sans 3', system-ui, sans-serif;
+}

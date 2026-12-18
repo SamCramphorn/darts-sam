@@ -52,6 +52,8 @@ export default {
   'A printed league-night scoresheet. Light.': 'Un referto stampato da serata di campionato. Chiaro.',
   'Classic': 'Classico',
   "Plain and dark, in the board's own colours.": 'Semplice e scuro, nei colori del bersaglio.',
+  'Dark Blue': 'Blu scuro',
+  'Low-glare slate with electric-cyan broadcast accents.': 'Ardesia opaca con accenti ciano elettrico per un tabellone riposante.',
 
   // Common UI
   '‹ Menu': '‹ Menu',

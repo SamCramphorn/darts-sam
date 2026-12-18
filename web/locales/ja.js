@@ -52,6 +52,8 @@ export default {
   'A printed league-night scoresheet. Light.': '紙のリーグ戦スコアシート風の明るい画面。',
   'Classic': 'クラシック',
   "Plain and dark, in the board's own colours.": 'ダーツボード本来の配色を活かしたシンプルで暗い画面。',
+  'Dark Blue': 'ダークブルー',
+  'Low-glare slate with electric-cyan broadcast accents.': '目に優しいマットなスレートに、エレクトリックシアンのアクセント。',
 
   // Common UI
   '‹ Menu': '‹ メニュー',

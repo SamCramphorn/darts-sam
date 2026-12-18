@@ -39,7 +39,7 @@ import {
   loadBases, photoAsk, photosOn, slipHtml
 } from './earned.js';
 import {
-  $app, account, atmosphereOn, autoScoreOn, boardClaim, boardScoring, cameraCount, careerOpt, castButtonHtml, connected, dartsName, data, esc, fit, flagHtml, flagOf, gameEvent, goHome, guestGameWon, icon, mark, match, online, phone, publishTv, queueSync,
+  $app, account, atmosphereOn, autoScoreOn, boardClaim, boardScoring, cameraCount, careerOpt, castButtonHtml, connected, dartsName, data, esc, fit, flagHtml, flagHtmlFor, flagOf, gameEvent, goHome, guestGameWon, icon, mark, match, online, phone, publishTv, queueSync,
   wsSend, refreshStatus, rtc, saveSettings, say, sayBanter, screen, setMatch, setScreen, setsOf, settings, setup, sfx, sfxOn, speech, store, tracker
 } from '../app.js';
 
@@ -1587,7 +1587,7 @@ function banterHtml() {
   const atm = tierAtmosphere(banter.intensity);
   const cls = banter.kind === 'cough' ? ' cough' : banter.intensity >= 3 ? ' hot' : '';
   return `<div class="banter${cls}" data-seq="${banter.seq}" role="status">
-    <div class="banter-head"><span>${c.proFlag ? `<span class="flag">${c.proFlag}</span>` : ''}<b>${esc(c.proName)}</b></span>
+    <div class="banter-head"><span>${flagHtmlFor(c.proCountry ?? c.proFlag)}<b>${esc(c.proName)}</b></span>
       <span class="banter-heat" title="${esc(t(atm.venue))}">${atm.heat} ${esc(t(atm.vibe))}</span></div>
     <div class="banter-text">“${esc(t(banter.text))}”</div>
   </div>`;
@@ -2455,8 +2455,8 @@ export function toggleMatchStats() {
 }
 // The country flag for player i, if set on their profile (or for a Career Mode AI pro).
 const playerFlag = i => {
-  const cf = match?.opts?.career?.proFlag;
-  if (cf && i === 1) return `<span class="flag" aria-hidden="true">${cf}</span>`;
+  const cf = match?.opts?.career?.proCountry ?? match?.opts?.career?.proFlag;
+  if (cf && i === 1) return flagHtmlFor(cf);
   return flagHtml(match?.playerIds?.[i]);
 };
 // The darts a player is throwing in this game, said beside their name once they have more than one set.
@@ -3038,7 +3038,8 @@ export function buildLiveSnapshot(game, s, { flash: fl = null, tvCam = null, war
     const sum = game.summary(s, i);
     return {
       name: p,
-      flag: match?.opts?.career?.proFlag && i === 1 ? match.opts.career.proFlag : flagOf(match?.playerIds?.[i]),
+      flag: (match?.opts?.career?.proCountry ?? match?.opts?.career?.proFlag) && i === 1
+        ? (match.opts.career.proCountry ?? match.opts.career.proFlag) : flagOf(match?.playerIds?.[i]),
       score: tvRow ? tvRow.score : sum.big,
       small: tvRow ? '' : (sum.small ?? ''),
       legs: tvRow?.legs ?? null,

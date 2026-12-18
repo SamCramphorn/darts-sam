@@ -52,6 +52,8 @@ export default {
   'A printed league-night scoresheet. Light.': 'Ein gedruckter Liga-Spielberichtsbogen. Hell.',
   'Classic': 'Klassisch',
   "Plain and dark, in the board's own colours.": 'Schlicht und dunkel, in den Farben des Boards.',
+  'Dark Blue': 'Dunkelblau',
+  'Low-glare slate with electric-cyan broadcast accents.': 'Mattschiefer mit elektrischen Cyan-Akzenten für ein blendarmes Scoreboard.',
 
   // Common UI
   '‹ Menu': '‹ Menü',

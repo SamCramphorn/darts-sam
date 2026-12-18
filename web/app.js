@@ -15,6 +15,7 @@ import { createSpeech } from './speech.js';
 import { getLang, initLang, langPickerHtml, localeFor, setLang, speechLangFor, t, tp } from './i18n.js';
 import { createSfx } from './sfx.js';
 import { buildTvPayload, createCast } from './cast.js';
+import { flagCodeFor, flagHtmlFor } from './flags.js';
 import { missingClip, openReplay, stopReplay } from './replay.js';
 import { saveCheckout, shareMatchCard } from './sharecard.js';
 import { WARMUP_STEPS } from './routine.js';
@@ -234,6 +235,7 @@ export const THEMES = [
   { id: 'arcade', name: 'Soft-tip Arcade', blurb: 'Glowing displays and chunky buttons.', bar: '#1b1b1f' },
   { id: 'sheet', name: 'League Scoresheet', blurb: 'A printed league-night scoresheet. Light.', bar: '#eadfc4' },
   { id: 'classic', name: 'Classic', blurb: 'Plain and dark, in the board\'s own colours.', bar: '#111111' },
+  { id: 'dark-blue', name: 'Dark Blue', blurb: 'Low-glare slate with electric-cyan broadcast accents.', bar: '#0B0E14' },
 ];
 export function applyTheme() {
   const theme = THEMES.find(t => t.id === settings.theme) ?? THEMES[0];
@@ -246,7 +248,9 @@ export function applyTheme() {
 // ---------- Chromecast / TV display ----------
 function tvFlags(m) {
   if (!m) return [];
-  return (m.players ?? []).map((_, i) => (m.opts?.career?.proFlag && i === 1 ? m.opts.career.proFlag : flagOf(m.playerIds?.[i])));
+  return (m.players ?? []).map((_, i) => (m.opts?.career?.proCountry && i === 1
+    ? m.opts.career.proCountry
+    : m.opts?.career?.proFlag && i === 1 ? m.opts.career.proFlag : flagOf(m.playerIds?.[i])));
 }
 export function tvPayload(m = match) {
   return buildTvPayload({
@@ -430,13 +434,19 @@ export function countriesFor(lang = getLang()) {
 }
 export const COUNTRIES = countriesFor('en');
 export const flagCode = id => (id != null && settings.flags?.[id]) || '';
-export const flagOf = id => COUNTRIES.find(([c]) => c === flagCode(id))?.[1] ?? '';
-export const flagHtml = id => { const f = flagOf(id); return f ? `<span class="flag" aria-hidden="true">${f}</span>` : ''; };
+export const flagOf = id => COUNTRIES.find(([code]) => code === flagCode(id))?.[0] ?? '';
+export const flagHtml = id => flagHtmlFor(flagOf(id));
+export { flagHtmlFor };
 export function setPlayerFlag(id, code) {
   const next = { ...(settings.flags ?? {}) };
   if (code) next[id] = code; else delete next[id];
   settings.flags = next;
   saveSettings();
+  const assetCode = flagCodeFor(code);
+  if (assetCode) {
+    const url = new URL(`flags/4x3/${assetCode}.svg`, import.meta.url).href;
+    globalThis.navigator?.serviceWorker?.controller?.postMessage({ cache: [url] });
+  }
 }
 export function saveSettings() { data.saveSetting('settings', settings); data.sync(); }
 // Every change to a match is queued as a full copy of the match.

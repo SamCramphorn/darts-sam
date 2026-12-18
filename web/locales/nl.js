@@ -52,6 +52,8 @@ export default {
   'A printed league-night scoresheet. Light.': 'Een geprint wedstrijdformulier. Licht.',
   'Classic': 'Klassiek',
   "Plain and dark, in the board's own colours.": 'Strak en donker, in de kleuren van het bord.',
+  'Dark Blue': 'Donkerblauw',
+  'Low-glare slate with electric-cyan broadcast accents.': 'Mat leisteen met elektrisch-cyaan accenten voor een rustig scorebord.',
 
   // Common UI
   '‹ Menu': '‹ Menu',

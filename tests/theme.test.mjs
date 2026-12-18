@@ -37,7 +37,7 @@ function resolve(tokens, name) {
   return v;
 }
 
-const ids = ['chalk', 'stage', 'arcade', 'sheet', 'classic'];
+const ids = ['chalk', 'stage', 'arcade', 'sheet', 'classic', 'dark-blue'];
 const classicRoot = block(style, ':root');
 const shellRoot = block(themes, ':root');
 
