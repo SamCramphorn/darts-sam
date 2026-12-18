@@ -166,3 +166,25 @@ test('menu: toggling between Matches, Practice and Modes remembers the last game
   assert.equal(app.setup.gameId, 'bobs27');
   On.menu.tab = null;
 });
+
+test('restoring hidden bots keeps the human lineup and respects the seat limit', () => {
+  const people = Array.from({ length: app.MAX_PLAYERS }, (_, i) => i + 1);
+  const bots = [app.makeBotSeat(3), app.makeBotSeat(7)];
+  assert.deepEqual(On.limitLineup([...bots, ...people]), people);
+  assert.deepEqual(On.limitLineup([app.BOT, ...people]), people);
+  const partial = people.slice(1);
+  assert.deepEqual(On.limitLineup([...bots, ...partial]), [bots[0], ...partial]);
+});
+
+test('daily warm-up skips both kinds of bot and falls back to a real player', () => {
+  fresh();
+  const previous = app.setup.players;
+  try {
+    app.setup.players = [app.makeBotSeat(5), app.BOT, phil.id];
+    assert.equal(On.warmupPlayer(), phil.id);
+    app.setup.players.pop();
+    assert.equal(On.warmupPlayer(), app.players[0].id);
+  } finally {
+    app.setup.players = previous;
+  }
+});

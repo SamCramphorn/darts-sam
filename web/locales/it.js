@@ -155,6 +155,7 @@ export default {
   'Aussie Rules': 'Aussie Rules',
   'Four quarters with changing targets: gold is the goal (6 points), blue marks behinds (1 point). Doubles and trebles count multiple. Add several bots at different levels for a party game.':
     'Quattro quarti con bersagli che cambiano: il goal vale 6 punti e i behind 1. Doppi e tripli valgono più punti. Aggiungi più bot con livelli diversi per una partita di gruppo.',
+  'Quarter {n}': 'Quarto {n}',
   'Quarter': 'Quarto',
   '{q} · Goal: {goal} (6 pts) · Behinds: {b1}, {b2} (1 pt)': '{q} · Goal: {goal} (6 punti) · Behind: {b1}, {b2} (1 punto)',
   '{q} · Current targets': '{q} · Bersagli attuali',

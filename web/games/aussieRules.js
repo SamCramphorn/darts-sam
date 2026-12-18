@@ -8,10 +8,10 @@ import { throwAt } from '../bot.js';
 import { t as tr } from '../i18n.js';
 
 const QUARTERS = [
-  { label: 'Q1', name: 'Quarter 1', goal: 20, behinds: [5, 1] },
-  { label: 'Q2', name: 'Quarter 2', goal: 6, behinds: [13, 10] },
-  { label: 'Q3', name: 'Quarter 3', goal: 3, behinds: [17, 19] },
-  { label: 'Q4', name: 'Quarter 4', goal: 11, behinds: [8, 14] },
+  { label: 'Q1', goal: 20, behinds: [5, 1] },
+  { label: 'Q2', goal: 6, behinds: [13, 10] },
+  { label: 'Q3', goal: 3, behinds: [17, 19] },
+  { label: 'Q4', goal: 11, behinds: [8, 14] },
 ];
 
 const esc = text => String(text).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
@@ -110,7 +110,7 @@ export default {
     const q = Math.min(QUARTERS.length - 1, Math.max(0, s.round - 1));
     const target = QUARTERS[q];
     const tip = tr('{q} · Goal: {goal} (6 pts) · Behinds: {b1}, {b2} (1 pt)', {
-      q: target.name,
+      q: tr('Quarter {n}', { n: q + 1 }),
       goal: target.goal,
       b1: target.behinds[0],
       b2: target.behinds[1],
@@ -125,7 +125,7 @@ export default {
 
     const banner = s.winner == null
       ? `<div class="aussie-target-banner">
-           <strong class="aussie-target-heading">${tr('{q} · Current targets', { q: curTarget.name })}</strong>
+           <strong class="aussie-target-heading">${tr('{q} · Current targets', { q: tr('Quarter {n}', { n: activeQ + 1 }) })}</strong>
            <span class="aussie-target-goal">${tr('Goal {goal} · 6 points', { goal: curTarget.goal })}</span>
            <span class="aussie-target-behind">${tr('Behinds {first} & {second} · 1 point', {
              first: curTarget.behinds[0],

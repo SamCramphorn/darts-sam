@@ -73,6 +73,16 @@ const visibleOnMenu = g => g.kind !== 'arcade' || arcadeEnabled();
 export const tabOfGame = game => (game.kind === 'match' ? 'matches' : 'practice');
 const defaultGameFor = tab => GAMES.find(g => visibleOnMenu(g) && tabOfGame(g) === tab)?.id ?? 'x01';
 
+// Practice hides bots. Keep the people added there when restoring a match,
+// retaining as many bots as fit in the original throwing order.
+export function limitLineup(ids) {
+  if (ids.length <= MAX_PLAYERS) return ids;
+  let room = MAX_PLAYERS - ids.filter(id => !isBotId(id)).length;
+  return ids.filter(id => !isBotId(id) || room-- > 0).slice(0, MAX_PLAYERS);
+}
+
+export const warmupPlayer = () => seats().find(id => !isBotId(id)) ?? players[0]?.id;
+
 // Switch between the Play screen tabs, remembering and restoring the last game for Matches and Practice.
 export function switchHomeTab(tab) {
   menu.tab = tab;

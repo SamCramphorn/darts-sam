@@ -192,3 +192,20 @@ test('t, tp, achievements, rulesHtml, board, games, and helpers translate into d
     setLang('en', { persist: false });
   }
 });
+
+test('Aussie Rules translates the quarter in the hint and target banner', () => {
+  const game = gameById('aussie-rules');
+  const state = { ...game.init(1), players: ['Sam'], current: 0, round: 3 };
+  const previous = getLang();
+  try {
+    for (const lang of Object.keys(DICTS)) {
+      setLang(lang, { persist: false });
+      const quarter = t('Quarter {n}', { n: 3 });
+      assert.notEqual(quarter, 'Quarter 3');
+      assert.ok(game.hint(state).includes(quarter));
+      assert.ok(game.panel(state).includes(quarter));
+    }
+  } finally {
+    setLang(previous, { persist: false });
+  }
+});

@@ -155,6 +155,7 @@ export default {
   'Aussie Rules': 'Aussie Rules',
   'Four quarters with changing targets: gold is the goal (6 points), blue marks behinds (1 point). Doubles and trebles count multiple. Add several bots at different levels for a party game.':
     'Vier kwarten met wisselende doelen: de goal is 6 punten en een behind 1 punt. Doubles en triples tellen meerdere keren. Voeg meerdere bots met verschillende niveaus toe voor een groepsspel.',
+  'Quarter {n}': 'Kwart {n}',
   'Quarter': 'Kwart',
   '{q} · Goal: {goal} (6 pts) · Behinds: {b1}, {b2} (1 pt)': '{q} · Goal: {goal} (6 punten) · Behinds: {b1}, {b2} (1 punt)',
   '{q} · Current targets': '{q} · Huidige doelen',

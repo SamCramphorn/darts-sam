@@ -41,7 +41,7 @@ import { closeSection, listShown, openSection, renderSettings, sectShown, settin
 import { boardAct } from './screens/boardspanel.js';
 import { loadRelease } from './screens/release.js';
 import { deep, deleteMatchAct, drawPlayers, exportStatsCsv, renderPlayers, renderSheet, sheet, statsData, statsView } from './screens/stats.js';
-import { avgAsked, careerEnabled, followSuggestion, loadAverages, loadRules, loadTotals, menu, onlineEnabled, renderHome, switchHomeTab, tabOfGame } from './screens/home.js';
+import { avgAsked, careerEnabled, followSuggestion, limitLineup, loadAverages, loadRules, loadTotals, menu, onlineEnabled, renderHome, switchHomeTab, tabOfGame, warmupPlayer } from './screens/home.js';
 import { closeHubSheet, hubAct, hubResetCache, renderHub } from './screens/hub.js';
 import { createOnlineClient, parseOnlineHash } from './online.js';
 import { createRtcManager } from './rtc.js';
@@ -373,7 +373,7 @@ export function dartsFor(id) {
 export const grams = g => g == null ? '' : `${+g.toFixed(1)}g`;
 
 export function cleanSetup() {
-  setup.players = (setup.players ?? []).filter(id => id === BOT || isBotSeat(id) || players.some(p => p.id === id));
+  setup.players = limitLineup((setup.players ?? []).filter(id => id === BOT || isBotSeat(id) || players.some(p => p.id === id)));
   if (setup.first !== 'random' && setup.first !== 'bull') setup.first = null;  // (it was once a player)
 }
 // The players in the order they will throw: the order given (on the menu, the order they were tapped in),
@@ -386,7 +386,11 @@ export function randomOrder(ids) {
 // its players, the saved copy has the new number at once and this one is picked up from it there and then, not
 // when the sync is over: a dart thrown in between would save the old number back, and the game could never be sent.)
 export const data = createSync({ store, api, changed: synced, renumbered: () => { match = store.get('match', null); } });
-export function saveSetup() { data.saveSetting('setup', setup); data.sync(); }
+export function saveSetup() {
+  setup.players = limitLineup(setup.players ?? []);
+  data.saveSetting('setup', setup);
+  data.sync();
+}
 // Every country (ISO 3166-1, and Kosovo), as [code, flag, name] in order of name: the flag is made
 // from the code's two letters, the name is the browser's own English one. England, Scotland,
 // Wales and Northern Ireland are there too, as they play darts for themselves.
@@ -1576,7 +1580,7 @@ $app.addEventListener('click', e => {
       return;
     case 'warmup': {
       cleanSetup();
-      const pid = seats().find(id => id !== BOT) ?? players[0]?.id;
+      const pid = warmupPlayer();
       if (pid == null) return;
       const step = WARMUP_STEPS[0];
       return confirmNewGame(() => startMatch('start', { gameId: step.gameId, ids: [pid], opts: { ...step.opts, routine: { step: 0, playerId: pid } } }));

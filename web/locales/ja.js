@@ -155,6 +155,7 @@ export default {
   'Aussie Rules': 'オージールール',
   'Four quarters with changing targets: gold is the goal (6 points), blue marks behinds (1 point). Doubles and trebles count multiple. Add several bots at different levels for a party game.':
     '4クォーター制で、目標はクォーターごとに変わります。ゴールは6点、ブルーのビハインドは1点です。ダブルは2倍、トリプルは3倍。レベルの異なる複数のボットを追加して遊べます。',
+  'Quarter {n}': '第{n}クォーター',
   'Quarter': 'クォーター',
   '{q} · Goal: {goal} (6 pts) · Behinds: {b1}, {b2} (1 pt)': '{q} · ゴール: {goal} (6点) · ビハインド: {b1}, {b2} (各1点)',
   '{q} · Current targets': '{q} · 現在の目標',
