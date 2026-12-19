@@ -6,8 +6,10 @@
 """Run with python -m tests.test_visitvideo."""
 import asyncio
 import tempfile
+import threading
 import time
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 import cv2
 import numpy as np
@@ -38,6 +40,47 @@ def test_buffer():
     asyncio.run(exercise())
 
 
+async def lifecycle():
+    prepare = Mock(side_effect=ValueError("camera unavailable"))
+    recorder = video.Recorder(prepare)
+    recorder.command({'aim': [20, 3]})
+    await asyncio.sleep(0.16)
+    prepare.assert_called_once()
+    recorder.add(time.monotonic(), b'frame')
+    recorder.command({'index': 0, 'finish': 'saved'})
+    recorder.tail_until = 0
+    recorder.add(time.monotonic(), b'next visit')
+    recorder.command({'index': 0})
+    assert recorder.parts
+    recorder.until = 0
+    await asyncio.wait_for(recorder.task, 1)
+    assert recorder.aim is None and not recorder.parts and recorder.find('saved')
+
+    started = asyncio.Event()
+    release = threading.Event()
+    loop = asyncio.get_running_loop()
+
+    def encode(*args, **kwargs):
+        loop.call_soon_threadsafe(started.set)
+        release.wait(3)
+        return b'mp4'
+
+    with patch.object(video, 'encode', encode):
+        export = asyncio.create_task(video.export(recorder, 'saved', bytes(8 * video.PANEL ** 2), False))
+        await asyncio.wait_for(started.wait(), 1)
+        export.cancel()
+        recorder.close()
+        await asyncio.sleep(0)
+        assert video.encoding.locked()
+        release.set()
+        await asyncio.gather(export, return_exceptions=True)
+        assert export.cancelled() and not video.encoding.locked()
+
+
+def test_lifecycle():
+    asyncio.run(lifecycle())
+
+
 def test_encode():
     colours = [40, 100, 180]
     frames = [cv2.imencode('.jpg', np.full((720, 720, 3), x, np.uint8))[1].tobytes() for x in colours]
@@ -65,5 +108,6 @@ def test_encode():
 
 if __name__ == '__main__':
     test_buffer()
+    test_lifecycle()
     test_encode()
     print('visit video: ok')

@@ -57,6 +57,18 @@ test('busy asks; Take over claims by force; Not now declines and does not ask ag
   assert.equal(n.sent.filter(m => m.type === 'claim').length, 2);
 });
 
+test('takeover claims the board before the redraw starts replay', () => {
+  const sent = [];
+  const c = createBoardClaim({
+    send: m => sent.push(m),
+    onAsk: () => { if (!c.asking()) sent.push({ type: 'replay' }); },
+  });
+  c.sync(true);
+  c.onMessage({ type: 'board', busy: true });
+  c.takeOver();
+  assert.deepEqual(sent.slice(-2), [{ type: 'claim', token: c.token(), force: true }, { type: 'replay' }]);
+});
+
 test('taken pauses this game and shows a notice until the next claim', () => {
   const { c, calls } = make();
   c.sync(true);

@@ -13,6 +13,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+from fastapi import HTTPException
 
 FPS = 25
 LEAD = 6  # keep up to six seconds before each dart, trimming longer pauses
@@ -38,6 +39,8 @@ class Recorder:
     def close(self):
         if self.task:
             self.task.cancel()
+        self.aim = None
+        self.until = self.tail_until = 0
         self.frames.clear()
         self.parts.clear()
         self.last = self.highlight = None
@@ -101,12 +104,20 @@ class Recorder:
             now = time.monotonic()
             aim = self.tail_aim if now < self.tail_until else self.aim
             if aim is None or now > self.until:
+                # A suspended tab can miss its heartbeat without closing the
+                # socket. Drop the unfinished visit, preserving playable clips.
+                self.aim = None
                 self.frames.clear()
+                self.parts.clear()
                 return
             try:
                 if aim != previous or now >= retry:
+                    previous = aim  # throttle retries even when prepare raises
                     grab = await asyncio.to_thread(self.prepare, *aim)
-                    previous, retry = aim, now + (5 if grab else 1)
+                    retry = now + (5 if grab else 1)
+                    ready = time.monotonic()
+                    if ready > self.until or aim != (self.tail_aim if ready < self.tail_until else self.aim):
+                        continue  # stopped or switched targets during preparation
                 if grab:
                     frame = await asyncio.to_thread(grab)
                     at = time.monotonic()
@@ -125,6 +136,31 @@ class Recorder:
         return None
 
 
+async def export(recorder, key, panels, portrait, *, linked=False):
+    """Local and linked scorers share one encoder slot on the camera computer."""
+    if not recorder or not recorder.find(key):
+        raise HTTPException(404, "visit unavailable")
+    if encoding.locked():
+        raise HTTPException(409, "another export in progress")
+    async with encoding:
+        if recorder.last and recorder.last[0] == key:
+            await asyncio.sleep(max(0, recorder.tail_until - time.monotonic()))
+        parts = recorder.find(key)
+        if not parts or len(panels) != (len(parts) + 1) * PANEL ** 2 * 4:
+            raise HTTPException(400, "incomplete visit")
+        # Disconnecting can't stop a running ffmpeg process. Keep its slot
+        # until the worker exits, even if the helper reconnects immediately.
+        worker = asyncio.create_task(asyncio.to_thread(encode, parts, panels, portrait, linked=linked))
+        try:
+            video = await asyncio.shield(worker)
+        except asyncio.CancelledError:
+            await asyncio.gather(worker, return_exceptions=True)
+            raise
+        if linked and len(video) > 11 * 2**20:
+            raise HTTPException(413, "video too large")
+        return video
+
+
 def timeline(parts):
     """Resample by elapsed time so a slow camera never speeds up a throw."""
     start = parts[0][1][0][0]
@@ -140,7 +176,7 @@ def timeline(parts):
         start = hit
 
 
-def encode(parts, panels, portrait):
+def encode(parts, panels, portrait, *, linked=False):
     import imageio_ffmpeg
 
     # Panels come from the app's canvas so names and translations use the same fonts.
@@ -154,6 +190,10 @@ def encode(parts, panels, portrait):
                '-pix_fmt', 'bgr24', '-s', f'{shape[1]}x{shape[0]}', '-r', str(FPS),
                '-i', 'pipe:0', '-an', '-c:v', 'libx264', '-threads', '1', '-preset', 'ultrafast',
                '-crf', '21', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', str(output)]
+        if linked:
+            # At most 3 x 6 seconds plus a 2 second tail. Keep the base64
+            # response inside the hosted helper socket's 16 MiB message limit.
+            cmd[-1:-1] = ['-maxrate', '3600k', '-bufsize', '3600k']
         with subprocess.Popen(cmd, stdin=subprocess.PIPE,
                               creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)) as proc:
             for data, index in timeline(parts):

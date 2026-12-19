@@ -17,11 +17,15 @@ unless its owner agreed to share what it records (share.py).
 import asyncio
 import base64
 import json
+import re
 import time
 import urllib.error
 import urllib.request
 
 import websockets
+from fastapi import HTTPException
+
+from . import visitvideo
 
 DEFAULT_HOST: str | None = "https://app.dartssam.co.uk"  # the hosted site; "host" in config.json or --host overrides
 FORGOTTEN = 4401                 # the site's close code for "not paired any more"
@@ -47,9 +51,12 @@ class Link:
     site about this helper now. forgotten(): the site no longer knows us. changed(): the site says the
     account's data was written there (sync now); it may be called on the loop's thread."""
 
-    def __init__(self, host: str, token: str, answer, hello, forgotten=lambda: None, changed=lambda: None):
+    def __init__(self, host: str, token: str, answer, hello, forgotten=lambda: None, changed=lambda: None,
+                 *, replay_camera=None):
         self.host, self.token = host, token
         self.answer, self.hello, self.forgotten, self.changed = answer, hello, forgotten, changed
+        self.replay_camera = replay_camera
+        self._recorder = None  # scoped to this link, separate from local scoring sockets
         self.connected = False
         self._ws = None
         self._loop = None
@@ -82,6 +89,7 @@ class Link:
             except (OSError, websockets.WebSocketException, asyncio.TimeoutError):
                 pass  # the site, or the internet, is not there just now
             finally:
+                self._stop_replay()
                 self._ws, self.connected = None, False
             if code == FORGOTTEN:
                 self.forgotten()
@@ -109,11 +117,32 @@ class Link:
         except websockets.ConnectionClosed:
             pass
 
+    def _stop_replay(self):
+        if self._recorder:
+            self._recorder.close()
+            self._recorder = None
+
+    async def _replay(self, ws, command):
+        if not self.replay_camera or not isinstance(command, dict):
+            return
+        if command.get("stop"):
+            self._stop_replay()
+            return
+        if not self._recorder:
+            self._recorder = visitvideo.Recorder(self.replay_camera)
+        self._recorder.command(command)
+        key = command.get("finish")
+        if isinstance(key, str) and len(key) <= 64 and not self._recorder.find(key):
+            await self._send(ws, {"t": "event", "event": {"type": "replay-missing", "key": key}})
+
     async def _serve(self, ws, text: str):
         try:
             m = json.loads(text)
             if m["t"] == "changed":
                 self.changed()
+                return
+            if m["t"] == "replay":
+                await self._replay(ws, m["command"])
                 return
             if m["t"] != "req":
                 return
@@ -121,7 +150,18 @@ class Link:
             body = base64.b64decode(m.get("body") or "")
         except (ValueError, TypeError, KeyError):
             return
-        if not ALLOWED(path):
+        # Never proxy an export to the local API: its clips belong to a
+        # different scoring session, even when the same cameras are in use.
+        export = method == "POST" and re.fullmatch(r"/api/replay/([0-9a-f]{32})(?:\?portrait=(true|false))?", path)
+        if export:
+            try:
+                out = await visitvideo.export(self._recorder, export[1], body, export[2] == "true", linked=True)
+                status, kind = 200, "video/mp4"
+            except HTTPException as e:
+                status, kind, out = e.status_code, "application/json", json.dumps({"detail": e.detail}).encode()
+            except Exception:
+                status, kind, out = 502, "application/json", b'{"detail": "Video unavailable."}'
+        elif not ALLOWED(path):
             status, kind, out = 404, "application/json", b'{"detail": "Not passed to the cameras."}'
         else:
             try:
@@ -129,7 +169,7 @@ class Link:
             except Exception as e:
                 status, kind, out = 502, "application/json", json.dumps({"detail": f"The cameras' computer failed: {e}"}).encode()
         await self._send(ws, {"t": "res", "id": rid, "status": status, "type": kind, "body": base64.b64encode(out).decode()})
-        if method != "GET":
+        if method != "GET" and not export:
             await self._send(ws, {"t": "hello", **self.hello()})  # cameras or calibration may have changed
 
     # ---------- from the rest of the server, on any thread ----------

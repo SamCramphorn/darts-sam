@@ -1,5 +1,5 @@
 {
-  "version": "2.9",
+  "version": "2.10",
   "unreleased": [],
   "notes": {
     "1.0": [
@@ -271,6 +271,12 @@
       "Put away a dartboard you no longer use and restore it later. Linked devices remember which boards you put away.",
       "Recent matches on the home screen now appear in the order you finished them, even when you resume an older game.",
       "Checkout videos now play and let you skip ahead in Chrome when the app is installed for offline use."
+    ],
+    "2.10": [
+      "Watch a camera-scored visit on your phone through your linked computer. Update the desktop app to 2.10 and keep it running while you play.",
+      "See the camera close-up alongside the game board, with each dart, visit total and remaining score updated as you throw.",
+      "Video replay is on by default for local X01, 121 and Random Checkout games with camera scoring. If you switched it off, it stays off. Change it under Settings → In game.",
+      "Save the MP4 before leaving the game. Choose Save as… to pick a folder where supported, or use Share video on your phone. The computer keeps the latest visit and a recent highlight in memory."
     ]
   }
 }

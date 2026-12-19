@@ -17,10 +17,11 @@ Everything is in memory; a restart of the host just makes everyone reconnect.
 A "socket" here is anything with `async send_text(str)` and `async close(code)`.
 
 The helper's line carries JSON messages (bodies as base64, "" for none):
-  helper -> host  {"t": "hello", "cameras", "calibrated", "platform", "version"}
+  helper -> host  {"t": "hello", "cameras", "calibrated", "platform", "version", "replay"}
                   {"t": "event", "event": {...}}        a dart or a take-out
                   {"t": "res", "id", "status", "type", "body"}
   host -> helper  {"t": "req", "id", "method", "path", "type", "body"}
+                  {"t": "replay", "command": {...}}    only from the scoring app
                   {"t": "changed"}                      the account's data was written on the site: sync now
 and to each app of the account {"type": "synced"} (poke) when its data changed.
 """
@@ -48,6 +49,8 @@ class Relay:
     def __init__(self):
         self._helpers: dict[str, object] = {}           # account id -> the helper's socket
         self._cameras: dict[str, int] = {}              # account id -> calibrated cameras, as the helper last said
+        self._replay: set[str] = set()                  # helpers that advertise linked replay support
+        self._recording: dict[str, object] = {}         # account id -> app controlling its recorder
         self._apps: dict[str, set] = {}                 # account id -> its apps' sockets
         self._owners: dict[str, BoardOwner] = {}        # account id -> which of its apps scores the board
         self._versions: dict[object, str] = {}          # app socket -> the web files stamp it is told
@@ -63,8 +66,11 @@ class Relay:
 
     # ---------- apps ----------
     def _hello(self, account_id: str, socket) -> dict:
-        return {"type": "hello", "cameras": self.cameras(account_id), "helper": self.connected(account_id),
-                "version": self._versions.get(socket, "")}
+        hello = {"type": "hello", "cameras": self.cameras(account_id), "helper": self.connected(account_id),
+                 "version": self._versions.get(socket, "")}
+        if account_id in self._replay:
+            hello["replay"] = True
+        return hello
 
     async def _tell(self, account_id: str, message=None):
         """Send to every app of the account: `message`, or each its own hello."""
@@ -108,8 +114,22 @@ class Relay:
             except Exception:
                 self.app_left(account_id, socket)
 
+    def recording(self, account_id: str) -> bool:
+        return account_id in self._recording
+
+    async def _command(self, account_id: str, command: dict):
+        try:
+            await self._helpers[account_id].send_text(json.dumps({"t": "replay", "command": command}))
+        except Exception:
+            self._recording.pop(account_id, None)  # line lost
+
+    async def _stop(self, account_id: str, socket):
+        if self._recording.get(account_id) is socket:
+            del self._recording[account_id]
+            await self._command(account_id, {"type": "replay", "stop": True})
+
     async def app_said(self, account_id: str, socket, text: str) -> bool:
-        """An app's claim or release of the board; True when that is what the message was."""
+        """An app's claim, release or replay command; True when that is what the message was."""
         if not text.startswith("{"):
             return False
         try:
@@ -117,13 +137,26 @@ class Relay:
         except ValueError:
             return False
         kind = m.get("type") if isinstance(m, dict) else None
-        if kind not in ("claim", "release"):
+        if kind not in ("claim", "release", "replay"):
             return False
         owner = self._owners.setdefault(account_id, BoardOwner())
+        if kind == "replay":
+            if account_id in self._replay and socket in owner.sockets and len(text) <= 1024:
+                if m.get("stop"):
+                    await self._stop(account_id, socket)
+                else:
+                    self._recording[account_id] = socket
+                    await self._command(account_id, m)
+            return True
         if kind == "release":
             owner.release(m.get("token"))
-            return True
-        for sock, msg in owner.claim(socket, m.get("token"), m.get("force") is True):
+            replies = []
+        else:
+            replies = owner.claim(socket, m.get("token"), m.get("force") is True)
+        recorder = self._recording.get(account_id)
+        if recorder is not None and recorder not in owner.sockets:
+            await self._stop(account_id, recorder)
+        for sock, msg in replies:
             try:
                 await sock.send_text(json.dumps(msg))
             except Exception:
@@ -141,6 +174,8 @@ class Relay:
         self._versions.pop(socket, None)
         if account_id in self._owners:
             self._owners[account_id].left(socket)
+        if self._recording.get(account_id) is socket:
+            asyncio.create_task(self._stop(account_id, socket))
         if not self._apps.get(account_id):
             self._apps.pop(account_id, None)
 
@@ -149,10 +184,11 @@ class Relay:
         self._loop = asyncio.get_running_loop()
         old = self._helpers.get(account_id)
         self._helpers[account_id] = socket
+        self._cameras[account_id] = 0  # until it says hello
         if old is not None and old is not socket:
             self._fail(account_id)
+            await self._tell(account_id)  # discard clips before the replacement announces its own capabilities
             await self._close(old, REPLACED)
-        self._cameras[account_id] = 0  # until it says hello
 
     async def helper_left(self, account_id: str, socket):
         if self._helpers.get(account_id) is not socket:
@@ -177,12 +213,16 @@ class Relay:
             pass  # already gone
 
     def _fail(self, account_id: str):
+        self._replay.discard(account_id)
+        self._recording.pop(account_id, None)
         for rid, (owner, answer) in list(self._waiting.items()):
             if owner == account_id and not answer.done():
                 answer.set_exception(NoHelper())
 
-    async def helper_said(self, account_id: str, text: str) -> dict | None:
+    async def helper_said(self, account_id: str, text: str, socket=None) -> dict | None:
         """One message from the account's helper. Returns a hello's fields, for the host to record."""
+        if socket is not None and self._helpers.get(account_id) is not socket:
+            return None  # messages in flight from a replaced or disconnected helper
         try:
             m = json.loads(text)
             kind = m["t"]
@@ -192,12 +232,19 @@ class Relay:
             said = {k: m.get(k) for k in ("cameras", "calibrated", "platform", "version")}
             count = said["calibrated"] if isinstance(said["calibrated"], int) else 0
             self._cameras[account_id] = count
+            if m.get("replay") is True:
+                self._replay.add(account_id)
+            else:
+                self._replay.discard(account_id)
+                self._recording.pop(account_id, None)
             await self._tell(account_id)  # the apps learn a helper is there, and how many cameras score
             return said
         if kind == "event":
             event = m.get("event")
             # "hello" is the host's to say: it carries the host's own files stamp
-            if isinstance(event, dict) and event.get("type") in ("dart", "takeout", "camera_hold"):
+            event_type = event.get("type") if isinstance(event, dict) else None
+            if event_type in ("dart", "takeout", "camera_hold") or (
+                    event_type == "replay-missing" and self.recording(account_id)):
                 await self._tell_board(account_id, event)
         if kind == "res":
             owner, answer = self._waiting.get(m.get("id"), (None, None))

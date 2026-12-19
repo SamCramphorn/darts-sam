@@ -40,7 +40,7 @@ import {
 } from './earned.js';
 import {
   $app, account, atmosphereOn, autoScoreOn, boardClaim, boardScoring, cameraCount, careerOpt, castButtonHtml, connected, dartsName, data, esc, fit, flagHtml, flagHtmlFor, flagOf, gameEvent, goHome, guestGameWon, icon, mark, match, online, phone, publishTv, queueSync,
-  wsSend, refreshStatus, rtc, saveSettings, say, sayBanter, screen, setMatch, setScreen, setsOf, settings, setup, sfx, sfxOn, speech, store, tracker
+  wsSend, refreshStatus, replayStatus, rtc, saveSettings, say, sayBanter, screen, setMatch, setScreen, setsOf, settings, setup, sfx, sfxOn, speech, store, tracker
 } from '../app.js';
 
 // ---------- online match turn ownership & live sync ----------
@@ -2735,13 +2735,14 @@ export function renderGame() {
   // the rest of the game's controls, out of the way under the buttons that score
   const camsOn = boardScoring() || phone.scoring();
   const onOff = (label, on) => `${label}: ${on ? t('on') : t('off')}`;
-  if (settings.visitVideo && !account.hosted && !isOnline && connected && cameraCount > 0 &&
-      autoScoreOn() && !boardClaim.asking() && CHECKOUT_GAMES.includes(game.id)) {
+  const recording = settings.visitVideo !== false && !isOnline && connected && cameraCount > 0 &&
+    replayStatus() === 'ready' && autoScoreOn() && !boardClaim.asking() && CHECKOUT_GAMES.includes(game.id);
+  if (recording) {
     followVisit(match, game, s, wsSend, !warming && !botUp(s) && !s.turnOver && s.winner == null);
   } else stopReplay();
   const savedFinish = checkoutFor(match);
   const matchTools = [
-    settings.visitVideo && clipsFor(match).length > 0 && `<button class="ghost" data-act="replay-video">${t('Video replay')}</button>`,
+    recording && clipsFor(match).length > 0 && `<button class="ghost" data-act="replay-video">${t('Video replay')}</button>`,
     savedFinish && `<button class="ghost" data-act="save-checkout">${t('Save checkout')} · ${savedFinish.total}</button>`,
     s.winner != null && `<button class="ghost" data-act="matchstats">${statsUp(s) ? t('Show the board') : t('Match stats')}</button>`,
     s.winner != null && `<button class="ghost" data-act="sharecard">${t('Share card')}</button>`,

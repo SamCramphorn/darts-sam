@@ -580,17 +580,8 @@ async def replay_video(key: str, request: Request, portrait: bool = False):
     recorder = next((r for ws, r in recorders.items() if ws in board_owner.sockets and r.find(key)), None)
     if not recorder:
         raise HTTPException(404, "visit unavailable")
-    panels = await request.body()
-    if visitvideo.encoding.locked():
-        raise HTTPException(409, "another export in progress")
-    async with visitvideo.encoding:
-        if recorder.last and recorder.last[0] == key:
-            await asyncio.sleep(max(0, recorder.tail_until - time.monotonic()))
-        parts = recorder.find(key)
-        if not parts or len(panels) != (len(parts) + 1) * visitvideo.PANEL ** 2 * 4:
-            raise HTTPException(400, "incomplete visit")
-        video = await asyncio.to_thread(visitvideo.encode, parts, panels, portrait)
-        return Response(video, media_type="video/mp4", headers={"Cache-Control": "no-store"})
+    video = await visitvideo.export(recorder, key, await request.body(), portrait)
+    return Response(video, media_type="video/mp4", headers={"Cache-Control": "no-store"})
 
 
 @app.websocket("/ws")
@@ -1382,7 +1373,8 @@ def _answer(method: str, path: str, content_type: str | None, body: bytes):
 
 
 def _hello() -> dict:
-    return {"cameras": len(cams), "calibrated": scoring_cameras(), "platform": sys.platform, "version": web_version(WEB)}
+    return {"cameras": len(cams), "calibrated": scoring_cameras(), "platform": sys.platform,
+            "version": web_version(WEB), "replay": True}
 
 
 def _drop_link() -> str | None:
@@ -1426,7 +1418,8 @@ def start_uploader():
 def start_link():
     global the_link
     token = config["link"]["token"]
-    the_link = link.Link(site(), token, _answer, _hello, lambda: _forgotten(token), nudge_sync)
+    the_link = link.Link(site(), token, _answer, _hello, lambda: _forgotten(token), nudge_sync,
+                         replay_camera=_replay_camera)
     asyncio.run_coroutine_threadsafe(the_link.run(), loop)
     start_uploader()
     start_sync()

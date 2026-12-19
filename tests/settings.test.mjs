@@ -57,6 +57,7 @@ export async function load(url, ctx, next) {
       pageHead: '() => ""',
       players: '[]',
       refreshStatus: '() => {}',
+      replayStatus: '() => globalThis.__settingsTestState.replayStatus',
       screen: '"home"',
       setScreen: '() => {}',
       settings: 'globalThis.__settingsTestState.settings',
@@ -131,6 +132,7 @@ function inGameSections(html) {
 
 test('settings In game orders all settings under clear labelled sections', () => {
   state.account.hosted = false;
+  state.replayStatus = 'ready';
   Object.assign(state.settings, { voice: true, sfx: true, visitFlash: true, checkouts: true });
   settingsView.tab = 'game';
   renderSettings();
@@ -150,11 +152,13 @@ test('settings In game orders all settings under clear labelled sections', () =>
   assert.match(sections[2].body, /Checkout hints[\s\S]*<div class="setsub">[\s\S]*Highlight checkout bed on the board/);
   assert.match(sections[3].body, /Show the bot's darts landing[\s\S]*Bot waits before it throws/);
   assert.match(sections[4].body, /Show achievements as they are earned[\s\S]*Keep a picture of the board with an achievement/);
+  assert.match(sections[5].body, /aria-checked="true" data-visit-video="off"/);
   assert.match(sections[5].body, /Camera close-up in TV view[\s\S]*TV display and Chromecast[\s\S]*OBS live scoreboard overlay/);
 });
 
 test('settings In game hides conditional sub-settings when their parent toggle is off and adapts TV section when hosted', () => {
   state.account.hosted = true;
+  state.replayStatus = 'unlinked';
   Object.assign(state.settings, { voice: false, sfx: true, visitFlash: false, checkouts: false });
   settingsView.tab = 'game';
   renderSettings();
@@ -172,5 +176,24 @@ test('settings In game hides conditional sub-settings when their parent toggle i
   assert.doesNotMatch(sections[0].body, /Call each dart|setsub/);
   assert.doesNotMatch(sections[1].body, /Keep score up until darts are pulled|setsub/);
   assert.doesNotMatch(sections[2].body, /Highlight checkout bed on the board|setsub/);
-  assert.doesNotMatch(sections[5].body, /OBS live scoreboard overlay/);
+  assert.doesNotMatch(sections[5].body, /Video replay|OBS live scoreboard overlay/);
+});
+
+test('hosted TV view keeps the replay preference available while waiting for the linked computer', () => {
+  state.account.hosted = true;
+  settingsView.tab = 'game';
+  function tv(status) {
+    state.replayStatus = status;
+    renderSettings();
+    return inGameSections(appEl.innerHTML).find(s => s.title === 'TV view').body;
+  }
+  assert.match(tv('offline'), /Connect your linked computer/);
+  assert.match(tv('update'), /Update Darts S.A.M on your linked computer/);
+  assert.match(tv('update'), /data-visit-video="off"/);
+  assert.match(tv('ready'), /aria-checked="true" data-visit-video="off"[\s\S]*Video replay[\s\S]*through the site/);
+  state.settings.visitVideo = false;
+  for (const status of ['offline', 'update', 'ready']) {
+    assert.match(tv(status), /aria-checked="false" data-visit-video="on"/);
+  }
+  assert.doesNotMatch(tv('ready'), /OBS live scoreboard overlay/);
 });

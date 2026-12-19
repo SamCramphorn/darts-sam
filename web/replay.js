@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 
-import { dartLabel, value } from './board.js';
+import { buildBoard, dartLabel, value } from './board.js';
 import { t } from './i18n.js';
 import { checkoutFor } from './sharecard.js';
 
@@ -82,30 +82,69 @@ export function clipsFor(match) {
   }));
 }
 
-// One fixed-size RGBA panel for each score change. Sending pixels lets the
-// local encoder use the browser's fonts for every language and player name.
-export function scorePanels(clip) {
+// Rebuild just the game board at each hit. No screen capture permission or
+// access to other tabs, notifications, menus or the rest of the display.
+async function gameBoard(darts) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('width', '560');
+  svg.setAttribute('height', '560');
+  const board = buildBoard(svg);
+  board.showDarts(darts.filter(d => Number.isFinite(d.x) && Number.isFinite(d.y)), 9);
+  const css = document.createElementNS(ns, 'style');
+  css.textContent = `
+    .b-surround { fill:#080e14;stroke:#506477;stroke-width:2 }
+    .b-dark { fill:#171d22 } .b-light { fill:#f5e5c5 }
+    .b-red { fill:#e13d4b } .b-green { fill:#239566 }
+    path { stroke:#95a4a9;stroke-width:.7 }
+    .b-num { fill:white;font:bold 25px sans-serif }
+    .b-mark { fill:#59caff;stroke:#101821;stroke-width:3 }
+    .b-mark.last { fill:#ffce45;stroke:white;stroke-width:3 }`;
+  svg.append(css);
+  const image = new Image();
+  image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg));
+  await image.decode();
+  return image;
+}
+
+export function replayScores(clip, count) {
+  const final = count === clip.darts.length;
+  const total = final ? clip.total : clip.scores.slice(0, count).reduce((sum, score) => sum + score, 0);
+  const label = final && clip.checkout ? t('Checkout') : final && clip.bust ? t('Bust') : t('Visit score');
+  return { left: clip.start - total, total, label, landed: clip.darts.slice(0, count) };
+}
+
+// One panel before the visit and one after each dart. The encoder switches
+// them at the same timestamps as the close-up footage.
+export async function scorePanels(clip) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 420;
   const c = canvas.getContext('2d', { willReadFrequently: true });
   const panels = [];
-  const text = (label, y, size, colour) => {
+  const text = (label, x, y, size, colour, width, align = 'left') => {
+    c.textAlign = align;
     c.font = 'bold ' + size + 'px system-ui';
     c.fillStyle = colour;
-    c.fillText(label, 210, y, 390);
+    c.fillText(label, x, y, width);
   };
-  c.textAlign = 'center';
-  let left = clip.start;
   for (let i = 0; i <= clip.darts.length; i++) {
-    const final = i === clip.darts.length;
-    if (i) left -= clip.scores[i - 1];
+    const { left, total, label, landed } = replayScores(clip, i);
     c.fillStyle = '#101821';
     c.fillRect(0, 0, 420, 420);
-    text('DARTS S.A.M', 42, 21, '#66e6bc');
-    text(clip.name, 111, 38, '#fff');
-    text(final ? clip.checkout ? t('Checkout') : clip.bust ? t('Bust') : t('Visit score') : t('Remaining'), 169, 26, '#afc5d8');
-    text(final ? clip.total : left, 295, 132, final ? '#66e6bc' : '#fff');
-    text(clip.darts.slice(0, i).map(dartLabel).join('  ·  '), 377, 33, '#fff');
+    text('DARTS S.A.M', 12, 19, 16, '#66e6bc', 215);
+    text(clip.name, 10, 55, 32, '#fff', 242);
+    text(t('Remaining'), 410, 19, 16, '#afc5d8', 140, 'right');
+    text(left, 410, 57, 43, '#fff', 145, 'right');
+    c.drawImage(await gameBoard(landed), 70, 65, 280, 280);
+    for (let j = 0; j < 3; j++) {
+      const x = 6 + j * 91;
+      c.fillStyle = j === i - 1 ? '#21483f' : '#1b2937';
+      c.fillRect(x, 355, 86, 62);
+      text(landed[j] ? dartLabel(landed[j]) : '–', x + 43, 396, 29,
+        j === i - 1 ? '#66e6bc' : '#fff', 78, 'center');
+    }
+    text(label, 348, 374, 16, '#afc5d8', 126, 'center');
+    text(total, 348, 410, 36, '#66e6bc', 126, 'center');
     panels.push(c.getImageData(0, 0, 420, 420).data);
   }
   return new Blob(panels, { type: 'application/octet-stream' });
@@ -119,14 +158,15 @@ export function openReplay(match) {
   box.className = 'modal shareask';
   box.innerHTML = `<div class="modal-card" role="dialog" aria-modal="true" aria-label="${t('Video replay')}">
     <h3></h3><div class="modal-actions choices"></div>
-    <video muted playsinline controls style="width:100%;max-height:48vh"></video>
-    <p role="status"></p><div class="modal-actions">
-    <button class="primary save">${t('Save video')}</button><button class="share">${t('Share video')}</button>
+    <video muted playsinline controls style="width:100%;max-height:40vh"></video>
+    <p role="status" class="muted small"></p><div class="modal-actions">
+    <button class="primary save">${t('Save video')}</button><button class="save-as" hidden>${t('Save as…')}</button>
+    <button class="share" hidden>${t('Share video')}</button>
     <button class="format"></button><button class="ghost close" data-esc>${t('Close')}</button></div></div>`;
   document.body.appendChild(box);
   const el = s => box.querySelector(s);
-  const video = el('video'), save = el('.save'), share = el('.share'), format = el('.format');
-  let url, file, clip = clips[0], portrait = false, request;
+  const video = el('video'), format = el('.format');
+  let url, clip = clips[0], portrait = false, request;
   const release = () => {
     request?.abort();
     if (url) URL.revokeObjectURL(url);
@@ -146,24 +186,22 @@ export function openReplay(match) {
     const controller = request = new AbortController();
     el('h3').textContent = clip.name + ' · ' + (clip.checkout ? t('Checkout') : t('Visit score')) + ' ' + clip.total;
     el('p').textContent = t('Loading…');
-    save.disabled = format.disabled = true;
-    share.hidden = video.hidden = true;
+    el('.save').disabled = format.disabled = true;
+    el('.save-as').hidden = el('.share').hidden = video.hidden = true;
     format.textContent = portrait ? '16:9' : '9:16';
     for (const b of el('.choices').children) b.disabled = true;
     try {
       const response = await fetch('/api/replay/' + clip.key + '?portrait=' + portrait,
-        { method: 'POST', body: scorePanels(clip), signal: controller.signal });
+        { method: 'POST', body: await scorePanels(clip), signal: controller.signal });
       if (!response.ok) throw new Error();
       const blob = await response.blob();
       if (controller.signal.aborted) return;
-      file = new File([blob], 'dartssam-' + clip.total + '.mp4', { type: 'video/mp4' });
+      const file = new File([blob], 'dartssam-' + clip.total + '.mp4', { type: 'video/mp4' });
       url = URL.createObjectURL(file);
       video.src = url;
       video.hidden = false;
       video.play().catch(() => {});
-      el('p').textContent = '';
-      save.disabled = false;
-      share.hidden = !navigator.canShare?.({ files: [file] });
+      replaySaveControls(el, file, url, controller.signal);
     } catch {
       if (!controller.signal.aborted) el('p').textContent = t('Video unavailable');
     } finally {
@@ -178,8 +216,36 @@ export function openReplay(match) {
     el('.choices').appendChild(b);
   }
   format.onclick = () => { portrait = !portrait; load(); };
-  save.onclick = () => Object.assign(document.createElement('a'), { href: url, download: file.name }).click();
-  share.onclick = () => navigator.share({ files: [file] }).catch(() => {});
   el('.close').focus();
   load();
+}
+
+// Capture the selected MP4 so a format change while the picker is open cannot replace it.
+export function replaySaveControls(el, file, url, signal) {
+  const save = el('.save'), saveAs = el('.save-as'), share = el('.share'), status = el('p');
+  save.disabled = saveAs.disabled = false;
+  save.onclick = () => Object.assign(document.createElement('a'), { href: url, download: file.name }).click();
+  saveAs.hidden = typeof globalThis.showSaveFilePicker !== 'function';
+  share.hidden = !navigator.canShare?.({ files: [file] });
+  status.textContent = !saveAs.hidden ? '' : !share.hidden
+    ? t('Tap Share video to choose a folder if your device offers one.')
+    : t('Save video uses your browser’s download settings.');
+  share.onclick = () => navigator.share({ files: [file] }).catch(err => {
+    if (!signal.aborted && err.name !== 'AbortError') status.textContent = t('Could not share the video. Try Save video.');
+  });
+  saveAs.onclick = async () => {
+    saveAs.disabled = true;
+    try {
+      const handle = await globalThis.showSaveFilePicker({
+        id: 'dartssam-replays', suggestedName: file.name,
+        types: [{ description: 'MP4', accept: { 'video/mp4': ['.mp4'] } }],
+      });
+      await file.stream().pipeTo(await handle.createWritable());
+      if (!signal.aborted) status.textContent = t('Video saved.');
+    } catch (err) {
+      if (!signal.aborted && err.name !== 'AbortError') status.textContent = t('Could not save there. Try Save video.');
+    } finally {
+      if (!signal.aborted) saveAs.disabled = false;
+    }
+  };
 }

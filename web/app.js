@@ -480,7 +480,14 @@ function synced({ remapped, pulled, sent, tournaments }) {
   darts = store.get('darts', []);
   loadBoards();
   setup = store.get('setup', setup);
+  const replayWasOn = settings.visitVideo !== false;
   settings = store.get('settings', settings);
+  const replayChanged = replayWasOn !== (settings.visitVideo !== false);
+  if (replayChanged && settings.visitVideo === false) {
+    // A game defers redraws during sync. Honour a switch-off on another device immediately.
+    stopReplay();
+    for (const button of $app.querySelectorAll('[data-act="replay-video"]')) button.remove();
+  }
   delete settings.board;
   initLang(settings.lang);
   voice?.setLang?.(getLang());
@@ -527,7 +534,7 @@ function synced({ remapped, pulled, sent, tournaments }) {
     if (!moved) return;  // a tournament alone is on no other screen
     if (screen === 'players') redraw(renderPlayers);
     if (screen === 'career') redraw(renderCareer);  // a career played on another device, or the players it needs
-    if (screen === 'settings' && (sectShown('players') || listShown())) redraw(renderSettings);  // (players, darts and boards)
+    if (screen === 'settings' && (sectShown('players') || listShown() || (replayChanged && sectShown('game')))) redraw(renderSettings);
   };
   if (redrawHeld()) later = { screen, draw }; else { later = null; draw(); }
 }
@@ -593,6 +600,13 @@ export let cameraCount = 0;
 export const boardScoring = () => connected && (omni.ip ? omniLive() : cameraCount > 0);
 export const setCameraCount = v => { cameraCount = v; };  // for screens/cameras.js
 export let helperLinked = false;  // hosted: the person's cameras' computer is connected to the site
+
+let helperReplay = false;
+export function replayStatus() {
+  if (!account.hosted) return 'ready';
+  if (!helperLinked) return account.helper ? 'offline' : 'unlinked';
+  return helperReplay ? 'ready' : 'update';
+}
 
 // ---------- new versions ----------
 // When the app's files on the server change while the app is open, it reloads onto
@@ -741,6 +755,8 @@ function connect() {
   ws.onclose = () => {
     const was = connected;
     connected = false;
+    helperLinked = helperReplay = false;
+    if (account.hosted && screen === 'settings') renderSettings();
     clearInterval(ping);
     stopReplay();
     online.onWsClose();
@@ -754,12 +770,18 @@ function connect() {
     const ev = JSON.parse(e.data);
     if (ev.type === 'omni' || ev.type === 'hello') {
       const was = boardScoring();
-      if (ev.type === 'hello') { cameraCount = ev.cameras; helperLinked = !!ev.helper; }
+      const previousReplay = replayStatus();
+      if (ev.type === 'hello') {
+        cameraCount = ev.cameras;
+        helperLinked = !!ev.helper;
+        helperReplay = ev.replay === true;
+        if (screen === 'settings' && previousReplay !== replayStatus()) renderSettings();
+      }
       Object.assign(omni, ev.type === 'hello' ? (ev.omni || { ip: '', phase: 'off' }) : ev);
       paintOmni();
       refreshStatus();
       syncBoardClaim();
-      if (was !== boardScoring() && screen === 'game' && match) renderGame();
+      if ((was !== boardScoring() || previousReplay !== replayStatus()) && screen === 'game' && match) renderGame();
       if (ev.type === 'hello') { checkKnocked().then(refreshStatus); updater.seen(ev.version); }
       return;
     }
@@ -792,7 +814,7 @@ function connect() {
     if (ev.type === 'board') {
       boardClaim.onMessage(ev);
       syncBoardClaim();
-      if (ev.owner && settings.visitVideo && screen === 'game' && match) renderGame();
+      if (ev.owner && settings.visitVideo !== false && screen === 'game' && match) renderGame();
       return;
     }
     if (ev.type === 'live') return onLiveSnapshot(ev.state);

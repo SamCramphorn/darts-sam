@@ -5,11 +5,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newMatch, compute, gameById } from '../web/engine.js';
-import { clipsFor, followVisit, replayDart, stopReplay, missingClip } from '../web/replay.js';
+import { replayScores, clipsFor, followVisit, replayDart, stopReplay, missingClip } from '../web/replay.js';
 import { captureCheckout } from '../web/sharecard.js';
 import { add } from '../web/achievements.js';
 
 function play(t, start, opts = {}) {
+  globalThis.Image = class { set src(url) { this.onload(); } };
+  t.after(() => { delete globalThis.Image; });
   t.after(stopReplay);
   const m = { ...newMatch('x01', ['A'], { start, ...opts }), id: 'local' };
   const messages = [];
@@ -30,8 +32,6 @@ function play(t, start, opts = {}) {
 }
 
 test('replay follows a checkout and invalidates the export on undo', t => {
-  globalThis.Image = class { set src(url) { this.onload(); } };
-  t.after(() => { delete globalThis.Image; });
   const { m, messages, follow, land } = play(t, 121);
   land(20, 3);
   land(11, 3);
@@ -41,6 +41,8 @@ test('replay follows a checkout and invalidates the export on undo', t => {
   const [clip] = clipsFor(m);
   assert.equal(clip.total, 121);
   assert.equal(clip.checkout, true);
+  assert.deepEqual([0, 1, 2, 3].map(i => replayScores(clip, i).left), [121, 61, 28, 0]);
+  assert.equal(replayScores(clip, 3).label, 'Checkout');
   assert.equal(messages.at(-2).finish, clip.key);
   assert.equal(messages.at(-1).aim, null);
   m.log.pop();
@@ -68,4 +70,13 @@ test('double in only counts scoring darts and best visits use the maximum', t =>
   land(20, 3);
   assert.deepEqual(clipsFor(m)[0].scores, [0, 40, 60]);
   assert.equal(add({ bestX01Visit: 100 }, { bestX01Visit: 120 }).bestX01Visit, 120);
+});
+
+test('game view adds only landed darts and restores the score on a bust', t => {
+  const { m, land } = play(t, 101);
+  land(20, 3);
+  land(20, 3);
+  const [clip] = clipsFor(m);
+  assert.deepEqual(replayScores(clip, 1), { left: 41, total: 60, label: 'Visit score', landed: [clip.darts[0]] });
+  assert.deepEqual(replayScores(clip, 2), { left: 101, total: 0, label: 'Bust', landed: clip.darts });
 });

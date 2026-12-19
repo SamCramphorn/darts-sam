@@ -3526,6 +3526,23 @@ button.online-step:hover { border-color: var(--accent); color: var(--text); }
   #app .game .side > .tools > button { min-width: 44px; }
 }
 
+/* A replay and a checkout can bring the phone toolbar to five actions. */
+@media (max-width: 600px) {
+  #app .game .side > .tools:has([data-act="replay-video"]) > button {
+    padding: 2px 4px; white-space: normal; overflow-wrap: anywhere; font-size: 14px; line-height: 18px;
+  }
+}
+@media (max-width: 499px) {
+  #app .game:has(.tools [data-act="replay-video"]):has(.tools [data-act="matchstats"]) {
+    padding-bottom: calc(106px + env(safe-area-inset-bottom, 0px));
+  }
+  #app .game .side > .tools:has([data-act="replay-video"]):has([data-act="matchstats"]) {
+    flex-wrap: wrap;
+  }
+  #app .tools:has([data-act="replay-video"]):has([data-act="matchstats"]) > button { flex: 1 1 25%; }
+  #app .tools:has([data-act="replay-video"]):has([data-act="matchstats"]) > button:nth-child(-n+2) { flex-basis: 40%; }
+}
+
 /* Cameras opened from a game: the way back stands clear of the top edge and the header. */
 .page .cams-back { margin-top: 12px; }
 

@@ -46,7 +46,11 @@ export function createBoardClaim({ send, storage, onAsk = () => {}, onTaken = ()
       else if (ev.taken) { claimed = false; taken = true; setAsking(false); onTaken(); }
       else if (ev.owner) { claimed = true; setAsking(false); }
     },
-    takeOver() { claimed = true; setAsking(false); send({ type: 'claim', token: getToken(), force: true }); },
+    takeOver() {
+      claimed = true;
+      send({ type: 'claim', token: getToken(), force: true });
+      setAsking(false);  // redraw can immediately send a replay command, which requires ownership
+    },
     notNow() { declined = true; setAsking(false); onDecline(); },
   };
 }

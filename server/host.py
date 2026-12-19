@@ -727,7 +727,7 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
         await relay.helper_joined(account_id, ws)
         try:
             while True:
-                hello = await relay.helper_said(account_id, await ws.receive_text())
+                hello = await relay.helper_said(account_id, await ws.receive_text(), ws)
                 if hello:
                     store.helper_seen(account_id, hello)
         except WebSocketDisconnect:
@@ -752,6 +752,27 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
     for path in ("/api/status", "/api/reset", "/api/cameras", "/api/cameras/{rest:path}",
                  "/api/reports", "/api/reports/{rest:path}"):
         app.add_api_route(path, cameras, methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
+
+    @app.post("/api/replay/{key}")
+    async def replay_video(key: str, request: Request, portrait: bool = False):
+        account_id = signed_in(request)["id"]
+        if not re.fullmatch("[0-9a-f]{32}", key) or not relay.recording(account_id):
+            raise HTTPException(404, "Visit unavailable.")
+        panels = await request.body()
+        # One RGBA score panel per dart plus the final score (see web/replay.js).
+        if len(panels) not in (n * 420 * 420 * 4 for n in (2, 3, 4)):
+            raise HTTPException(400, "Invalid score panels.")
+        path = f"/api/replay/{key}?portrait={str(portrait).lower()}"
+        try:
+            status, kind, video = await relay.request(account_id, "POST", path, "application/octet-stream",
+                                                      panels, timeout=90)
+        except NoHelper:
+            raise HTTPException(503, "Your cameras aren't connected.")
+        except TimedOut:
+            raise HTTPException(504, "Your cameras' computer didn't answer.")
+        if status != 200 or kind != "video/mp4" or not video:
+            raise HTTPException(status if status in (400, 404, 409, 413, 503) else 502, "Video unavailable.")
+        return Response(video, media_type="video/mp4", headers={"Cache-Control": "no-store"})
 
     def settings_saved(request: Request, value):
         # Runs in the writing account's database context, never during profile lookup.

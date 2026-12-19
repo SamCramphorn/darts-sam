@@ -14,7 +14,7 @@ import { playersPanel } from './playerspanel.js';
 import { linkPanel, linkStatus, refreshLink } from './linkflow.js';
 import { SWATCH } from './welcome.js';
 import {
-  $app, THEMES, account, applyTheme, cast, depth, esc, fit, icon, mark, pageFoot, pageHead, players, refreshStatus,
+  $app, THEMES, account, applyTheme, cast, depth, esc, fit, icon, mark, pageFoot, pageHead, players, refreshStatus, replayStatus,
   screen, setScreen, settings, sfxOn, store, voice
 } from '../app.js';
 import { BOT_HOLD_MAX, BOT_HOLD_USUAL, TURN_HOLD_MAX, TURN_HOLD_USUAL, VISIT_HOLD_MAX, botHoldSecs, botPullWaitOn, flashHoldOn, flashOn, simpleOn, turnHoldSecs, visitHoldSecs } from './game.js';
@@ -104,6 +104,17 @@ const swatch = id => {
   const [bg, ac, tx] = SWATCH?.[id] ?? [];
   return bg ? `<i class="wswatch" aria-hidden="true" style="--sw-bg:${bg};--sw-ac:${ac};--sw-tx:${tx}"><i></i><b></b></i>` : '';
 };
+function replaySetting() {
+  const status = replayStatus();
+  if (status === 'unlinked') return '';
+  const hint = status === 'update' ? t('Update Darts S.A.M on your linked computer to enable video replay.')
+    : status === 'offline' ? t('Connect your linked computer to enable video replay.')
+    : account.hosted
+    ? t('Your linked computer keeps the latest visit and a highlight in memory for local X01, 121 and Random Checkout games. Opening a replay sends the video through the site to this device.')
+    : t('Keep the latest visit and highlight in memory during local X01, 121 and Random Checkout games. Camera scoring required. Long pauses are trimmed.');
+  return switchRow(t('Video replay'), settings.visitVideo !== false, `data-visit-video="${settings.visitVideo !== false ? 'off' : 'on'}"`, hint);
+}
+
 // jump: open the section asked for, for someone sent to it from elsewhere.
 export function renderSettings(jump) {
   if (account.locked) return renderLanding();
@@ -151,7 +162,7 @@ export function renderSettings(jump) {
       ${switchRow(t('Show achievements as they are earned'), achievementsOn(), `data-achievements="${achievementsOn() ? 'off' : 'on'}"`, t('A first 180, a big finish and the like are shown, and called, as they happen. Off, they are still kept on the Stats page.'))}
       ${switchRow(t('Keep a picture of the board with an achievement'), photosOn() === true, `data-photos="${photosOn() === true ? 'off' : 'on'}"`, t('When a camera scores the dart that earns one. Kept with your games and nowhere else, and deleted with the game.'))}`)}
     ${setGroup(account.hosted ? t('TV view') : t('TV view and streaming'), `
-      ${!account.hosted ? switchRow(t('Video replay'), !!settings.visitVideo, `data-visit-video="${settings.visitVideo ? 'off' : 'on'}"`, t('Keep the latest visit and highlight in memory during local X01, 121 and Random Checkout games. Camera scoring required. Long pauses are trimmed.')) : ''}
+      ${replaySetting()}
       ${switchRow(t('Camera close-up in TV view'), settings.tvPip !== false, `data-tvpip="${settings.tvPip !== false ? 'off' : 'on'}"`, t('When cameras are connected, show a zoomed live camera picture in TV view on a checkout or 180.'))}
       <div class="srow obsrow"><span><b>${t('TV display and Chromecast')}</b><small>${cast?.connected?.()
         ? t('Casting to {name}', { name: cast.deviceName?.() || 'TV' })

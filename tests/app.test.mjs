@@ -161,6 +161,20 @@ test('app: and the menu, for its line about the tournament going; the other scre
   }
 });
 
+test('app: switching replay off elsewhere stops recording without redrawing the game', async () => {
+  await fresh([sam]);
+  app.setScreen('game');
+  srv.saved = { settings: { ...app.settings, visitVideo: false } };
+  await data.sync(true);
+  assert.equal(app.settings.visitVideo, false);
+  assert.equal(asked('stopReplay').length, 1);
+  assert.deepEqual(drawn(), []);
+  await data.sync(true);
+  assert.equal(asked('stopReplay').length, 1);
+  delete srv.saved.settings.visitVideo;
+  await data.sync(true);
+});
+
 test('app: the Career screen is drawn again when a pull brings its career or its players', async () => {
   await fresh([]);
   app.setScreen('career');
