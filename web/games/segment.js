@@ -60,6 +60,7 @@ export default {
 
   result(s) {
     const w = s.winner;
+    if (s.opts.practice) return t('{hits} of {total} hit', { hits: s.hits[w], total: s.thrown[w] });
     return s.players.length > 1 ? t('{name} wins with {score}.', { name: s.players[w], score: s.points[w] }) : t('You scored {score}.', { score: s.points[w] });
   },
 

@@ -487,3 +487,16 @@ test('preAdvance deep-copies boss seq, items, and barrel before looter steal and
   bossPre.seq.push(5);
   assert.deepEqual(s.preAdvance.zombies.find(z => z.id === 4).seq, [19, 7]);
 });
+
+test('Daily uses the local calendar date at creation, including across replay after midnight', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 0, 9, 23, 59, 59).getTime() });
+  const daily = () => make(['A', 'B'], { run: 'daily' }, MISS3);
+  const m = daily();
+  assert.equal(m.opts.seed, 20260109);
+  const before = compute(m);
+  assert.deepEqual(compute(daily()).zombies, before.zombies);
+  t.mock.timers.tick(2000);
+  assert.equal(daily().opts.seed, 20260110);
+  assert.deepEqual(compute(m), before);
+  assert.equal(make(['A'], { run: 'daily', seed: 123 }).opts.seed, 123);
+});

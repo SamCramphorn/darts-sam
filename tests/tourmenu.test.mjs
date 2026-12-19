@@ -188,3 +188,38 @@ test('daily warm-up skips both kinds of bot and falls back to a real player', ()
     app.setup.players = previous;
   }
 });
+
+test('Arcade is a separate, gated tab and remembers its game independently of Practice', t => {
+  fresh();
+  const location = globalThis.location;
+  t.after(() => {
+    if (location) globalThis.location = location;
+    else delete globalThis.location;
+  });
+  globalThis.location = { hostname: 'localhost', search: '' };
+  assert.equal(On.switchHomeTab('arcade'), false);
+  On.renderHome();
+  assert.doesNotMatch(app.$app.innerHTML, /data-hometab="arcade"/);
+  globalThis.location.search = '?arcade=1';
+  On.switchHomeTab('practice');
+  On.renderHome();
+  assert.doesNotMatch(app.$app.innerHTML, /data-game="zombies"/);
+  On.switchHomeTab('arcade');
+  On.renderHome();
+  assert.match(app.$app.innerHTML, /data-hometab="arcade"/);
+  assert.match(app.$app.innerHTML, /data-game="zombies"/);
+  assert.match(app.$app.innerHTML, />Daily</);
+  const previous = app.setup.players;
+  app.setup.players = [1, 2, 3, 4, 5];
+  On.renderHome();
+  assert.match(app.$app.innerHTML, /4 players at most/);
+  assert.match(app.$app.innerHTML, /data-act="start" disabled/);
+  app.setup.players = previous;
+  On.switchHomeTab('practice');
+  On.renderHome();
+  assert.doesNotMatch(app.$app.innerHTML, /data-game="zombies"/);
+  On.switchHomeTab('arcade');
+  globalThis.location.search = '';
+  On.renderHome();
+  assert.doesNotMatch(app.$app.innerHTML, /data-hometab="arcade"|data-game="zombies"/);
+});

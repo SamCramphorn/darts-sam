@@ -45,7 +45,7 @@ import { avgAsked, careerEnabled, followSuggestion, limitLineup, loadAverages, l
 import { closeHubSheet, hubAct, hubResetCache, renderHub } from './screens/hub.js';
 import { createOnlineClient, parseOnlineHash } from './online.js';
 import { createRtcManager } from './rtc.js';
-import { onlineAct, onlineKeydown, onlineView, openOnline, renderOnline } from './screens/online.js';
+import { onlineAct, onlineKeydown, onlineView, openOnline, renderOnline, showOnlineInvite } from './screens/online.js';
 import { slipTapped } from './screens/earned.js';
 import {
   applyOnlineChat, applyOnlineCorrectReq, applyOnlineCorrectRes, applyOnlineError, applyOnlineEvent, applyOnlineReact, applyOnlineRematch, applyOnlineSnap, applyOnlineState,
@@ -161,6 +161,7 @@ export const setTotals = v => { totals = v; };  // for screens/home.js
 export let boardClaim = null;  // one board owner (boardclaim.js); made with the live line below
 export let screen = match ? 'game' : 'home';
 export const setScreen = v => {
+  if (v !== screen) document.getElementById?.('online-incoming')?.remove();
   // Cameras opened from a game offers the way back to it (kept through the accuracy test, a step off Cameras).
   if (v === 'cameras' && screen === 'game' && match) camScreen.fromGame = { depth };
   else if (v !== 'cameras' && v !== 'accuracy') camScreen.fromGame = null;
@@ -486,8 +487,10 @@ function synced({ remapped, pulled, sent, tournaments }) {
   speech?.setLang?.(speechLangFor(getLang()));
   match = store.get('match', null);
   for (const [old, id] of remapped) {
-    const results = store.get('practiceResults', []);
-    if (results.some(r => r.pid === old)) store.set('practiceResults', results.map(r => r.pid === old ? { ...r, pid: id } : r));
+    for (const key of ['practiceResults', 'dailyDoubles']) {
+      const results = store.get(key, []);
+      if (results.some(r => r.pid === old)) store.set(key, results.map(r => r.pid === old ? { ...r, pid: id } : r));
+    }
     if (statsView.player === old) statsView.player = id;
     if (settings.flags?.[old]) {
       settings.flags = { ...settings.flags, [id]: settings.flags[old] };
@@ -638,7 +641,7 @@ export const online = createOnlineClient({
         setMatch(null);
         store.set('match', null);
       }
-      onlineView.notice = 'The host closed the room.';
+      onlineView.notice = meta.notice || 'The host closed the room.';
       if (screen === 'online' || screen === 'game') { renderOnline(); mark(); }
       return;
     }
@@ -666,6 +669,7 @@ export const online = createOnlineClient({
   },
   onRematch: msg => applyOnlineRematch(msg),
   onPresence: () => { if (screen === 'online') renderOnline(); },
+  onInvite: showOnlineInvite,
   onFriends: () => { if (screen === 'online') renderOnline(); },
   onRtcState: msg => { if (rtcReady) rtc.handlePeerState(msg); },
   onRtcSignal: msg => { if (rtcReady) rtc.handleSignal(msg); },
@@ -792,7 +796,7 @@ function connect() {
       return;
     }
     if (ev.type === 'live') return onLiveSnapshot(ev.state);
-    if (ev.type === 'pong' || ev.type === 'presence' || ev.type?.startsWith('room.')) return online.onWsMessage(ev);
+    if (ev.type === 'pong' || ev.type === 'invite' || ev.type === 'presence' || ev.type?.startsWith('room.')) return online.onWsMessage(ev);
     onBoardEvent(ev);
   };
 }
@@ -1747,7 +1751,7 @@ $app.addEventListener('click', e => {
     case 'mail-back': landing.mailStep = 'ask'; landing.note = ''; renderLanding(); return document.getElementById('mail-addr').focus();
     case 'sback': return closeSection();
     case 'openboard': case 'newboard': case 'closeboard': case 'askputup': case 'askbefore': case 'closeask':
-    case 'saveboard': case 'putup': case 'playedbefore': case 'removeboard': return boardAct(d.act, d.id);
+    case 'saveboard': case 'putup': case 'playedbefore': case 'retireboard': case 'restoreboard': case 'removeboard': return boardAct(d.act, d.id);
     case 'email-preferences': return emailPreferences();
     case 'acct-signout': acct.signingOut = true; acct.note = ''; return renderSettings();
     case 'acct-signout-no': acct.signingOut = false; return renderSettings();

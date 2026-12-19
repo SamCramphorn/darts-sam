@@ -7,7 +7,7 @@
 // out from the history the server sends.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ENOUGH, X01_TILES, x01Tile, x01Stats, x01Legs, x01Trend, x01Daily, x01Brackets, headToHead, statsCsv, visitsOf, dartTable, visitsWith, setsSideBySide, boardsSideBySide } from '../web/stats.js';
+import { ENOUGH, X01_TILES, x01Tile, doubleForm, x01HubSummary, x01Stats, x01Legs, x01Trend, x01Daily, x01Brackets, headToHead, statsCsv, visitsOf, dartTable, visitsWith, setsSideBySide, boardsSideBySide } from '../web/stats.js';
 import { createWarmup, practiceStreak, recordPracticeDay, warmupDart, warmupNext, warmupUndo } from '../web/routine.js';
 
 const T20 = 203, S20 = 201, D20 = 202, D16 = 162, S1 = 11, MISS = 0;
@@ -84,6 +84,30 @@ test('X01 average can be limited to 501 games', () => {
   const short = match('short', quick.visits, { opts: { start: 301, out: 'double' } });
   assert.equal(x01Stats([quick, short], 501).average, x01Stats([quick]).average);
   assert.equal(x01Stats([quick, short], 301).average, x01Stats([short]).average);
+});
+
+test('dashboard uses recorded finishing darts and the same records as Stats', () => {
+  const summary = x01HubSummary([quick, lost]);
+  assert.deepEqual([summary.coHits, summary.coAtt, summary.coPct], [1, 4, 25]);
+  assert.deepEqual([summary.bestLeg, summary.highOut, summary.tons180], [12, 40, 1]);
+  assert.equal(x01HubSummary([quick]).coPct, 33);
+  assert.equal(x01HubSummary([lost]).coPct, 0);
+  assert.equal(x01HubSummary([]).coPct, null);
+  const typed = match('typed', [[0, 1, 1, 0, null, 40, 2]], { opts: { start: 40, out: 'double' } });
+  assert.equal(x01HubSummary([typed]).coPct, null);
+});
+
+test('finishing doubles compare hit rates, skip small samples and retain zero hits', () => {
+  const doubles = [[20, 8, 20], [16, 6, 10], [8, 1, 10], [4, 0, 6], [25, 5, 5]]
+    .map(([aim, hit, darts]) => ({ aim, hit, darts }));
+  const form = doubleForm({ doubles });
+  assert.deepEqual(form.favourites.map(d => d.aim), [16, 20]);
+  assert.deepEqual(form.practise.map(d => d.aim), [4, 8]);
+  assert.equal(x01Tile('bestDouble').value({ doubles }), 'D16 · 60%');
+  assert.equal(x01Tile('worstDouble').value({ doubles }), 'D4 · 0%');
+  for (const rows of [[], [doubles[0]], [doubles[0], { aim: 2, hit: 4, darts: 10 }]]) {
+    assert.deepEqual(doubleForm({ doubles: rows }), { favourites: [], practise: [] });
+  }
 });
 
 test('straight out has no darts at a double; nothing thrown gives no figures', () => {

@@ -2130,7 +2130,90 @@ def test_room_dart_closeup_snaps_and_purge():
     asyncio.run(run())
 
 
+def test_profiles_and_forfeit():
+    async def run():
+        with tempfile.TemporaryDirectory() as tmp:
+            app = host.create(Path(tmp), {"google_client_id": "client-123", "dev": True}, check_google=check)
+            store, hub = app.state.store, app.state.rooms
+            ca, ann = _signin_client(app, "tok-ann")
+            cb, bob = _signin_client(app, "tok-bob")
+            cc, _ = _signin_client(app, "tok-cat")
+            a, b = ann["id"], bob["id"]
+            path = f"/api/profiles/{b}"
+            assert TestClient(app).get(path).status_code == 401
+            assert ca.get(path).status_code == 404
+            assert cb.get(path).json()["matches_done"] == 0
+            for mode in ("one-sided", "edited", "confirmed", "finished"):
+                r = await hub.create_room(ann, "x01")
+                rid = r["id"]
+                await hub.join_room(bob, r["code"])
+                assert ca.get(path).status_code == 200 and cc.get(path).status_code == 404
+                sa, sb = Sock(), Sock()
+                for aid, sock in ((a, sa), (b, sb)):
+                    await hub.handle_message(aid, sock, json.dumps({"type": "room.sub", "roomId": rid}))
+                await hub.start_room(a, rid)
+                ev = [{"t": "visit", "total": 100}]
+                store.update_room(rid, log=ev, seq=1)
+                if mode == "finished":
+                    for _ in range(2):
+                        store.update_room(rid, status="finished", winner_seat=1, code=None)
+                    continue
+                leg = json.dumps({"type": "room.leg", "roomId": rid, "seq": 1})
+                await hub.handle_message(a, sa, leg)
+                if mode != "one-sided":
+                    await hub.handle_message(b, sb, leg)
+                if mode == "edited":
+                    ev = [{"t": "visit", "total": 60}]
+                    store.update_room(rid, log=ev, seq=2)
+                url = f"/api/rooms/{rid}/forfeit"
+                assert cc.post(url).status_code == 403
+                await hub.socket_left(b, sb)
+                assert ca.post(url).status_code == 409
+                seats = store.room(rid)["seats"]
+                seats[1]["graceUntil"] = 1
+                store.update_room(rid, seats=seats)
+                result = ca.post(url).json()["room"]
+                assert result["status"] == "abandoned" and result["log"] == ev
+                assert result["winnerSeat"] == (0 if mode == "confirmed" else None)
+                assert ca.post(url).status_code == 409
+            assert ca.get(path).status_code == 404
+            ca.post("/api/friends/request", json={"code": cb.get("/api/friends").json()["code"]})
+            cb.post(f"/api/friends/{a}/accept")
+            profile = ca.get(path).json()
+            assert profile["matches_done"] == 1 and profile["matches_dnf"] == 3
+            assert profile["h2h"] == {"won": 1, "lost": 1}
+            own = ca.get(f"/api/profiles/{a}").json()
+            assert own["matches_done"] == 2 and own["matches_dnf"] == 0
+            cb.post(f"/api/friends/{a}/block")
+            assert ca.get(path).status_code == 404
+            await hub.close()
+    asyncio.run(run())
+
+
+def test_profile_career_tier():
+    with tempfile.TemporaryDirectory() as tmp:
+        app = host.create(Path(tmp), {"google_client_id": "client-123", "dev": True}, check_google=check)
+        client, ann = _signin_client(app, "tok-ann")
+        path = f"/api/profiles/{ann['id']}"
+        guest = str(client.post("/api/players", json={"name": "Guest"}).json()["id"])
+
+        def sync(careers, resets=None):
+            value = {"careers": careers, "careerResets": resets or {}}
+            assert client.put("/api/settings/settings", json={"value": value}).status_code == 200
+            return client.get(path).json()["career_tier"]
+
+        assert sync({guest: {"tier": 4}}) is None
+        mine = next(str(p["id"]) for p in client.get("/api/players").json() if p["name"] == ann["nickname"])
+        assert sync({guest: {"tier": 4}, mine: {"tier": 1}}) == "County Circuit"
+        assert sync({mine: {"tier": 4, "saved": 2}}, {mine: 1}) == "World Championship"
+        assert sync({mine: {"tier": 4, "saved": 2}}, {mine: 2}) is None
+        for tier in (-1, 5, True, "Pro Tour", {"tier": 1}):
+            assert sync({mine: {"tier": tier}}) is None
+
+
 def main():
+    test_profile_career_tier()
+    test_profiles_and_forfeit()
     test_validate_ev()
     test_hoststore_rooms()
     asyncio.run(test_http_and_ws())

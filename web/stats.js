@@ -202,10 +202,23 @@ const madeOf = (s, rows) => rows.length
 // Best and weakest double, among those with at least 6 darts thrown at them.
 const named = aim => aim === 25 ? 'Bull' : `D${aim}`;
 const enough = s => s.doubles.filter(d => d.darts >= 6);
-const ranked = best => (s, rows) => {
-  if (!rows.length) return null;
-  const d = rows.reduce((a, b) => ((b.hit / b.darts) - (a.hit / a.darts)) * (best ? 1 : -1) > 0 ? b : a);
-  return `${named(d.aim)} · ${(d.hit / d.darts * 100).toFixed(0)}%`;
+// Compare like-for-like with the player's combined rate on established doubles.
+// Tied rates stay neutral, so one double can never be both a favourite and a weakness.
+export function doubleForm(s) {
+  const rows = enough(s);
+  const darts = sum(rows, d => d.darts), hits = sum(rows, d => d.hit);
+  const difference = d => d.hit * darts - hits * d.darts;
+  const byRate = (a, b) => a.hit / a.darts - b.hit / b.darts;
+  return {
+    favourites: rows.filter(d => difference(d) > 0).sort((a, b) => byRate(b, a)).slice(0, 3),
+    practise: rows.filter(d => difference(d) < 0).sort(byRate).slice(0, 3),
+  };
+}
+
+const ranked = best => s => {
+  const form = doubleForm(s);
+  const d = (best ? form.favourites : form.practise)[0];
+  return d ? `${named(d.aim)} · ${(d.hit / d.darts * 100).toFixed(0)}%` : null;
 };
 
 // Three-dart average day by day, oldest first: [{day: 'YYYY-MM-DD', avg, darts}].
@@ -284,6 +297,27 @@ export const X01_TILES = [
   ] },
 ];
 export const x01Tile = key => X01_TILES.flatMap(g => g.tiles).find(t => t.key === key);
+
+// The hub shows whole percentages and the same personal records as the Stats tiles.
+export function x01HubSummary(matches) {
+  const stats = x01Stats(matches);
+  const tileValue = key => {
+    if (!stats) return null;
+    const tile = x01Tile(key), rows = tile.rows(stats);
+    return tile.value ? tile.value(stats, rows) : rows.length;
+  };
+  const coHits = stats?.coHit ?? 0, coAtt = stats?.coDarts ?? 0;
+  return {
+    average: stats?.average ?? null,
+    bestLeg: tileValue('bestLeg'),
+    highOut: tileValue('bestCheckout'),
+    tons180: tileValue('t180') ?? 0,
+    practiceDoubles: stats ? doubleForm(stats).practise : [],
+    coHits, coAtt,
+    coPct: coAtt ? Math.round(coHits / coAtt * 100) : null,
+  };
+}
+
 
 const pad2 = n => String(n).padStart(2, '0');
 function trendBucket(ts, by) {

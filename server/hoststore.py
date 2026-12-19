@@ -158,6 +158,28 @@ CREATE TABLE IF NOT EXISTS online_matches (
 );
 CREATE INDEX IF NOT EXISTS online_matches_status ON online_matches(status, updated);
 CREATE INDEX IF NOT EXISTS online_matches_host ON online_matches(host_id, status);
+-- Online reputation survives the seven-day room retention window.
+CREATE TABLE IF NOT EXISTS account_profiles (
+  account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+  matches_done INTEGER NOT NULL DEFAULT 0,
+  matches_dnf INTEGER NOT NULL DEFAULT 0,
+  camera_matches INTEGER NOT NULL DEFAULT 0,
+  avg_3d REAL, turn_pace_s REAL, career_tier TEXT, zombie_wave INTEGER,
+  updated INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS online_wins (
+  winner TEXT REFERENCES accounts(id) ON DELETE CASCADE,
+  loser TEXT REFERENCES accounts(id) ON DELETE CASCADE,
+  wins INTEGER NOT NULL,
+  PRIMARY KEY (winner, loser)
+);
+CREATE TABLE IF NOT EXISTS room_legs (
+  room_id TEXT REFERENCES online_matches(id) ON DELETE CASCADE,
+  account_id TEXT REFERENCES accounts(id) ON DELETE CASCADE,
+  events INTEGER NOT NULL,
+  digest TEXT NOT NULL,
+  PRIMARY KEY (room_id, account_id)
+);
 -- Rotatable 6-char friend codes (zero email/sub exposure).
 CREATE TABLE IF NOT EXISTS friend_codes (
   account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
@@ -782,8 +804,100 @@ class Store:
                         return _room(r)
         return None
 
+    def cache_career(self, account_id: str, holder: int | None, settings):
+        """Cache only an allowlisted tier label for the account player (web/career.js TIERS)."""
+        names = ("Pub League", "County Circuit", "Challenge Tour", "Pro Tour", "World Championship")
+        def holder_value(field):
+            values = settings.get(field) if isinstance(settings, dict) else None
+            return values.get(str(holder)) if holder is not None and isinstance(values, dict) else None
+
+        career = holder_value("careers")
+        reset = holder_value("careerResets")
+        label = None
+        if isinstance(career, dict):
+            tier = career.get("tier")
+            saved = career.get("saved", 0)
+            active = reset is None or (type(reset) is int and type(saved) is int and saved > reset)
+            if active and type(tier) is int and 0 <= tier < len(names):
+                label = names[tier]
+        with self.connect() as c:
+            if label is None:
+                c.execute("UPDATE account_profiles SET career_tier=NULL, updated=? WHERE account_id=? "
+                          "AND career_tier IS NOT NULL", (db.now_ms(), account_id))
+            else:
+                c.execute("""INSERT INTO account_profiles(account_id,career_tier,updated) VALUES(?,?,?)
+                             ON CONFLICT(account_id) DO UPDATE SET career_tier=excluded.career_tier,
+                             updated=excluded.updated WHERE career_tier IS NOT excluded.career_tier""",
+                          (account_id, label, db.now_ms()))
+
+    def online_profile(self, viewer: str, target: str) -> dict | None:
+        """Only share host-side aggregates with friends and current opponents."""
+        if viewer != target:
+            relation = self.friendship(viewer, target) or {}
+            if relation.get("status") == "blocked":
+                return None
+            if relation.get("status") != "accepted":
+                room = self.active_room_for(viewer)
+                if not room or not any(s.get("controllerAccountId") == target for s in room["seats"]):
+                    return None
+        with self.connect() as c:
+            row = c.execute("""SELECT a.id AS account_id, p.avg_3d, p.turn_pace_s,
+                    p.career_tier, p.zombie_wave, COALESCE(p.matches_done,0) AS matches_done,
+                    COALESCE(p.matches_dnf,0) AS matches_dnf,
+                    100.0 * p.camera_matches / NULLIF(p.matches_done,0) AS cam_pct
+                    FROM accounts a LEFT JOIN account_profiles p ON p.account_id = a.id
+                    WHERE a.id = ?""", (target,)).fetchone()
+            if not row:
+                return None
+            def wins(a, b):
+                result = c.execute("SELECT wins FROM online_wins WHERE winner=? AND loser=?", (a, b)).fetchone()
+                return result["wins"] if result else 0
+            return {**dict(row), "h2h": {"won": wins(viewer, target), "lost": wins(target, viewer)}}
+
+    def confirm_leg(self, room: dict, account_id: str):
+        """Bind both clients' first-leg acknowledgements to the actual event prefix."""
+        with self.connect() as c:
+            previous = c.execute("SELECT events,digest FROM room_legs WHERE room_id=? AND account_id=?",
+                                 (room["id"], account_id)).fetchone()
+            if previous and previous["digest"] == _hash(json.dumps(room["log"][:previous["events"]])):
+                return
+            c.execute("""INSERT OR REPLACE INTO room_legs VALUES (?,?,?,?)""",
+                      (room["id"], account_id, len(room["log"]), _hash(json.dumps(room["log"]))))
+
+    def leg_completed(self, room: dict) -> bool:
+        with self.connect() as c:
+            rows = c.execute("SELECT events, digest FROM room_legs WHERE room_id=?", (room["id"],)).fetchall()
+        return len(rows) == 2 and all(
+            r["digest"] == _hash(json.dumps(room["log"][:r["events"]])) for r in rows
+        )
+
+    @staticmethod
+    def _record_result(c, room, quitter):
+        seats = room["seats"]
+        controllers = {s["controllerAccountId"] for s in seats}
+        if len(controllers) < 2:
+            return
+        for aid in controllers:
+            dnf = aid == quitter
+            if quitter and not dnf and room["winnerSeat"] is None:
+                continue  # a void doesn't affect the staying player's completion rate
+            camera = not dnf and any(s["controllerAccountId"] == aid and s.get("inputMode") == "multi-cam"
+                                     for s in seats)
+            c.execute("""INSERT INTO account_profiles(account_id,matches_done,matches_dnf,camera_matches,updated)
+                    SELECT id, ?, ?, ?, ? FROM accounts WHERE id=?
+                    ON CONFLICT(account_id) DO UPDATE SET matches_done=matches_done+excluded.matches_done,
+                        matches_dnf=matches_dnf+excluded.matches_dnf,
+                        camera_matches=camera_matches+excluded.camera_matches,updated=excluded.updated""",
+                      (int(not dnf), int(dnf), int(camera), db.now_ms(), aid))
+        if len(seats) == 2 and room["winnerSeat"] in (0, 1) and room["gameId"] != "zombies":
+            winner = seats[room["winnerSeat"]]["controllerAccountId"]
+            loser = seats[1-room["winnerSeat"]]["controllerAccountId"]
+            c.execute("""INSERT INTO online_wins SELECT ?, ?, 1
+                         WHERE (SELECT COUNT(*) FROM accounts WHERE id IN (?,?))=2
+                         ON CONFLICT(winner,loser) DO UPDATE SET wins=wins+1""", (winner, loser, winner, loser))
+
     def update_room(self, room_id: str, *, status=_UNSET, code=_UNSET, opts=_UNSET, seats=_UNSET,
-                    log=_UNSET, seq=_UNSET, turn_seat=_UNSET, winner_seat=_UNSET, updated=_UNSET) -> dict | None:
+                    log=_UNSET, seq=_UNSET, turn_seat=_UNSET, winner_seat=_UNSET, updated=_UNSET, quitter=None) -> dict | None:
         """Update selected columns of a room and return the updated record (or None if missing)."""
         if not isinstance(room_id, str) or not ROOM_ID.match(room_id):
             return None
@@ -822,10 +936,19 @@ class Store:
         params.append(db.now_ms() if updated is _UNSET else updated)
         params.append(room_id)
         with self.connect() as c:
+            record = status == "finished" or quitter is not None
+            if record:
+                c.execute("BEGIN IMMEDIATE")
+                before = c.execute("SELECT * FROM online_matches WHERE id=?", (room_id,)).fetchone()
+                if not before or before["status"] not in ACTIVE_ROOM_STATUSES:
+                    return _room(before)
             cur = c.execute(f"UPDATE online_matches SET {', '.join(sets)} WHERE id = ?", params)
             if cur.rowcount == 0:
                 return None
-            return _room(c.execute("SELECT * FROM online_matches WHERE id = ?", (room_id,)).fetchone())
+            room = _room(c.execute("SELECT * FROM online_matches WHERE id = ?", (room_id,)).fetchone())
+            if record:
+                self._record_result(c, room, quitter)
+            return room
 
     def expire_rooms(self, now_ms: int | None = None, idle_ms: int = ROOM_IDLE_MS,
                      retention_ms: int = ROOM_RETENTION_MS) -> dict:

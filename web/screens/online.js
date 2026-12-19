@@ -9,14 +9,14 @@ import { GAMES } from '../games/index.js';
 import { gameById } from '../engine.js';
 import {
   CHAT_MAX_CHARS, cleanChatText, formatCode, groupSeatsByBoard, nextOnlineWizardStep, normalizeCode,
-  onlineOptionsForGame, presenceLabel, qrSvg, resolveOnlineHubTab, resolveOnlineWizardStep,
+  onlineOptionsForGame, presenceLabel, profileMetrics, qrSvg, resolveOnlineHubTab, resolveOnlineWizardStep,
   shouldShowChat, shouldShowRtc, sortFriendsByPresence, syncOnlineGameOpts,
 } from '../online.js';
 import { t } from '../i18n.js';
 import { arcadeEnabled, onlineEnabled } from './home.js';
 import { renderLanding } from './landing.js';
 import {
-  $app, account, cameraCount, connected, esc, fit, mark, online, pageFoot, pageHead, phone, players,
+  $app, account, cameraCount, connected, esc, fit, mark, match, online, pageFoot, pageHead, phone, players,
   refreshStatus, rtc, saveSettings, screen, setMatch, setScreen, settings, store,
 } from '../app.js';
 
@@ -38,6 +38,7 @@ export const onlineView = {
   friendBusy: false,
   friendError: '',
   friendNotice: '',
+  profile: null,
   showBlocked: false,
   chatDraft: '',
   activeRoom: null,
@@ -108,6 +109,7 @@ function roomOptsSummary(room) {
 }
 
 export function openOnline(opts = {}) {
+  onlineView.profile = null;
   if (opts.invalidCode) {
     onlineView.joinCode = null;
     onlineView.hubTab = 'join';
@@ -273,6 +275,32 @@ function lobbyRtcHtml(room, groups) {
   </div>`;
 }
 
+export function showOnlineInvite({ name, code }) {
+  const viewer = account.account?.id;
+  const available = () => viewer && viewer === account.account?.id && !match && !onlineView.busy
+    && ['online', 'home', 'hub'].includes(screen) && (screen === 'online' || onlineEnabled());
+  if (!available()) return;
+  // Keep the prompt outside the lobby so presence changes do not steal focus.
+  document.getElementById('online-incoming')?.remove();
+  const prompt = document.createElement('aside');
+  prompt.id = 'online-incoming';
+  prompt.className = 'online-card';
+  prompt.setAttribute('role', 'status');
+  prompt.innerHTML = `<b>${esc(t('{name} invited you to play.', { name }))}</b>
+    <div class="row"><button class="primary" type="button">${t('Accept')}</button>
+    <button type="button">${t('Decline')}</button></div>`;
+  const [accept, decline] = prompt.querySelectorAll('button');
+  decline.onclick = () => prompt.remove();
+  accept.onclick = () => {
+    prompt.remove();
+    if (!available() || online.room?.status === 'lobby') return;
+    openOnline({ joinCode: code });
+    onlineAct('online-join', { code });
+  };
+  document.body.append(prompt);
+  setTimeout(() => prompt.remove(), 30000);
+}
+
 function lobbyHtml(room) {
   const myId = account.account?.id ?? null;
   const isHost = myId != null && room.hostId === myId;
@@ -283,6 +311,8 @@ function lobbyHtml(room) {
   const formatted = formatCode(room.code);
   const url = inviteUrlFor(room.code);
   const qr = room.code ? qrSvg(url, { label: t('Invite QR code for room {code}', { code: formatted }) }) : '';
+  const invitees = seats.length >= maxSeats ? [] : (online.friends?.accepted ?? []).filter(f =>
+    f.presence === 'online' && !seats.some(s => s.controllerAccountId === f.accountId));
   const canStart = isHost && seats.length >= 2 && !onlineView.busy;
   const err = onlineView.error || online.error;
 
@@ -355,6 +385,9 @@ function lobbyHtml(room) {
         <button class="primary" data-act="online-share">${onlineView.copied ? t('Link copied') : t('Share / Copy link')}</button>
       </div>
       <p class="muted small">${t('Scan the QR code or share the code with your opponent.')}</p>
+      ${invitees.length ? `<div class="row online-invite-acts">${invitees.map(f =>
+        `<button class="ghost" data-act="online-invite" data-id="${esc(f.accountId)}">${esc(t('Invite {name}', { name: f.nickname }))}</button>`).join('')}</div>` : ''}
+      ${onlineView.inviteRoom === room.id ? `<p role="status">${esc(onlineView.inviteStatus)}</p>` : ''}
     </div>
     <div class="online-card online-players-card">
       <h2>${t('Players ({n}/{max})', { n: seats.length, max: maxSeats })}</h2>
@@ -494,6 +527,22 @@ function hubHtml() {
     <div class="online-panel">${panel}</div>`;
 }
 
+function profileHtml(view) {
+  if (view.loading) return `<span role="status">${t('Loading…')}</span>`;
+  if (!view.data) return `<span role="alert">${t('Profile unavailable')}</span>`;
+  const stats = profileMetrics(view.data);
+  const rows = [
+    [t('Head-to-head') + ' · ' + t('Won–lost'), stats.record],
+    [t('3-dart average'), stats.average],
+    [t('Completion'), stats.completion],
+    [t('Camera scoring'), stats.camera],
+  ];
+  if (stats.tier) rows.push([t('Career'), t(stats.tier)]);
+  if (stats.wave != null) rows.push([t('Best wave'), stats.wave]);
+  return `<div class="tiles" style="flex-basis:100%" aria-live="polite">${rows.map(([label, value]) =>
+    `<div class="tile"><b>${esc(String(value))}</b><span>${esc(label)}</span></div>`).join('')}</div>`;
+}
+
 function friendsHtml() {
   const data = online.friends;
   const code = data?.code ? formatCode(data.code) : '…';
@@ -528,6 +577,8 @@ function friendsHtml() {
   const acceptedHtml = accepted.length
     ? `<ul class="online-friends-list">${accepted.map(f => {
       const st = f.presence || 'offline';
+      const profile = onlineView.profile;
+      const expanded = profile?.id === f.accountId && profile.viewer === account.account?.id;
       const dotCls = st === 'in_lobby' || st === 'in_game' || st === 'online' ? st : 'offline';
       return `<li class="online-friend-row">
         <span class="online-friend-main">
@@ -536,9 +587,11 @@ function friendsHtml() {
           <span class="online-presence-label ${dotCls}">${esc(presenceText(st))}</span>
         </span>
         <span class="online-friend-acts">
+          <button class="ghost" data-act="online-friend-profile" aria-expanded="${expanded}" data-id="${esc(f.accountId)}" ${busy}>${t('Profile')}</button>
           <button class="ghost" data-act="online-friend-remove" data-id="${esc(f.accountId)}" ${busy}>${t('Remove')}</button>
           <button class="ghost danger" data-act="online-friend-block" data-id="${esc(f.accountId)}" ${busy}>${t('Block')}</button>
         </span>
+        ${expanded ? profileHtml(profile) : ''}
       </li>`;
     }).join('')}</ul>`
     : `<p class="muted small">${t("No friends yet. Share your friend code or enter a friend's code above.")}</p>`;
@@ -616,10 +669,12 @@ export function renderOnline() {
 }
 
 export async function onlineAct(act, dataset = {}) {
+  if (act === 'online-forfeit') return online.claimForfeit(dataset.id);
   if (act === 'online-tab') {
     if (onlineView.busy) return;
     syncLiveInputs();
     onlineView.hubTab = resolveOnlineHubTab({ tab: dataset.tab });
+    onlineView.profile = null;
     onlineView.error = '';
     return renderOnline();
   }
@@ -808,7 +863,7 @@ export async function onlineAct(act, dataset = {}) {
   if (act === 'online-join') {
     if (onlineView.busy) return;
     const input = document.getElementById('online-code');
-    const raw = input ? input.value : (onlineView.codeInput || onlineView.joinCode || '');
+    const raw = dataset.code || (input ? input.value : (onlineView.codeInput || onlineView.joinCode || ''));
     onlineView.codeInput = raw;
     const clean = normalizeCode(raw);
     if (!clean) {
@@ -881,11 +936,29 @@ export async function onlineAct(act, dataset = {}) {
     }
     return;
   }
+  if (act === 'online-invite') {
+    const roomId = online.room?.id;
+    if (!roomId || onlineView.busy) return;
+    syncLiveInputs();
+    onlineView.busy = true;
+    try {
+      if (await online.inviteFriend(dataset.id)) onlineView.inviteStatus = t('Invitation sent.');
+    } catch {
+      onlineView.inviteStatus = t('Could not send invitation.');
+    } finally {
+      onlineView.inviteRoom = roomId;
+      onlineView.busy = false;
+      if (screen === 'online') renderOnline();
+    }
+    return;
+  }
   if (act === 'online-share') {
     const code = online.room?.code;
     if (!code) return;
-    const url = inviteUrlFor(code);
-    const formatted = formatCode(code);
+    const url = `${location.origin}/invite/${code}`;
+    const intro = t('Join my Darts S.A.M room: {code}', { code: formatCode(code) });
+    const host = online.room.seats.find(s => s.controllerAccountId === online.room.hostId);
+    const text = `${intro} · ${roomOptsSummary(online.room)} · ${inputBadgeLabel(host?.inputMode)}`;
     const showCopied = () => {
       onlineView.copied = true;
       clearTimeout(copiedTimer);
@@ -899,7 +972,7 @@ export async function onlineAct(act, dataset = {}) {
       try {
         await navigator.share({
           title: 'Darts S.A.M',
-          text: t('Join my Darts S.A.M room: {code}', { code: formatted }),
+          text,
           url,
         });
         return;
@@ -909,7 +982,7 @@ export async function onlineAct(act, dataset = {}) {
     }
     if (navigator.clipboard?.writeText) {
       try {
-        await navigator.clipboard.writeText(url);
+        await navigator.clipboard.writeText(`${text}\n${url}`);
         showCopied();
       } catch {
         onlineView.error = t('Could not copy');
@@ -979,6 +1052,26 @@ export async function onlineAct(act, dataset = {}) {
   if (act === 'online-blocked-toggle') {
     onlineView.showBlocked = !onlineView.showBlocked;
     return renderOnline();
+  }
+  if (act === 'online-friend-profile') {
+    const id = dataset.id, viewer = account.account?.id;
+    if (!viewer || !online.friends?.accepted?.some(f => f.accountId === id)) return;
+    syncLiveInputs();
+    if (onlineView.profile?.id === id && onlineView.profile.viewer === viewer) {
+      onlineView.profile = null;
+      return renderOnline();
+    }
+    const view = { id, viewer, loading: true };
+    onlineView.profile = view;
+    renderOnline();
+    try { view.data = await online.loadProfile(id); }
+    catch { view.data = null; }
+    view.loading = false;
+    if (onlineView.profile === view && screen === 'online' && account.account?.id === viewer) {
+      syncLiveInputs();
+      renderOnline();
+    }
+    return;
   }
   if (act === 'online-friend-copy') {
     const code = online.friends?.code;

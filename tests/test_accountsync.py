@@ -129,7 +129,7 @@ def sets_on(side) -> list:
 
 
 def boards_on(side) -> list:
-    return rows(side, "SELECT id, rev, brand, model, bought, notes, up, down, created FROM boards ORDER BY id")
+    return rows(side, "SELECT id, rev, brand, model, bought, notes, up, down, created, retired FROM boards ORDER BY id")
 
 
 def named(side) -> dict:
@@ -312,7 +312,7 @@ def what_is_sent():
                     assert set(r) == {"kind", "id", "player", "rev", "name", "grams", "created", "retired", "details"}
                     assert isinstance(r["player"], str)
                 elif r["kind"] == "board":
-                    assert set(r) == {"kind", "id", "rev", "brand", "model", "bought", "notes", "up", "down", "created"}
+                    assert set(r) == {"kind", "id", "rev", "brand", "model", "bought", "notes", "up", "down", "created", "retired"}
                 elif r["kind"] == "name":
                     assert set(r) == {"kind", "name", "rev"}
                 elif r["kind"] == "match":
@@ -824,6 +824,14 @@ def boards_travel():
         cursors = settled(home, acct, cursors)
         assert [b[2:4] for b in boards_on(home) if b[0] == first_home] == [("Unicorn", None)]
         assert [b[2:4] for b in boards_on(acct) if b[0] == first_acct] == [(None, "Eclipse")]
+        with db.at(home.path):
+            db.save_board(first_acct, {"model": "Eclipse", "down": 5000, "retired": True})
+        cursors = settled(home, acct, cursors)
+        with db.at(acct.path):
+            assert next(b for b in db.list_boards() if b["id"] == first_acct)["retired"]
+            db.save_board(first_acct, {"model": "Eclipse", "retired": False})
+        cursors = settled(home, acct, cursors)
+        assert not any(b[-1] for b in boards_on(home))
         # the same board edited on both: one rev up on each, the greater contents win on both
         with db.at(home.path):
             db.save_board(first_home, {"brand": "Unicorn", "notes": "shed"})

@@ -59,7 +59,7 @@ export const onlineEnabled = () => ONLINE_ON_MENU
 export const menu = {
   step: undefined,
   stepMoved: false,  // a step has just been opened: bring it into view
-  tab: null,  // 'matches' | 'practice' | 'modes' (null -> follows selected game's kind)
+  tab: null,  // 'matches' | 'practice' | 'arcade' | 'modes' (null -> follows selected game's kind)
   detailsOpen: false,  // whether secondary player/match details (warm-up darts, dart sets) are expanded
   optHelp: null,  // the option whose "?" is open: its line saying what the chosen setting means shows under it
   rulesOpen: false,  // How to play (see loadRules)
@@ -70,7 +70,7 @@ export const menu = {
 const PRACTICE_FAVS = new Set(['clock', 'bobs27', 'c121']);
 
 const visibleOnMenu = g => g.kind !== 'arcade' || arcadeEnabled();
-export const tabOfGame = game => (game.kind === 'match' ? 'matches' : 'practice');
+export const tabOfGame = game => game.kind === 'match' ? 'matches' : game.kind === 'arcade' ? 'arcade' : 'practice';
 const defaultGameFor = tab => GAMES.find(g => visibleOnMenu(g) && tabOfGame(g) === tab)?.id ?? 'x01';
 
 // Practice hides bots. Keep the people added there when restoring a match,
@@ -83,12 +83,13 @@ export function limitLineup(ids) {
 
 export const warmupPlayer = () => seats().find(id => !isBotId(id)) ?? players[0]?.id;
 
-// Switch between the Play screen tabs, remembering and restoring the last game for Matches and Practice.
+// Switch between the Play screen tabs, remembering and restoring the last game for each tab.
 export function switchHomeTab(tab) {
+  if (tab === 'arcade' && !arcadeEnabled()) return false;
   menu.tab = tab;
   menu.rulesOpen = false;
   menu.optHelp = null;
-  if (tab !== 'matches' && tab !== 'practice') return false;
+  if (tab !== 'matches' && tab !== 'practice' && tab !== 'arcade') return false;
   const cur = gameById(setup.gameId);
   const curTab = tabOfGame(cur);
   const lastGame = { ...setup.lastGame, [curTab]: cur.id };
@@ -127,17 +128,19 @@ export function renderHome() {
     setup.players = setup.players.map(id => id === BOT ? makeBotSeat(botAt().level) : id);
   }
   store.set('setup', setup);
-  const enough = canStart(game, seats().length), people = seats().some(id => !isBotId(id));
+  const tooMany = game.maxPlayers != null && seats().length > game.maxPlayers;
+  const enough = !tooMany && canStart(game, seats().length), people = seats().some(id => !isBotId(id));
   // Why Start can't be pressed, said beside it: on a phone the players' step may be shut. (Nobody
   // picked at all needs no saying: that step's own line says it.)
   const why = needsMore(game, seats().length) ? t('{game} needs two or more players.', { game: t(game.name) })
+    : tooMany ? t('{n} players at most.', { n: game.maxPlayers })
     : seats().length && !people ? t('Choose who plays the bot.') : '';
   const start = `${why ? `<p class="warn small startnote">${esc(why)}</p>` : ''}
     <button class="primary start" data-act="start" ${people && enough ? '' : 'disabled'}>${t('Start {game}', { game: t(game.name) })}</button>`;
   const scrolled = document.querySelector('.home-body')?.scrollTop ?? 0;  // a tap redraws the menu: stay where it was
   const hasModesTab = TOURNAMENT_ON_MENU || players.length > 0 || careerEnabled();
-  const defaultTab = game.kind === 'match' ? 'matches' : 'practice';
-  if (!menu.tab || (menu.tab === 'modes' && !hasModesTab)) menu.tab = defaultTab;
+  if (!menu.tab || (menu.tab === 'modes' && !hasModesTab)
+      || (menu.tab === 'arcade' && !arcadeEnabled())) menu.tab = gameTab;
   const activeTab = menu.tab;
   const modesTabLabel = TOURNAMENT_ON_MENU || careerEnabled() ? t('Modes') : t('Daily warm-up');
 
@@ -171,8 +174,8 @@ export function renderHome() {
   const otherGames = trainingGames.filter(g => !PRACTICE_FAVS.has(g.id));
   const arcadeGames = arcadeEnabled() ? GAMES.filter(g => g.kind === 'arcade') : [];
   const arcadeSection = arcadeGames.length
-    ? `<h3 class="group">Arcade</h3><div class="games">${arcadeGames.map(gameCard).join('')}</div>` : '';
-  const practiceBody = `${arcadeSection}<h3 class="group">${t('Favourites')}</h3>
+    ? `<h3 class="group">${t('Arcade')}</h3><div class="games">${arcadeGames.map(gameCard).join('')}</div>` : '';
+  const practiceBody = `<h3 class="group">${t('Favourites')}</h3>
     <div class="games">${favGames.map(gameCard).join('')}</div>
     <h3 class="group">${t('All drills')}</h3>
     <div class="games">${otherGames.map(gameCard).join('')}</div>`;
@@ -181,7 +184,7 @@ export function renderHome() {
         <h3 class="group">${t('Structured modes')}</h3>
         <div class="modes-list">${tourLine()}${warmupHtml()}${careerLine()}</div>
       </div>`
-    : step('game', `${activeTab === 'matches' ? matchesBody : practiceBody}
+    : step('game', `${activeTab === 'matches' ? matchesBody : activeTab === 'arcade' ? arcadeSection : practiceBody}
         <p class="blurb muted small">${t(game.blurb)}</p>
         ${howToPlay(game)}`);
   const hasDetails = settings.warmupDarts || setup.players.some(id => setsOf(id).length > 1);
@@ -194,6 +197,7 @@ export function renderHome() {
     <div class="home-tabs" role="tablist" aria-label="${esc(t('Play modes'))}">
       <button role="tab" aria-selected="${activeTab === 'matches'}" class="${activeTab === 'matches' ? 'on' : ''}" data-hometab="matches">${t('Matches')}</button>
       <button role="tab" aria-selected="${activeTab === 'practice'}" class="${activeTab === 'practice' ? 'on' : ''}" data-hometab="practice">${t('Practice')}</button>
+      ${arcadeGames.length ? `<button role="tab" aria-selected="${activeTab === 'arcade'}" class="${activeTab === 'arcade' ? 'on' : ''}" data-hometab="arcade">${t('Arcade')}</button>` : ''}
       ${hasModesTab ? `<button role="tab" aria-selected="${activeTab === 'modes'}" class="${activeTab === 'modes' ? 'on' : ''}" data-hometab="modes">${modesTabLabel}</button>` : ''}
     </div>
     <div class="pick ${menu.rulesOpen ? 'rules-on' : ''}">

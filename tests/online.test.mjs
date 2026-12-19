@@ -1078,6 +1078,7 @@ test('ONL-09: onlineOptionsForGame filters mode-specific options accurately', ()
 
   // Zombies: pace is locked to Turn-based; mode, diff, goal unlocked
   const zom = onlineOptionsForGame(gameById('zombies'), { pace: 'turn' });
+  assert.ok(!zom.some(({ opt }) => opt.key === 'run'), 'online room seeds are server-assigned');
   assert.deepEqual(zom.map(e => e.opt.key), ['mode', 'pace', 'diff', 'goal']);
   const pace = zom.find(e => e.opt.key === 'pace');
   assert.equal(pace.locked, true);
@@ -1122,11 +1123,12 @@ test('ONL-09: syncOnlineGameOpts validates defaults, enforces zombies turn-based
   assert.equal(zOff.game.id, 'x01');
 
   // Zombies with arcadeOn forces pace: 'turn' and rules: 1
-  const zOn = syncOnlineGameOpts('zombies', { pace: 'realtime', diff: 'hardcore' }, { arcadeOn: true });
+  const zOn = syncOnlineGameOpts('zombies', { run: 'daily', pace: 'realtime', diff: 'hardcore' }, { arcadeOn: true });
   assert.equal(zOn.game.id, 'zombies');
   assert.equal(zOn.opts.pace, 'turn');
   assert.equal(zOn.opts.rules, 1);
   assert.equal(zOn.opts.diff, 'hardcore');
+  assert.equal(zOn.opts.run, 'random');
 });
 
 test('ONL-09: wizard step transitions and hub tab resolution', () => {

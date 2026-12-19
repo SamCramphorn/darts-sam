@@ -213,7 +213,7 @@ def _set_record(r, owner: str) -> dict:
 
 
 def _board_record(r) -> dict:
-    return {"kind": "board", **{k: r[k] for k in ("id", "rev", "brand", "model", "bought", "notes", "up", "down", "created")}}
+    return {"kind": "board", "rev": r["rev"], **db._board(r)}
 
 
 def _map_ids(data: dict, change) -> dict:
@@ -535,14 +535,15 @@ def _apply_board(c, r: dict, holder_id: int, link_id: str) -> bool:
     if c.execute("SELECT 1 FROM tombstones WHERE id = ? AND what = 'board' AND seq >= ?", (r["id"], r["rev"])).fetchone():
         return False
     details = db.clean_board({k: r.get(k) for k in ("brand", "model", "bought", "notes")}) or {}
-    fields = (details.get("brand"), details.get("model"), details.get("bought"), details.get("notes"), r["up"], r["down"])
-    old = c.execute("SELECT brand, model, bought, notes, up, down, rev FROM boards WHERE id = ?", (r["id"],)).fetchone()
-    if old and (int(r["rev"]), _canon(fields)) <= (old["rev"], _canon(list(old)[:6])):
+    fields = (details.get("brand"), details.get("model"), details.get("bought"), details.get("notes"), r["up"], r["down"],
+              int(r["down"] is not None and bool(r.get("retired"))))
+    old = c.execute("SELECT brand, model, bought, notes, up, down, retired, rev FROM boards WHERE id = ?", (r["id"],)).fetchone()
+    if old and (int(r["rev"]), _canon(fields)) <= (old["rev"], _canon(list(old)[:-1])):
         return False
     c.execute(
-        "INSERT INTO boards (id, brand, model, bought, notes, up, down, created, rev, chg) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "INSERT INTO boards (id, brand, model, bought, notes, up, down, retired, created, rev, chg) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
         "ON CONFLICT(id) DO UPDATE SET brand = excluded.brand, model = excluded.model, bought = excluded.bought, "
-        "notes = excluded.notes, up = excluded.up, down = excluded.down, rev = excluded.rev, chg = excluded.chg",
+        "notes = excluded.notes, up = excluded.up, down = excluded.down, retired = excluded.retired, rev = excluded.rev, chg = excluded.chg",
         (r["id"], *fields, int(r["created"]), int(r["rev"]), db._tick(c)))
     return True
 

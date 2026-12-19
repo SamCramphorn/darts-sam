@@ -666,6 +666,13 @@ button.resume {
 .barfill.muted { background: var(--muted); opacity: .6; }
 .barval { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .barval small { color: var(--muted); font-size: 12px; }
+.barrow.double-rate {
+  grid-template-columns: auto minmax(0, 1fr) auto; width: 100%; min-height: 44px;
+  background: transparent; color: var(--text); border: 0; box-shadow: none; padding: 4px 0;
+}
+.double-rate > b { min-width: 3em; text-align: left; }
+.double-rate .barval b { display: inline-block; min-width: 4.5em; }
+.double-rate:is(:hover, :focus-visible) > b { text-decoration: underline; }
 /* Head-to-head rivalry cards on Stats */
 .h2h { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 10px; margin-bottom: 14px; }
 .h2h-row { background: var(--panel); border: 1px solid var(--line); border-radius: var(--round); padding: 10px 12px; }
@@ -2831,7 +2838,12 @@ svg#board .b-hl-behind { fill: #38bdf8; stroke: #7dd3fc; fill-opacity: .34; }
   font-size: 28px; font-weight: 800; letter-spacing: .16em; margin: 6px 0 12px;
   font-variant-numeric: tabular-nums;
 }
-.online-invite-acts { justify-content: center; margin-bottom: 8px; }
+#online-incoming {
+  position: fixed; top: max(12px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+  z-index: 100; width: min(360px, 94vw); overflow-wrap: anywhere; box-shadow: 0 6px 24px #0004;
+}
+#online-incoming .row { margin-top: 10px; }
+.online-invite-acts { flex-wrap: wrap; justify-content: center; margin-bottom: 8px; }
 .online-seats { list-style: none; margin: 10px 0 14px; padding: 0; display: grid; gap: 8px; }
 .online-seat {
   display: flex; align-items: center; gap: 10px; padding: 10px 12px;
@@ -3521,3 +3533,27 @@ button.online-step:hover { border-color: var(--accent); color: var(--text); }
 .saved-games-head { margin-top: 22px; }
 .match-del-cell { white-space: nowrap; }
 .match-del-cell button { padding: 4px 10px; font-size: 12px; }
+
+/* In TV view the shared safehouse and each player's kills fit below the arena. */
+.game.arcade-full.tv { grid-template-rows: minmax(0, 1fr) auto; }
+.game.arcade-full.tv .tvbar { display: block !important; }
+.siege-tv {
+  background: var(--panel); color: var(--text); padding: 4px;
+  font-size: clamp(15px, 2vw, 32px); font-variant-numeric: tabular-nums;
+}
+.siege-tv, .siege-tv > div, .siege-tv span { display: flex; gap: .5em; align-items: center; }
+.siege-tv > div { flex: 1 1 auto; min-width: 0; justify-content: space-evenly; }
+.siege-tv > div:first-child { flex-shrink: 0; }
+.siege-tv span { min-width: 0; gap: .25em; }
+.siege-tv strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.siege-tv [aria-current] { color: var(--accent-ink, var(--accent)); text-decoration: underline; }
+@media (max-width: 1100px) {
+  .siege-tv { display: grid; gap: 2px; }
+}
+@media (max-width: 540px) {
+  .siege-tv > div:last-child { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; }
+  .home-tabs:has([data-hometab="arcade"]) { grid-template-columns: 1fr 1fr; }
+}
+@media (orientation: portrait) {
+  .game.arcade-full.tv.arcade-board-open { grid-template-rows: minmax(0, 1fr) 40vh auto; }
+}

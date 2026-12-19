@@ -6,10 +6,10 @@
 // secondary action (Find an Opponent / Quick Bot Match), recent matches, and
 // tournaments & daily warm-up routine.
 
-import { challengePlay, challengeScore, dailyGoal, practicePlay, weeklyScores } from '../practice.js';
+import { challengePlay, challengeScore, dailyDouble, dailyGoal, practicePlay, weeklyScores } from '../practice.js';
 import { compute, gameById } from '../engine.js';
 import { levelFor } from '../bot.js';
-import { x01Stats } from '../stats.js';
+import { x01HubSummary, x01Stats } from '../stats.js';
 import { WARMUP_STEPS, practiceStreak } from '../routine.js';
 import { localeFor, t } from '../i18n.js';
 import { renderLanding } from './landing.js';
@@ -80,9 +80,11 @@ function relDate(ts) {
 
 function summarizeHubStats(allMatches) {
   const list = Array.isArray(allMatches) ? allMatches : [];
-  const finished = list.filter(m => m.finished || m.winner != null);
+  // History arrives oldest first by start time. Resumed matches can finish out of order.
+  const playedAt = m => m.finished ?? m.started;
+  const finished = list.filter(m => m.finished || m.winner != null)
+    .sort((a, b) => playedAt(b) - playedAt(a));
   const x01Matches = list.filter(m => m.game === 'x01');
-  const x01 = x01Stats(x01Matches);
 
   // Trend: last 10 X01 matches vs the 10 before them (if enough history)
   let delta = null;
@@ -98,9 +100,6 @@ function summarizeHubStats(allMatches) {
   const wins = vsMatches.filter(m => m.winner === m.me).length;
   const losses = vsMatches.length - wins;
   const winRate = vsMatches.length ? Math.round((wins / vsMatches.length) * 100) : null;
-
-  // Checkout %
-  const coPct = x01?.checkout?.attempts ? Math.round((x01.checkout.hits / x01.checkout.attempts) * 100) : null;
 
   // Recent 3 matches
   const recent = finished.slice(0, 3).map(m => {
@@ -121,22 +120,19 @@ function summarizeHubStats(allMatches) {
       oppId: oppIdx >= 0 ? m.playerIds?.[oppIdx] : null,
       score,
       res: won ? 'W' : lost ? 'L' : '·',
-      when: relDate(m.ended ?? m.started),
+      when: relDate(playedAt(m)),
       stat: mAvg != null ? `${mAvg.toFixed(1)} avg` : '',
     };
   });
 
-  const lastPlayed = finished[0] ? relDate(finished[0].ended ?? finished[0].started) : '';
+  const latest = finished.length && playedAt(finished[0]);
+  const lastPlayed = latest ? new Date(latest).toLocaleDateString(localeFor(), {
+    day: 'numeric', month: 'short', year: 'numeric',
+  }) : '';
   return {
     count: finished.length,
-    average: x01?.average ?? null,
+    ...x01HubSummary(x01Matches),
     delta,
-    bestLeg: x01?.bestLeg ?? null,
-    highOut: x01?.highOut ?? null,
-    tons180: x01?.tons?.['180'] ?? 0,
-    coPct,
-    coHits: x01?.checkout?.hits ?? 0,
-    coAtt: x01?.checkout?.attempts ?? 0,
     winRate,
     wins,
     losses,
@@ -278,6 +274,19 @@ function renderSheet(st) {
     </div>`;
   }
   return '';
+}
+
+function doubleSuggestion(focus) {
+  if (!focus) return '';
+  const target = focus.aim === 25 ? t('Bull') : 'D' + focus.aim;
+  const best = focus.results.reduce((n, r) => Math.max(n, r.hits), -1);
+  return `<div class="hub-warmup-top double-focus">
+    <div><b>${best >= 0 ? '✓ ' : ''}${t('Daily focus · {target}', { target })}</b>
+      <div class="small muted">${best >= 0 ? t('Best today: {n}', { n: best + '/30' })
+        : t('You hit {hit} of {total} attempts at {target} in X01.', { hit: focus.hit, total: focus.darts, target })}</div>
+    </div>
+    <button class="ghost" data-hub="double-focus" data-target="${focus.aim}" data-day="${focus.day}">${t('Practise {target} · 30 darts', { target })}</button>
+  </div>`;
 }
 
 export function renderHub() {
@@ -442,9 +451,10 @@ export function renderHub() {
           ${ranks.map(([pid, points]) => `<div class="hub-warmup-top"><b>${esc(nameOf(pid))} · ${points}</b>
             <button class="link" data-act="practice-share" data-score="${points}">${t('Challenge a friend')}</button></div>`).join('')}
         </details>` : ''}
+        ${doubleSuggestion(dailyDouble(store, player.id, st?.practiceDoubles))}
         <div class="practice-links">
-          <button class="ghost" data-act="feature-tour">${t('Take a quick tour')}</button>
-          <button class="ghost" data-act="practice-demo">${t('Try the demo')}</button>
+          ${account.showHubIntro() ? `<button class="ghost" data-act="feature-tour">${t('Take a quick tour')}</button>
+            <button class="ghost" data-act="practice-demo">${t('Try the demo')}</button>` : ''}
           <button class="ghost" data-act="practice-reminder">${t('Practice reminder')}</button>
         </div>
       </div>` : ''}
@@ -530,6 +540,11 @@ export function hubAct(act, d, { confirmNewGame, startMatch, openSheet, goPlay }
     case 'challenge': {
       const pid = primaryPlayer()?.id, score = challengeScore(location.hash);
       if (pid != null && score != null) confirmNewGame(() => startMatch('start', challengePlay(pid, score)));
+      return true;
+    }
+    case 'double-focus': {
+      const pid = primaryPlayer()?.id;
+      if (pid != null) confirmNewGame(() => startMatch('start', practicePlay(pid, { aim: Number(d.target), day: d.day })));
       return true;
     }
     case 'practice': {

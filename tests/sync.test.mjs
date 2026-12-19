@@ -394,6 +394,29 @@ test('boards made offline reach the server, and one goes up taking the other dow
   assert.equal(data.waiting(), 0);
 });
 
+test('putting away a linked duplicate keeps a wall board and leaves earlier games alone', async () => {
+  const { store, srv, data } = rig();
+  for (const id of ['local', 'online']) srv.boards.set(id, { id, brand: 'Blade', up: 1, down: null, created: 1 });
+  srv.up = true;
+  await data.sync(true);
+  srv.up = false;
+  data.changeBoard('local', { retired: true });
+  assert.equal(data.wallBoard(), 'online');
+  assert.deepEqual(store.get('boards').map(b => b.id), ['local', 'online']);
+  assert.throws(() => data.changeBoard('online', { retired: true }), /another board/);
+  assert.deepEqual(store.get('moves', []), []);
+  srv.up = true;
+  await data.sync(true);
+  const down = srv.boards.get('local').down;
+  assert.ok(down > 0);
+  assert.equal(srv.boards.get('local').retired, true);
+  data.changeBoard('local', { retired: false });
+  await data.sync(true);
+  assert.equal(srv.boards.get('local').retired, false);
+  assert.equal(srv.boards.get('local').down, down);
+  assert.equal(data.wallBoard(), 'online');
+});
+
 test('a game carries the board it was played on', () => {
   const { data } = rig();
   const m = { ...game('m1', [1], ['Sam'], [D(20)]), board: 'b1' };

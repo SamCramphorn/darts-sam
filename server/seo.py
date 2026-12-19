@@ -170,3 +170,46 @@ class Search:
                 ld = json.dumps(crumbs, indent=1, ensure_ascii=False).replace("</", "<\\/")
                 lines.append(f'<script type="application/ld+json">\n{ld}\n</script>')
         return "".join(line + "\n" for line in lines)
+
+
+def invite_page(site: str, code: str, room: dict | None) -> Response:
+    """Public preview. Allowlist labels since room hosts control game IDs and options."""
+    title = "Darts S.A.M"
+    description = "Join a private darts match online."
+    if room and room["status"] == "lobby":
+        game = room["gameId"]
+        label = {
+            "x01": "X01", "cricket": "Cricket", "killer": "Killer", "gotcha": "Gotcha",
+            "aussie-rules": "Aussie Rules", "clock": "Around the Clock", "bobs27": "Bob's 27",
+            "shanghai": "Shanghai", "bermuda": "Bermuda", "segment": "Segment Training",
+            "d99": "99 Darts", "bullseye": "Bullseye", "rcheckout": "Random Checkout",
+            "c121": "121 Checkout", "countup": "Count Up", "random": "Random Targets",
+            "free": "Free Mode", "zombies": "Zombie Siege",
+        }.get(game, "Online darts")
+        opts = room["opts"]
+        details = []
+        if game == "x01":
+            start = opts.get("start", 501)
+            if start in (301, 501, 701):
+                label = str(int(start))
+            for key in ("legs", "sets"):
+                n = opts.get(key, 1)
+                if type(n) is int and 1 <= n <= 99 and (key == "legs" or n > 1):
+                    details.append("1 leg" if n == 1 else f"First to {n} {key}")
+        host = next((s for s in room["seats"] if s["controllerAccountId"] == room["hostId"]), {})
+        details.append({"multi-cam": "Multi-Cam", "phone-beta": "Phone Cam (Beta)"}
+                       .get(host.get("inputMode"), "Manual"))
+        title = f"Join my {label} match · Darts S.A.M"
+        description = " · ".join(details)
+    target = f"/#/online/join/{code}" if re.fullmatch("[A-Z0-9]{6}", code) else "/#/online"
+    page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>{html.escape(title)}</title>
+<meta property="og:type" content="website">
+<meta property="og:title" content="{html.escape(title)}">
+<meta property="og:description" content="{html.escape(description)}">
+<meta property="og:image" content="{html.escape(site)}/{PICTURE}">
+</head><body><a href="{target}">Open Darts S.A.M</a>
+<script>location.replace("{target}")</script></body></html>"""
+    return Response(page, media_type="text/html", headers={
+        "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer",
+    })

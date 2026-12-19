@@ -1,8 +1,21 @@
 # Darts S.A.M — Master Product Roadmap
 
-**Updated:** 2026-12-07 · **Maintainer:** Sam Cramphorn · **Execution Model:** Small, independently shippable vertical slices (1–4 hours each) built for autonomous overnight agent runs.
+**Updated:** 2026-12-18 · **Maintainer:** Sam Cramphorn · **Execution Model:** Small, independently shippable vertical slices (1–4 hours each) built for autonomous overnight agent runs.
 
 ---
+
+## Team handoff · 18 December
+
+Apple App Store and Google Play work is paused. Online, Career and Arcade stay behind their existing flags. These assignments describe the work queue for each team member. They do not start scheduled jobs.
+
+| Owner | Implemented locally | Next work |
+| --- | --- | --- |
+| Online backend | Cached completion and camera figures, new head-to-head results by account, 1v1 claims after disconnect, Career tier from hosted settings | Finish SOC-02 with three-dart averages, pace and preservation of actual darts in match history after forfeits. Cover direct home-server changes to Career and Zombie records. |
+| Social and Career | Friend cards, accept and decline prompts, Career tier display, forfeit controls | Verify the full disconnect flow on two devices, finish the Career rules and language audit, prepare opponent voice choices for Sam. |
+| Arcade | Local Daily runs, gated Arcade tab, TV scoreboard for up to four players | Complete ZMB-02 wave sync, then ZMB-03 rules, translations and co-op balance simulations. Sam tests on the board before rollout. |
+| Integration and tournaments | Invite link previews, formatted sharing, local checks across clients and themes | Check ONL-06 against the existing ONL-15 close-ups. Verify launch readiness with Sam. After Online validation, implement shared QR brackets (UX-02), then scheduling and check-in (UX-03). |
+
+Sam handles live operations, repository history changes, physical rig tests and release decisions. Confirm what is already complete before repeating any operations. Public challenges wait for enough active players.
 
 ## Overnight Autonomous Execution Protocol
 
@@ -95,7 +108,7 @@ When an autonomous agent picks up work from this roadmap:
 - **Autonomy:** `safe`
 
 ### `SOC-02` — Cached `account_profiles`, Objective Reputation & DNF/Forfeit Rules
-- **Status:** `[ ]`
+- **Status:** `[~]`
 - **Goal & Player Value:** Replace DartCounter's toxic 1-star ratings with non-gameable objective trust metrics (3DA, completion %, camera-verified %, turn pace) and fair DNF protection when an opponent quits mid-match.
 - **Scope & Key Files:** `server/hoststore.py` (`account_profiles`), `server/host.py` (lazy profile refresh on `PUT /api/matches/{id}`, `POST /api/rooms/{id}/forfeit`, `GET /api/profiles/{id}`), `server/rooms.py` (pre-Leg-1 void vs. post-Leg-1 forfeit accounting), `tests/test_online.py`.
 - **Acceptance Criteria:**
@@ -105,7 +118,7 @@ When an autonomous agent picks up work from this roadmap:
 - **Autonomy:** `safe`
 
 ### `SOC-03` — Profile Cards, Online H2H & 1-Tap Friend Invites in `#/online`
-- **Status:** `[ ]`
+- **Status:** `[~]`
 - **Goal & Player Value:** Give players instant social context before throwing—1-tap friend invites with live toast accept/decline, compact profile cards (3DA, completion %, cam %, Career tier, Zombie wave), and local H2H drilldown keyed by `accountId`.
 - **Scope & Key Files:** `web/screens/online.js` (1-tap invite chips, profile drawer), `web/online.js` (live invite toast banner), `web/stats.js` (`headToHead()` stable `accountId` matching), `web/screens/stats.js`, `tests/online.test.mjs`.
 - **Acceptance Criteria:**
@@ -217,7 +230,7 @@ When an autonomous agent picks up work from this roadmap:
 - **Autonomy:** `needs-sam`
 
 ### `CAR-03` — Career Profile Badge Bridge & Pre-Launch Docs/i18n Audit
-- **Status:** `[ ]`
+- **Status:** `[~]`
 - **Goal & Player Value:** Surface a player's Career tier badge on their online profile card (`account_profiles.career_tier`) and ensure all Career UI strings and rules are complete across locales.
 - **Scope & Key Files:** `server/host.py` (bounded settings sync → `account_profiles.career_tier`), `web/locales/{de,it,nl,ja}.js`, `web/rules.html`, `tests/i18n.test.mjs`.
 - **Acceptance Criteria:**
@@ -252,7 +265,7 @@ When an autonomous agent picks up work from this roadmap:
 - **Autonomy:** `safe`
 
 ### `ZMB-02` — Daily Run Seed, TV Co-op Strip, Arcade Tab & 5-Theme Polish
-- **Status:** `[ ]`
+- **Status:** `[~]`
 - **Goal & Player Value:** Add the dedicated `Arcade` tab (when flagged), honest `Daily` seed option (`YYYYMMDD` stamped in `initOpts`), compact 1–4P TV safehouse bar, and `account_profiles.zombie_wave` sync.
 - **Scope & Key Files:** `web/games/zombies.js` (`Daily` option), `web/screens/home.js` (`Arcade` tab when `arcadeEnabled()`), `web/screens/game.js` (`canTv` + compact `.tvbar` safehouse strip), `web/style.css` (5-theme + `prefers-reduced-motion` QA), `web/sw.js`.
 - **Acceptance Criteria:**
@@ -369,7 +382,7 @@ When an autonomous agent picks up work from this roadmap:
 - **Autonomy:** `needs-sam`
 
 ### `UX-01` — Discord/WhatsApp Share Cards & OpenGraph Invite Previews
-- **Status:** `[ ]`
+- **Status:** `[~]`
 - **Goal & Player Value:** Make every shared room link (`#/online/join/ABC123`) look crisp in Discord/WhatsApp/iMessage with format, legs, and input badge—turning league chats into our #1 organic growth loop.
 - **Scope & Key Files:** `server/host.py` (lightweight OpenGraph meta tags for invite links without leaking private names/emails), `web/screens/online.js` (formatted clipboard/Web Share text), `tests/test_online.py`.
 - **Acceptance Criteria:**
@@ -409,10 +422,10 @@ When an autonomous agent picks up work from this roadmap:
 - **Dependencies:** None
 - **Autonomy:** `needs-sam` (planned as generation phase 2.10, not for overnight pickup)
 
-### `OPS-01` — Post-2.2.2 Release Ops & Store Gates (from `INBOX.md`)
+### `OPS-01` — Release operations (from `INBOX.md`)
 - **Status:** `[ ]`
-- **Goal & Player Value:** Complete pending production ops items so Facebook login, desktop installers, analytics, and Google Play production are live.
-- **Scope & Key Files:** Meta App `4525356034402935` → Live; `fetch_apps` on VM; GA custom dimensions (`game`, `players`, `computer`, `scoring`, `outcome`); Google Play production app (`docs/android.md` step 5); optional `cast_app_id` in live `host.json`; cleanup `.claude/worktrees/agent-a5c9006b03cb4aa54`.
+- **Goal & Player Value:** Complete pending production ops items so Facebook login, desktop installers and analytics are live.
+- **Scope & Key Files:** Meta App `4525356034402935` → Live; `fetch_apps` on VM; GA custom dimensions (`game`, `players`, `computer`, `scoring`, `outcome`); optional `cast_app_id` in live `host.json`; cleanup `.claude/worktrees/agent-a5c9006b03cb4aa54`.
 - **Acceptance Criteria:**
   - Sam verifies each live service item and clears `phase-ends/current/INBOX.md`.
 - **Dependencies:** None

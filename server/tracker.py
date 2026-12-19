@@ -81,6 +81,7 @@ class Tracker:
         self.low = None      # frames after the last time darts came out but the board didn't look empty
         self.since_low = 0   # darts scored since then
         self.warps = {}      # cam id -> how this still spell's pictures lie over the anchor (None: they don't)
+        self.shifts = {}     # fixed cameras: accepted translations for this still spell
         self.anchors = dict(self.given)
         self.calm = False    # still for stable_frames, and not too much changed: a time to look at the cameras
                              # themselves (camhealth). Read-only for others; nothing here depends on it.
@@ -88,6 +89,7 @@ class Tracker:
         self._burst_frames = 0
         self._burst_peak = 0.0
         self._burst_ready = False
+        self._burst_shifted = False
         self.occluded = False  # True after a "one camera only" sighting, until scored or cleared
 
     def _look(self, frames, masks, sightings, outcome=None):
@@ -204,19 +206,57 @@ class Tracker:
                                         after=f if self.use_nn else None) is not None
                        for c, f in frames.items() if c in self.empty and c in self.H)
 
-    def _unshaken(self, c, before, after, sighting):
-        """When one fixed camera shifts slightly (e.g. a laptop on a desk),
-        align `after` to `before` and re-check so 1-px edge outlines aren't
-        mistaken for a dart."""
+    @staticmethod
+    def _translation(before, after):
+        """Small, confident whole-picture shift back to the reference."""
         h, w = after.shape[:2]
         ga = np.float32(cv2.cvtColor(before, cv2.COLOR_BGR2GRAY))
         gb = np.float32(cv2.cvtColor(after, cv2.COLOR_BGR2GRAY))
         (dx, dy), resp = cv2.phaseCorrelate(ga, gb)
         shift = math.hypot(dx, dy)
         if resp < 0.25 or shift < 0.25 or shift > STEADY_MOST * max(h, w):
+            return None
+        return np.float32([[1, 0, -dx], [0, 1, -dy]])
+
+    @staticmethod
+    def _translate(after, M):
+        h, w = after.shape[:2]
+        return cv2.warpAffine(after, M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+
+    def _settle_rig(self, frames, masks):
+        """Impact can shift the ring as the dart lands. Correct widespread
+        wire changes before they drown the dart or inflate the takeout area."""
+        if self.shifts or self.stable != self.stable_frames or len(masks) < 2:
+            return frames
+        if sum(cv2.countNonZero(m) >= detect.min_dart_area(m.shape) for m in masks.values()) < 2:
+            return frames
+        out = dict(frames)
+        for c, mask in masks.items():
+            # Smaller changes can be just a dart. Resampling those views
+            # can move the tip across a wire on a double.
+            if c not in self.H or detect.changed_fraction(mask) < 0.02:
+                continue
+            _, _, w, h = cv2.boundingRect(mask)
+            if max(w, h) <= detect.MAX_DART_LENGTH * mask.shape[1]:
+                continue
+            M = self._translation(self.ref[c], frames[c])
+            if M is None or np.linalg.norm(M[:, 2]) > 0.01 * max(mask.shape):
+                continue
+            aligned = self._translate(frames[c], M)
+            corrected = self._diff(c, self.ref[c], aligned)
+            if cv2.countNonZero(corrected) * 2 < cv2.countNonZero(mask):
+                self.shifts[c] = M
+                out[c], masks[c] = aligned, corrected
+        return out
+
+    def _unshaken(self, c, before, after, sighting):
+        """When one fixed camera shifts slightly (e.g. a laptop on a desk),
+        align `after` to `before` and re-check so 1-px edge outlines aren't
+        mistaken for a dart."""
+        M = self._translation(before, after)
+        if M is None:
             return sighting
-        M = np.float32([[1, 0, -dx], [0, 1, -dy]])
-        aligned = cv2.warpAffine(after, M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        aligned = self._translate(after, M)
         m2 = self._diff(c, before, aligned)
         if cv2.countNonZero(m2) < detect.min_dart_area(m2.shape):
             return None
@@ -254,6 +294,9 @@ class Tracker:
             self.stable = 0
             self.noted = False
             self.warps = {}
+            if not self._burst_frames:
+                self._burst_shifted = bool(self.shifts)
+            self.shifts = {}
             self.calm = False
             self._burst_frames += 1
             if self._last_motion_frac > self._burst_peak:
@@ -277,10 +320,15 @@ class Tracker:
             self.calm = True
             return []
 
+        if self.shifts:
+            frames = {c: self._translate(f, self.shifts[c]) if c in self.shifts else f
+                      for c, f in frames.items()}
         masks = {c: self._diff(c, self.ref[c], f)
                  for c, f in frames.items() if c in self.ref}
         if not masks:
             return []
+        if not self.steady:
+            frames = self._settle_rig(frames, masks)
         biggest = max(detect.changed_fraction(m) for m in masks.values())
         if biggest > detect.MAX_DART_FRACTION:
             # Pulling all 3 darts at once can exceed MAX_DART_FRACTION on close
@@ -331,7 +379,9 @@ class Tracker:
         self._burst_peak = 0.0
         self._burst_ready = False
         if not lines and not removing:
-            if (burst_ready and self.darts < 3 and 1 <= burst_frames <= BOUNCE_MAX_FRAMES
+            # Neither the impact shift nor the stand springing back is a bounce.
+            if (burst_ready and not self.shifts and not self._burst_shifted
+                    and self.darts < 3 and 1 <= burst_frames <= BOUNCE_MAX_FRAMES
                     and MOTION_FRACTION < burst_peak <= BOUNCE_MAX_FRACTION
                     and all(cv2.countNonZero(m) < detect.min_dart_area(m.shape) for m in masks.values())):
                 self._look(frames, masks, sightings, "bounce")

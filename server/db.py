@@ -222,6 +222,7 @@ def _track_changes(db):
                                 ("players", "rev", "INTEGER NOT NULL DEFAULT 0"),
                                 # boards and tournaments are told like matches; a board's rev goes up with every change,
                                 # a match's board_rev when its games are moved to another board; a tombstone says what it is
+                                ("boards", "retired", "INTEGER NOT NULL DEFAULT 0"),
                                 ("boards", "chg", "INTEGER"), ("boards", "rev", "INTEGER NOT NULL DEFAULT 0"),
                                 ("matches", "board_rev", "INTEGER NOT NULL DEFAULT 0"), ("tournaments", "chg", "INTEGER"),
                                 ("tombstones", "what", "TEXT NOT NULL DEFAULT 'match'")):
@@ -484,7 +485,8 @@ def clean_board(b: dict | None, year: int | None = None) -> dict | None:
 
 
 def _board(row) -> dict:
-    return {k: row[k] for k in ("id", "brand", "model", "bought", "notes", "up", "down", "created")}
+    return {**{k: row[k] for k in ("id", "brand", "model", "bought", "notes", "up", "down", "created")},
+            "retired": bool(row["retired"])}
 
 
 def _first_board(db):
@@ -526,24 +528,30 @@ def save_board(board_id: str, b: dict) -> dict:
         raise Invalid("a board needs an id of letters, numbers, - and _")
     details = clean_board({k: b.get(k) for k in ("brand", "model", "bought", "notes") if k in b}) or {}
     for key in b:
-        if key not in ("brand", "model", "bought", "notes", "up", "down", "created", "id"):
+        if key not in ("brand", "model", "bought", "notes", "up", "down", "created", "id", "retired"):
             raise Invalid(f"a board has no detail called {key}")
     placed = "up" in b or "down" in b
     up, down = _int_or_none(b.get("up")), _int_or_none(b.get("down"))
     with connect() as db:
+        before = db.execute("SELECT brand, model, bought, notes, up, down, retired FROM boards WHERE id = ?", (board_id,)).fetchone()
         if not placed:
-            old = db.execute("SELECT up, down FROM boards WHERE id = ?", (board_id,)).fetchone()
-            up, down = (old["up"], old["down"]) if old else (None, 0)
-        elif down is None:
+            up, down = (before["up"], before["down"]) if before else (None, 0)
+        if before and "retired" in b:
+            for key in ("brand", "model", "bought", "notes"):
+                if key not in b:
+                    details[key] = before[key]
+        retired = int(bool(b.get("retired", before["retired"] if before and down is not None else False)))
+        if retired and down is None:
+            raise Invalid("take the board down before putting it away")
+        if placed and down is None:
             for r in db.execute("SELECT id FROM boards WHERE down IS NULL AND id <> ?", (board_id,)).fetchall():
                 db.execute("UPDATE boards SET down = ?, rev = rev + 1, chg = ? WHERE id = ?",
                            (up if up is not None else now_ms(), _tick(db), r["id"]))
-        fields = (details.get("brand"), details.get("model"), details.get("bought"), details.get("notes"), up, down)
-        before = db.execute("SELECT brand, model, bought, notes, up, down FROM boards WHERE id = ?", (board_id,)).fetchone()
+        fields = (details.get("brand"), details.get("model"), details.get("bought"), details.get("notes"), up, down, retired)
         db.execute(
-            "INSERT INTO boards (id, brand, model, bought, notes, up, down, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+            "INSERT INTO boards (id, brand, model, bought, notes, up, down, retired, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(id) DO UPDATE SET brand = excluded.brand, model = excluded.model, bought = excluded.bought, "
-            "notes = excluded.notes, up = excluded.up, down = excluded.down",
+            "notes = excluded.notes, up = excluded.up, down = excluded.down, retired = excluded.retired",
             (board_id, *fields, int(b.get("created") or now_ms())))
         if before is None or tuple(before) != fields:  # (saved as it was: nothing new to tell)
             db.execute("UPDATE boards SET rev = rev + 1, chg = ? WHERE id = ?", (_tick(db), board_id))

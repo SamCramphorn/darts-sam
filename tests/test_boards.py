@@ -226,6 +226,20 @@ def test_stats_boards_use(tmp):
         assert (use[old]["games"], use["new"]["games"]) == (1, 1)
 
 
+def test_put_away_keeps_games(tmp):
+    with db.at(tmp / "away.db"):
+        sam, old = _two_boards(tmp, "away.db")
+        expect(db.Invalid, db.save_board, "new", {"retired": True})
+        before = next(b for b in db.list_boards() if b["id"] == old)
+        db.save_board(old, {**before, "retired": True})
+        assert db.save_board(old, {"brand": "Updated"})["retired"]
+        board = next(b for b in db.stats(sam)["boards"] if b["id"] == old)
+        assert board["retired"] and board["games"] == 2 and board["down"] == before["down"]
+        restored = db.save_board(old, {"retired": False})
+        assert not restored["retired"] and restored["brand"] == "Updated"
+        assert board_of("o1") == old and board_of("o2") == old
+
+
 def test_history_says_board(tmp):
     with db.at(tmp / "s4.db"):
         sam, old = _two_boards(tmp, "s4.db")

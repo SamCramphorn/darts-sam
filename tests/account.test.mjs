@@ -283,3 +283,37 @@ test('a guest plays on with no network; the server at home has no guests', async
   assert.equal(home.account.guest, false);
   assert.equal(home.account.locked, false);
 });
+
+test('hub tour and demo last three visits per account, including repeat sign-ins', async () => {
+  const login = { account: { id: 'a' } };
+  const { account } = setup({ 'POST /auth/google': login });
+  for (const visible of [true, true, true, false, false]) {
+    await account.signIn('google', {});
+    assert.equal(account.showHubIntro(), visible);
+    assert.equal(account.showHubIntro(), visible);
+    await account.signOut();
+  }
+  login.account = { id: 'b' };
+  await account.signIn('google', {});
+  assert.equal(account.showHubIntro(), true);
+});
+
+test('reloading the hub in the same tab preserves the third visit', () => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  const tab = new Map(), device = new Map();
+  const store = { get: (k, d) => device.get(k) ?? d, set: (k, v) => device.set(k, v) };
+  const openHub = () => createAccount({ store }).showHubIntro();
+  try {
+    Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: {
+      getItem: k => tab.get(k) ?? null, setItem: (k, v) => tab.set(k, v),
+    } });
+    for (const visible of [true, true, true, false]) {
+      tab.clear();
+      assert.equal(openHub(), visible);
+      assert.equal(openHub(), visible);
+    }
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'sessionStorage', previous);
+    else delete globalThis.sessionStorage;
+  }
+});

@@ -19,11 +19,11 @@
 //                            darts; the app makes up their ids, so none is renumbered.
 //                            details: brand, barrel and so on (DARTS_DETAILS), or null
 //   dartsq    [id]           sets added or changed here, to send
-//   boards    [{id, brand, model, bought, notes, up, down, created}]  the household's
+//   boards    [{id, brand, model, bought, notes, up, down, retired, created}]  the household's
 //                            boards. The one with no `down` is on the wall; one with no
 //                            `up` (and down 0) hasn't been put up yet. Ids made up here.
 //   boardsq   [id]           boards added, changed or removed here, to send
-//   boardsup  [id]           those of them put up or taken down here: only these send their
+//   boardsup  [id]           those of them put up, taken down or put away here: only these send their
 //                            up and down, so details changed on a device that hasn't heard
 //                            of a swap don't undo it
 //   moves     [{n, id, start, end, only}]  games said to be on a board (see moveGames), to send
@@ -231,14 +231,17 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
   const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const boardsNow = () => get('boards', []);
   function queueBoard(b, placed) {
-    set('boards', [...boardsNow().filter(o => o.id !== b.id), b]);
+    // Duplicate board names are numbered by position, including while offline.
+    const list = boardsNow(), index = list.findIndex(o => o.id === b.id);
+    list[index < 0 ? list.length : index] = b;
+    set('boards', list);
     set('boardsq', [...get('boardsq', []).filter(id => id !== b.id), b.id]);
     if (placed && !get('boardsup', []).includes(b.id)) set('boardsup', [...get('boardsup', []), b.id]);
   }
   const wallBoard = () => boardsNow().find(b => b.down == null)?.id ?? null;
   // A new board: not up yet (see putUp). fields: brand, model, bought, notes.
   function addBoard(fields = {}) {
-    const b = { id: newId(), brand: null, model: null, bought: null, notes: null, ...cleanBoard(fields), up: null, down: 0, created: Date.now() };
+    const b = { id: newId(), brand: null, model: null, bought: null, notes: null, ...cleanBoard(fields), retired: false, up: null, down: 0, created: Date.now() };
     queueBoard(b, true);
     return b;
   }
@@ -247,9 +250,14 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
     const b = boardsNow().find(o => o.id === id);
     if (!b) throw new Error('no such board');
     const next = { ...b, ...changes };
+    if (next.retired && next.down == null) {
+      // Linking households can leave both boards on the wall. Keep one up for new games.
+      if (!boardsNow().some(o => o.id !== id && o.down == null)) throw new Error('put another board up first');
+      next.down = Date.now();
+    }
     const details = cleanBoard({ brand: next.brand, model: next.model, bought: next.bought, notes: next.notes }) ?? {};
     for (const k of ['brand', 'model', 'bought', 'notes']) next[k] = details[k] ?? null;
-    queueBoard(next, 'up' in changes || 'down' in changes);
+    queueBoard(next, 'up' in changes || 'down' in changes || 'retired' in changes);
     return next;
   }
   function removeBoard(id) {
@@ -285,7 +293,7 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
     // it never really stood, as with the first board a new account is given)
     const old = boardsNow().find(b => b.id === was);
     if (old) changeBoard(was, old.up != null && old.up > at ? { up: null, down: 0 } : { down: at });
-    changeBoard(id, { up: at, down: null });
+    changeBoard(id, { up: at, down: null, retired: false });
     if (since != null) moveGames(id, since, null, [was, null]);
   }
   // This board was the one played on before `until`: every game from before then moves to it.
@@ -305,6 +313,13 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
   }
   // A game that was quit: the server is told to forget it.
   function quitMatch(match) {
+    const doubles = get('dailyDoubles', []);
+    for (const focus of doubles) {
+      if (focus.results.some(r => r.id === match.id)) {
+        focus.results = focus.results.filter(r => r.id !== match.id);
+        set('dailyDoubles', doubles);
+      }
+    }
     const results = get('practiceResults', []);
     if (results.some(r => r.id === match.id)) set('practiceResults', results.filter(r => r.id !== match.id));
     set('pending', { ...get('pending', {}), [match.id]: { seq: (match.seq || 0) + 1, quit: true } });
@@ -454,7 +469,7 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
       const b = now(id);
       try {
         const placed = get('boardsup', []).includes(id);
-        if (b) await api(`/boards/${id}`, 'PUT', { brand: b.brand, model: b.model, bought: b.bought, notes: b.notes, created: b.created, ...(placed && { up: b.up, down: b.down }) });
+        if (b) await api(`/boards/${id}`, 'PUT', { brand: b.brand, model: b.model, bought: b.bought, notes: b.notes, created: b.created, ...(placed && { up: b.up, down: b.down, retired: !!b.retired }) });
         else await api(`/boards/${id}`, 'DELETE');
       } catch (e) {
         if (!refused(e)) throw e;  // refused: the server's list puts it right

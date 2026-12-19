@@ -159,6 +159,7 @@ export function syncOnlineGameOpts(gameId, currentOpts = {}, { arcadeOn = false 
   opts.shotTimer = SHOT_TIMER_CHOICES.includes(st) ? st : 0;
   if (game.id === 'zombies') {
     opts.pace = 'turn';
+    opts.run = 'random'; // Online matches and rematches get their seed from the room server.
     opts.rules = 1;
   }
   return { game, opts };
@@ -173,6 +174,7 @@ export function onlineOptionsForGame(game, opts = {}) {
       if (mode === 'darts' && opt.key === 'target') continue;
       if (mode === 'race' && opt.key === 'darts') continue;
     }
+    if (game.id === 'zombies' && opt.key === 'run') continue;
     if (game.id === 'zombies' && opt.key === 'pace') {
       out.push({ opt, locked: true, lockedLabel: 'Turn-based' });
       continue;
@@ -183,6 +185,22 @@ export function onlineOptionsForGame(game, opts = {}) {
 }
 
 // ---------- friends & real presence helpers ----------
+// A missing metric means no sample yet. Keep real zeroes visible, even for
+// someone whose only recorded result so far is a disconnect.
+export function profileMetrics(profile) {
+  const p = profile ?? {};
+  const count = n => Number.isSafeInteger(n) && n >= 0;
+  const total = count(p.matches_done) && count(p.matches_dnf) ? p.matches_done + p.matches_dnf : 0;
+  return {
+    average: Number.isFinite(p.avg_3d) ? p.avg_3d.toFixed(2) : '—',
+    completion: total ? Math.round(100 * p.matches_done / total) + '%' : '—',
+    camera: Number.isFinite(p.cam_pct) ? Math.round(p.cam_pct) + '%' : '—',
+    tier: typeof p.career_tier === 'string' ? p.career_tier : null,
+    wave: count(p.zombie_wave) ? p.zombie_wave : null,
+    record: count(p.h2h?.won) && count(p.h2h?.lost) ? `${p.h2h.won}–${p.h2h.lost}` : '—',
+  };
+}
+
 export const PRESENCE_ORDER = {
   in_lobby: 0,
   in_game: 1,
@@ -668,7 +686,7 @@ export function qrSvg(text, { label = 'QR code' } = {}) {
 // ---------- stateful online room client ----------
 const SUB_STATUSES = new Set(['lobby', 'playing', 'confirming', 'finished']);
 
-export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onRoom, onEvent, onError, onCorrectReq, onCorrectRes, onReact, onChat, onRematch, onPresence, onFriends, onRtcState, onRtcSignal, onSnap } = {}) {
+export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onRoom, onEvent, onError, onCorrectReq, onCorrectRes, onReact, onChat, onRematch, onPresence, onFriends, onInvite, onRtcState, onRtcSignal, onSnap } = {}) {
   let room = null;
   let friends = null;
   let inFlight = false;
@@ -866,6 +884,14 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
     return res;
   }
 
+  function abandonedNotice(ended, previous) {
+    const winner = ended.seats?.[ended.winnerSeat]?.controllerAccountId;
+    if (winner && winner === getAccountId?.()) return 'Won by forfeit';
+    if (ended.winnerSeat == null && previous?.seats?.length === 2 && previous.gameId !== 'zombies'
+        && ['playing', 'confirming'].includes(previous.status)) return 'Match void';
+    return 'The host closed the room.';
+  }
+
   async function loadRoom(roomId) {
     error = '';
     const res = await api(`/rooms/${encodeURIComponent(roomId)}`, 'GET');
@@ -873,12 +899,12 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
     inFlight = false;
     pendingAct = null;
     if (room?.status === 'abandoned') {
+      notice = abandonedNotice(room);
       room = null;
       resetChat(null);
       resetRtcPeers();
       resetVisitSnaps();
-      notice = 'The host closed the room.';
-      onRoom?.(null, { abandoned: true, roomId });
+      onRoom?.(null, { abandoned: true, roomId, notice });
       return null;
     }
     syncRtcFromRoom(room);
@@ -1068,6 +1094,31 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
     return !!wsSend?.({ type: 'room.input', roomId: room.id, inputMode });
   }
 
+  function sendLeg({ seq, legsEnded }) {
+    if (!room || room.status !== 'playing' || seq !== room.seq || !(legsEnded > 0)
+        || room.gameId === 'zombies' || room.seats?.length !== 2
+        || room.seats[0].controllerAccountId === room.seats[1].controllerAccountId) return false;
+    return !!wsSend?.({ type: 'room.leg', roomId: room.id, seq });
+  }
+
+  let claiming = null;
+  async function claimForfeit(roomId) {
+    if (!roomId || room?.id !== roomId || room.status !== 'playing' || claiming === roomId) return;
+    claiming = roomId;
+    try {
+      const res = await api(`/rooms/${encodeURIComponent(roomId)}/forfeit`, 'POST');
+      // The broadcast normally arrives first. Only apply the HTTP fallback
+      // if still in that room, never over a new room or a different game.
+      if (room?.id === roomId && res?.room?.status === 'abandoned') {
+        onWsMessage({ type: 'room.state', room: res.room });
+      }
+    } catch {
+      if (room?.id === roomId) onError?.({ detail: 'Could not end match' });
+    } finally {
+      if (claiming === roomId) claiming = null;
+    }
+  }
+
   function sendConfirm({ seq, winnerSeat = null } = {}) {
     if (!room) return false;
     return !!wsSend?.({
@@ -1134,6 +1185,18 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
     }
   }
 
+  async function inviteFriend(accountId) {
+    if (room?.status !== 'lobby' || !accountId) return false;
+    await api(`/rooms/${encodeURIComponent(room.id)}/invite`, 'POST', { accountId });
+    return true;
+  }
+
+  async function loadProfile(accountId) {
+    const profile = await api(`/profiles/${encodeURIComponent(accountId)}`, 'GET');
+    if (profile?.account_id !== accountId) throw new Error('Profile unavailable');
+    return profile;
+  }
+
   async function loadFriends() {
     const res = await api('/friends', 'GET');
     friends = res ?? null;
@@ -1194,6 +1257,13 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
   function onWsMessage(msg) {
     if (!msg || typeof msg !== 'object') return false;
     if (msg.type === 'pong') return true;
+    if (msg.type === 'invite') {
+      const code = normalizeCode(msg.code);
+      if (code && msg.from?.nickname && (!room || !['lobby', 'playing', 'confirming'].includes(room.status))) {
+        onInvite?.({ code, name: msg.from.nickname });
+      }
+      return true;
+    }
     if (msg.type === 'presence') {
       const next = applyPresenceUpdate(friends, msg);
       if (next !== friends) friends = next;
@@ -1203,14 +1273,15 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
     if (msg.type === 'room.state') {
       inFlight = false;
       if (msg.room?.status === 'abandoned') {
-        const wasId = room?.id ?? msg.room?.id ?? null;
+        if (!room || msg.room.id !== room.id) return true;
+        const wasId = room.id;
+        notice = abandonedNotice(msg.room, room);
         room = null;
         pendingAct = null;
         resetChat(null);
         resetRtcPeers();
         resetVisitSnaps();
-        notice = 'The host closed the room.';
-        onRoom?.(null, { abandoned: true, roomId: wasId });
+        onRoom?.(null, { abandoned: true, roomId: wasId, notice });
         return true;
       }
       room = msg.room ?? null;
@@ -1457,6 +1528,8 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
     setChatOpen,
     markChatRead,
     sendInputMode,
+    sendLeg,
+    claimForfeit,
     sendConfirm,
     sendRematch,
     sendRtcState,
@@ -1464,6 +1537,8 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
     sendRtcAnswer,
     sendRtcIce,
     uploadDartSnap,
+    inviteFriend,
+    loadProfile,
     loadFriends,
     rotateFriendCode,
     requestFriend,

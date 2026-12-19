@@ -8,7 +8,23 @@ import { dayKey } from './routine.js';
 import { t } from './i18n.js';
 
 export function practicePlay(pid, practice = { rounds: 5 }) {
+  if (practice.aim != null) {
+    return { gameId: 'segment', ids: [pid], opts: { seg: practice.aim, counts: 'double', darts: 30, practice } };
+  }
   return { gameId: 'countup', ids: [pid], opts: { rounds: practice.rounds, practice } };
+}
+
+// Start with the weakest double, then rotate on returning days. Keep the
+// original checkout figures and drill scores separate from Count Up.
+export function dailyDouble(store, pid, choices, date = new Date()) {
+  const day = dayKey(date), rows = store.get('dailyDoubles', []);
+  const last = rows.find(r => r.pid === pid);
+  if (last?.day === day) return last;
+  if (!choices?.length) return null;
+  const next = (choices.findIndex(d => d.aim === last?.aim) + 1) % choices.length;
+  const focus = { ...choices[next], pid, day, results: [] };
+  store.set('dailyDoubles', [...rows.filter(r => r.pid !== pid), focus]);
+  return focus;
 }
 
 // Keep the same target across retries. The last five sessions before today
@@ -24,7 +40,17 @@ export function dailyGoal(history, pid, date = new Date()) {
 }
 
 export function savePractice(store, match, state) {
-  if (!match.opts?.practice || match.gameId !== 'countup') return;
+  if (!match.opts?.practice) return;
+  if (match.gameId === 'segment') {
+    const rows = store.get('dailyDoubles', []);
+    const focus = rows.find(r => r.pid === match.playerIds[0] && r.day === match.opts.practice.day && r.aim === match.opts.seg);
+    if (!focus) return;
+    focus.results = focus.results.filter(r => r.id !== match.id);
+    if (state?.winner != null) focus.results.push({ id: match.id, hits: state.hits[0] });
+    store.set('dailyDoubles', rows);
+    return;
+  }
+  if (match.gameId !== 'countup') return;
   const history = store.get('practiceResults', []).filter(r => r.id !== match.id);
   if (state?.winner != null) {
     const pid = match.playerIds[0], date = new Date(match.log.at(-1).ts);

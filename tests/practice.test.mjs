@@ -4,8 +4,9 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { x01HubSummary } from '../web/stats.js';
 import { compute, gameById, newMatch } from '../web/engine.js';
-import { calendar, challengePlay, challengeScore, dailyGoal, practicePlay, resultHtml, savePractice, weeklyScores } from '../web/practice.js';
+import { calendar, challengePlay, challengeScore, dailyDouble, dailyGoal, practicePlay, resultHtml, savePractice, weeklyScores } from '../web/practice.js';
 
 test('quick practice ends after 15 darts and updates once even after a correction', () => {
   const play = practicePlay(8);
@@ -58,4 +59,38 @@ test('X01 practice goal uses the human average even when the bot starts', () => 
   assert.match(result, /data-seat="1"/);
   assert.match(result, /305 points in 15 darts/);
   assert.equal(resultHtml(match, {}, null, { ...sheet, bots: [null, null] }), '');
+});
+
+test('daily doubles use X01 weaknesses, stay fixed per player, then rotate', () => {
+  const data = new Map();
+  const store = { get: (k, d) => data.get(k) ?? d, set: (k, v) => data.set(k, v) };
+  const sheet = (aim, darts) => ({ game: 'x01', opts: { start: aim * 2, out: 'double' },
+    players: ['Player'], me: 0, visits: [[0, 1, 1, 0, darts]] });
+  const matches = Array.from({ length: 6 }, () => [
+    sheet(5, [0, 0, 0]), sheet(8, [0, 0, 82]), sheet(16, [162]), sheet(20, [202]),
+  ]).flat();
+  const choices = x01HubSummary(matches).practiceDoubles;
+  const date = new Date(2026, 11, 31, 12);
+  assert.equal(dailyDouble(store, 1, [], date), null);
+  const focus = dailyDouble(store, 1, choices, date);
+  assert.deepEqual([focus.aim, focus.hit, focus.darts], [5, 0, 18]);
+  assert.equal(dailyDouble(store, 1, choices.slice(1), date).aim, 5);
+  assert.equal(dailyDouble(store, 2, choices.slice(1), date).aim, 8);
+
+  const play = practicePlay(1, { aim: focus.aim, day: focus.day });
+  const m = { ...newMatch(play.gameId, ['Player'], play.opts), playerIds: play.ids, id: 'drill' };
+  for (let i = 0; i < 30; i++) {
+    assert.equal(compute(m).winner, null);
+    m.log.push({ t: 'dart', src: 'tap', seg: i % 3 === 0 ? 8 : 5, mult: i % 3 === 1 ? 1 : 2, ts: +date });
+  }
+  const state = compute(m);
+  assert.equal(state.winner, 0);
+  assert.equal(gameById(play.gameId).result(state), '10 of 30 hit');
+  savePractice(store, m, state);
+  savePractice(store, m, state);
+  assert.deepEqual(dailyDouble(store, 1, choices, date).results, [{ id: 'drill', hits: 10 }]);
+  assert.equal(data.has('practiceResults'), false);
+  savePractice(store, m, null);
+  assert.deepEqual(dailyDouble(store, 1, choices, date).results, []);
+  assert.equal(dailyDouble(store, 1, choices, new Date(2027, 0, 1)).aim, 8);
 });

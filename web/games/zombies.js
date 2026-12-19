@@ -11,6 +11,7 @@
 //   - Explosive Barrel: periodic hazard on a free segment; blasts neighbouring lanes
 //   - Extraction mode (Day 3 / Day 5) or Endless; hit either Bull when chopper arrives to win
 import { rng } from '../board.js';
+import { t } from '../i18n.js';
 
 const CURRENT_RULES = 1;
 const MAX_ZOMBIES = 6;
@@ -552,6 +553,16 @@ export default {
   blurb: 'Hold the safehouse against real-time waves of zombies — solo, co-op, or Most Kills.',
   options: [
     {
+      key: 'run',
+      label: 'Run',
+      default: 'random',
+      choices: [['random', 'Random'], ['daily', 'Daily']],
+      brief: v => v === 'daily' ? t('Daily') : t('Random'),
+      help: v => v === 'daily'
+        ? t('Same enemy wave schedule today for the same settings and player count.')
+        : t('A new wave schedule each game.'),
+    },
+    {
       key: 'mode',
       label: 'Format',
       default: 'versus',
@@ -600,7 +611,13 @@ export default {
   realtime: opts => isRealtime(opts),
 
   initOpts(opts) {
-    return opts?.rules == null ? { rules: CURRENT_RULES } : {};
+    const stamped = opts?.rules == null ? { rules: CURRENT_RULES } : {};
+    // Capture the local calendar day once so a replay after midnight stays identical.
+    if (opts?.run === 'daily' && opts.seed == null) {
+      const now = new Date();
+      stamped.seed = now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate();
+    }
+    return stamped;
   },
 
   init(playerCount, opts) {

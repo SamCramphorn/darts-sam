@@ -1051,3 +1051,14 @@ test('botPullWait setting: off by default; when on with camera, bot waits until 
   delete state.settings.botHold;
   appStub.__setCam(false, 0);
 });
+
+test('Zombie Siege TV strip shows shared health and all four co-op players', () => {
+  state.settings.view = 'tv';
+  setupMatch(['Abel', 'Bella', 'Cam', 'Dan'], null, 'zombies', { pace: 'turn', mode: 'coop' });
+  game.renderGame();
+  assert.match(tvBarEl.innerHTML, /siege-tv/);
+  assert.match(tvBarEl.innerHTML, /Safehouse/);
+  assert.match(tvBarEl.innerHTML, /Abel.*Bella.*Cam.*Dan/);
+  assert.equal(tvBarEl.innerHTML.match(/Kills/g).length, 4);
+  delete state.settings.view;
+});

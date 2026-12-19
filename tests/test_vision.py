@@ -198,6 +198,26 @@ def dart_at(x, y, lean=(8.0, 20.0)):
     return np.array([x, y, 0.0]), np.array([x + lean[0], y + lean[1], 150.0])
 
 
+def test_ring_shifts_as_a_dart_lands():
+    """A settled impact shift must not hide a dart or foul the next visit."""
+    rig = Rig(8, angles=(30, 120, 240))
+    rig.tracker.use_nn = False
+    rig.settle([])
+    first, second = dart_at(0, 60), dart_at(-60, -20)
+
+    def shift(cam, frame):
+        frame[:] = np.roll(frame, 4, axis=0)
+
+    assert rig.settle([], paint=shift) == []
+    assert rig.settle([]) == []
+    assert rig.settle([first], paint=shift) == ["dart"]
+    assert math.hypot(rig.events[0]["x"], rig.events[0]["y"] - 60) < 6
+    assert rig.settle([first], paint=shift) == []
+    assert rig.settle([first, second]) == ["dart"]
+    assert not rig.tracker.shifts
+    assert rig.settle([]) == ["takeout"]
+
+
 def test_single_camera_odds():
     """With one camera the dart comes with how likely each bed is, and its
     confidence is the likeliest bed's."""
@@ -473,6 +493,7 @@ def main(trials=120, seed=7):
     test_bent_lens()
     test_dart_in_pieces()
     test_shake_is_not_a_dart()
+    test_ring_shifts_as_a_dart_lands()
     test_empty_picture_heals()
     test_ignored_dart_is_not_the_empty_board()
     test_drooping_dart_is_not_another_dart()

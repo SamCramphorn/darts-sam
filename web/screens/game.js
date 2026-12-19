@@ -343,8 +343,13 @@ function formatEvLabel(ev) {
   return '–';
 }
 function maybeConfirmOnline(m) {
-  if (!isOnlineMatch(m) || m.online.status !== 'confirming') return;
+  if (!isOnlineMatch(m)) return;
   const seq = m.online.seq ?? m.seq ?? 0;
+  if (m.online.status === 'playing' && m.online.seats?.length === 2) {
+    online.sendLeg({ seq, legsEnded: compute(m).legsEnded });
+    return;
+  }
+  if (m.online.status !== 'confirming') return;
   const key = `${m.online.roomId}:${seq}`;
   if (lastConfirmedKey === key) return;
   lastConfirmedKey = key;
@@ -395,7 +400,9 @@ function onlineBannerHtml(s) {
           time: `<b>${fmtGrace(leftSec)}</b>`,
         })}</div>`);
       } else {
-        parts.push(`<div class="online-banner bad" role="status">${t('{name} disconnected · Grace window expired.', { name: esc(disc.displayName) })}</div>`);
+        const claim = match.online.seats.length === 2 && match.gameId !== 'zombies'
+          ? `<button class="ghost" data-act="online-forfeit" data-id="${esc(match.online.roomId)}">${t('End match')}</button>` : '';
+        parts.push(`<div class="online-banner bad" role="status">${t('{name} disconnected · Grace window expired.', { name: esc(disc.displayName) })} ${claim}</div>`);
       }
     }
     const pc = match.online.pendingCorrection;
@@ -1039,7 +1046,7 @@ export function applyOnlineChat(msg) {
 export function applyOnlineError(msg) {
   if (!match || !isOnlineMatch(match)) return;
   const text = msg?.detail || msg?.code || '';
-  if (text) showOnlineToast(text, true);
+  if (text) showOnlineToast(t(text), true);
 }
 export function applyOnlineRematch(msg) {
   if (!match || !isOnlineMatch(match)) return;
@@ -2354,7 +2361,7 @@ function padHtml(s) {
 // Another way to see a game (for one or two players): the board gets the screen
 // and the scores go in one scoreboard along the bottom, a line per player, the
 // way a match is shown on television.
-const canTv = (game, s) => game.kind !== 'arcade' && s.players.length <= 2;
+const canTv = (game, s) => game.id === 'zombies' ? s.players.length <= 4 : game.kind !== 'arcade' && s.players.length <= 2;
 const autoTv = () => settings.view == null && settings.entry !== 'pad' && (boardScoring() || phone.scoring());
 const usingTv = (game, s) => canTv(game, s) && (settings.view === 'tv' || autoTv());
 const tvCamOn = () => settings.tvCam !== false;
@@ -2420,6 +2427,14 @@ function syncTvPip(bed, title) {
 function tvHtml(game, s, simple = false) {
   const disputed = isOnlineMatch(match) && match.online.status === 'disputed';
   const curSeat = isOnlineMatch(match) && onlineHolding(match) ? (match.online.turnSeat ?? s.current) : s.current;
+  if (game.id === 'zombies') {
+    return `<div class="siege-tv">
+      <div><span>${t('Safehouse')} <b>${s.hp}/${s.maxHp}</b></span>
+        <span>${t('Wave')} <b>${s.wave}</b></span><span>${t('Score')} <b>${s.score}</b></span></div>
+      <div>${s.players.map((name, i) =>
+        `<span${s.winner == null && i === curSeat ? ' aria-current="true"' : ''}><strong>${esc(name)}</strong> ${t('Kills')} <b>${s.kills[i]}</b></span>`).join('')}</div>
+    </div>`;
+  }
   if (game.tv) {
     const rows = s.players.map((p, i) => ({ p, i, ...game.tv(s, i) }));
     const sets = rows[0].sets != null;

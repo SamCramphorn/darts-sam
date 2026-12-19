@@ -19,7 +19,7 @@
 // One person's data is also kept on the device (see sync.js) so the app works
 // offline. DEVICE_KEYS is that data: it is cleared when they sign out, so the
 // next person to sign in here starts empty instead of inheriting it.
-export const DEVICE_KEYS = ['players', 'ops', 'pending', 'dirty', 'recent', 'settings', 'setup', 'match', 'totals', 'events', 'tournaments', 'tournamentsq', 'tourSeen', 'careerUndo', 'practiceResults', 'practiceDays'];
+export const DEVICE_KEYS = ['players', 'ops', 'pending', 'dirty', 'recent', 'settings', 'setup', 'match', 'totals', 'events', 'tournaments', 'tournamentsq', 'tourSeen', 'careerUndo', 'practiceResults', 'dailyDoubles', 'practiceDays'];
 
 // request(path, method, body): resolves with the server's reply or rejects.
 // store: {get(key, fallback), set(key, value)}.  onChange(): signed in or out.
@@ -33,6 +33,25 @@ export function createAccount({ request, store, onChange = () => {}, origin = gl
   // signed in? Until it has, the app goes by what it found last time ('hosted'
   // and 'owner' on the device), so it opens on the right page straight away.
   let known = false;
+  // Each tab counts once, even across reloads. A fresh sign-in starts a new visit.
+  // Keep only the capped count across sign-outs so returning users stay past the intro.
+  const introKey = id => 'hubIntro:' + id;
+  const tabVisits = new Map();
+  function showHubIntro() {
+    const key = introKey(account?.id ?? (out() ? 'guest' : store.get('owner', null) ?? 'local'));
+    if (!tabVisits.has(key)) {
+      let visit;
+      try { visit = Number(sessionStorage.getItem(key)); } catch { /* storage unavailable */ }
+      if (!visit) {
+        visit = Math.min(4, store.get(key, 0) + 1);
+        store.set(key, visit);
+        try { sessionStorage.setItem(key, String(visit)); } catch { /* use memory */ }
+      }
+      tabVisits.set(key, visit);
+    }
+    return tabVisits.get(key) <= 3;
+  }
+
   const before = store.get('hosted', null);  // null: this device has never been told
   const sure = is => { hosted = is; known = true; store.set('hosted', is); };
   const clear = () => { for (const k of DEVICE_KEYS) store.set(k, null); };
@@ -53,6 +72,7 @@ export function createAccount({ request, store, onChange = () => {}, origin = gl
   }
 
   return {
+    showHubIntro,
     get hosted() { return hosted; },
     get account() { return account; },
     get clientId() { return clientId; },
@@ -136,6 +156,9 @@ export function createAccount({ request, store, onChange = () => {}, origin = gl
       const r = await request(`/auth/${provider}`, 'POST', details);
       const owner = store.get('owner', null);
       if (owner && owner !== r.account.id) clear();  // someone else's, left by a session that ran out
+      const key = introKey(r.account.id);
+      tabVisits.delete(key);
+      try { sessionStorage.removeItem(key); } catch { /* storage unavailable */ }
       store.set('owner', r.account.id);
       now(r.account);
       return r.new ? (r.named === false ? 'unnamed' : 'new') : 'in';
@@ -155,6 +178,7 @@ export function createAccount({ request, store, onChange = () => {}, origin = gl
     // Delete the account and everything saved in it.
     async remove() {
       await request('/api/me', 'DELETE');
+      if (account) store.set(introKey(account.id), null);
       clear();
       store.set('owner', null);
       store.set('guest', null);

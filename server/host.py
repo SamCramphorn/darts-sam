@@ -257,7 +257,7 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
     app.state.store, app.state.relay, app.state.rooms = store, relay, hub
     store.expire_reports(REPORTS_KEPT_MS)
     code_tries, pairings, emails, installs = Tries(5), Tries(20), Tries(30), Tries(10)
-    room_creates, room_joins = Tries(10), Tries(20)
+    room_creates, room_joins, room_invites = Tries(10), Tries(20), Tries(15)
     friend_requests, friend_rotates = Tries(10), Tries(10)
     guest_games = Tries(60)  # everyone's together: nothing is kept of who sent one, not even for a minute
     send_email = send_email or mail.sender(settings)
@@ -753,7 +753,16 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
                  "/api/reports", "/api/reports/{rest:path}"):
         app.add_api_route(path, cameras, methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
 
+    def settings_saved(request: Request, value):
+        # Runs in the writing account's database context, never during profile lookup.
+        acc = signed_in(request)
+        holder = holder_of(acc)
+        if not any(p["id"] == holder and not p.get("bot") for p in db.list_players()):
+            holder = None
+        store.cache_career(acc["id"], holder, value)
+
     app.include_router(data_api.make_router(account_file, rename=rename_in_account,
+                                         settings_saved=settings_saved,
                                          wrote=lambda request: relay.poke(signed_in(request)["id"])))
 
     # ---------- online play rooms (server/rooms.py) ----------
@@ -769,6 +778,18 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
         if isinstance(e, rooms.RoomRateLimited):
             return HTTPException(429, str(e))
         return HTTPException(400, str(e))
+
+    preview_tries = Tries(120)
+
+    @app.get("/invite/{code}", include_in_schema=False)
+    def invite_preview(code: str, request: Request):
+        # Crawlers never see the fragment in a normal QR join link. Let a browser
+        # follow it even when a busy preview service hits the lookup limit.
+        code = code.upper() if re.fullmatch(r"[A-Za-z0-9]{6}", code) else ""
+        room = None
+        if code and preview_tries.another(request.client.host if request.client else ""):
+            room = store.room_by_code(code)
+        return seo.invite_page(site, code, room)
 
     @app.post("/api/rooms")
     async def room_create(request: Request, body: RoomCreate):
@@ -847,6 +868,21 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
             raise room_http_error(e)
         return {"room": room}
 
+    @app.get("/api/profiles/{account_id}")
+    def online_profile(request: Request, account_id: str):
+        profile = store.online_profile(signed_in(request)["id"], account_id)
+        if profile is None:
+            raise HTTPException(404, "Profile unavailable.")
+        return profile
+
+    @app.post("/api/rooms/{room_id}/forfeit")
+    async def room_forfeit(request: Request, room_id: str):
+        who = signed_in(request)
+        try:
+            return {"room": await hub.claim_forfeit(who["id"], room_id)}
+        except rooms.RoomError as e:
+            raise room_http_error(e)
+
     @app.post("/api/rooms/{room_id}/leave")
     async def room_leave(request: Request, room_id: str):
         who = signed_in(request)
@@ -859,6 +895,8 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
     @app.post("/api/rooms/{room_id}/invite")
     async def room_invite(request: Request, room_id: str, body: RoomInvite):
         who = signed_in(request)
+        if not room_invites.another(who["id"]):
+            raise HTTPException(429, "Too many invitations. Try again in a minute.")
         try:
             await hub.invite_friend(who, room_id, body.accountId)
         except rooms.RoomError as e:

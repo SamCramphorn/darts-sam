@@ -194,6 +194,7 @@ class RoomsHub:
         self._subs: dict[str, dict[object, str]] = {}                # room_id -> {socket: account_id}
         self._sock_rooms: dict[object, set[str]] = {}                # socket -> {room_id, ...}
         self._act_times: dict[str, list[float]] = {}                 # account_id -> recent room.act timestamps
+        self._leg_seq: dict[str, dict[str, int]] = {}
         self._op_cache: dict[str, OrderedDict[str, tuple[str, dict]]] = {}  # room_id -> opId -> (account_id, response)
         self._grace_tasks: dict[tuple[str, str], asyncio.Task] = {}  # (room_id, account_id) -> grace timer task
         self._confirm_tasks: dict[str, asyncio.Task] = {}            # room_id -> confirm timer task
@@ -391,6 +392,7 @@ class RoomsHub:
         for sock in list(self._subs.get(room_id, {})):
             self._detach_socket(room_id, sock)
         self._cancel_room_timers(room_id)
+        self._leg_seq.pop(room_id, None)
         self._op_cache.pop(room_id, None)
         self._visit_state.pop(room_id, None)
         self._rematch_votes.pop(room_id, None)
@@ -904,6 +906,36 @@ class RoomsHub:
         await self._sync_room_presence(room)
         return self._enrich_room(room)
 
+    def _abandon(self, room: dict, quitter: str) -> dict:
+        winner = None
+        if len(room["seats"]) == 2 and len(self._controllers(room)) == 2 and room["gameId"] != "zombies":
+            if self.store.leg_completed(room):
+                winner = next(s["seat"] for s in room["seats"] if s["controllerAccountId"] != quitter)
+        return self.store.update_room(room["id"], status="abandoned", code=None,
+                                      winner_seat=winner, quitter=quitter)
+
+    async def claim_forfeit(self, account_id: str, room_id: str) -> dict:
+        room = self.store.room(room_id)
+        if room is None:
+            raise RoomNotFound("Room not found.")
+        controllers = self._controllers(room)
+        if account_id not in controllers:
+            raise RoomForbidden("You are not in this room.")
+        if (room["status"] != "playing" or len(room["seats"]) != 2 or len(controllers) != 2
+                or room["gameId"] == "zombies"):
+            raise RoomConflict("A playing head-to-head room is required.")
+        opponent, = controllers - {account_id}
+        if (not self._account_connected_in(room_id, account_id)
+                or self._account_connected_in(room_id, opponent)
+                or not self._account_past_grace(room, opponent, db.now_ms())):
+            raise RoomConflict("Opponent has not timed out.")
+        room = self._abandon(room, opponent)
+        self._cancel_room_timers(room_id)
+        await self._broadcast_state(room)
+        self._clear_room(room_id)
+        await self._sync_room_presence(room)
+        return room
+
     async def leave_room(self, account_id: str, room_id: str) -> dict:
         room = self.store.room(room_id)
         if room is None:
@@ -927,10 +959,10 @@ class RoomsHub:
             await self._sync_presence(account_id)
             return room
         if room["status"] in ("playing", "confirming"):
+            room = self._abandon(room, account_id)
             self._cancel_room_timers(room_id)
             self._detach_account(room_id, account_id)
             await self._clear_rtc_peer(room_id, account_id)
-            room = self.store.update_room(room_id, status="abandoned", code=None)
             await self._broadcast_state(room)
             self._clear_room(room_id)
             await self._sync_room_presence(room)
@@ -1127,6 +1159,15 @@ class RoomsHub:
             await self._on_react(account_id, socket, m)
         elif kind == "room.chat":
             await self._on_chat(account_id, socket, m)
+        elif kind == "room.leg":
+            rid = m.get("roomId")
+            if (isinstance(rid, str) and self._subs.get(rid, {}).get(socket) == account_id
+                    and _is_int(m.get("seq")) and self._leg_seq.get(rid, {}).get(account_id) != m["seq"]):
+                room = self.store.room(rid)
+                if (room and room["status"] == "playing" and room["seq"] == m["seq"]
+                        and room["log"] and len(room["seats"]) == 2 and len(self._controllers(room)) == 2):
+                    self.store.confirm_leg(room, account_id)
+                    self._leg_seq.setdefault(rid, {})[account_id] = room["seq"]
         elif kind == "room.confirm":
             await self._on_confirm(account_id, socket, m)
         elif kind == "room.rematch":

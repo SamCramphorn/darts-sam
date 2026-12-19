@@ -7,7 +7,7 @@
 // It still tries the server first, so editing files on the server updates the app; if
 // the server doesn't answer quickly the saved copy is used instead.
 // Browsers only run this over https or on localhost (see docs/setup.md).
-const CACHE = 'dartssam-v33-243';
+const CACHE = 'dartssam-v33-244';
 // Python for the browser, for the phone's camera (Beta): 27 MB that never
 // change for a given version (tools/fetch_pyodide.py's VERSION), so they are
 // kept apart, not thrown away with each new version of the app, and only
@@ -99,7 +99,7 @@ self.addEventListener('message', e => {
 let slowUntil = 0;  // the server didn't answer in time: don't keep the app waiting for a while
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/admin')
+  if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/invite/') || url.pathname.startsWith('/api/') || url.pathname.startsWith('/admin')
       || url.pathname.startsWith('/downloads/')) return;  // the apps to download are far too big to keep a copy of
   if (e.request.destination === 'video' || isVideo(url)) return;
   if (url.pathname.startsWith('/vision/pyodide/')) {  // fixed files: the saved copy first

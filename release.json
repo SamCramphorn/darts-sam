@@ -1,9 +1,6 @@
 {
-  "version": "2.8",
-  "unreleased": [
-    "Choose Target Omni for automatic scoring on your computer. On Windows, a new setup waits for you to choose USB before looking for webcams and skips virtual cameras.",
-    "Play Aussie Rules with changing highlighted targets and multiple bots, see player flags and 501 averages in setup, and tap doubles and trebles more easily."
-  ],
+  "version": "2.9",
+  "unreleased": [],
   "notes": {
     "1.0": [
       "First release."
@@ -265,6 +262,15 @@
       "Tap Save checkout to download one picture showing every dart of your finish in order, with the score for each throw.",
       "Camera close-ups now follow the board calibration, so double 20 appears upright even when the camera is mounted upside down.",
       "Video replay keeps your latest visit and a recent highlight, such as a checkout or a 180, in memory. Long pauses are trimmed. Save clips before leaving the game. Recording is off by default."
+    ],
+    "2.9": [
+      "Choose Target Omni for automatic scoring on your computer. On Windows, a new setup waits for you to choose USB before looking for webcams and skips virtual cameras.",
+      "Play Aussie Rules with changing highlighted targets and multiple bots, see player flags and 501 averages in setup, and tap doubles and trebles more easily.",
+      "See which doubles you hit most often in X01. When you have enough checkout attempts, the home screen suggests a weaker double for a daily 30-dart drill and shows your best score today.",
+      "Camera scoring now compensates for small shifts in the camera ring when a dart lands, reducing false bounce-out prompts.",
+      "Put away a dartboard you no longer use and restore it later. Linked devices remember which boards you put away.",
+      "Recent matches on the home screen now appear in the order you finished them, even when you resume an older game.",
+      "Checkout videos now play and let you skip ahead in Chrome when the app is installed for offline use."
     ]
   }
 }

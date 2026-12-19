@@ -9,7 +9,7 @@ import { GAMES, LISTED_GAMES } from '../games/index.js';
 import { guestWall } from './guest.js';
 import { clock, gameById, timeSpent } from '../engine.js';
 import { buildBoard, label } from '../board.js';
-import { ENOUGH, X01_TILES, boardsSideBySide, dartTable, headToHead, isFinished, matchSummary, setsSideBySide, statsCsv, visitsOf, visitsWith, x01Brackets, x01Legs, x01Stats, x01Tile, x01Trend, x01Daily } from '../stats.js';
+import { ENOUGH, X01_TILES, boardsSideBySide, dartTable, doubleForm, headToHead, isFinished, matchSummary, setsSideBySide, statsCsv, visitsOf, visitsWith, x01Brackets, x01Legs, x01Stats, x01Tile, x01Trend, x01Daily } from '../stats.js';
 import { boardName } from '../boards.js';
 import { renderLanding } from './landing.js';
 import { achTab, achievementView, achievementsPane } from './achievements.js';
@@ -189,7 +189,27 @@ function x01ChartsHtml(x) {
     }).join('')}</div>
   </div>` : '';
   const dayCard = dayChart(x);
-  return trendCard || barsCard || dayCard ? `<div class="charts">${trendCard}${dayCard}${barsCard}</div>` : '';
+  const charts = trendCard || barsCard || dayCard ? `<div class="charts">${trendCard}${dayCard}${barsCard}</div>` : '';
+  return charts + doublesHtml(x);
+}
+
+function doublesHtml(x) {
+  if (!x.coDarts) return '';
+  const { favourites, practise } = doubleForm(x);
+  const group = (title, rows, tone) => `<div class="chart-card">
+    <b>${title}</b>
+    ${rows.map(d => `<button class="barrow tap double-rate" ${opens({ v: 'double', aim: d.aim })}>
+      <b>${d.aim === 25 ? t('Bull') : label({ seg: d.aim, mult: 2 })}</b>
+      <span class="bartrack"><i class="barfill ${tone}" style="width:${pct(d.hit, d.darts)}"></i></span>
+      <span class="barval"><small>${d.hit}/${d.darts}</small> <b>${pct(d.hit, d.darts)}</b></span>
+    </button>`).join('')}
+  </div>`;
+  return `<div class="row"><h2>${t('Finishing doubles')}</h2>
+    <button class="link" ${opens({ v: 'tile', key: 'checkout', by: 'rate', desc: true })}>${t('All doubles')} ›</button></div>
+    <p class="small muted">${t('We compare doubles with at least 6 attempts against your average for those doubles. Tap a double to see your visits.')}</p>
+    <div class="charts">${favourites.length
+      ? group(t('Favourite doubles'), favourites, '') + group(t('Doubles to practise'), practise, 'gold')
+      : group(t('Hits / attempts'), x.doubles.slice(0, 3), '')}</div>`;
 }
 
 // The three-dart average day by day (the last 60 days played), with the
@@ -550,7 +570,7 @@ export function drawPlayers() {
         ...setsOf(statsView.player, true)].map(d => `<option value="${esc(d.id)}" ${d.id === (statsView.darts ?? '') ? 'selected' : ''}>${
         esc(d.name)}${d.retired ? ` ${t('(put away)')}` : ''}</option>`).join('')}</select></label>` : ''}
       ${boards.length > 1 ? `<label class="pick"><span>${t('Board')}</span><select data-choose="board">${[['', t('All boards')],
-        ...boards.map(b => [b.id, boardName(b, boards)])].map(([id, name]) => `<option value="${esc(id)}" ${id === (statsView.board ?? '') ? 'selected' : ''}>${
+        ...boards.map(b => [b.id, b.retired ? t('{name} (put away)', { name: boardName(b, boards) }) : boardName(b, boards)])].map(([id, name]) => `<option value="${esc(id)}" ${id === (statsView.board ?? '') ? 'selected' : ''}>${
         esc(name)}</option>`).join('')}</select></label>` : ''}</div>
     <div class="row tabs">${STAT_TABS.map(([id, name]) =>
       `<button class="${lit(id) ? 'on' : ''}" data-tab="${id}">${t(name)}</button>`).join('')}</div>
@@ -707,7 +727,7 @@ function boardsHtml(st, game, brief) {
     title: statsView.darts ? t('Boards with {darts}', { darts: esc(dartsName(statsView.darts)) }) : t('Boards'), head: t('Board'), what: 'board', game,
     brief, side: alsoStats(st, statsView.darts, null), group: boardsSideBySide, at: statsView.board, attr: 'data-onboard',
     rows: list.map(b => ({ ...b, plain: esc(boardName(b, list)), short: b.games > 0, label: `<b>${esc(boardName(b, list))}</b>${
-      b.down == null ? ` <span class="muted small">${t('on the wall')}</span>` : ''}` })),
+      b.retired || b.down == null ? ` <span class="muted small">${b.retired ? t('put away') : t('on the wall')}</span>` : ''}` })),
   });
 }
 // Nobody to show stats for yet: say where players are made.

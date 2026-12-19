@@ -31,6 +31,7 @@ class DartsIn(BaseModel):
 
 
 class BoardIn(BaseModel):
+    retired: bool = False
     brand: str | None = None
     model: str | None = None
     bought: int | None = None  # the year
@@ -102,7 +103,8 @@ def _db(fn, *args):
 def make_router(db_file: Callable[[Request], Path | None], reports: Callable[[], int] = lambda: 0,
                 saved: Callable[[], None] = lambda: None,
                 rename: Callable[[Request, int, str], dict] | None = None,
-                wrote: Callable[[Request], None] = lambda request: None) -> APIRouter:
+                wrote: Callable[[Request], None] = lambda request: None,
+                settings_saved: Callable[[Request, Any], None] | None = None) -> APIRouter:
     """db_file says which database a request is for (None: the usual one), or
     refuses it by raising HTTPException. reports counts saved problem reports;
     saved is told when anything has been written (a player, darts, a board, a tournament, a setting, a match),
@@ -218,6 +220,8 @@ def make_router(db_file: Callable[[Request], Path | None], reports: Callable[[],
     def put_setting(request: Request, key: str, body: Setting):
         with db.at(db_file(request)):
             db.set_setting(key, body.value)
+            if key == "settings" and settings_saved:
+                settings_saved(request, body.value)
         saved()
         wrote(request)
         return {"ok": True}

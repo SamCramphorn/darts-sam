@@ -57,12 +57,17 @@ function body(b) {
     ${bench.ask ? askDate(b) : wall ? `<p class="muted small">${t('This is the board on the wall: every game started is played on it.')}</p>` : `<div class="row">
       <button data-act="askputup">${t('Put on the wall')}</button>
       <button class="ghost" data-act="askbefore">${t('Played on it before a date')}</button></div>`}
+    ${!bench.ask && (!wall || boards.some(o => o.id !== b.id && o.down == null)) ? `<div class="who-end">
+      <button data-act="retireboard" data-id="${esc(b.id)}">${t('Put away')}</button></div>
+      <p class="muted small">${t('Past games and stats stay with this board.')}</p>` : ''}
     ${fresh ? `<div class="who-end"><button class="ghost danger" data-act="removeboard" data-id="${esc(b.id)}">${t('Remove this board')}</button></div>` : ''}
   </div>`;
 }
 export function boardsPanel() {
-  if (bench.open !== 'new' && !boards.some(b => b.id === bench.open)) Object.assign(bench, { open: null, ask: null });
-  const order = [...boards].sort((a, b) => (a.down == null ? -1 : b.down == null ? 1 : (b.up ?? b.down ?? 0) - (a.up ?? a.down ?? 0)));
+  if (bench.open !== 'new' && !boards.some(b => b.id === bench.open && !b.retired)) Object.assign(bench, { open: null, ask: null });
+  const away = boards.filter(b => b.retired);
+  const order = boards.filter(b => !b.retired).sort((a, b) =>
+    Number(b.down == null) - Number(a.down == null) || (b.up ?? b.down ?? 0) - (a.up ?? a.down ?? 0));
   return `<div class="editplayers boards">
     <h3 class="sethead3">${t('Boards')}</h3>
     <p class="muted small">${t('The board on the wall is the one each new game is played on, so your stats can be seen board by board.')}</p>
@@ -73,6 +78,10 @@ export function boardsPanel() {
           <small>${esc(boardState(b, day))}</small></span><u>${open ? t('Done') : t('Edit')}</u></button>
         ${open ? body(b) : ''}</section>`;
     }).join('')}
+    ${away.length ? `<details class="dmore"><summary>${t('Boards put away')} (${away.length})</summary>
+      ${away.map(b => `<button class="who-head" data-act="restoreboard" data-id="${esc(b.id)}">
+        <span><b>${esc(boardName(b, boards))}</b><small>${esc(boardState(b, day))}</small></span>
+        <u>${t('Bring back')}</u></button>`).join('')}</details>` : ''}
     ${bench.open === 'new' ? form(null) : `<button class="chip ghost" data-act="newboard">${t('+ Add a board')}</button>`}
   </div>`;
 }
@@ -120,6 +129,10 @@ export function boardAct(act, id) {
       data.playedBefore(id, until);
       bench.ask = null;
       return t('Games from before {date} are moved to it.', { date: day(until) });
+    });
+    case 'retireboard': case 'restoreboard': return done(() => {
+      data.changeBoard(id, { retired: act === 'retireboard' });
+      Object.assign(bench, { open: act === 'restoreboard' ? id : null, ask: null });
     });
     case 'removeboard': return done(() => { data.removeBoard(id); bench.open = null; return null; });
   }
