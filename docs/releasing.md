@@ -44,6 +44,20 @@ it. Moving to a new computer means copying the whole folder (its git settings
 come with it), not cloning; `.venv/bin/python tools/public_export.py --setup`
 puts those settings back if they are lost.
 
+GitHub's history was rewritten on 2026-12-15 (working notes, testers' details
+and AI credit lines removed from every old commit). After any such rewrite:
+
+- The next export needs `--on-github` once
+  (`.venv/bin/python tools/public_export.py --on-github`), so `public` is
+  rebuilt on the rewritten GitHub main instead of the old history.
+- Any other clone (the server, an old laptop copy) moves with
+  `git fetch origin` then `git reset --hard origin/main`; never `git pull`,
+  which merges the old history back in. A clone nobody needs is deleted or
+  cloned again, and never pushes.
+- After the push, check a fresh clone:
+  `git clone <GitHub url> <dir>` then
+  `.venv/bin/python tools/public_history_check.py <dir>` (exit 0 = clean).
+
 ## Signed updates
 
 The apps only install an update that GitHub signed when it built it, so a site

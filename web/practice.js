@@ -73,6 +73,27 @@ export function resultHtml(match, state, store, sheet) {
       <button class="primary" data-act="practice-next" data-score="${target}" data-seat="${human[0]}">${t('Start 15-dart practice')}</button>
     </div>`;
   }
+  if (match.gameId === 'segment' && match.opts?.practice) {
+    const hits = state?.hits?.[0] ?? 0;
+    const total = match.opts.darts ?? state?.thrown?.[0] ?? 30;
+    const pct = total ? Math.round((hits / total) * 100) : 0;
+    const aim = match.opts.seg;
+    const target = aim === 25 ? t('Bull') : `D${aim}`;
+    const rows = store?.get?.('dailyDoubles', []) ?? [];
+    const focus = rows.find(r => r.pid === match.playerIds?.[0] && r.day === match.opts.practice.day && r.aim === aim);
+    const best = Math.max(hits, ...(focus?.results?.map(r => r.hits) ?? []));
+    const x01Rate = focus?.darts ? Math.round((focus.hit / focus.darts) * 100) : null;
+    const diff = x01Rate != null ? pct - x01Rate : null;
+    const x01Line = x01Rate != null
+      ? `<p>${t('X01 on {target}: {pct}% ({hit}/{total})', { target, pct: x01Rate, hit: focus.hit, total: focus.darts })}${
+          diff !== 0 ? ` · ${diff > 0 ? `+${diff}%` : `${diff}%`}` : ''}</p>`
+      : '';
+    return `<div class="practice-result">
+      <b>${t('Daily focus · {target}', { target })} · ${t('{hits} of {total} hit', { hits, total })} (${pct}%)</b>
+      <p>${t('Best today: {n}', { n: `${best}/${total}` })}</p>
+      ${x01Line}
+    </div>`;
+  }
   if (!match.opts.practice || match.gameId !== 'countup') return '';
   const score = state.total[0], pid = match.playerIds[0];
   const history = store.get('practiceResults', []);

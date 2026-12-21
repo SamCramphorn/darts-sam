@@ -155,6 +155,42 @@ calibration that is slightly off shows up at once as a band that wanders.
 
 ![The whole board unrolled through the calibration: the 20 first, the bull at the bottom](img/calibration/unrolled.jpg)
 
+## Red and blue boards
+
+Electronic soft-tip boards are red and blue (and have a wide white rim, and
+panels and buttons round them), so the steps above change in five places when
+the picture has far more bright blue than green (`autocalib._blue`):
+
+- Blue counts as the second colour in step 1, and the colours are compared as
+  red minus the stronger of green and blue (a quarter as big), because Lab's a
+  channel hardly tells blue from white (17 against 110).
+- Blue and the dark plastic round the board join it to its buttons, so no
+  coloured outline is the double ring. The board's bright face, bounded by the
+  black number ring, is tried as well (`FACE_VAL`; thin bright strips such as
+  the numerals that touch it are cut off first, `FACE_OPEN`).
+- The treble band is thin, so the outline plus bull guess is only roughly
+  right. All the guesses are ranked by how well the rings show, and the best
+  few (`REFINED`) are polished: tried at a range of sizes, then moved (centre, size, tilt) to
+  where the red and blue pattern round the treble and double rings, minus the
+  same round the singles between them (whose colours are the other way round),
+  is largest (`_rings`, `_polish`). A fit that scores under `MIN_RINGS` is no
+  board.
+- A white wire reads nearer the red than the blue, so the crossing point of a
+  red-then-blue join and a blue-then-red one are pulled opposite ways, up to
+  about a degree on the treble ring. Step 4 measures that from the fit's own
+  leftovers, per ring, and takes it out (`bias`), refitting until it settles.
+- After one bend of the lens has found the board, the other bends only polish
+  that guess, which is what keeps it to about 5 to 10 seconds a camera.
+
+The bar is unchanged: 24 joins and 2 px, and a picture with the board
+painted over, noise, a blur or half of the board hidden is still refused.
+
+Pictures from three webcams of one such board (a screen and LEDs in view):
+31 to 36 of the 40 joins agreed, within 1.2 to 1.5 px. Tapped, the same three
+cameras put the three tips of one dart up to 6.6 mm from each other and read
+every radius 3 to 5 mm short (the rim is where fingers go); automatic, 5 mm,
+and the dart that was a treble to the player came out a single.
+
 ## How good is it
 
 In simulation, where the truth is known (`python -m tests.test_calib`: the
@@ -314,8 +350,8 @@ rest. What usually helps:
   that is out of focus. Turn each lens until the wires are sharp.
 - **The lines sit on the wires but the numbers are turned round.** The tap (or
   the top of the picture) wasn't in the 20. Give `--twenty` a pixel that is.
-- **A board that isn't red and green** (some practice and soft-tip boards)
-  can't be found this way at all. In the app, **Mark it by hand** takes four
+- **A board that is neither red and green nor red and blue** (some practice
+  boards) can't be found this way. In the app, **Mark it by hand** takes four
   taps instead; from code, `calib.view([[x, y], …])` takes the same four points.
 
 ## Tuning
@@ -331,6 +367,7 @@ is unlike the ones it was written against:
 | `WINDOW` | 7° | How far either side of where a wire should be its join is looked for. |
 | `RANSAC_PX` | 3 px | A join further than this from the fit is left out. |
 | `MIN_JOINS`, `MAX_RMS_PX` | 24, 2 px | Fewer joins or a worse fit than this is refused. |
+| `FACE_VAL`, `FACE_OPEN`, `FACES`, `REFINED`, `MIN_RINGS` | 100, 25 px, 4, 10, 60 | Red and blue boards: how bright the board's face is, how thick a bright strip must be to count as part of it, how many bright blobs are tried as it, how many first guesses are polished, and how strongly the rings must show after polishing. |
 | `LENSES`, `LENS_STEP` | −0.2 to 1.2 by 0.2, then ±0.1 | The bends tried in step 6. |
 
 The board's own sizes (ring radii in millimetres) are in `server/board.py`.
@@ -353,7 +390,7 @@ Help with any of these is welcome ([CONTRIBUTING.md](../CONTRIBUTING.md)):
 - **More than one picture.** Averaging a few frames before measuring would
   take out camera noise, which is most of what moves a real calibration from
   one try to the next.
-- **Boards that aren't red and green**, and telling apart a surround that is.
+- **Boards that are neither red and green nor red and blue**, and telling apart a surround that is.
 - **Speed on a slow computer.** Each bend tried is a whole fit of its own.
 
 ## Licence

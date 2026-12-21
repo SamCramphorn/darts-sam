@@ -20,14 +20,14 @@
 // In a game the app asks, after each dart, what is held now that wasn't before
 // the dart (earnedBy). Plain data in, plain data out: nothing here touches the
 // page, the store or the network.
-import { visitsOf, x01Legs } from './stats.js';
+import { isFinished, visitsOf, x01Legs } from './stats.js';
 import { compute } from './engine.js';
 import { LISTED_GAMES } from './games/index.js';
 import { LEVELS } from './bot.js';
 
 const TOP_BOT = LEVELS.at(-1).level;
 const ADDS_UP = new Set(['countup', 'gotcha']);  // besides X01: games where a visit's total is its score
-const ENDS = new Set(['clock', 'bobs27', 'bermuda', 'killer', 'c121', 'rcheckout']);  // read from the engine's end state
+const ENDS = new Set(['clock', 'bobs27', 'bermuda', 'killer', 'c121', 'rcheckout', 'aussie-rules']);  // read from the engine's end state
 
 const dayOf = ts => { const d = new Date(ts); return `day:${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
 const all3 = (v, f) => v.darts?.length === 3 && v.darts.every(f);
@@ -53,7 +53,7 @@ export const endOf = sheet => compute({ gameId: sheet.game, players: sheet.playe
 export function tally(sheet, me, open = -1) {
   const t = {}, count = (key, n = 1) => { if (n) t[key] = (t[key] ?? 0) + n; };
   const mine = visitsOf(sheet).filter(v => v.p === me), good = mine.filter(v => !v.bust);
-  const finished = sheet.winner != null, won = finished && sheet.winner === me && sheet.players.length > 1;
+  const finished = isFinished(sheet), won = sheet.winner != null && sheet.winner === me && sheet.players.length > 1;
 
   count('darts', mine.reduce((n, v) => n + (v.darts ? v.n : 0), 0));
   for (const v of mine) t[dayOf(v.ts)] = 1;
@@ -94,6 +94,7 @@ export function tally(sheet, me, open = -1) {
     if (sheet.game === 'killer') { count('killer', +(s.winner === me)); count('untouched', +(s.winner === me && s.lives[me] === (sheet.opts.lives ?? 5))); }
     if (sheet.game === 'c121') count('c121', s.results[me].filter(r => r.ok && r.target >= 121).length);
     if (sheet.game === 'rcheckout') count('rcAll', +(over && s.tried[me] > 0 && s.made[me] === s.tried[me]));
+    if (sheet.game === 'aussie-rules') count('aussie4q', +(over && s.qGoals[me].every(g => g > 0)));
   }
 
   if (finished) { count('games'); count('g:' + sheet.game); }
@@ -162,6 +163,7 @@ const LIST = [
   ['Other games', 'untouched', 'K♥', 'Untouched', 'Killer: win without losing a life', 'untouched', { game: 'killer', family: ['killer', 2] }],
   ['Other games', 'c121', '121', 'One-two-one', '121 Checkout: check out 121 or more', 'c121', { game: 'c121' }],
   ['Other games', 'rcAll', 'RC', 'Clean sheet', 'Random Checkout: check out every target in a game', 'rcAll', { game: 'rcheckout' }],
+  ['Other games', 'aussie4q', '4Q', 'Four-quarter effort', 'Aussie Rules: score a goal in every quarter', 'aussie4q', { game: 'aussie-rules' }],
 
   ['Long service', 'darts', '', 'darts thrown', 'Darts on record, one at a time', 'darts', { steps: [1000, 10000, 50000, 100000] }],
   ['Long service', 'played', '', 'games finished', 'Finished games', 'games', { steps: [10, 50, 100, 500] }],

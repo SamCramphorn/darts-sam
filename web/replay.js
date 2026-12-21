@@ -39,6 +39,8 @@ export function followVisit(match, game, state, send, active) {
 
 export function replayDart(match, before, after, earned, history) {
   const ev = match.log.at(-1);
+  // Pulling darts can advance the turn. Keep asking until the next throw.
+  if (session?.id === match.id && ev.t !== 'next') session.offer = null;
   if (!session?.aim || session.id !== match.id || ev.t !== 'dart' || ev.src !== 'cam') return;
   const previous = before.turnOver ? [] : before.turn;
   if (previous.some(d => d.src !== 'cam')) return;
@@ -57,6 +59,7 @@ export function replayDart(match, before, after, earned, history) {
     const clip = { key, end: match.log.length, darts, scores, checkout, bust, total,
       name: before.players[before.current], start: before.turnStartScore ?? before.turnStartLeft };
     session.clips.last = clip;
+    session.offer = key;
     msg.finish = key;
     const best = Math.max(session.best[before.current] ?? 0, history?.bestX01Visit ?? 0);
     const record = match.gameId === 'x01' && history != null && total > best;
@@ -65,6 +68,15 @@ export function replayDart(match, before, after, earned, history) {
     if (msg.highlight) session.clips.highlight = clip;
   }
   session.send(msg);
+}
+
+export function replayOffer(match) {
+  const last = session?.clips.last;
+  return last && session.offer === last.key && clipsFor(match).includes(last) ? last : null;
+}
+
+export function dismissReplayOffer() {
+  if (session) session.offer = null;
 }
 
 export function missingClip(key) {
@@ -76,7 +88,7 @@ export function missingClip(key) {
 
 export function clipsFor(match) {
   if (!session || session.id !== match.id) return [];
-  return [...new Set(Object.values(session.clips))].filter(clip => clip.darts.every((dart, i) => {
+  return [...new Set([session.clips.last, session.clips.highlight].filter(Boolean))].filter(clip => clip.darts.every((dart, i) => {
     const d = match.log[clip.end - clip.darts.length + i];
     return d?.ts === dart.ts && d?.seg === dart.seg && d?.mult === dart.mult && d?.src === 'cam';
   }));
@@ -150,10 +162,13 @@ export async function scorePanels(clip) {
   return new Blob(panels, { type: 'application/octet-stream' });
 }
 
-export function openReplay(match) {
+export function openReplay(match, downloadKey = null) {
   const clips = clipsFor(match);
-  if (!clips.length) return;
+  const initial = downloadKey ? clips.find(c => c.key === downloadKey) : clips[0];
+  if (!initial) return;
+  dismissReplayOffer();
   closePlayer?.();
+  const opener = document.activeElement;
   const box = document.createElement('div');
   box.className = 'modal shareask';
   box.innerHTML = `<div class="modal-card" role="dialog" aria-modal="true" aria-label="${t('Video replay')}">
@@ -166,7 +181,7 @@ export function openReplay(match) {
   document.body.appendChild(box);
   const el = s => box.querySelector(s);
   const video = el('video'), format = el('.format');
-  let url, clip = clips[0], portrait = false, request;
+  let url, clip = initial, portrait = false, request;
   const release = () => {
     request?.abort();
     if (url) URL.revokeObjectURL(url);
@@ -180,8 +195,10 @@ export function openReplay(match) {
     release();
     box.remove();
     closePlayer = null;
+    if (opener?.isConnected !== false) opener?.focus?.();
   };
-  const load = async () => {
+  box.onclick = e => { if (e.target === box) closePlayer?.(); };
+  const load = async (download = false) => {
     release();
     const controller = request = new AbortController();
     el('h3').textContent = clip.name + ' · ' + (clip.checkout ? t('Checkout') : t('Visit score')) + ' ' + clip.total;
@@ -193,7 +210,12 @@ export function openReplay(match) {
     try {
       const response = await fetch('/api/replay/' + clip.key + '?portrait=' + portrait,
         { method: 'POST', body: await scorePanels(clip), signal: controller.signal });
-      if (!response.ok) throw new Error();
+      if (!response.ok) {
+        if (response.status === 404) missingClip(clip.key);
+        const err = new Error();
+        err.status = response.status;
+        throw err;
+      }
       const blob = await response.blob();
       if (controller.signal.aborted) return;
       const file = new File([blob], 'dartssam-' + clip.total + '.mp4', { type: 'video/mp4' });
@@ -202,22 +224,39 @@ export function openReplay(match) {
       video.hidden = false;
       video.play().catch(() => {});
       replaySaveControls(el, file, url, controller.signal);
-    } catch {
-      if (!controller.signal.aborted) el('p').textContent = t('Video unavailable');
+      if (download) el('.save').click();
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        el('p').textContent = err?.status === 409
+          ? t('Another video is being prepared. Try again in a moment.')
+          : t('Video unavailable');
+      }
     } finally {
       format.disabled = false;
       for (const b of el('.choices').children) b.disabled = false;
     }
   };
-  if (clips.length > 1) for (const item of clips) {
-    const b = document.createElement('button');
-    b.textContent = item.name + ' · ' + item.total;
-    b.onclick = () => { clip = item; load(); };
-    el('.choices').appendChild(b);
+  const choiceButtons = [];
+  const syncChoices = () => {
+    for (const [b, item] of choiceButtons) {
+      const on = item === clip;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+  };
+  if (clips.length > 1) {
+    for (const item of clips) {
+      const b = document.createElement('button');
+      b.textContent = item.name + ' · ' + item.total;
+      b.onclick = () => { clip = item; syncChoices(); load(); };
+      choiceButtons.push([b, item]);
+      el('.choices').appendChild(b);
+    }
+    syncChoices();
   }
   format.onclick = () => { portrait = !portrait; load(); };
   el('.close').focus();
-  load();
+  load(!!downloadKey);
 }
 
 // Capture the selected MP4 so a format change while the picker is open cannot replace it.

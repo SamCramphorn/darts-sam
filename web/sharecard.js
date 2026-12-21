@@ -127,16 +127,22 @@ export async function shareMatchCard(match) {
   ctx.textAlign = 'right';
   ctx.fillText('dartssam.co.uk', W - 56, H - 36);
 
+  await shareOrDownload(canvas, `dartssam-${match.gameId}.png`, `Darts S.A.M · ${headline}`);
+}
+
+async function shareOrDownload(canvas, filename, title) {
   const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
   if (!blob) return;
-  const filename = `dartssam-${match.gameId}.png`;
   const file = typeof File === 'function' ? new File([blob], filename, { type: 'image/png' }) : null;
 
-  if (file && navigator.canShare?.({ files: [file] })) {
+  if (file && globalThis.navigator?.canShare?.({ files: [file] })) {
     try {
-      await navigator.share({ title: `Darts S.A.M · ${headline}`, files: [file] });
+      await globalThis.navigator.share(title ? { title, files: [file] } : { files: [file] });
       return;
-    } catch { /* user cancelled or share unavailable: fall back to download */ }
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+      /* share unavailable or failed: fall back to download */
+    }
   }
   const url = URL.createObjectURL(blob);
   const a = Object.assign(document.createElement('a'), { href: url, download: filename });
@@ -226,9 +232,5 @@ export async function saveCheckout(match) {
     ctx.font = 'bold 28px system-ui';
     ctx.fillText(dartLabel(dart) + '  ·  ' + value(dart), x + 180, 420);
   });
-  const a = document.createElement('a');
-  a.download = 'dartssam-checkout-' + total + '.png';
-  a.href = canvas.toDataURL('image/png');
-  a.click();
-  saidSaved();
+  await shareOrDownload(canvas, 'dartssam-checkout-' + total + '.png');
 }

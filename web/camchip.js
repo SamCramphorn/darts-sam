@@ -23,7 +23,7 @@ export function camChipLabel(state) {
 export function camStatusSheet(state) {
   const kind = camChipKind(state);
   const lineup = new Set((state.lineup ?? []).map(c => c.id));
-  const head = state.omni ? (kind === 'paused' ? 'Target Omni scoring is paused.' : 'Target Omni scoring is on.')
+  const head = state.omni ? (kind === 'paused' ? t('Target Omni scoring is paused.') : t('Target Omni scoring is on.'))
     : kind === 'paused' ? t('Camera scoring is paused for this game.')
     : kind === 'lineup' ? t('A camera needs lining up again.') : t('Camera scoring is on.');
   const cams = (state.cameras ?? []).map(c => `<li class="${lineup.has(c.id) ? 'warn' : 'ok'}"><i class="cam-pip ${lineup.has(c.id) ? 'warn' : 'ok'}"></i><span>${esc(c.name)}</span><b>${lineup.has(c.id) ? t('Needs line-up') : t('Lined up')}</b></li>`).join('');
@@ -47,14 +47,31 @@ export function viewSheetHtml(optionsHtml) {
     <div class="modal-actions"><button class="ghost" data-act="view-close">${t('Close')}</button></div>
   </div></div>`;
 }
+const viewOpeners = new WeakMap();
 export function openViewSheet(root, optionsHtml) {
-  closeViewSheet(root);
+  const existing = root.querySelector('.view-sheet-back');
+  const active = globalThis.document?.activeElement;
+  let keepAct = null;
+  if (existing) {
+    if (active && (active.closest?.('.view-sheet') || existing.contains?.(active))) {
+      keepAct = active.getAttribute?.('data-act') ?? active.dataset?.act ?? null;
+    }
+    existing.remove();
+  } else {
+    viewOpeners.set(root, active ?? null);
+  }
   root.insertAdjacentHTML('beforeend', viewSheetHtml(optionsHtml));
-  root.querySelector('.view-sheet .modal-actions button')?.focus?.();
+  const kept = keepAct ? root.querySelector(`.view-sheet [data-act="${keepAct.replace(/["\\]/g, '\\$&')}"]`) : null;
+  (kept ?? root.querySelector('.view-sheet .modal-actions button'))?.focus?.();
 }
 export function closeViewSheet(root) {
   const el = root.querySelector('.view-sheet-back');
-  if (el) el.remove();
+  const opener = viewOpeners.get(root);
+  viewOpeners.delete(root);
+  if (el) {
+    el.remove();
+    if (opener && (opener.isConnected ?? root.contains?.(opener) ?? true)) opener.focus?.();
+  }
   return !!el;
 }
 // A tap on the backdrop or Close closes; a tap inside the card (not on Close) does not.

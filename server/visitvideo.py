@@ -194,10 +194,17 @@ def encode(parts, panels, portrait, *, linked=False):
             # At most 3 x 6 seconds plus a 2 second tail. Keep the base64
             # response inside the hosted helper socket's 16 MiB message limit.
             cmd[-1:-1] = ['-maxrate', '3600k', '-bufsize', '3600k']
-        with subprocess.Popen(cmd, stdin=subprocess.PIPE,
-                              creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)) as proc:
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE,
+                                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        try:
             for data, index in timeline(parts):
                 image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+                if image is None:
+                    raise RuntimeError('corrupt video frame')
+                if image.ndim == 2:
+                    image = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
+                if image.shape != (720, 720, 3):
+                    image = cv2.resize(image, (720, 720))
                 canvas[:720, :720] = image
                 if portrait:
                     canvas[720:, 80:640] = cards[index]
@@ -207,4 +214,16 @@ def encode(parts, panels, portrait, *, linked=False):
             proc.stdin.close()
             if proc.wait(timeout=15):
                 raise RuntimeError('video encoding failed')
+        except BaseException:
+            if proc.stdin:
+                try:
+                    proc.stdin.close()
+                except OSError:
+                    pass
+            try:
+                proc.kill()
+            except OSError:
+                pass
+            proc.wait()
+            raise
         return output.read_bytes()

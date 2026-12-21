@@ -60,7 +60,7 @@ test('download includes every dart in throwing order', async t => {
     fillRect() {}, fillText(text) { labels.push(text); },
     drawImage(img) { photos.push(img.url); },
   };
-  const canvas = { getContext: () => ctx, toDataURL: type => 'data:' + type };
+  const canvas = { getContext: () => ctx, toBlob: (cb, type) => cb(new Blob(['png'], { type })) };
   let downloaded;
   const anchor = { click() { downloaded = this.download; } };
   globalThis.document = {
@@ -71,7 +71,7 @@ test('download includes every dart in throwing order', async t => {
   t.mock.method(globalThis, 'setTimeout', () => 0);
   await saveCheckout(m);
   assert.equal(downloaded, 'dartssam-checkout-100.png');
-  assert.equal(anchor.href, 'data:image/png');
+  assert.match(anchor.href, /^blob:/);
   assert.deepEqual(labels.slice(-2), ['T20  ·  60', 'D20  ·  40']);
   assert.equal(photos.length, 2);
   assert.match(photos[0], /mult=3/);

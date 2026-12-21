@@ -20,8 +20,10 @@ let n = 0;
 // or [player, darts, 'bust']); rounds and times are filled in.
 function sheet(game, opts, players, visits, more = {}) {
   const rounds = players.map(() => 0), started = more.started ?? 1000;
+  const winner = 'winner' in more ? more.winner : 0;
+  const finished = 'finished' in more ? more.finished : (winner != null ? started + 500 : null);
   return {
-    id: 'g' + ++n, game, name: game, opts, started, finished: started + 500, duration: 500, players, winner: 0,
+    id: 'g' + ++n, game, name: game, opts, started, finished, duration: finished != null ? 500 : null, players, winner,
     bots: players.map(() => null),
     visits: visits.map(([p, darts, total, used], i) => darts
       ? [p, ++rounds[p], started + i, +(total === 'bust'), darts] : [p, ++rounds[p], started + i, 0, null, total, used]),
@@ -285,4 +287,40 @@ test('when and where each was earned', () => {
   assert.equal(visitOf(byId('max'), {}, first, 0), 2);
   assert.equal(visitOf(byId('first:x01'), {}, first, 0), 2);
   assert.equal(visitOf(byId('max:10'), {}, first, 0), null);
+});
+
+test('Aussie Rules: drawn games count as finished and Four-quarter effort unlocks on goals in all 4 quarters', () => {
+  // 2P drawn Aussie Rules where both players score a goal in every quarter (Q1:20, Q2:6, Q3:3, Q4:11)
+  const drawLog = [
+    D(20), D(0, 0), D(0, 0), D(20), D(0, 0), D(0, 0),
+    D(6), D(0, 0), D(0, 0), D(6), D(0, 0), D(0, 0),
+    D(3), D(0, 0), D(0, 0), D(3), D(0, 0), D(0, 0),
+    D(11), D(0, 0), D(0, 0), D(11), D(0, 0), D(0, 0),
+  ];
+  const drawSheet = matchSheet(game('aussie-rules', ['Sam', 'Alex'], {}, drawLog));
+  assert.equal(drawSheet.winner, null);
+  assert.notEqual(drawSheet.finished, null);
+  const drawTally = tally(drawSheet, 0);
+  assert.equal(drawTally.games, 1);
+  assert.equal(drawTally['g:aussie-rules'], 1);
+  assert.equal(drawTally.wins, undefined);
+  assert.equal(drawTally.aussie4q, 1);
+  assert.ok(has(drawTally, 'first:aussie-rules'));
+  assert.ok(has(drawTally, 'aussie4q'));
+
+  // Missing a goal in Q3 does not unlock Four-quarter effort
+  const missedQ3 = [
+    D(20), D(0, 0), D(0, 0),
+    D(6), D(0, 0), D(0, 0),
+    D(17), D(0, 0), D(0, 0), // behind in Q3, no goal
+    D(11), D(0, 0), D(0, 0),
+  ];
+  const missTally = played('aussie-rules', ['Sam'], {}, missedQ3);
+  assert.equal(missTally.games, 1);
+  assert.equal(missTally.aussie4q, undefined);
+
+  // Unfinished Aussie Rules does not unlock first game or Four-quarter effort
+  const inProgress = played('aussie-rules', ['Sam'], {}, [D(20), D(0, 0), D(0, 0)]);
+  assert.equal(inProgress.games, undefined);
+  assert.equal(inProgress.aussie4q, undefined);
 });

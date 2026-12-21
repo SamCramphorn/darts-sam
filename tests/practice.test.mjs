@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { x01HubSummary } from '../web/stats.js';
 import { compute, gameById, newMatch } from '../web/engine.js';
 import { calendar, challengePlay, challengeScore, dailyDouble, dailyGoal, practicePlay, resultHtml, savePractice, weeklyScores } from '../web/practice.js';
+import { practiceStreak, recordPracticeDay, recordWarmupStep, warmupStepsToday } from '../web/routine.js';
 
 test('quick practice ends after 15 darts and updates once even after a correction', () => {
   const play = practicePlay(8);
@@ -93,4 +94,59 @@ test('daily doubles use X01 weaknesses, stay fixed per player, then rotate', () 
   savePractice(store, m, null);
   assert.deepEqual(dailyDouble(store, 1, choices, date).results, []);
   assert.equal(dailyDouble(store, 1, choices, new Date(2027, 0, 1)).aim, 8);
+});
+
+test('per-step warm-up tracking records individual steps and rolls over on a new day', () => {
+  const data = new Map();
+  const store = { get: (k, d) => data.get(k) ?? d, set: (k, v) => data.set(k, v) };
+  const day1 = new Date(2026, 11, 20, 10, 0);
+  const day2 = new Date(2026, 11, 21, 9, 0);
+
+  recordPracticeDay(store, day1);
+  assert.deepEqual(warmupStepsToday(store, day1), []);
+
+  recordWarmupStep(store, 'clock', day1);
+  recordWarmupStep(store, 'clock', day1); // deduplicated
+  assert.deepEqual(warmupStepsToday(store, day1), ['clock']);
+
+  recordWarmupStep(store, 'bobs27', day1);
+  assert.deepEqual(warmupStepsToday(store, day1), ['clock', 'bobs27']);
+  assert.equal(practiceStreak(store, day1).days, 1);
+
+  // Rolls over cleanly on the next calendar day without touching practiceDays streak
+  assert.deepEqual(warmupStepsToday(store, day2), []);
+  assert.deepEqual(practiceStreak(store, day2), { days: 1, doneToday: false });
+  recordWarmupStep(store, 'c121', day2);
+  assert.deepEqual(warmupStepsToday(store, day2), ['c121']);
+});
+
+test('Daily Focus Double resultHtml shows hits out of 30, hit %, today best, and X01 comparison', () => {
+  const data = new Map();
+  const store = { get: (k, d) => data.get(k) ?? d, set: (k, v) => data.set(k, v) };
+  const day = '2026-12-20';
+  store.set('dailyDoubles', [{
+    pid: 1, day, aim: 16, hit: 2, darts: 10,
+    results: [{ id: 'prev', hits: 12 }],
+  }]);
+
+  const play = practicePlay(1, { aim: 16, day });
+  const m = { ...newMatch(play.gameId, ['Sam'], play.opts), playerIds: [1], id: 'cur' };
+  for (let i = 0; i < 30; i++) {
+    m.log.push({ t: 'dart', src: 'tap', seg: i < 9 ? 16 : 0, mult: i < 9 ? 2 : 0, ts: 1000 + i });
+  }
+  const state = compute(m);
+  savePractice(store, m, state);
+  const html = resultHtml(m, state, store);
+
+  assert.match(html, /Daily focus · D16/);
+  assert.match(html, /9 of 30 hit \(30%\)/);
+  assert.match(html, /Best today: 12\/30/);
+  assert.match(html, /X01 on D16: 20% \(2\/10\) · \+10%/);
+
+  // Also works cleanly without an X01 record on file
+  store.set('dailyDoubles', []);
+  const noX01 = resultHtml(m, state, store);
+  assert.match(noX01, /9 of 30 hit \(30%\)/);
+  assert.match(noX01, /Best today: 9\/30/);
+  assert.doesNotMatch(noX01, /X01 on/);
 });

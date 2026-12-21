@@ -107,6 +107,25 @@ export function recommendedTier(avg) {
   return 4;
 }
 
+// Track starting-tier auto-selection on the Career setup screen: switching players
+// resets any manual pick, and an incoming X01 average auto-selects the recommended
+// tier unless the user explicitly clicked a tier card.
+export function selectCareerPlayer(view, playerId, avg = null) {
+  if (view.player !== playerId) {
+    view.player = playerId;
+    view.pickTierManual = false;
+    view.pickTier = recommendedTier(avg ?? 0);
+  } else if (!view.pickTierManual && avg != null) {
+    view.pickTier = recommendedTier(avg);
+  }
+  return view;
+}
+
+export function applyRecommendedTier(view, avg) {
+  if (!view.pickTierManual) view.pickTier = recommendedTier(avg ?? 0);
+  return view.pickTier;
+}
+
 // Deterministic-friendly shuffle using supplied random().
 function shuffle(list, random = Math.random) {
   const a = [...list];
@@ -167,6 +186,22 @@ function makeCup(tier, random = Math.random, exclude = []) {
 export function cupRoundName(cup, r) {
   const left = cup.rounds - 1 - r;
   return [t('Final'), t('Semi-final'), t('Quarter-final')][left] ?? t('Round {n}', { n: r + 1 });
+}
+
+// Format a career match event label in the current UI language from structured metadata,
+// falling back to translating the legacy saved `event` string for older saved histories.
+export function formatCareerEvent(h) {
+  const meta = h?.eventMeta;
+  if (meta?.kind === 'league') {
+    const tier = tierByIndex(meta.tier ?? h.tier ?? 0);
+    return t('{tier} · match {a} of {b}', { tier: t(tier.name), a: meta.matchNo, b: meta.of });
+  }
+  if (meta?.kind === 'cup') {
+    const tier = tierByIndex(meta.tier ?? h.tier ?? 0);
+    const round = cupRoundName({ rounds: meta.rounds }, meta.cupRound);
+    return `${t(tier.cupName)} · ${round}`;
+  }
+  return h?.event ? t(h.event) : '';
 }
 
 function nextSlotIndex(cup, idx) {
@@ -243,9 +278,11 @@ export function nextCareerMatch(career) {
     const idx = career.fixtures.findIndex(f => !f.played);
     if (idx < 0) return null;
     const pro = proById(career.fixtures[idx].proId);
+    const eventMeta = { kind: 'league', tier: tier.index, matchNo: idx + 1, of: career.fixtures.length };
     return {
       kind: 'league',
-      label: t('{tier} · match {a} of {b}', { tier: t(tier.name), a: idx + 1, b: career.fixtures.length }),
+      label: formatCareerEvent({ eventMeta }),
+      eventMeta,
       pro,
       opts: { ...tier.matchOpts },
       fixtureIdx: idx,
@@ -257,9 +294,11 @@ export function nextCareerMatch(career) {
     const slot = career.cup.slots[idx];
     const pro = proById(slot.a === 'YOU' ? slot.b : slot.a);
     const isFinal = slot.round === career.cup.rounds - 1;
+    const eventMeta = { kind: 'cup', tier: tier.index, cupRound: slot.round, rounds: career.cup.rounds };
     return {
       kind: 'cup',
-      label: `${t(career.cup.name)} · ${cupRoundName(career.cup, slot.round)}`,
+      label: formatCareerEvent({ eventMeta }),
+      eventMeta,
       pro,
       opts: { ...(isFinal ? tier.finalOpts : tier.matchOpts) },
       slotIdx: idx,
@@ -409,6 +448,7 @@ export function recordCareerResult(career, { won, legs = [0, 0], avg = 0, now = 
     season: next.season,
     tier: tier.index,
     event: up.label,
+    eventMeta: up.eventMeta,
     opponent: up.pro.name,
     oppNick: up.pro.nick,
     oppFlag: up.pro.country,

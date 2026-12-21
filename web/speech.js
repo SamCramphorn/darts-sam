@@ -372,14 +372,17 @@ export function createSpeech({
     clearTimeout(restartTimer);
     if (!active || muted || running || !supported()) return;
     try {
-      rec = new Recognition();
-      rec.lang = recLang;
-      rec.continuous = true;
-      rec.interimResults = false;
-      rec.maxAlternatives = 3;
-      rec.onstart = () => { running = true; lastError = ''; emit(); };
-      rec.onresult = e => {
-        if (!active || muted) return;
+      const r = rec = new Recognition();
+      r.lang = recLang;
+      r.continuous = true;
+      r.interimResults = false;
+      r.maxAlternatives = 3;
+      r.onstart = () => {
+        if (rec !== r) return;
+        running = true; lastError = ''; emit();
+      };
+      r.onresult = e => {
+        if (rec !== r || !active || muted) return;
         for (let i = e.resultIndex; i < e.results.length; i++) {
           const res = e.results[i];
           if (!res.isFinal) continue;
@@ -388,7 +391,8 @@ export function createSpeech({
           onResult(alts);
         }
       };
-      rec.onerror = e => {
+      r.onerror = e => {
+        if (rec !== r) return;
         const err = e?.error || '';
         if (err === 'not-allowed' || err === 'service-not-allowed') {
           lastError = t('Microphone permission denied');
@@ -402,13 +406,15 @@ export function createSpeech({
           emit();
         }
       };
-      rec.onend = () => {
+      r.onend = () => {
+        if (rec !== r) return;
         running = false;
         emit();
         if (active && !muted) restartTimer = setTimeout(launch, 250);
       };
-      rec.start();
+      r.start();
     } catch {
+      rec = null;
       running = false;
       emit();
     }

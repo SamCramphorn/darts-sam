@@ -8,7 +8,7 @@
 import { clock, compute, elapsed, gameById, previousVisit } from '../engine.js';
 import { buildBoard, dartLabel, label, spoken, value } from '../board.js';
 import { t, tp } from '../i18n.js';
-import { clipsFor, followVisit, replayDart, stopReplay } from '../replay.js';
+import { clipsFor, followVisit, replayDart, replayOffer, stopReplay } from '../replay.js';
 import { captureCheckout, checkoutFor } from '../sharecard.js';
 import { cameraForBed, cameraForDart, dartInView } from '../tv-camera.js';
 import { starterCall } from '../voice.js';
@@ -33,7 +33,7 @@ import { careerResultHtml, onCareerUndone, onCareerWon, openCareer } from './car
 import { publishLive } from './overlay.js';
 import { accentFor, banterClipUrl, careerIntensity, coughPlan, pickBanterEntry, tierAtmosphere } from '../banter.js';
 import { resultHtml, savePractice } from '../practice.js';
-import { WARMUP_STEPS, recordPracticeDay, warmupDart, warmupNext, warmupUndo } from '../routine.js';
+import { WARMUP_STEPS, recordPracticeDay, recordWarmupStep, warmupDart, warmupNext, warmupUndo } from '../routine.js';
 import {
   achieved, achievementsOn, askPhotos, bases, dropPictures, dropSlips, earnedLine, endedHere, forgetEnded,
   loadBases, photoAsk, photosOn, slipHtml
@@ -576,6 +576,7 @@ function finishLocalEdit(prevWon, hadPull, hadHeld) {
   if (after.winner != null) {
     endedHere();
     recordPracticeDay(store);
+    if (match.opts?.routine) recordWarmupStep(store, WARMUP_STEPS[match.opts.routine.step]?.gameId ?? match.gameId);
   }
   store.set('match', match);
   queueSync();
@@ -1895,6 +1896,7 @@ export function push(ev) {
     gameEvent('game_end', 'finished');
     endedHere();
     recordPracticeDay(store);
+    if (match.opts?.routine) recordWarmupStep(store, WARMUP_STEPS[match.opts.routine.step]?.gameId ?? match.gameId);
     savePractice(store, match, after);
     const winId = match.playerIds?.[after.winner];
     if (winId != null && !match.bots?.[after.winner]) store.set('lastPlayer', winId);
@@ -2741,6 +2743,7 @@ export function renderGame() {
     followVisit(match, game, s, wsSend, !warming && !botUp(s) && !s.turnOver && s.winner == null);
   } else stopReplay();
   const savedFinish = checkoutFor(match);
+  const offer = recording && replayOffer(match);
   const matchTools = [
     recording && clipsFor(match).length > 0 && `<button class="ghost" data-act="replay-video">${t('Video replay')}</button>`,
     savedFinish && `<button class="ghost" data-act="save-checkout">${t('Save checkout')} · ${savedFinish.total}</button>`,
@@ -2763,7 +2766,13 @@ export function renderGame() {
     camsOn && `<button class="ghost" data-act="report" title="${esc(t('A dart was scored wrongly: save what the cameras saw'))}">${t('Report a dart')}</button>`,
   ].filter(Boolean).join('');
   viewOptsHtml = viewOpts;
-  const tools = [...matchTools, `<button class="ghost" data-act="view-open">${t('View')}</button>`, quitTool].filter(Boolean).join('');
+  const tools = [...matchTools, `<button class="ghost" data-act="view-open">${t('View')}</button>`, quitTool,
+    offer && `<div class="replay-offer">
+      <strong role="status">${t('Save this replay?')} · ${offer.total}</strong>
+      <button data-act="save-replay" data-clip="${offer.key}">${t('Save')}</button>
+      <button data-act="skip-replay">${t('Not now')}</button>
+    </div>`,
+  ].filter(Boolean).join('');
   const left = held || onHold || view.winner != null || view.turnOver ? '' : tp(3 - view.turn.length, '{n} dart to throw', '{n} darts to throw');
   const noteText = view.note === 'BUST' ? t('Bust') : view.note === 'NO_OUT' ? t("Can't check out") : view.note;
   const onHoldBust = onHold && (view.bust != null || view.noOut != null);

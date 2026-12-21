@@ -71,7 +71,7 @@ def main():
             assert share.call(site + "/api/install/matches/m2", tok, "DELETE")[1]["deleted"] is False  # finished: kept
             assert share.call(site + "/api/install/matches/m1", tok, "DELETE")[1]["deleted"] is True
             # reports: an install has less room than an account
-            assert store.report_room(acc) == 200 * 2**20
+            assert store.report_room(acc) == 400 * 2**20  # was 200
             body = io.BytesIO()
             with zipfile.ZipFile(body, "w") as z:
                 z.writestr("report.json", json.dumps({"expected": "T20", "looks": []}))

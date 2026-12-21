@@ -7,7 +7,7 @@
 // out from the history the server sends.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ENOUGH, X01_TILES, x01Tile, doubleForm, x01HubSummary, x01Stats, x01Legs, x01Trend, x01Daily, x01Brackets, headToHead, statsCsv, visitsOf, dartTable, visitsWith, setsSideBySide, boardsSideBySide } from '../web/stats.js';
+import { ENOUGH, X01_TILES, x01Tile, doubleForm, x01HubSummary, x01Stats, x01Legs, x01Trend, x01Daily, x01Brackets, headToHead, isFinished, matchSummary, statsCsv, visitsOf, dartTable, visitsWith, setsSideBySide, boardsSideBySide } from '../web/stats.js';
 import { createWarmup, practiceStreak, recordPracticeDay, warmupDart, warmupNext, warmupUndo } from '../web/routine.js';
 
 const T20 = 203, S20 = 201, D20 = 202, D16 = 162, S1 = 11, MISS = 0;
@@ -371,4 +371,75 @@ test('pre-match warm-up darts: 9 darts per human player, bots skipped, undo work
   warmupNext(w2);  // player 1 skips visit -> back to player 0
   assert.equal(w2.current, 0);
   assert.deepEqual(w2.thrown, [3, 3]);
+});
+
+test('isFinished and headToHead handle drawn Aussie Rules matches and skip unfinished or co-op games', () => {
+  const won = { id: 'a1', game: 'aussie-rules', opts: {}, players: ['Sam', 'Jo'], me: 0, winner: 0, started: 1, finished: 10, visits: [] };
+  const drawn = { id: 'a2', game: 'aussie-rules', opts: {}, players: ['Sam', 'Jo'], me: 0, winner: null, started: 2, finished: 20, visits: [] };
+  const unfinished = { id: 'a3', game: 'aussie-rules', opts: {}, players: ['Sam', 'Jo'], me: 0, winner: null, started: 3, finished: null, visits: [] };
+  const coop = { id: 'z1', game: 'zombies', opts: {}, players: ['Sam', 'Jo'], me: 0, winner: null, started: 4, finished: 40, visits: [] };
+
+  assert.equal(isFinished(won), true);
+  assert.equal(isFinished(drawn), true);
+  assert.equal(isFinished(unfinished), false);
+  assert.equal(isFinished(coop), true);
+
+  const rows = headToHead([won, drawn, unfinished, coop]);
+  assert.equal(rows.length, 1);
+  assert.deepEqual([rows[0].played, rows[0].won, rows[0].draws, rows[0].lost], [2, 1, 1, 0]);
+  assert.equal(rows[0].winPct, 50);
+});
+
+test('matchSummary and statsCsv compute accurate Aussie Rules scores, defend against CSV injection, and guard bad timestamps', () => {
+  // Q1: goal 20 (6), behinds 5/1 (1)
+  // Q2: goal 6 (6), behinds 13/10 (1)
+  // Q3: goal 3 (6), behinds 17/19 (1)
+  // Q4: goal 11 (6), behinds 8/14 (1)
+  const aussie = {
+    id: 'ar1', game: 'aussie-rules', name: 'Aussie Rules', opts: {},
+    started: 1700000000000, finished: 1700000050000, me: 0, winner: 0,
+    players: ['=Sam', '+Alex'],
+    visits: [
+      [0, 1, 1700000001000, 0, [202, 51, 191]], // Q1: 2 goals (12) + 1 behind (1) + 0 = 13
+      [1, 1, 1700000002000, 0, [201, 11, 0]],   // Q1: 1 goal (6) + 1 behind (1) = 7
+      [0, 2, 'not-a-date', 0, [63, 132, 0]],    // Q2: 3 goals (18) + 2 behinds (2) = 20
+      [1, 2, 1700000004000, 0, [61, 101, 0]],   // Q2: 1 goal (6) + 1 behind (1) = 7
+    ],
+  };
+
+  const summary = matchSummary(aussie);
+  const scoreRow = summary.rows.find(r => r.label === 'Score');
+  const gbRow = summary.rows.find(r => r.label === 'Goals.Behinds');
+  assert.deepEqual(scoreRow.cells, ['33', '14']);
+  assert.equal(scoreRow.best, 0);
+  assert.deepEqual(gbRow.cells, ['5.3', '2.2']);
+  assert.equal(gbRow.best, null);
+
+  const csv = statsCsv([aussie]);
+  const lines = csv.trim().split('\r\n');
+  assert.equal(lines.length, 3);
+  // Leading '=' in Players cell is neutralized with a leading apostrophe
+  assert.ok(lines[1].includes("'=Sam vs +Alex"));
+  // Q1 visit scores 13 (not raw 20*2 + 5 + 19 = 64)
+  assert.ok(lines[1].includes(',ar1,Aussie Rules,\'=Sam vs +Alex,Won,,1,13,No,3,D20 5 19,,,'));
+  // Invalid timestamp produces empty Date column instead of throwing, and Q2 scores 20
+  assert.ok(lines[2].startsWith(',ar1,Aussie Rules,\'=Sam vs +Alex,Won,,2,20,No,3,T6 D13 Miss,,,'));
+
+  // Drawn Aussie Rules match reports Draw in Result column; negative numbers stay unprefixed
+  const drawn = {
+    id: 'ar2', game: 'aussie-rules', name: 'Aussie Rules', opts: {},
+    started: 1700000000000, finished: 1700000050000, me: 0, winner: null,
+    players: ['-2+3', '@Bot'],
+    visits: [[0, 1, 1700000001000, 0, [201, 0, 0]], [1, 1, 1700000002000, 0, [201, 0, 0]]],
+  };
+  const drawnCsv = statsCsv([drawn]);
+  assert.ok(drawnCsv.includes("'-2+3 vs @Bot,Draw,,1,6,"));
+
+  const negScore = {
+    id: 'neg', game: 'bobs27', name: "Bob's 27", opts: {},
+    started: 1700000000000, finished: 1700000050000, me: 0, winner: 0,
+    players: ['Sam'],
+    visits: [[0, 1, 1700000001000, 0, null, -5, 3]],
+  };
+  assert.ok(statsCsv([negScore]).includes(',-5,No,3,typed,'));
 });

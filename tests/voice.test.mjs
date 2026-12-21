@@ -396,3 +396,36 @@ test('createVoice plays built-in caller pack even on a device with no voices, an
   assert.equal(played[0].opts.venue, 4);
   assert.equal(speaking.at(-1), false);
 });
+
+test('createVoice emits onSpeaking(false) when active caller playback is cancelled and next ready() fails or rejects with no device voices', async () => {
+  const available = new Set(['score-180.mp3', 'score-100.mp3']);
+  for (const mode of ['false', 'reject']) {
+    let callIdx = 0;
+    const stopped = [];
+    const speaking = [];
+    const f = fakes({ voices: [] });
+    const voice = createVoice({
+      ...f,
+      onSpeaking: b => speaking.push(b),
+      caller: {
+        manifest: id => (id === 'british' ? available : null),
+        ready: () => {
+          callIdx++;
+          if (callIdx === 1) return Promise.resolve(true);
+          return mode === 'false' ? Promise.resolve(false) : Promise.reject(new Error('offline'));
+        },
+        play: (urls, _opts, _onEnd) => ({ secs: 5, stop: () => stopped.push(urls) }),
+      },
+    });
+
+    voice.say('One hundred and eighty');
+    await tick();
+    assert.deepEqual(speaking, [true], `mode=${mode}: first call starts speaking`);
+
+    // Interrupt active playback with a second call whose ready() fails/rejects
+    voice.say('100');
+    await tick();
+    assert.equal(stopped.length, 1, `mode=${mode}: first playback was stopped`);
+    assert.deepEqual(speaking, [true, false], `mode=${mode}: onSpeaking(false) emitted so mic is not stuck muted`);
+  }
+});

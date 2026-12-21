@@ -680,6 +680,7 @@ button.resume {
 .h2h-top > b { font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .h2h-rec { font-family: var(--display); font-size: 20px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .h2h-rec .w { color: var(--b-green); }
+.h2h-rec .d { color: var(--muted); }
 .h2h-rec .l { color: var(--muted); }
 .h2h-rec small, .chart-delta small { font: 400 12px/1.2 var(--font); color: var(--muted); }
 .stat-hint { margin: 8px 0 0; }
@@ -3526,6 +3527,22 @@ button.online-step:hover { border-color: var(--accent); color: var(--text); }
   #app .game .side > .tools > button { min-width: 44px; }
 }
 
+/* Keep the question above the game controls, including during the score flash. */
+#app .game .tools .replay-offer {
+  order: -1; flex: 1 0 100%; display: flex; align-items: center; justify-content: center;
+  gap: 6px; visibility: visible; color: var(--text); font-size: 16px; line-height: 1.1;
+}
+#app .game .replay-offer strong { min-width: 0; overflow-wrap: anywhere; }
+#app .game .replay-offer button { padding: 4px 10px; white-space: nowrap; }
+#app .game .side .tools .replay-offer button[data-act="save-replay"] {
+  background: var(--accent); color: var(--on-accent, #101821); font-weight: 700;
+}
+@media (max-width: 600px), (max-height: 600px) and (pointer: coarse) {
+  #app .game .side > .tools:has(.replay-offer) { flex-wrap: wrap; }
+  #app .game .tools .replay-offer { min-height: 48px; padding: 4px 0; font-size: 14px; }
+  #app .game:has(.replay-offer) { padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px)); }
+}
+
 /* A replay and a checkout can bring the phone toolbar to five actions. */
 @media (max-width: 600px) {
   #app .game .side > .tools:has([data-act="replay-video"]) > button {
@@ -3535,6 +3552,9 @@ button.online-step:hover { border-color: var(--accent); color: var(--text); }
 @media (max-width: 499px) {
   #app .game:has(.tools [data-act="replay-video"]):has(.tools [data-act="matchstats"]) {
     padding-bottom: calc(106px + env(safe-area-inset-bottom, 0px));
+  }
+  #app .game:has(.replay-offer):has(.tools [data-act="matchstats"]) {
+    padding-bottom: calc(156px + env(safe-area-inset-bottom, 0px));
   }
   #app .game .side > .tools:has([data-act="replay-video"]):has([data-act="matchstats"]) {
     flex-wrap: wrap;

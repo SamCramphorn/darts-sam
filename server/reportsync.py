@@ -31,7 +31,7 @@ from pathlib import Path
 MARKER = "upload"
 WAIT = 120  # seconds a new report waits for its note
 SAFE_FILE = re.compile(r"^[\w-]+\.(png|jpg|json)$")  # as report.py: the only files a report has
-MOST = 60 * 2**20  # bytes in one report
+MOST = 128 * 2**20  # bytes in one report; was 60 MB, when a report kept 4 looks (now 12, about 75 MB)
 
 
 def mark(folder: Path, how: str):
@@ -116,7 +116,7 @@ def _post(url: str, token: str, body: bytes) -> int:
     req = urllib.request.Request(url, data=body, method="POST",
                                  headers={"Authorization": f"Bearer {token}", "Content-Type": "application/zip"})
     try:
-        with urllib.request.urlopen(req, timeout=300) as r:
+        with urllib.request.urlopen(req, timeout=600) as r:  # was 300; a report is up to 3 times bigger
             return r.status
     except urllib.error.HTTPError as e:
         return e.code

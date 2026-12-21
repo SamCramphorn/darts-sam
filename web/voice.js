@@ -214,6 +214,7 @@ export function createVoice({
   let uttering = null;  // what the device is saying now; also keeps it from being dropped half-way
   let callerPlay = null; // active caller clip playback handle { stop, timer }
   let callerSeq = 0;    // guards against stale async clip loads cutting in late
+  let cancelledSpeaking = false;  // active playback was cut off while waiting for the next caller clip
   let pendingBanter = null;  // queued opponent banter waiting for the caller to finish
   let clipPlaying = false;  // a banter clip is playing; calls wait for it
   let queuedCall = null;    // { text, opts } waiting for a banter clip to end
@@ -328,7 +329,7 @@ export function createVoice({
       if (!uttering) onSpeaking(false);
       return;
     }
-    if (!done) onSpeaking(true);
+    if (!done) { cancelledSpeaking = false; onSpeaking(true); }
     timer = setTimeout(end, secs * 1000 + 500);
   }
 
@@ -350,12 +351,18 @@ export function createVoice({
     const urls = pack ? resolveCallerClips(text, { pack: pack.id, available: caller.manifest(pack.id) }) : null;
     if (urls) {
       const seq = callerSeq;
+      if (uttering || callerPlay) cancelledSpeaking = true;
       if (uttering) { uttering = null; synth.cancel(); }
       stopCallerPlay();
+      const fail = () => {
+        if (seq !== callerSeq || clipPlaying) return;
+        if (hasOwn()) { device(text); return; }
+        if (cancelledSpeaking) { cancelledSpeaking = false; onSpeaking(false); }
+      };
       Promise.resolve(caller.ready(urls)).then(ok => {
         if (seq !== callerSeq) return;
         if (!ok || clipPlaying) {
-          if (!ok && hasOwn()) device(text);
+          if (!ok) fail();
           return;
         }
         const handle = { stop: null, timer: null };
@@ -363,16 +370,17 @@ export function createVoice({
         const played = caller.play(urls, { gain: 0.96, gapMs: 80, venue: opts.venue ?? 0 }, () => finishCaller(handle));
         if (!played) {
           callerPlay = null;
-          if (hasOwn()) device(text);
+          fail();
           return;
         }
         handle.stop = played.stop;
-        if (callerPlay === handle) onSpeaking(true);
+        if (callerPlay === handle) { cancelledSpeaking = false; onSpeaking(true); }
         handle.timer = setTimeout(() => finishCaller(handle), played.secs * 1000 + 500);
-      }, () => { if (seq === callerSeq && hasOwn()) device(text); });
+      }, fail);
       return;
     }
     if (hasOwn()) device(text);
+    else if (cancelledSpeaking) { cancelledSpeaking = false; onSpeaking(false); }
   }
 
   function device(text) {
@@ -390,6 +398,7 @@ export function createVoice({
       if (e?.error === 'network' && v) { failed.add(v.name); if (hasOwn()) device(text); return; }
       if (BROKEN.includes(e?.error)) broken = true;
     };
+    cancelledSpeaking = false;
     onSpeaking(true);
     synth.speak(u);
   }
@@ -411,6 +420,7 @@ export function createVoice({
       if (e?.error === 'network' && v) { failed.add(v.name); return; }
       if (BROKEN.includes(e?.error)) broken = true;
     };
+    cancelledSpeaking = false;
     onSpeaking(true);
     synth.speak(u);
   }

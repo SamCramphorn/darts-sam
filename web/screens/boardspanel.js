@@ -33,7 +33,7 @@ function form(b) {
     <div class="picks"><label class="pick"><select class="plain" id="bbought" aria-label="${esc(t('Year bought'))}">${[[t('Year bought'), ''], ...years.map(y => [t('Bought in {year}', { year: y }), y])].map(([lbl, v]) =>
       `<option value="${v}" ${v === (b?.bought ?? '') ? 'selected' : ''}>${lbl}</option>`).join('')}</select></label></div>
     <input type="text" id="bnotes" value="${esc(b?.notes ?? '')}" placeholder="${esc(t('Notes, e.g. turned in March'))}" maxlength="${BOARD_MAX.notes}" aria-label="${esc(t('Notes'))}">
-    ${bench.error ? `<p class="warn">${esc(bench.error)}</p>` : ''}
+    ${bench.error ? `<p class="warn" role="alert">${esc(bench.error)}</p>` : ''}
     <div class="row"><button class="primary" data-act="saveboard">${b ? t('Save') : t('Add')}</button>
       ${b ? '' : `<button class="ghost" data-act="closeboard">${t('Cancel')}</button>`}</div></div>`;
 }
@@ -53,7 +53,7 @@ function body(b) {
   const wall = b.down == null, fresh = b.up == null && b.down === 0;
   return `<div class="who-body">
     ${form(b)}
-    ${bench.note ? `<p class="muted small">${esc(bench.note)}</p>` : ''}
+    ${bench.note ? `<p class="muted small" role="status">${esc(bench.note)}</p>` : ''}
     ${bench.ask ? askDate(b) : wall ? `<p class="muted small">${t('This is the board on the wall: every game started is played on it.')}</p>` : `<div class="row">
       <button data-act="askputup">${t('Put on the wall')}</button>
       <button class="ghost" data-act="askbefore">${t('Played on it before a date')}</button></div>`}

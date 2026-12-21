@@ -5,9 +5,10 @@
 # and "site" in host.json): the same host answers both and tells them apart.
 dartssam.co.uk, app.dartssam.co.uk {
 	encode gzip
-	# nothing sent here is ever bigger than a problem report (60 MB); the host counts too (server/limits.py)
+	# nothing sent here is ever bigger than a problem report (128 MB, reportsync.MOST); the host counts too (server/limits.py)
+	# was 64MB; reports keep 12 looks since 2.11
 	request_body {
-		max_size 64MB
+		max_size 132MB
 	}
 	reverse_proxy 127.0.0.1:8000
 }

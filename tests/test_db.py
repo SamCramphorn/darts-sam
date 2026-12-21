@@ -470,6 +470,122 @@ def main():
             st = db.stats(p1["id"])
             assert st["games"] == [{"game": "Zombie Siege", "played": 1, "won": 0, "avg_ms": 45000, "best_ms": 45000, "total_ms": 45000}]
             assert st["gear"][0]["won"] == 0
+
+        # Aussie Rules: deterministic four-quarter targets (Q1 20/[5,1], Q2 6/[13,10], Q3 3/[17,19], Q4 11/[8,14])
+        # Doubles and trebles count multiple goals (6 pts) / behinds (1 pt).
+        ar_db = Path(tmp) / "aussie" / "darts.db"
+        db.prepare(ar_db)
+        with db.at(ar_db):
+            pa = db.add_player("AussieA")
+            pb = db.add_player("AussieB")
+            assert db.stats(pa["id"], "aussie-rules")["detail"] is None
+            # Game 1 (finished):
+            # Q1: T20 (3 goals=18), D5 (2 behinds=2), miss (0) -> 20 pts
+            # Q2: 6 (1 goal=6), 10 (1 behind=1), 20 (off-target=0) -> 7 pts
+            # Q3: 3 (1 goal=6), miss, miss -> 6 pts
+            # Q4: D11 (2 goals=12), T14 (3 behinds=3), miss -> 15 pts
+            # Total: 7 goals, 6 behinds = 48 pts; 4 goal darts, 7 hit darts / 12 darts
+            ar1 = [
+                throw(0, 1, 20, 3), throw(0, 1, 5, 2), throw(0, 1, 0, 0),
+                throw(1, 1, 20, 1), throw(1, 1, 0, 0), throw(1, 1, 0, 0),
+                throw(0, 2, 6, 1), throw(0, 2, 10, 1), throw(0, 2, 20, 3),
+                throw(1, 2, 6, 1), throw(1, 2, 0, 0), throw(1, 2, 0, 0),
+                throw(0, 3, 3, 1), throw(0, 3, 0, 0), throw(0, 3, 0, 0),
+                throw(1, 3, 0, 0), throw(1, 3, 0, 0), throw(1, 3, 0, 0),
+                throw(0, 4, 11, 2), throw(0, 4, 14, 3), throw(0, 4, 0, 0),
+                throw(1, 4, 0, 0), throw(1, 4, 0, 0), throw(1, 4, 0, 0),
+            ]
+            assert db.save_match("ar1", match(1, [pa["id"], pb["id"]], ar1, winner=0, game="aussie-rules", opts={}))
+            d1 = db.stats(pa["id"], "aussie-rules")["detail"]
+            assert d1 == {
+                "avg_total": 48.0,
+                "best_total": 48,
+                "goals": 7,
+                "behinds": 6,
+                "hit_rate": 58.3,
+                "goal_rate": 33.3,
+            }, d1
+            # Game 2 (unfinished): Q1 single 20 (1 goal) + single 1 (1 behind) + miss -> adds to goals/behinds/rates, not totals
+            ar2 = [throw(0, 1, 20, 1), throw(0, 1, 1, 1), throw(0, 1, 0, 0)]
+            assert db.save_match("ar2", match(1, [pa["id"]], ar2, winner=None, game="aussie-rules", opts={}))
+            d2 = db.stats(pa["id"], "aussie-rules")["detail"]
+            assert d2 == {
+                "avg_total": 48.0,
+                "best_total": 48,
+                "goals": 8,
+                "behinds": 7,
+                "hit_rate": 60.0,
+                "goal_rate": 33.3,
+            }, d2
+
+        # Performance & scaling: O(1) query count with 60 matches, exact stats parity, and index usage via EXPLAIN QUERY PLAN
+        perf_db = Path(tmp) / "perf" / "darts.db"
+        db.prepare(perf_db)
+        with db.at(perf_db):
+            p1 = db.add_player("Fast")
+            p2 = db.add_player("Rival")
+
+            def trace_stats(gid):
+                queries = []
+                real_connect = db.sqlite3.connect
+
+                def traced(*args, **kwargs):
+                    conn = real_connect(*args, **kwargs)
+                    conn.set_trace_callback(queries.append)
+                    return conn
+
+                db.sqlite3.connect = traced
+                try:
+                    res = db.stats(p1["id"], gid)
+                finally:
+                    db.sqlite3.connect = real_connect
+                return res, queries
+
+            for i in range(5):
+                ts_throws = [
+                    {**throw(0, 1, 20, 3, x=1.0, y=100.0 + i), "ts": 1000 * (i + 1)},
+                    {**throw(0, 1, 20, 1, x=2.0, y=99.0), "ts": 1000 * (i + 1) + 1},
+                    {**throw(0, 1, 20, 1, x=3.0, y=98.0), "ts": 1000 * (i + 1) + 2},
+                    {**throw(1, 1, 5, 1), "ts": 1000 * (i + 1) + 3},
+                ]
+                m_row = {**match(1, [p1["id"], p2["id"]], ts_throws, winner=0, game="countup", duration=30000),
+                         "started": 1000 * (i + 1)}
+                assert db.save_match(f"cu{i:03d}", m_row)
+
+            res5, q5 = trace_stats("countup")
+
+            for i in range(5, 60):
+                ts_throws = [
+                    {**throw(0, 1, 20, 3, x=1.0, y=100.0 + i), "ts": 1000 * (i + 1)},
+                    {**throw(0, 1, 20, 1, x=2.0, y=99.0), "ts": 1000 * (i + 1) + 1},
+                    {**throw(0, 1, 20, 1, x=3.0, y=98.0), "ts": 1000 * (i + 1) + 2},
+                    {**throw(1, 1, 5, 1), "ts": 1000 * (i + 1) + 3},
+                ]
+                m_row = {**match(1, [p1["id"], p2["id"]], ts_throws, winner=0, game="countup", duration=30000),
+                         "started": 1000 * (i + 1)}
+                assert db.save_match(f"cu{i:03d}", m_row)
+
+            res60, q60 = trace_stats("countup")
+            assert len(q60) == len(q5), f"expected O(1) query count: 5 matches={len(q5)}, 60 matches={len(q60)}"
+            assert len(q60) < 25, f"too many queries for 60 matches: {len(q60)}"
+            # Exact stats parity across all 60 matches
+            assert len(res60["matches"]) == 60
+            assert [m["id"] for m in res60["matches"]] == [f"cu{i:03d}" for i in range(60)]
+            assert all(m["players"] == ["Fast", "Rival"] and m["me"] == 0 and len(m["visits"]) == 2 for m in res60["matches"])
+            assert res60["darts"] == 180
+            assert res60["detail"] == {"average": 100.0, "highest": 100, "t100": 60, "avg_total": 100, "best_total": 100}
+
+            # Verify new indexes are used by SQLite query planner
+            with db.connect() as conn:
+                plan_mp = " | ".join(r["detail"] for r in conn.execute(
+                    "EXPLAIN QUERY PLAN SELECT m.*, mp.darts FROM matches m JOIN match_players mp ON mp.match_id = m.id "
+                    "WHERE mp.player_id = ? ORDER BY m.started", (p1["id"],)))
+                assert "match_players_player" in plan_mp, f"expected match_players_player index, got: {plan_mp}"
+                plan_ts = " | ".join(r["detail"] for r in conn.execute(
+                    "EXPLAIN QUERY PLAN SELECT x, y FROM throws WHERE player_id = ? AND x IS NOT NULL "
+                    "ORDER BY ts DESC, id DESC LIMIT ?", (p1["id"], db.HEAT_DARTS)))
+                assert "throws_player_ts" in plan_ts, f"expected throws_player_ts index, got: {plan_ts}"
+                assert "TEMP B-TREE" not in plan_ts.upper(), f"unexpected temp b-tree sort: {plan_ts}"
     print("OK")
 
 
