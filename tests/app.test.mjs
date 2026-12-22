@@ -508,3 +508,20 @@ test('app: pageHead localizes brand aria-label and uses theme accent for BRAND_D
   assert.ok(html.includes('stroke="var(--accent-ink, var(--accent, #f2d16b))"'));
   assert.ok(!html.includes('stroke="#f2d16b"'));
 });
+
+test('sports reset closes house rules and restores only the selected game', async () => {
+  await fresh([sam, phil]);
+  const { gameById } = await import('../web/engine.js');
+  for (const gameId of ['football-soccer', 'english-cricket', 'baseball']) {
+    const game = gameById(gameId);
+    Object.assign(app.setup, { gameId, players: [1, 2], opts: { start: 301 } });
+    for (const o of game.options) app.setup.opts[o.key] = o.choices?.find(([v]) => v !== o.default)[0] ?? 7;
+    tap({ act: 'house-rules' });
+    assert.equal(menu.houseGame, gameId);
+    tap({ act: 'reset-sport' });
+    assert.equal(menu.houseGame, null);
+    for (const o of game.options) assert.equal(app.setup.opts[o.key], o.default);
+    assert.deepEqual(app.setup.players, [1, 2]);
+    assert.equal(app.setup.opts.start, 301);
+  }
+});

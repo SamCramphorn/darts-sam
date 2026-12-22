@@ -755,7 +755,7 @@ test('World of Sports prompts are named and full selected rules are available in
 
   game.openGameRules();
   assert.ok(sideEl.innerHTML.includes('Rules used in this match'));
-  assert.ok(sideEl.innerHTML.includes('<b>Batter out on inner bull: On</b>'));
+  assert.ok(sideEl.innerHTML.includes('<b>Batter bull dismissal: Inner bull</b>'));
   assert.ok(sideEl.innerHTML.includes('An inner bull by the batter costs one wicket instead of scoring its 50 points.'));
 
   assert.equal(game.closeGameRules({ closest: sel => sel === '.game-rules-card' ? {} : null }), false);

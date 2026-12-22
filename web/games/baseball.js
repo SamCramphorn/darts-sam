@@ -8,8 +8,21 @@ import { fullViewShot, tvCameraForTarget } from '../tv-camera.js';
 import { t as tr } from '../i18n.js';
 
 const esc = text => String(text).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
-const inningTarget = s => ((s.inning - 1) % 9) + 1;
-const endsMatch = s => s.batting === 1 && s.inning >= 9 && s.runs[0] !== s.runs[1];
+const bullExtra = s => s.opts?.tie === 'bull' && s.inning > innings(s);
+const direct = s => s.opts?.directRuns || bullExtra(s);
+const fixedDarts = s => s.opts.halfInning === 'darts' || bullExtra(s);
+const inningTarget = s => bullExtra(s) ? 25 : ((s.inning - 1) % 9) + 1;
+const aimBed = s => ({ seg: inningTarget(s), mult: bullExtra(s) ? 2 : 3 });
+const scoringTip = s => bullExtra(s) ? tr('Outer bull = 1 run, inner bull = 2.')
+  : tr('Hit {n} for 1, 2 or 3 runs.', { n: inningTarget(s) }) + (s.opts.fourRunBull ? ' ' + tr('Inner bull = 4 runs.') : '');
+const startingBases = (opts, extra = false) => [false, !opts.directRuns && extra && opts.tie === 'runner',
+  !opts.directRuns && !(extra && opts.tie === 'bull') && opts.runnerOnThird === true];
+const innings = s => s.opts.innings ?? 9;
+const endsMatch = s => s.batting === 1 && s.inning >= innings(s)
+  && (s.runs[0] !== s.runs[1] || s.opts.tie === 'draw');
+const inningLabel = s => s.inning <= innings(s)
+  ? tr('Inning {n} of {total}', { n: s.inning, total: innings(s) })
+  : tr('Extra inning {n}', { n: s.inning });
 
 function resultText(s) {
   if (s.winner < 0) return tr('Match drawn.');
@@ -33,10 +46,11 @@ function handoffCall(handoff) {
 function handoffSummary(s, handoff, visitSummary) {
   const parts = [];
   if (handoff.thirdOut && !handoff.threeUpThreeDown) parts.push(visitSummary);
+  if (handoff.halved) parts.push(tr('Score halved'));
   if (handoff.final) parts.push(tr('Ballgame over'));
   else if (handoff.threeUpThreeDown) parts.push(tr('3 up, 3 down'));
   else if (handoff.thirdOutOnThirdDart) parts.push(tr('Strike three! Side retired.'));
-  else if (s.opts.halfInning !== 'darts') parts.push(tr('Side retired'));
+  else if (!fixedDarts(s)) parts.push(tr('Side retired'));
   parts.push(tr(handoff.half === 'top' ? 'Middle of inning {n}' : 'End of inning {n}', { n: handoff.inning }));
   if (handoff.runs) parts.push(tr('{n} runs in', { n: handoff.runs }));
   if (handoff.runnersLeft) parts.push(tr('{n} left on base', { n: handoff.runnersLeft }));
@@ -74,39 +88,42 @@ function captureVisitFeedback(s, player, handoff = null) {
     player,
     text: handoff?.thirdOut ? tr('Out {n} of 3!', { n: 3 }) : visitSummary,
     visitSummary,
-    small: tr('Inning {n} of 9', { n: s.inning }),
+    small: inningLabel(s),
     throwCount: s.throws.length,
   };
 }
 
 function endHalfInning(s) {
+  const halved = s.opts.stretch && innings(s) >= 7 && s.inning === 7 && !s.halfRuns;
+  if (halved) s.runs[s.batting] = Math.floor(s.runs[s.batting] / 2);
   const handoff = {
+    halved,
     inning: s.inning,
     half: s.batting === 0 ? 'top' : 'bottom',
     throwCount: s.throws.length,
     runs: s.halfRuns,
     runnersLeft: s.bases.filter(Boolean).length,
-    threeUpThreeDown: s.opts.halfInning !== 'darts' && s.halfHits === 0,
-    thirdOutOnThirdDart: s.opts.halfInning !== 'darts' && s.turn.length === 3,
-    thirdOut: s.opts.halfInning !== 'darts',
+    threeUpThreeDown: !fixedDarts(s) && s.halfHits === 0,
+    thirdOutOnThirdDart: !fixedDarts(s) && s.turn.length === 3,
+    thirdOut: !fixedDarts(s),
     final: endsMatch(s),
   };
-  handoff.call = handoffCall(handoff);
+  handoff.call = (halved ? tr('Score halved') + '. ' : '') + handoffCall(handoff);
   s.handoff = handoff;
   captureVisitFeedback(s, s.current, handoff);
   s.halfRuns = 0;
   s.halfHits = 0;
-  s.bases = [false, false, false];
   if (s.batting === 0) {
     s.batting = 1;
   } else {
     s.batting = 0;
-    if (s.inning >= 9 && s.runs[0] !== s.runs[1]) {
-      s.winner = s.runs[0] > s.runs[1] ? 0 : 1;
+    if (handoff.final) {
+      s.winner = s.runs[0] === s.runs[1] ? -1 : s.runs[0] > s.runs[1] ? 0 : 1;
     } else {
       s.inning++;
     }
   }
+  s.bases = handoff.final ? [false, false, false] : startingBases(s.opts, s.inning > innings(s));
 }
 
 function advanceRunners(s, hit) {
@@ -134,22 +151,38 @@ export default {
   kind: 'match',
   collection: 'world-of-sports',
   name: 'Baseball / Dartball',
-  blurb: 'Play nine innings, targeting the inning number. Singles, doubles and trebles advance runners; the inner bull is a home run.',
+  blurb: 'Play 3, 5, 7 or 9 innings, targeting the inning number. Singles, doubles and trebles advance runners; the inner bull is a home run.',
   minPlayers: 2,
   maxPlayers: 2,
   bot: true,
   showTotal: false,
+  guide: () => tr('Aim for the inning number. Hits move runners around four bases. Each trip home scores a run. Switch after three misses.'),
   options: [
     { key: 'halfInning', label: 'Half-inning ends', choices: [['outs', 'Three outs'], ['darts', 'Three darts']], default: 'outs',
       brief: v => tr('Half-inning ends after {rule}', { rule: tr(v === 'outs' ? 'Three outs' : 'Three darts') }),
       help: v => tr(v === 'outs'
         ? 'A miss is an out. Keep batting across visits until you make three outs.'
         : 'Each player gets one three-dart visit per half-inning; misses are not outs.') },
+    { key: 'innings', label: 'Innings', choices: [[3, '3'], [5, '5'], [7, '7'], [9, '9']], default: 9,
+      help: () => tr('For a quick game, choose 3 innings, three darts and a draw.') },
+    { key: 'directRuns', label: 'Scoring system', default: false, choices: [[false, 'Base runners'], [true, 'Direct runs']],
+      help: () => tr('Move runners around the bases or score 1, 2 or 3 runs immediately for a single, double or treble.') },
+    { key: 'fourRunBull', house: true, visible: opts => opts.directRuns, label: 'Four-run home run', default: false,
+      choices: [[false, 'Off'], [true, 'On']], help: () => tr('When enabled, the inner bull scores four direct runs.') },
+    { key: 'stretch', house: true, visible: opts => (opts.innings ?? 9) >= 7, label: 'Seventh-inning stretch', default: false,
+      choices: [[false, 'Off'], [true, 'On']], help: () => tr('Score no runs in inning 7 and your total is halved, rounded down.') },
+    { key: 'tie', house: true, allowed: (v, opts) => v !== 'runner' || !opts.directRuns, label: 'If tied', default: 'extra',
+      choices: [['extra', 'Extra innings'], ['runner', 'Runner on second'], ['draw', 'Allow a draw'], ['bull', 'Bullseye innings']],
+      help: v => v === 'bull' ? tr('Each player gets three darts at the bull per extra inning. Outer scores one, inner scores two.') : tr(v === 'draw' ? 'Finish level without extra innings.'
+        : v === 'runner' ? 'Each player starts each extra inning with a runner on second base.'
+        : 'Play extra innings until one player leads after both have batted.') },
+    { key: 'runnerOnThird', house: true, visible: opts => !opts.directRuns, label: 'Start with a runner on third', choices: [[false, 'Off'], [true, 'On']], default: false,
+      help: () => tr('Start each half-inning with a runner on third so a single scores a run.') },
   ],
 
-  init(n) {
+  init(n, opts = {}) {
     return {
-      runs: Array(n).fill(0), bases: [false, false, false], outs: 0, inning: 1, batting: 0,
+      runs: Array(n).fill(0), bases: startingBases(opts), outs: 0, inning: 1, batting: 0,
       halfHits: 0, halfRuns: 0, pendingHalfInning: false,
       visitStart: null, lastVisitFeedback: null, event: '',
     };
@@ -171,33 +204,34 @@ export default {
 
   dart(s, d) {
     const p = s.current;
+    const fixed = fixedDarts(s);
     const target = inningTarget(s);
     s.event = '';
 
     let hit = 0;
     if (d.seg === target && d.mult > 0) hit = d.mult;
-    else if (d.seg === 25 && d.mult === 2) hit = 4;
+    else if (d.seg === 25 && d.mult === 2 && (!direct(s) || s.opts.fourRunBull)) hit = 4;
 
     if (hit) {
-      const scored = advanceRunners(s, hit);
+      const scored = direct(s) ? hit : advanceRunners(s, hit);
       s.halfHits++;
       s.halfRuns += scored;
       s.runs[p] += scored;
       s.event = tr(hit === 4 ? 'Home run!' : hit === 3 ? 'Triple!' : hit === 2 ? 'Double!' : 'Single!');
-    } else if (s.opts.halfInning !== 'darts') {
+    } else if (!fixed) {
       s.outs++;
       s.event = tr('Out {n} of 3!', { n: s.outs });
       if (s.outs === 3) {
         s.pendingHalfInning = true;
         s.turnOver = true;
-        s.event = endsMatch(s)
-          ? tr('Third out! Game over.')
-          : tr('Third out! Switch sides: {name} bats next.', { name: s.players[1 - s.batting] });
         endHalfInning(s);
+        s.event = s.handoff.final
+          ? tr('Third out! Game over.')
+          : tr('Third out! Switch sides: {name} bats next.', { name: s.players[s.batting] });
       }
     }
 
-    if (s.opts.halfInning === 'darts' && s.turn.length === 3) {
+    if (fixed && s.turn.length === 3) {
       endHalfInning(s);
       s.event = s.winner == null
         ? tr('Half-inning complete: {name} batting next.', { name: s.players[s.batting] })
@@ -216,9 +250,7 @@ export default {
 
   panel(s) {
     const target = inningTarget(s);
-    const inning = s.inning <= 9
-      ? tr('Inning {n} of 9', { n: s.inning })
-      : tr('Extra inning {n}', { n: s.inning });
+    const inning = inningLabel(s);
     const bases = [
       ['third', 2, 'Third base'],
       ['second', 1, 'Second base'],
@@ -231,10 +263,12 @@ export default {
       s.bases[1] && tr('Second'),
       s.bases[2] && tr('Third'),
     ].filter(Boolean);
-    const count = s.opts.halfInning === 'darts'
+    const count = fixedDarts(s)
       ? tr('{n} darts this half-inning', { n: s.turn.length })
       : tr('{n} outs', { n: s.outs });
 
+    if (direct(s)) return `<div class="baseball-panel"><strong>${inning}</strong>
+      <div class="baseball-status"><span>${count}</span><span>${scoringTip(s)}</span></div></div>`;
     return `<div class="baseball-panel">
       <div class="baseball-heading"><strong>${inning}</strong><span>${tr('Target {n}', { n: target })}</span></div>
       <div class="baseball-body">
@@ -275,7 +309,7 @@ export default {
         ? s.event
         : tr('{event} Tap Change sides to continue.', { event: s.event });
     }
-    const tip = tr('{name} batting · Inning {inning}: hit {target} to advance runners; the inner bull is a home run.', {
+    const tip = direct(s) ? scoringTip(s) : tr('{name} batting · Inning {inning}: hit {target} to advance runners; the inner bull is a home run.', {
       name: s.players[s.current],
       inning: s.inning,
       target: inningTarget(s),
@@ -289,11 +323,12 @@ export default {
   },
 
   aim(s) {
+    if (direct(s)) return scoringTip(s);
     return tr('Hit {target} for bases or the bullseye for a home run', { target: inningTarget(s) });
   },
 
   target(s) {
-    return s.winner == null ? { seg: inningTarget(s), mult: 3 } : null;
+    return s.winner == null ? aimBed(s) : null;
   },
 
   highlights(s) {
@@ -301,11 +336,11 @@ export default {
   },
 
   bot(s, skill, random) {
-    return throwAt({ seg: inningTarget(s), mult: 3 }, skill.spread, random);
+    return throwAt(aimBed(s), bullExtra(s) ? skill.finish : skill.spread, random);
   },
 
   tvCamera(s) {
     if (s.winner != null) return fullViewShot();
-    return tvCameraForTarget({ seg: inningTarget(s), mult: 3 });
+    return tvCameraForTarget(aimBed(s));
   },
 };

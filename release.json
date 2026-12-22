@@ -1,6 +1,9 @@
 {
   "version": "2.11",
-  "unreleased": [],
+  "unreleased": [
+    "Football, English Cricket and Baseball have optional house rules and a Reset defaults button that keeps your players.",
+    "World of Sports adds shorter matches: 3 goals in Football, 3 or 5 wickets in English Cricket and 3, 5 or 7 innings in Baseball. Baseball can start each half-inning with a runner on third, end in a draw or start extra innings with a runner on second."
+  ],
   "notes": {
     "1.0": [
       "First release."

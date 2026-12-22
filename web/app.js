@@ -1449,6 +1449,7 @@ $app.addEventListener('click', e => {
     const tab = tabOfGame(g);
     if (d.game !== 'aussie-rules') setup.players = setup.players.filter(id => !isBotSeat(id));
     setup.gameId = d.game;
+    menu.houseGame = null;
     menu.gameGroup = g.collection ?? null;
     setup.lastGame = { ...setup.lastGame, [tab]: d.game };
     menu.tab = tab;
@@ -1457,6 +1458,20 @@ $app.addEventListener('click', e => {
     menu.stepMoved = true;
     saveSetup();
     return renderHome();
+  }
+  if (d.act === 'reset-sport' || d.act === 'house-rules') {
+    const game = gameById(setup.gameId);
+    if (!game.options.some(o => o.house)) return;
+    menu.optHelp = null;
+    if (d.act === 'reset-sport') {
+      for (const option of game.options) setup.opts[option.key] = option.default;
+      menu.houseGame = null;
+      saveSetup();
+    } else {
+      menu.houseGame = menu.houseGame === game.id ? null : game.id;
+    }
+    renderHome();
+    return $app.querySelector(`[data-act="${d.act}"]`)?.focus({ preventScroll: true });
   }
   if (d.act === 'rules') {
     menu.rulesOpen = menu.rulesMoved = !menu.rulesOpen;

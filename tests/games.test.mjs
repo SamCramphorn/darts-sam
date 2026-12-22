@@ -838,7 +838,7 @@ test('Aussie Rules: multiplier scoring, four quarters, solo finish and tied draw
 test('Football: bull possession, doubles score, tackles turn possession over, first to target wins', () => {
   const game = gameById('football-soccer');
   assert.equal(game.options[0].default, 5);
-  assert.deepEqual(game.options[0].choices, [[5, '5 goals'], [10, '10 goals']]);
+  assert.deepEqual(game.options[0].choices, [[3, '3 goals'], [5, '5 goals'], [10, '10 goals']]);
   assert.equal(canStart(game, 1), false);
   assert.equal(canStart(game, 2), true);
 
@@ -879,7 +879,7 @@ test('Football: bull possession, doubles score, tackles turn possession over, fi
 test('English Cricket: runs above 40, bull wickets and role changes', () => {
   const game = gameById('english-cricket');
   assert.equal(game.options[0].default, false);
-  assert.deepEqual(game.options[0].choices, [[false, 'Off'], [true, 'On']]);
+  assert.deepEqual(game.options[0].choices, [[false, 'Off'], [true, 'Inner bull'], ['both', 'Both bulls']]);
   assert.equal(canStart(game, 1), false);
   assert.equal(canStart(game, 2), true);
 
@@ -905,7 +905,7 @@ test('English Cricket: runs above 40, bull wickets and role changes', () => {
 
   const pendingInnings = { ...game.init(2), players: ['A', 'B'], current: 1, batter: 0, pendingInnings: true };
   assert.equal(game.endTurnLabel(pendingInnings), 'Change innings');
-  assert.match(game.hint(pendingInnings), /Ten wickets! Change innings: B bats next\./);
+  assert.match(game.hint(pendingInnings), /10 wickets! Change innings: B bats next\./);
   assert.equal(game.endTurnLabel({ ...pendingInnings, innings: 2 }), 'Finish match');
 
   const firstInningsOutLog = [
@@ -1588,4 +1588,102 @@ test('daily warm-up steps initialize with valid options (121 is 10 goes, 12 dart
   assert.deepEqual(s121.left, [61]);
   assert.equal(s121.opts.darts, 12);
   assert.equal(s121.opts.rounds, 10);
+});
+
+test('short football and cricket games finish at the selected limits', () => {
+  const players = ['A', 'B'];
+  const misses = Array(3).fill(D(0, 0));
+  const goals = [D(25), D(1, 2), D(2, 2), ...misses, D(3, 2)];
+  assert.equal(play('football-soccer', players, { target: 3 }, goals).winner, 0);
+  for (const wickets of [3, 5]) {
+    const log = [...misses, ...Array(Math.ceil(wickets / 2)).fill(D(25, 2))];
+    const s = play('english-cricket', players, { wickets }, log);
+    assert.equal(s.inningsHandoff.innings, 1);
+    assert.equal(s.lastVisitFeedback.text, wickets + ' wickets');
+    const second = play('english-cricket', players, { wickets }, [...log, NEXT]);
+    assert.equal(second.current, 1);
+    assert.equal(second.batter, 1);
+    const final = play('english-cricket', players, { wickets }, [...log, NEXT, ...log, NEXT]);
+    assert.equal(final.winner, -1);
+  }
+});
+
+test('short baseball allows a draw or gives both sides a runner in extras', () => {
+  const game = gameById('baseball');
+  const start = (tie, log) => play(game.id, ['A', 'B'], { innings: 3, halfInning: 'darts', tie }, log);
+  const misses = Array(18).fill(D(0, 0));
+  assert.equal(start('draw', misses.slice(0, 17)).winner, null);
+  assert.equal(start('draw', misses).winner, -1);
+  assert.deepEqual(start('extra', misses).bases, [false, false, false]);
+  const top = start('runner', misses);
+  assert.match(game.panel(top), /Extra inning 4/);
+  assert.deepEqual(top.bases, [false, true, false]);
+  const hit = [...misses, D(4, 2), D(0, 0), D(0, 0)];
+  const bottom = start('runner', hit);
+  assert.deepEqual(bottom.runs, [1, 0]);
+  assert.deepEqual(bottom.bases, [false, true, false]);
+  assert.equal(start('runner', [...hit, ...misses.slice(0, 3)]).winner, 0);
+});
+
+test('beginner baseball gives each side a runner on third once per half-inning', () => {
+  const opts = { innings: 3, runnerOnThird: true, tie: 'draw' };
+  const hit = [D(1), D(0, 0), D(0, 0)];
+  const top = play('baseball', ['A', 'B'], opts, hit);
+  assert.deepEqual(top.runs, [1, 0]);
+  assert.deepEqual(top.bases, [true, false, false]);
+  const bottom = play('baseball', ['A', 'B'], opts, [...hit, D(0, 0), NEXT, D(1)]);
+  assert.deepEqual(bottom.runs, [1, 1]);
+});
+
+test('Football house rules distinguish acquiring, keeping and losing the ball', () => {
+  const game = (opts, log) => play('football-soccer', ['A', 'B'], opts, log);
+  const pair = { gainBall: 'pair', goalDouble: 7, loseBall: true };
+  const miss = D(0, 0);
+  assert.equal(game(pair, [D(25)]).possession, null);
+  assert.equal(game(pair, [D(25), miss, miss, D(25)]).possession, null);
+  const won = [miss, D(25), D(25)];
+  assert.equal(game(pair, won).possession, 0);
+  const kept = [...won, miss, miss, miss];
+  assert.equal(game(pair, [...kept, D(20, 2), miss, miss]).possession, null);
+  assert.deepEqual(game(pair, [...kept, D(7, 2)]).goals, [1, 0]);
+  assert.equal(game({ gainBall: 'inner' }, [D(25)]).possession, null);
+  assert.deepEqual(game({ bullGoal: true }, [D(25, 2), D(25, 2)]).goals, [1, 0]);
+});
+
+test('English Cricket house rules handle wides, wickets and four innings', () => {
+  const game = (opts, log) => play('english-cricket', ['A', 'B'], opts, log);
+  const rules = { wickets: 3, allRuns: true, batTwice: true };
+  const innings = n => [D(n), D(n), D(n), D(25, 2), D(25), NEXT];
+  const final = game(rules, [1, 2, 5, 3].flatMap(innings));
+  assert.deepEqual(final.runs, [18, 15]);
+  assert.equal(final.winner, 0);
+  assert.equal(final.innings, 4);
+  const dismiss = game({ ...rules, missOut: true, batterBullOut: 'both' }, [D(4), D(25, 2), D(0, 0)]);
+  assert.equal(dismiss.innings, 2);
+  assert.deepEqual(dismiss.runs, [4, 0]);
+  const wide = game({ wides: true }, [D(1), D(1), D(1), { ...D(5), x: 120, y: 0 }, D(8, 2), D(20)]);
+  assert.deepEqual(wide.runs, [13, 0]);
+  assert.match(gameById('english-cricket').panel(game({ wickets: 11 }, [])), /0\/11/);
+});
+
+test('Baseball direct scoring, seventh inning and three-dart bull tiebreaks', () => {
+  const game = (opts, log) => play('baseball', ['A', 'B'], opts, log);
+  const misses = n => Array(n).fill(D(0, 0));
+  const rules = { directRuns: true, halfInning: 'darts' };
+  assert.deepEqual(game(rules, [D(1), D(1, 2), D(1, 3)]).runs, [6, 0]);
+  assert.deepEqual(game(rules, [D(25, 2)]).runs, [0, 0]);
+  assert.deepEqual(game({ ...rules, fourRunBull: true }, [D(25, 2)]).runs, [4, 0]);
+  const seventh = game({ ...rules, stretch: true, innings: 7 }, [D(1, 3), D(1, 2), ...misses(37), D(7, 3), ...misses(2)]);
+  assert.deepEqual(seventh.runs, [2, 3]);
+  assert.equal(seventh.winner, 1);
+  for (const halfInning of ['outs', 'darts']) {
+    const opts = { innings: 3, halfInning, tie: 'bull', runnerOnThird: true };
+    const extra = game(opts, misses(18));
+    assert.equal(extra.current, 0);
+    assert.deepEqual(extra.bases, [false, false, false]);
+    assert.deepEqual(gameById('baseball').target(extra), { seg: 25, mult: 2 });
+    const final = game(opts, [...misses(18), D(25), ...misses(2), D(25, 2), ...misses(2)]);
+    assert.deepEqual(final.runs, [1, 2]);
+    assert.equal(final.winner, 1);
+  }
 });

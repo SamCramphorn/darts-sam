@@ -3,12 +3,21 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // A two-innings batting and bowling match, with runs scored over 40 per visit.
-import { value } from '../board.js';
+import { half, value } from '../board.js';
 import { throwAt } from '../bot.js';
 import { fullViewShot, tvCameraForTarget } from '../tv-camera.js';
 import { t as tr } from '../i18n.js';
 
 const esc = text => String(text).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+
+const wicketLimit = s => s.opts?.wickets ?? 10;
+
+const lastInnings = s => s.opts?.batTwice ? 4 : 2;
+function batterWickets(opts, d) {
+  if (!d.mult || !d.seg) return opts.missOut ? 1 : 0;
+  if (d.seg !== 25) return 0;
+  return opts.batterBullOut === 'both' ? d.mult : opts.batterBullOut && d.mult === 2 ? 1 : 0;
+}
 
 function resultWinner(s) {
   return s.runs[0] === s.runs[1] ? -1 : s.runs[0] > s.runs[1] ? 0 : 1;
@@ -35,6 +44,9 @@ function visitText(s, player) {
   if (!start || start.player !== player) return '';
   const runs = s.runs[player] - start.runs;
   const wickets = s.wickets - start.wickets;
+  const extras = s.runs[start.batter] - start.battingRuns;
+  if (start.batter !== player && extras > 0)
+    return tr('Wide · {n} runs', { n: extras }) + ' · ' + countText(wickets, '{n} wicket', '{n} wickets');
   return start.batter === player
     ? wickets
       ? runs ? tr('Out · {n} runs', { n: runs }) : tr('Out')
@@ -43,10 +55,10 @@ function visitText(s, player) {
 }
 
 function inningsSummary(s, handoff, visitSummary) {
-  const final = handoff.innings === 2;
+  const final = handoff.innings === lastInnings(s);
   const parts = [
     visitSummary,
-    tr(final ? 'Second innings complete' : 'First innings complete'),
+    s.opts.batTwice ? tr('Innings {n} complete', { n: handoff.innings }) : tr(final ? 'Second innings complete' : 'First innings complete'),
   ];
   if (final) {
     parts.push(tr('{first}: {firstRuns} runs · {second}: {secondRuns} runs', {
@@ -72,8 +84,8 @@ function captureVisitFeedback(s, player) {
 }
 
 function finishInnings(s) {
-  if (s.innings === 1) {
-    s.innings = 2;
+  if (s.innings < lastInnings(s)) {
+    s.innings++;
     s.batter = 1 - s.batter;
     s.wickets = 0;
   } else {
@@ -87,17 +99,27 @@ export default {
   kind: 'match',
   collection: 'world-of-sports',
   name: 'English Cricket',
-  blurb: 'Take turns batting and bowling. Score only the points above 40 in a visit; the bowler takes wickets at the bull. Roles swap at 10 wickets.',
+  blurb: 'Take turns batting and bowling. Score only the points above 40 in a visit; the bowler takes wickets at the bull. Roles swap at the selected wicket limit.',
   minPlayers: 2,
   maxPlayers: 2,
   bot: true,
   showTotal: false,
+  guide: () => tr('Score the points above 40 each turn. Your opponent hits the centre to take wickets. Swap at ten wickets. Most runs wins.'),
   options: [
-    { key: 'batterBullOut', label: 'Batter out on inner bull', choices: [[false, 'Off'], [true, 'On']], default: false,
-      brief: v => tr('Batter bull dismissal: {rule}', { rule: tr(v ? 'On' : 'Off') }),
-      help: v => tr(v
+    { key: 'batterBullOut', house: true, label: 'Batter bull dismissal', choices: [[false, 'Off'], [true, 'Inner bull'], ['both', 'Both bulls']], default: false,
+      help: v => v === 'both' ? tr('The batter loses one wicket for outer bull or two for inner bull.') : tr(v
         ? 'An inner bull by the batter costs one wicket instead of scoring its 50 points.'
         : 'An inner bull by the batter scores its normal 50 points.') },
+    { key: 'wickets', label: 'Wickets per innings', choices: [[3, '3'], [5, '5'], [10, '10'], [11, '11']], default: 10,
+      help: () => tr('Choose 3 wickets for a shorter game.') },
+    { key: 'batTwice', house: true, label: 'Innings per player', choices: [[false, '1'], [true, '2']], default: false,
+      help: () => tr('Each player bats once or twice. Add the runs from both innings.') },
+    { key: 'allRuns', house: true, label: 'Batting score', choices: [[false, 'Above 40'], [true, 'All runs']], default: false,
+      help: () => tr('A turn worth 45 scores 5 runs above 40 or 45 with all runs.') },
+    { key: 'wides', house: true, label: 'Wides', choices: [[false, 'Off'], [true, 'On']], default: false,
+      help: () => tr('Bowling a double or a detected outer single gives the batter the segment number in runs.') },
+    { key: 'missOut', house: true, label: 'Miss costs a wicket', choices: [[false, 'Off'], [true, 'On']], default: false,
+      help: () => tr('When enabled, each missed or skipped batting dart costs one wicket.') },
   ],
 
   init(n) {
@@ -105,6 +127,11 @@ export default {
       runs: Array(n).fill(0), batter: 0, innings: 1, wickets: 0,
       pendingInnings: false, inningsHandoff: null, visitStart: null, lastVisitFeedback: null, event: '',
     };
+  },
+
+  out(s, i) {
+    // A single bowling visit can take all 3 or 5 wickets. Let both batters open.
+    return (wicketLimit(s) < 10 || s.opts.batTwice) && s.pendingInnings && s.innings < lastInnings(s) && i === s.batter;
   },
 
   turnStart(s) {
@@ -118,35 +145,38 @@ export default {
       innings: s.innings,
       runs: s.runs[s.current],
       wickets: s.wickets,
+      battingRuns: s.runs[s.batter],
     };
   },
 
   dart(s, d) {
     const p = s.current;
     const batting = p === s.batter;
-    const selfDismiss = batting && s.opts.batterBullOut === true && d.seg === 25 && d.mult === 2;
+    const lost = batting ? batterWickets(s.opts, d) : 0;
     s.event = '';
 
     if (!batting && d.seg === 25 && d.mult > 0) {
-      s.wickets = Math.min(10, s.wickets + (d.mult === 2 ? 2 : 1));
+      s.wickets = Math.min(wicketLimit(s), s.wickets + (d.mult === 2 ? 2 : 1));
       s.event = d.mult === 2 ? tr('The bull takes two wickets.') : tr('Outer bull takes one wicket.');
-    } else if (selfDismiss) {
-      s.wickets = Math.min(10, s.wickets + 1);
+    } else if (!batting && s.opts.wides && d.seg >= 1 && d.seg <= 20 && (d.mult === 2 || half(d) === 'out')) {
+      s.runs[s.batter] += d.seg;
+      s.event = tr('Wide · {n} runs', { n: d.seg });
+    } else if (lost) {
+      s.wickets = Math.min(wicketLimit(s), s.wickets + lost);
       s.event = tr('The batter is out.');
     }
 
-    if (batting && s.turn.length === 3) {
+    if (batting && (s.turn.length === 3 || s.wickets >= wicketLimit(s))) {
       const points = s.turn.reduce((sum, dart) =>
-        sum + (s.opts.batterBullOut === true && dart.seg === 25 && dart.mult === 2 ? 0 : value(dart)), 0);
-      const scored = Math.max(0, points - 40);
+        sum + (batterWickets(s.opts, dart) ? 0 : value(dart)), 0);
+      const scored = Math.max(0, points - (s.opts.allRuns ? 0 : 40));
       s.runs[p] += scored;
       if (scored) s.event = scored === 1
         ? tr('{name} scores one run.', { name: s.players[p] })
         : tr('{name} scores {runs} runs.', { name: s.players[p], runs: scored });
     }
 
-    if (s.wickets >= 10 && !s.pendingInnings) {
-      s.wickets = 10;
+    if (s.wickets >= wicketLimit(s) && !s.pendingInnings) {
       s.pendingInnings = true;
       s.turnOver = true;
       s.inningsHandoff = {
@@ -155,7 +185,7 @@ export default {
         runs: s.runs[s.batter],
         throwCount: s.throws.length,
       };
-      s.event = s.innings === 1 ? tr('All out! Innings complete.') : tr('All out! Match over.');
+      s.event = s.innings < lastInnings(s) ? tr('All out! Innings complete.') : tr('All out! Match over.');
       captureVisitFeedback(s, p);
     }
 
@@ -172,7 +202,7 @@ export default {
     const bowler = 1 - s.batter;
     return `<div class="english-cricket-panel">
       <strong>${tr('Innings {n} · {name} batting', { n: s.innings, name: esc(s.players[s.batter]) })}</strong>
-      <span>${tr('{n}/10 wickets · {name} bowling', { n: s.wickets, name: esc(s.players[bowler]) })}</span>
+      <span>${tr('{n}/{limit} wickets · {name} bowling', { limit: wicketLimit(s), n: s.wickets, name: esc(s.players[bowler]) })}</span>
     </div>`;
   },
 
@@ -183,7 +213,7 @@ export default {
   call(s) {
     const handoff = s.inningsHandoff;
     if (!handoff || !inningsHandoffIsCurrent(s, handoff)) return s.event;
-    if (handoff.innings === 1) {
+    if (handoff.innings < lastInnings(s)) {
       return tr('All out. {name} scored {n} runs; {next} bats next.', {
         name: s.players[handoff.batter],
         n: handoff.runs,
@@ -204,17 +234,18 @@ export default {
       player: summary.player,
       text: handoff ? tr('All out!') : summary.text,
       small: handoff ? inningsSummary(after, handoff, summary.text) : summary.small,
-      ...(handoff?.innings === 2 ? { showOnFinish: true } : {}),
+      ...(handoff?.innings === lastInnings(after) ? { showOnFinish: true } : {}),
     };
   },
 
   hint(s) {
     if (s.pendingInnings) {
-      return s.innings === 1
-        ? tr('Ten wickets! Change innings: {name} bats next.', { name: s.players[1 - s.batter] })
-        : tr('Ten wickets! Confirm to finish the match.');
+      return s.innings < lastInnings(s)
+        ? tr('{n} wickets! Change innings: {name} bats next.', { n: wicketLimit(s), name: s.players[1 - s.batter] })
+        : tr('{n} wickets! Confirm to finish the match.', { n: wicketLimit(s) });
     }
     const name = s.players[s.current];
+    if (s.current === s.batter && s.opts?.allRuns) return name + ' · ' + tr('All runs');
     return s.current === s.batter
       ? tr('{name} batting: score more than 40 this visit.', { name })
       : tr('{name} bowling to {batter}: hit the bull to take wickets.', { name, batter: s.players[s.batter] });
@@ -222,10 +253,11 @@ export default {
 
   endTurnLabel(s) {
     if (!s.pendingInnings) return tr('End turn');
-    return s.innings === 1 ? tr('Change innings') : tr('Finish match');
+    return s.innings < lastInnings(s) ? tr('Change innings') : tr('Finish match');
   },
 
   aim(s) {
+    if (s.current === s.batter && s.opts?.allRuns) return tr('All runs');
     return s.current === s.batter ? tr('Score over 40 this visit') : tr('Bull for wickets');
   },
 

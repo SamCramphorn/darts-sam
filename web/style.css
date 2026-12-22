@@ -575,6 +575,12 @@ button.resume {
 .newplayer-row { flex-wrap: wrap; }
 .newplayer-row input { flex: 1 1 140px; min-width: 0; }
 .newplayer-row select { flex: 1 1 140px; min-width: 0; }
+.sports-options { margin-bottom: 14px; }
+.sports-reset { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; font-weight: 700; }
+.sports-options p { margin: 8px 0 16px; line-height: 1.4; }
+.house-options { margin-top: 14px; }
+.house-options .choices:not(.stepper) { flex-wrap: wrap; }
+.house-options .choices:not(.stepper) button { flex-basis: 90px; overflow-wrap: anywhere; }
 .opt { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 10px; align-items: center; margin-bottom: 10px; }
 .opt > span { color: var(--muted); }
 /* An option's "?" (optLabelHelp in screens/home.js): a ring with a question mark in it, the same in every theme
@@ -942,6 +948,7 @@ svg.heat .b-num { fill: #d9dce3; }
 .modal-card.cam-sheet { max-width: 360px; gap: 0; }
 .game-rules-card { max-width: 640px; max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); }
 .game-rules-content { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.game-rules-content summary { cursor: pointer; margin-top: 12px; font-weight: 700; }
 .game-rules-options { flex: 0 0 auto; }
 .game-rules-options h2 { margin: 0 0 4px; font: 700 16px/1.3 var(--s-ui); }
 .game-rules-options ul { margin: 0; padding-left: 20px; }

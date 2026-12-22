@@ -2530,17 +2530,24 @@ function gameRulesHtml(game) {
   const body = rulesHtml(game.id)
     ?? (menu.rules instanceof Promise ? `<p class="muted">${t('Loading the rules…')}</p>`
     : menu.rules?.[game.id] ?? `<p class="muted">${t('The rules couldn\'t be loaded. Try again when you are back online.')}</p>`);
-  const options = game.options.map(o => {
+  const active = game.options.filter(o => !o.visible || o.visible(match.opts ?? {}));
+  const changed = o => (match.opts?.[o.key] ?? o.default) !== o.default;
+  const guide = game.guide && !active.some(changed) ? `<p>${esc(game.guide())}</p>` : '';
+  const options = active.filter(o => !o.house || changed(o)).map(o => {
     const value = match.opts?.[o.key] ?? o.default;
-    const selected = o.choices?.find(([choice]) => choice === value)?.[1];
+    const selected = o.zero && !value ? o.zero : o.choices?.find(([choice]) => choice === value)?.[1];
     const help = o.help?.(value, match.opts);
     return `<li><b>${esc(t(o.label))}: ${esc(t(selected ?? String(value)))}</b>${help ? `<p>${esc(help)}</p>` : ''}</li>`;
   }).join('');
+  const selectedRules = options ? `<section class="game-rules-options"><h2>${t('Rules used in this match')}</h2><ul>${options}</ul></section>` : '';
   return `<div class="modal game-rules-back" data-act="game-rules-close">
     <section class="modal-card game-rules-card" role="dialog" aria-modal="true" aria-labelledby="gameRulesTitle">
       <h1 id="gameRulesTitle">${t('How to play {game}', { game: esc(t(game.name)) })}</h1>
-      <div class="game-rules-content rules-box">${body}</div>
-      ${options ? `<section class="game-rules-options"><h2>${t('Rules used in this match')}</h2><ul>${options}</ul></section>` : ''}
+      ${game.guide ? `<div class="game-rules-content">
+        ${guide}${selectedRules}
+        <details class="rules-box"><summary>${t('How to play {game}', { game: esc(t(game.name)) })}</summary>${body}</details>
+      </div>` : `<div class="game-rules-content rules-box">${body}</div>
+      ${selectedRules}`}
       <div class="modal-actions"><button class="primary game-rules-dismiss" data-act="game-rules-close">${t('Close')}</button></div>
     </section>
   </div>`;
