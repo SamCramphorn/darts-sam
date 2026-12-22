@@ -39,46 +39,30 @@ function countText(n, one, many) {
   return tr(n === 1 ? one : many, { n });
 }
 
-function visitText(s, player) {
+function captureVisitFeedback(s, player, points = 0) {
   const start = s.visitStart;
-  if (!start || start.player !== player) return '';
-  const runs = s.runs[player] - start.runs;
+  if (!start || start.player !== player) return;
   const wickets = s.wickets - start.wickets;
-  const extras = s.runs[start.batter] - start.battingRuns;
-  if (start.batter !== player && extras > 0)
-    return tr('Wide · {n} runs', { n: extras }) + ' · ' + countText(wickets, '{n} wicket', '{n} wickets');
-  return start.batter === player
-    ? wickets
-      ? runs ? tr('Out · {n} runs', { n: runs }) : tr('Out')
-      : runs ? countText(runs, '{n} run', '{n} runs') : tr('No runs')
-    : wickets ? countText(wickets, '{n} wicket', '{n} wickets') : tr('No wickets');
-}
-
-function inningsSummary(s, handoff, visitSummary) {
-  const final = handoff.innings === lastInnings(s);
-  const parts = [
-    visitSummary,
-    s.opts.batTwice ? tr('Innings {n} complete', { n: handoff.innings }) : tr(final ? 'Second innings complete' : 'First innings complete'),
-  ];
-  if (final) {
-    parts.push(tr('{first}: {firstRuns} runs · {second}: {secondRuns} runs', {
-      first: s.players[0], firstRuns: s.runs[0], second: s.players[1], secondRuns: s.runs[1],
-    }));
-    parts.push(resultText(s, s.winner ?? resultWinner(s)));
+  const runs = s.runs[start.batter] - start.battingRuns;
+  const progress = tr('{n} of {limit} wickets taken', { n: s.wickets, limit: wicketLimit(s) });
+  const details = [];
+  let text, award;
+  if (player === start.batter) {
+    text = runs ? countText(runs, '{n} run', '{n} runs') : tr('No runs');
+    if (runs >= 100) award = tr('Century!');
+    if (wickets) details.push(tr('Out'), progress);
+    else if (!s.opts.allRuns) details.push(runs
+      ? tr('{n} scored · 40 deducted', { n: points })
+      : tr('Scored {n} · Need over 40', { n: points }));
   } else {
-    parts.push(tr('{name} scored {n} runs', { name: s.players[handoff.batter], n: handoff.runs }));
-    parts.push(tr('Remove darts · Swap batter and bowler'));
+    text = wickets ? countText(wickets, '{n} wicket', '{n} wickets') : tr('No wickets');
+    if (s.turn.length === 3 && s.turn.every(d => d.seg === 25 && d.mult === 1)) award = tr('Hat-trick!');
+    details.push(progress);
+    if (runs) details.push(tr('Wide · {n} runs', { n: runs }));
   }
-  return parts.filter(Boolean).join(' · ');
-}
-
-function captureVisitFeedback(s, player) {
-  const text = visitText(s, player);
-  if (!text) return;
   s.lastVisitFeedback = {
-    player,
-    text,
-    small: tr(s.visitStart.batter === player ? 'Batter' : 'Bowler'),
+    player, text, small: [award, ...details].filter(Boolean).join(' · '),
+    ...(award ? { celebrate: true, award } : {}),
     throwCount: s.throws.length,
   };
 }
@@ -166,8 +150,9 @@ export default {
       s.event = tr('The batter is out.');
     }
 
+    let points = 0;
     if (batting && (s.turn.length === 3 || s.wickets >= wicketLimit(s))) {
-      const points = s.turn.reduce((sum, dart) =>
+      points = s.turn.reduce((sum, dart) =>
         sum + (batterWickets(s.opts, dart) ? 0 : value(dart)), 0);
       const scored = Math.max(0, points - (s.opts.allRuns ? 0 : 40));
       s.runs[p] += scored;
@@ -186,11 +171,11 @@ export default {
         throwCount: s.throws.length,
       };
       s.event = s.innings < lastInnings(s) ? tr('All out! Innings complete.') : tr('All out! Match over.');
-      captureVisitFeedback(s, p);
+      captureVisitFeedback(s, p, points);
     }
 
     if (s.turn.length === 3 && !s.pendingInnings && s.winner == null && s.visitStart?.player === p) {
-      captureVisitFeedback(s, p);
+      captureVisitFeedback(s, p, points);
     }
   },
 
@@ -230,12 +215,18 @@ export default {
     const handoff = after.inningsHandoff?.throwCount === summary.throwCount
       && inningsHandoffIsCurrent(after, after.inningsHandoff)
       ? after.inningsHandoff : null;
-    return {
-      player: summary.player,
-      text: handoff ? tr('All out!') : summary.text,
-      small: handoff ? inningsSummary(after, handoff, summary.text) : summary.small,
-      ...(handoff?.innings === lastInnings(after) ? { showOnFinish: true } : {}),
-    };
+    const { throwCount, award, ...visit } = summary;
+    if (!handoff) return visit;
+    const final = handoff.innings === lastInnings(after);
+    const batter = handoff.batter;
+    const score = handoff.runs === 1 ? tr('{name} scores one run.', { name: after.players[batter] })
+      : tr('{name} scored {n} runs', { name: after.players[batter], n: handoff.runs });
+    const next = final ? resultText(after, after.winner ?? resultWinner(after))
+      : tr('{batter} bats · {bowler} bowls next', { batter: after.players[1 - batter], bowler: after.players[batter] });
+    const small = [award, score, tr('{n} of {limit} wickets taken', {
+      n: wicketLimit(after), limit: wicketLimit(after),
+    })].filter(Boolean).join(' · ');
+    return { ...visit, text: tr('All out!'), small, next, ...(final ? { showOnFinish: true } : {}) };
   },
 
   hint(s) {

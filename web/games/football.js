@@ -82,20 +82,13 @@ export default {
         : tr('{name} scores! Current score: {score}.', { name: s.players[p], score: scoreline(s) });
     }
 
-    if (s.winner === p && s.visitStart?.player === p) {
-      s.lastVisitFeedback = {
-        player: p,
-        text: tr('Full time'),
-        small: [tr('Goal!'), tr('Final score'), scoreline(s)].join(' · '),
-        throwCount: s.throws.length,
-        showOnFinish: true,
-      };
-    } else if (s.turn.length === 3 && s.visitStart?.player === p) {
+    if ((s.winner === p || s.turn.length === 3) && s.visitStart?.player === p) {
       const scored = s.goals[p] - s.visitStart.goals[p];
       let text, small;
       if (scored) {
-        text = tr('Goal!');
-        small = tr('Current score: {score}', { score: scoreline(s) });
+        text = scored === 1 ? tr('Goal!') : tr('{n} goals', { n: scored }) + '!';
+        small = `${s.players[0]} ${s.goals[0]} — ${s.goals[1]} ${s.players[1]}`;
+        if (scored === 3) small = tr('Hat-trick!') + ' · ' + small;
       } else if (s.opts.loseBall && s.visitStart.possession === p) {
         s.possession = null;
         text = tr('No goal');
@@ -105,12 +98,15 @@ export default {
         text = tr(s.visitStart.possession == null ? 'Possession won' : 'Tackle won');
         small = tr('Ball with {name}', { name: s.players[s.possession] });
       } else {
-        text = tr('No goal');
-        small = s.possession == null
-          ? tr('No possession')
-          : tr('Possession retained by {name}', { name: s.players[s.possession] });
+        text = s.possession != null && s.possession !== p ? tr('No tackle') : tr('No goal');
+        small = s.possession == null ? tr('No possession')
+          : tr('Ball with {name}', { name: s.players[s.possession] });
       }
-      s.lastVisitFeedback = { player: p, text, small, throwCount: s.throws.length };
+      s.lastVisitFeedback = {
+        player: p, text, small, throwCount: s.throws.length,
+        ...(scored === 3 ? { celebrate: true } : {}),
+        ...(s.winner === p ? { next: tr('Full time') + ' · ' + tr('{name} wins!', { name: s.players[p] }), showOnFinish: true } : {}),
+      };
     }
   },
 
@@ -133,13 +129,9 @@ export default {
 
   visitFeedback(before, after) {
     const summary = after.lastVisitFeedback;
-    return after.throws.length > before.throws.length && summary?.throwCount === after.throws.length
-      ? {
-          player: summary.player,
-          text: summary.text,
-          small: summary.small,
-          ...(summary.showOnFinish ? { showOnFinish: true } : {}),
-        } : null;
+    if (after.throws.length <= before.throws.length || summary?.throwCount !== after.throws.length) return null;
+    const { throwCount, ...visit } = summary;
+    return visit;
   },
 
   hint(s) {

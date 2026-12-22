@@ -1002,7 +1002,10 @@ svg.heat .b-num { fill: #d9dce3; }
   background: color-mix(in srgb, var(--accent) 14%, var(--panel)); animation: vflash-in .26s cubic-bezier(.2, 1.4, .4, 1); }
 .vflash .name { font-size: 18px; font-weight: 700; color: var(--accent-ink, var(--accent)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vflash .big { font-family: var(--display); font-size: 96px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; color: var(--text); }
-.vflash.sports-visit .big { font-size: clamp(26px, 4vw, 48px); line-height: 1.15; }
+.vflash.sports-visit { container-type: inline-size; overflow-wrap: anywhere; }
+.vflash.sports-visit .big { font-size: clamp(22px, 8cqi, 48px); line-height: 1.08; text-wrap: balance; }
+.vflash-next { color: var(--accent-ink, var(--accent)); font-weight: 700; font-size: clamp(14px, 4cqi, 22px); }
+.vflash.sports-visit.max .small { text-transform: none; letter-spacing: normal; color: var(--text); }
 .vflash .small { font-size: 15px; color: var(--muted); }
 .vflash.ton { border-color: var(--gold); background: color-mix(in srgb, var(--gold) 16%, var(--panel)); }
 .vflash.ton .small { color: var(--accent-ink, var(--gold)); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
@@ -1318,6 +1321,8 @@ table.tv tr.win td.name { opacity: 1; background: var(--gold); }
   }
   .game.flashing .vflash .name { font-size: clamp(20px, 3vh, 34px); max-width: 100%; }
   .game.flashing .vflash .big { font-size: clamp(72px, 22vh, 220px); line-height: .94; }
+  .game.flashing .vflash.sports-visit .big { font-size: clamp(25px, min(10cqi, 10vh), 88px); line-height: 1.08; }
+  .game.flashing .vflash.sports-visit { gap: clamp(3px, 1vh, 10px); padding: 8px 12px; }
   .game.flashing .vflash.noout .big { font-size: clamp(40px, 10vh, 96px); line-height: 1.05; }
   .game.flashing .vflash .small { font-size: clamp(16px, 2.3vh, 24px); }
   .game.flashing .vflash-darts { gap: 8px; }
@@ -1333,6 +1338,14 @@ table.tv tr.win td.name { opacity: 1; background: var(--gold); }
   .flashwrap > .players { grid-template: minmax(0, 1fr) / minmax(0, 1fr); overflow: hidden; }
   .flashwrap .vflash { display: flex; flex-wrap: wrap; align-items: center; align-content: center; justify-content: center; gap: 0 14px; padding: 2px 8px; min-height: 0; overflow: hidden; }
   .flashwrap .vflash .big { font-size: clamp(40px, 6vh, 64px); }
+  /* Share a grid cell with the hidden cards, but allow a long translated recap to grow. */
+  .flashwrap:has(.sports-visit) { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .flashwrap:has(.sports-visit) > :is(.underflash, .players) { position: static; grid-area: 1 / 1; }
+  .flashwrap > .players:has(.sports-visit) { grid-template-rows: auto; }
+  .flashwrap .vflash.sports-visit { gap: 2px 8px; min-height: min-content; padding: 5px 8px; }
+  .flashwrap .sports-visit .name { max-width: 40%; font-size: 14px; }
+  .flashwrap .sports-visit .big { font-size: clamp(18px, 6cqi, 32px); }
+  .flashwrap .sports-visit .vflash-next { flex-basis: 100%; line-height: 1.1; }
   .flashwrap .vflash.noout .big { font-size: 28px; }
   .flashwrap .vflash .small { flex-basis: 100%; font-size: 13px; line-height: 1.2; }
   .flashwrap .vflash-darts { margin: 0; }

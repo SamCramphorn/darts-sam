@@ -49,28 +49,28 @@ function countText(n, one, many) {
   return tr(n === 1 ? one : many, { n });
 }
 
-function visitText(goals, behinds) {
+function visitResult(goals, behinds) {
   const points = goals * 6 + behinds;
-  if (!points) return tr('No score');
-  return [
+  const breakdown = [
     goals ? countText(goals, '{n} goal', '{n} goals') : '',
     behinds ? countText(behinds, '{n} behind', '{n} behinds') : '',
-    countText(points, '{n} point', '{n} points'),
   ].filter(Boolean).join(' · ');
+  return {
+    text: points ? countText(points, '{n} point', '{n} points') : tr('No score'),
+    small: goals === 9 ? tr('Maximum!') + ' · ' + breakdown : breakdown,
+    ...(goals === 9 ? { celebrate: true } : {}),
+  };
 }
 
-function phaseSummary(s, handoff, visitSummary) {
-  const parts = [visitSummary];
-  if (handoff.final) {
-    parts.push(tr('Final score'), quarterScore(s), resultText(s));
-  } else {
-    parts.push(
-      tr('Quarter {n} complete', { n: handoff.quarter }),
-      quarterScore(s),
-      tr('Quarter {n} starts · {name} up', { n: handoff.quarter + 1, name: s.players[0] }),
-    );
-  }
-  return parts.join(' · ');
+function breakResult(s, handoff, visit) {
+  const { quarter, final } = handoff;
+  const text = final ? tr('Final siren') : quarter === 2 ? tr('Half time')
+    : quarter === 3 ? tr('Three-quarter time') : tr('Quarter time');
+  const board = s.players.length === 2
+    ? `${s.players[0]} ${totalPoints(s, 0)} — ${totalPoints(s, 1)} ${s.players[1]}` : '';
+  const small = [visit.celebrate && tr('Maximum!'), visit.text, board].filter(Boolean).join(' · ');
+  if (final) return { text, small, next: resultText(s), showOnFinish: true };
+  return { text, small, next: tr('Quarter {n} starts · {name} up', { n: quarter + 1, name: s.players[0] }) };
 }
 
 export default {
@@ -126,8 +126,7 @@ export default {
       const behinds = s.qBehinds[p][q] - s.visitStart.behinds;
       s.lastVisitFeedback = {
         player: p,
-        text: visitText(goals, behinds),
-        small: tr('Quarter {n}', { n: q + 1 }),
+        ...visitResult(goals, behinds),
         throwCount: s.throws.length,
       };
     }
@@ -166,12 +165,8 @@ export default {
     if (after.throws.length <= before.throws.length || summary?.throwCount !== after.throws.length) return null;
     const handoff = after.phaseHandoff?.throwCount === summary.throwCount ? after.phaseHandoff : null;
     if (!after.lastVisit && !handoff) return null;
-    return {
-      player: summary.player,
-      text: handoff ? tr(handoff.final ? 'Final siren' : 'Quarter time') : summary.text,
-      small: handoff ? phaseSummary(after, handoff, summary.text) : summary.small,
-      ...(handoff?.final ? { showOnFinish: true } : {}),
-    };
+    const { throwCount, ...visit } = summary;
+    return handoff ? { ...visit, ...breakResult(after, handoff, visit) } : visit;
   },
 
   highlights(s) {

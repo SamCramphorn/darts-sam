@@ -43,21 +43,6 @@ function handoffCall(handoff) {
   return tr('Side retired.');
 }
 
-function handoffSummary(s, handoff, visitSummary) {
-  const parts = [];
-  if (handoff.thirdOut && !handoff.threeUpThreeDown) parts.push(visitSummary);
-  if (handoff.halved) parts.push(tr('Score halved'));
-  if (handoff.final) parts.push(tr('Ballgame over'));
-  else if (handoff.threeUpThreeDown) parts.push(tr('3 up, 3 down'));
-  else if (handoff.thirdOutOnThirdDart) parts.push(tr('Strike three! Side retired.'));
-  else if (!fixedDarts(s)) parts.push(tr('Side retired'));
-  parts.push(tr(handoff.half === 'top' ? 'Middle of inning {n}' : 'End of inning {n}', { n: handoff.inning }));
-  if (handoff.runs) parts.push(tr('{n} runs in', { n: handoff.runs }));
-  if (handoff.runnersLeft) parts.push(tr('{n} left on base', { n: handoff.runnersLeft }));
-  parts.push(handoff.final ? resultText(s) : tr('Remove darts · Switch players'));
-  return parts.join(' · ');
-}
-
 function handoffIsCurrent(s, handoff) {
   return s.pendingHalfInning || s.winner != null
     || (s.lastVisit?.auto && s.throws.length === handoff.throwCount);
@@ -67,29 +52,38 @@ function countText(n, one, many) {
   return tr(n === 1 ? one : many, { n });
 }
 
-function visitText(hits, runs, outs) {
-  const parts = [
-    hits ? countText(hits, '{n} hit', '{n} hits') : '',
-    runs ? countText(runs, '{n} run', '{n} runs') : '',
-    outs ? countText(outs, '{n} out', '{n} outs') : '',
-  ].filter(Boolean);
-  return parts.length ? parts.join(' · ') : tr('No score');
-}
-
 function captureVisitFeedback(s, player, handoff = null) {
   const start = s.visitStart;
   if (!start || start.player !== player) return;
-  const visitSummary = visitText(
-    s.halfHits - start.hits,
-    s.halfRuns - start.runs,
-    s.outs - start.outs,
-  );
+  const hits = s.halfHits - start.hits;
+  const runs = s.halfRuns - start.runs;
+  const hitText = countText(hits, '{n} hit', '{n} hits');
+  const runText = countText(runs, '{n} run', '{n} runs');
+  const perfect = direct(s) && s.turn.length === 3 && s.turn.every(d => d.mult === 3 && d.seg === inningTarget(s));
+  const award = start.slam ? tr('Grand slam!') : start.homer ? tr('Home run!') : perfect ? tr('Perfect inning!') : '';
+  let text;
+  const details = [];
+  if (handoff?.thirdOut) {
+    text = tr('Three outs');
+    details.push(handoff.runs ? countText(handoff.runs, '{n} run', '{n} runs') : tr('No runs'));
+  } else if (direct(s) || award) {
+    text = award || (runs ? runText : tr('No runs'));
+    details.push(award ? runText : inningLabel(s));
+  } else {
+    text = runs ? runText : hits ? hitText : tr('No runs');
+    if (runs) details.push(hitText);
+    if (!handoff && s.outs) details.push(countText(s.outs, '{n} out', '{n} outs'));
+    if (!handoff && s.bases.some(Boolean)) {
+      const bases = [tr('First'), tr('Second'), tr('Third')].filter((_, i) => s.bases[i]);
+      details.push(bases.length === 1 ? tr('Runner on {base}', { base: bases[0] })
+        : tr('Runners on {bases}', { bases: bases.join(', ') }));
+    }
+  }
+  if (handoff?.halved) details.push(tr('Score halved'));
   s.lastVisitFeedback = {
-    player,
-    text: handoff?.thirdOut ? tr('Out {n} of 3!', { n: 3 }) : visitSummary,
-    visitSummary,
-    small: inningLabel(s),
-    throwCount: s.throws.length,
+    player, text, small: details.join(' · '), throwCount: s.throws.length,
+    ...(award ? { celebrate: true } : {}),
+    ...(handoff && !handoff.final ? { next: tr('{name} bats next', { name: s.players[1 - player] }) } : {}),
   };
 }
 
@@ -195,7 +189,7 @@ export default {
       if (s.winner == null) s.event = tr('New half-inning: {name} batting.', { name: s.players[s.batting] });
       else s.event = tr('Game over.');
     }
-    s.visitStart = { player: s.current, runs: s.halfRuns, hits: s.halfHits, outs: s.outs };
+    s.visitStart = { player: s.current, runs: s.halfRuns, hits: s.halfHits, homer: false, slam: false };
   },
 
   out(s, i) {
@@ -213,6 +207,10 @@ export default {
     else if (d.seg === 25 && d.mult === 2 && (!direct(s) || s.opts.fourRunBull)) hit = 4;
 
     if (hit) {
+      if (hit === 4) {
+        s.visitStart.homer = true;
+        if (!direct(s) && s.bases.every(Boolean)) s.visitStart.slam = true;
+      }
       const scored = direct(s) ? hit : advanceRunners(s, hit);
       s.halfHits++;
       s.halfRuns += scored;
@@ -293,14 +291,10 @@ export default {
 
   visitFeedback(before, after) {
     const summary = after.lastVisitFeedback;
-    return after.throws.length > before.throws.length && summary?.throwCount === after.throws.length
-      ? {
-          player: summary.player,
-          text: summary.text,
-          small: after.handoff?.throwCount === summary.throwCount
-            ? handoffSummary(after, after.handoff, summary.visitSummary) : summary.small,
-          ...(after.handoff?.final ? { showOnFinish: true } : {}),
-        } : null;
+    if (after.throws.length <= before.throws.length || summary?.throwCount !== after.throws.length) return null;
+    const { throwCount, ...visit } = summary;
+    if (!after.handoff?.final) return visit;
+    return { ...visit, next: tr('Ballgame over') + ' · ' + resultText(after), showOnFinish: true };
   },
 
   hint(s) {

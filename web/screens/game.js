@@ -1282,6 +1282,7 @@ export function botThrow() {
 // When using a camera, it can stay up until the person pulls their darts out (not for bots).
 // Both are settings (Settings > In a game), on unless switched off.
 export const FLASH_MS = 2200;
+const flashDuration = f => f.showOnFinish ? 4000 : f.next ? 3500 : f.celebrate ? 2800 : FLASH_MS;
 let flash = null;  // {id, player, text, bust, until, onPull} while it is showing
 let flashTimer = 0;
 let pullWait = null;  // {id, at, sayOnPull, preview} while darts are still in the board after a camera visit ends
@@ -1370,16 +1371,17 @@ const bigOf = (i, usual) => flash?.player === i
 // The panel that stands in for the player cards while the flash is on.
 const flashHtml = (s, game, darts = []) => {
   const n = typeof flash.text === 'number' ? flash.text : 0;
-  const cls = flash.custom ? 'sports-visit' : flash.bust ? `bust${flash.noOut ? ' noout' : ''}` : n >= 180 ? 'max' : n >= 100 ? 'ton' : '';
+  const cls = flash.custom ? (flash.celebrate ? 'sports-visit max' : 'sports-visit') : flash.bust ? `bust${flash.noOut ? ' noout' : ''}` : n >= 180 ? 'max' : n >= 100 ? 'ton' : '';
   const base = flash.custom ? flash.small : flash.noOut ? t('Not enough darts left') : flash.bust ? t('Scores nothing')
     : n >= 180 ? t('Maximum!') : n >= 140 ? t('Ton forty!') : n >= 100 ? t('Ton+!') : n === 0 ? t('No score') : t('Scored this visit');
   const fresh = game.freshTarget?.(s);
   const sub = !base ? '' : flash.custom ? base : fresh ? `${base} · ${t('New target: {target}', { target: fresh.next })}` : base;
   const chips = darts.length ? `<div class="vflash-darts">${darts.map(d => `<span>${esc(dartLabel(d))}</span>`).join('')}</div>` : '';
+  const next = flash.next ? `<div class="vflash-next">${esc(flash.next)}</div>` : '';
   const pull = flash.onPull ? `<div class="vflash-pull">${t('Pull darts out to continue')}</div>` : '';
   return `<div class="vflash ${cls}" role="status">
   ${s.players.length > 1 ? `<div class="name">${playerFlag(flash.player)}${esc(s.players[flash.player])}</div>` : ''}
-  <div class="big">${esc(String(flash.text))}</div>${chips}${sub ? `<div class="small">${esc(String(sub))}</div>` : ''}${pull}</div>`;
+  <div class="big">${esc(String(flash.text))}</div>${chips}${sub ? `<div class="small">${esc(String(sub))}</div>` : ''}${next}${pull}</div>`;
 };
 // Prominent remaining/target card for the current thrower in TV view, where player cards are along the bottom.
 const tvRemainHtml = (game, s, hintText, coClass = '') => {
@@ -2026,7 +2028,7 @@ export function push(ev) {
   if (f) {
     const camDarts = ev.t === 'dart' && ev.src !== 'bot' && [...before.turn, ev].some(d => d.src === 'cam');
     const onPull = mineHere && camDarts && flashHoldOn() && usingCamera();
-    flash = { ...f, id: match.id, onPull, until: onPull ? null : Date.now() + Math.max(FLASH_MS, held ? held.until - Date.now() : 0) };
+    flash = { ...f, id: match.id, onPull, until: onPull ? null : Date.now() + Math.max(flashDuration(f), held ? held.until - Date.now() : 0) };
   } else if (ev.t === 'dart' || ev.t === 'visit' || ev.t === 'next' || ev.t === 'bust') {
     flash = null;  // the next visit has begun
   }
@@ -2623,7 +2625,7 @@ export function renderGame() {
   loadBases();  // (once a game: what everyone held before it)
   if (s.winner != null && photoAsk && photosOn() === null) askPhotos();
   if (flash && flash.onPull && (!usingCamera() || !flashHoldOn())) {
-    flash = { ...flash, onPull: false, until: Date.now() + FLASH_MS };
+    flash = { ...flash, onPull: false, until: Date.now() + flashDuration(flash) };
   }
   if (flash && (flash.id !== match.id || (flash.until != null && Date.now() >= flash.until))) flash = null;
   if (pullWait && (pullWait.id !== match.id || pullWait.at !== match.log.length || !usingCamera())) pullWait = null;
