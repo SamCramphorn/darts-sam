@@ -68,7 +68,13 @@ export default {
   call(s) { return s.event; },
 
   hint(s) {
-    return s.possession === s.current ? tr('Hit any double to score.') : tr('Hit the bull to win possession.');
+    const name = s.players[s.current];
+    if (s.possession === s.current) return tr('{name} has possession: hit any double to score.', { name });
+    if (s.possession == null) return tr('{name}: hit the bull to win possession.', { name });
+    return tr('{name}: hit the bull to tackle {opponent} and take possession.', {
+      name,
+      opponent: s.players[s.possession],
+    });
   },
 
   aim(s) {

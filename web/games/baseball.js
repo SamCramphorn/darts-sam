@@ -9,8 +9,47 @@ import { t as tr } from '../i18n.js';
 
 const esc = text => String(text).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 const inningTarget = s => ((s.inning - 1) % 9) + 1;
+const endsMatch = s => s.batting === 1 && s.inning >= 9 && s.runs[0] !== s.runs[1];
+
+function resultText(s) {
+  if (s.winner < 0) return tr('Match drawn.');
+  const name = s.players[s.winner], runs = s.runs[s.winner];
+  return runs === 1 ? tr('{name} wins with one run.', { name })
+    : tr('{name} wins with {n} runs.', { name, n: runs });
+}
+
+function handoffCall(handoff) {
+  if (handoff.final) return tr('Ballgame over.');
+  if (handoff.thirdOutOnThirdDart) return tr('Strike three! Side retired.');
+  if (handoff.threeUpThreeDown) return tr('Three up, three down. Side retired.');
+  if (handoff.runs && handoff.runnersLeft) {
+    return tr('{runs} runs in; {left} left stranded. Side retired.', { runs: handoff.runs, left: handoff.runnersLeft });
+  }
+  if (handoff.runs) return tr('{n} runs in. Side retired.', { n: handoff.runs });
+  if (handoff.runnersLeft) return tr('{n} left stranded. Side retired.', { n: handoff.runnersLeft });
+  return tr('Side retired.');
+}
+
+function handoffIsCurrent(s, handoff) {
+  return s.pendingHalfInning || s.winner != null
+    || (s.lastVisit?.auto && s.throws.length === handoff.throwCount);
+}
 
 function endHalfInning(s) {
+  const handoff = {
+    inning: s.inning,
+    half: s.batting === 0 ? 'top' : 'bottom',
+    throwCount: s.throws.length,
+    runs: s.halfRuns,
+    runnersLeft: s.bases.filter(Boolean).length,
+    threeUpThreeDown: s.opts.halfInning !== 'darts' && s.halfHits === 0,
+    thirdOutOnThirdDart: s.opts.halfInning !== 'darts' && s.turn.length === 3,
+    final: endsMatch(s),
+  };
+  handoff.call = handoffCall(handoff);
+  s.handoff = handoff;
+  s.halfRuns = 0;
+  s.halfHits = 0;
   s.bases = [false, false, false];
   if (s.batting === 0) {
     s.batting = 1;
@@ -63,11 +102,18 @@ export default {
   ],
 
   init(n) {
-    return { runs: Array(n).fill(0), bases: [false, false, false], outs: 0, inning: 1, batting: 0, event: '' };
+    return {
+      runs: Array(n).fill(0), bases: [false, false, false], outs: 0, inning: 1, batting: 0,
+      halfHits: 0, halfRuns: 0, pendingHalfInning: false, event: '',
+    };
   },
 
   turnStart(s) {
-    if (s.outs === 3) s.outs = 0;
+    if (!s.pendingHalfInning) return;
+    s.pendingHalfInning = false;
+    s.outs = 0;
+    if (s.winner == null) s.event = tr('New half-inning: {name} batting.', { name: s.players[s.batting] });
+    else s.event = tr('Game over.');
   },
 
   out(s, i) {
@@ -85,18 +131,29 @@ export default {
 
     if (hit) {
       const scored = advanceRunners(s, hit);
+      s.halfHits++;
+      s.halfRuns += scored;
       s.runs[p] += scored;
       s.event = tr(hit === 4 ? 'Home run!' : hit === 3 ? 'Triple!' : hit === 2 ? 'Double!' : 'Single!');
     } else if (s.opts.halfInning !== 'darts') {
       s.outs++;
-      s.event = tr('Out!');
+      s.event = tr('Out {n} of 3!', { n: s.outs });
       if (s.outs === 3) {
-        endHalfInning(s);
+        s.pendingHalfInning = true;
         s.turnOver = true;
+        s.event = endsMatch(s)
+          ? tr('Third out! Game over.')
+          : tr('Third out! Switch sides: {name} bats next.', { name: s.players[1 - s.batting] });
+        endHalfInning(s);
       }
     }
 
-    if (s.opts.halfInning === 'darts' && s.turn.length === 3) endHalfInning(s);
+    if (s.opts.halfInning === 'darts' && s.turn.length === 3) {
+      endHalfInning(s);
+      s.event = s.winner == null
+        ? tr('Half-inning complete: {name} batting next.', { name: s.players[s.batting] })
+        : tr('Game over.');
+    }
   },
 
   summary(s, i) {
@@ -138,19 +195,46 @@ export default {
   },
 
   result(s) {
-    if (s.winner < 0) return tr('Match drawn.');
-    const name = s.players[s.winner], runs = s.runs[s.winner];
-    return runs === 1 ? tr('{name} wins with one run.', { name })
-      : tr('{name} wins with {n} runs.', { name, n: runs });
+    return resultText(s);
   },
 
-  call(s) { return s.event; },
+  call(s) {
+    return s.handoff && handoffIsCurrent(s, s.handoff)
+      ? s.handoff.call : s.event;
+  },
+
+  transition(s) {
+    const handoff = s.handoff;
+    if (!handoff || !handoffIsCurrent(s, handoff)) return null;
+    const detail = [
+      handoff.runs ? tr('{n} runs in', { n: handoff.runs }) : '',
+      handoff.runnersLeft ? tr('{n} left on base', { n: handoff.runnersLeft }) : '',
+    ].filter(Boolean).join(' · ');
+    return {
+      title: tr(handoff.final ? 'Ballgame over' : handoff.threeUpThreeDown ? '3 up, 3 down' : 'Side retired'),
+      period: tr(handoff.half === 'top' ? 'Middle of inning {n}' : 'End of inning {n}', { n: handoff.inning }),
+      detail,
+      prompt: handoff.final ? resultText(s) : tr('Remove darts · Switch players'),
+    };
+  },
 
   hint(s) {
-    return tr('Inning {inning}: hit {target} to advance; the bullseye is a home run.', {
+    if (s.pendingHalfInning) {
+      return s.winner != null
+        ? s.event
+        : tr('{event} Tap Change sides to continue.', { event: s.event });
+    }
+    const tip = tr('{name} batting · Inning {inning}: hit {target} to advance runners; the inner bull is a home run.', {
+      name: s.players[s.current],
       inning: s.inning,
       target: inningTarget(s),
     });
+    return s.event ? `${s.event} · ${tip}` : tip;
+  },
+
+  endTurnLabel(s) {
+    if (!s.pendingHalfInning) return tr('End turn');
+    return tr('Change sides');
   },
 
   aim(s) {

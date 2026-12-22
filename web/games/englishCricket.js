@@ -103,9 +103,20 @@ export default {
   call(s) { return s.event; },
 
   hint(s) {
+    if (s.pendingInnings) {
+      return s.innings === 1
+        ? tr('Ten wickets! Change innings: {name} bats next.', { name: s.players[1 - s.batter] })
+        : tr('Ten wickets! Finish the match to see the result.');
+    }
+    const name = s.players[s.current];
     return s.current === s.batter
-      ? tr('Batter: score more than 40 in this visit.')
-      : tr('Bowler: hit the bull to take wickets.');
+      ? tr('{name} batting: score more than 40 this visit.', { name })
+      : tr('{name} bowling to {batter}: hit the bull to take wickets.', { name, batter: s.players[s.batter] });
+  },
+
+  endTurnLabel(s) {
+    if (!s.pendingInnings) return tr('End turn');
+    return s.innings === 1 ? tr('Change innings') : tr('Finish match');
   },
 
   aim(s) {

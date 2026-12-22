@@ -844,7 +844,7 @@ test('Football: bull possession, doubles score, tackles turn possession over, fi
   assert.equal(game.summary(s, 1).small, 'Possession');
   assert.equal(game.target(s), null);
   assert.deepEqual(game.target({ ...s, current: 0 }), { seg: 25, mult: 2 });
-  assert.equal(game.hint({ ...s, current: 0 }), 'Hit the bull to win possession.');
+  assert.equal(game.hint({ ...s, current: 0 }), 'A: hit the bull to tackle B and take possession.');
 });
 
 test('English Cricket: runs above 40, bull wickets and role changes', () => {
@@ -873,6 +873,11 @@ test('English Cricket: runs above 40, bull wickets and role changes', () => {
   s = play('english-cricket', ['A', 'B'], { batterBullOut: false }, dismiss);
   assert.deepEqual(s.runs, [55, 0]);
   assert.equal(s.wickets, 0);
+
+  const pendingInnings = { ...game.init(2), players: ['A', 'B'], current: 1, batter: 0, pendingInnings: true };
+  assert.equal(game.endTurnLabel(pendingInnings), 'Change innings');
+  assert.match(game.hint(pendingInnings), /Ten wickets! Change innings: B bats next\./);
+  assert.equal(game.endTurnLabel({ ...pendingInnings, innings: 2 }), 'Finish match');
 
   s = play('english-cricket', ['A', 'B'], {}, [
     ...miss3, D(25, 2), D(25, 2), D(25, 2),
@@ -905,6 +910,7 @@ test('Baseball: base running, three-out half innings, fixed-dart option and extr
   const runner = play('baseball', ['A & B', 'C'], {}, [D(1)]);
   assert.match(game.panel(runner), /baseball-base first occupied/);
   assert.match(game.panel(runner), /A &#38; B batting/);
+  assert.match(game.hint(play('baseball', ['A', 'B'], {}, [D(0, 0)])), /Out 1 of 3!/);
 
   let s = play('baseball', ['A', 'B'], {}, [D(1), D(1, 2), D(25, 2)]);
   assert.deepEqual(s.runs, [3, 0]);
@@ -914,12 +920,34 @@ test('Baseball: base running, three-out half innings, fixed-dart option and extr
 
   s = play('baseball', ['A', 'B'], {}, [D(1), D(0, 0), D(0, 0), D(0, 0)]);
   assert.equal(s.outs, 3, 'show the completed three-out half-inning until the turn advances');
-  assert.equal(s.batting, 1);
+  assert.equal(s.batting, 1, 'show the new batting role as soon as the half-inning ends');
+  assert.equal(s.inning, 1);
+  assert.equal(s.pendingHalfInning, true);
   assert.equal(s.turnOver, true);
+  assert.equal(s.turn.length, 1, 'the third out ends the turn even before all three darts are thrown');
+  assert.equal(game.endTurnLabel(s), 'Change sides');
+  assert.match(game.hint(s), /Third out! Switch sides: B bats next\. Tap Change sides to continue\./);
+  assert.deepEqual(game.transition(s), {
+    title: 'Side retired',
+    period: 'Middle of inning 1',
+    detail: '1 left on base',
+    prompt: 'Remove darts · Switch players',
+  });
+  assert.equal(game.call(s), '1 left stranded. Side retired.');
   s = play('baseball', ['A', 'B'], {}, [D(1), D(0, 0), D(0, 0), D(0, 0), NEXT]);
   assert.equal(s.outs, 0);
   assert.equal(s.batting, 1);
   assert.equal(s.current, 1);
+  assert.equal(s.pendingHalfInning, false);
+  assert.match(game.hint(s), /New half-inning: B batting\./);
+
+  s = play('baseball', ['A', 'B'], { halfInning: 'outs' }, [
+    D(0, 0), D(0, 0), D(0, 0), NEXT,
+    D(1), D(1), D(1),
+  ]);
+  assert.equal(s.lastVisit.auto, true);
+  assert.equal(game.transition(s), null, 'an ordinary three-dart visit must not reuse the previous half-inning banner');
+  assert.equal(game.call(s), 'Single!', 'an ordinary visit should announce its own result');
 
   s = play('baseball', ['A', 'B'], { halfInning: 'darts' }, [
     D(1), D(1), D(0, 0),
@@ -930,17 +958,48 @@ test('Baseball: base running, three-out half innings, fixed-dart option and extr
   assert.equal(s.inning, 2);
   assert.equal(s.batting, 0);
   assert.equal(s.current, 0);
+  assert.equal(game.transition(s).period, 'End of inning 1');
 
-  s = play('baseball', ['A', 'B'], {}, Array.from({ length: 54 }, () => D(0, 0)));
+  s = play('baseball', ['A', 'B'], {}, miss3);
+  assert.equal(game.transition(s).title, '3 up, 3 down');
+  assert.equal(game.call(s), 'Strike three! Side retired.');
+
+  s = play('baseball', ['A', 'B'], {}, [...Array.from({ length: 54 }, () => D(0, 0)), NEXT]);
   assert.equal(s.inning, 10);
   assert.equal(s.winner, null);
   assert.deepEqual(game.highlights(s), [{ seg: 1, tone: 'goal' }]);
   s = play('baseball', ['A', 'B'], {}, [
     ...Array.from({ length: 54 }, () => D(0, 0)),
-    D(1, 3), D(1), D(0, 0), ...miss3, ...miss3,
+    D(1, 3), D(1), D(0, 0), ...miss3, ...miss3, NEXT,
   ]);
   assert.equal(s.winner, 0);
   assert.equal(game.result(s), 'A wins with one run.');
+  assert.equal(game.transition(s).title, 'Ballgame over');
+  assert.equal(game.call(s), 'Ballgame over.');
+});
+
+test('World of Sports hints name the player, role and next action', () => {
+  const football = gameById('football-soccer');
+  const footballState = { ...football.init(2), players: ['Jack', 'Sam'], current: 0 };
+  assert.equal(football.hint(footballState), 'Jack: hit the bull to win possession.');
+  footballState.possession = 1;
+  assert.equal(football.hint(footballState), 'Jack: hit the bull to tackle Sam and take possession.');
+  footballState.possession = 0;
+  assert.equal(football.hint(footballState), 'Jack has possession: hit any double to score.');
+
+  const cricket = gameById('english-cricket');
+  const cricketState = { ...cricket.init(2), players: ['Jack', 'Sam'], current: 0 };
+  assert.equal(cricket.hint(cricketState), 'Jack batting: score more than 40 this visit.');
+  cricketState.current = 1;
+  assert.equal(cricket.hint(cricketState), 'Sam bowling to Jack: hit the bull to take wickets.');
+
+  const baseball = gameById('baseball');
+  const baseballState = { ...baseball.init(2), players: ['Jack', 'Sam'], current: 0 };
+  assert.equal(baseball.hint(baseballState), 'Jack batting · Inning 1: hit 1 to advance runners; the inner bull is a home run.');
+
+  const aussie = gameById('aussie-rules');
+  const aussieState = { ...aussie.init(2), players: ['Jack', 'Sam'], current: 0, round: 1 };
+  assert.equal(aussie.hint(aussieState), 'Jack · Quarter 1: hit 20 for a goal or 5/1 for a behind.');
 });
 
 const miss3 = [D(0, 0), D(0, 0), D(0, 0)];

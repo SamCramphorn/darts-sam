@@ -7,7 +7,7 @@
 
 import { clock, compute, elapsed, gameById, previousVisit } from '../engine.js';
 import { buildBoard, dartLabel, label, spoken, value } from '../board.js';
-import { t, tp } from '../i18n.js';
+import { rulesHtml, t, tp } from '../i18n.js';
 import { clipsFor, followVisit, replayDart, replayOffer, stopReplay } from '../replay.js';
 import { captureCheckout, checkoutFor } from '../sharecard.js';
 import { cameraForBed, cameraForDart, dartInView } from '../tv-camera.js';
@@ -26,7 +26,7 @@ import { renderLanding } from './landing.js';
 import { knockFlashing, knockedBanner } from './cameras.js';
 import { knockHold } from '../knockhold.js';
 import { boardAskBanner } from '../boardclaim.js';
-import { menu, renderHome } from './home.js';
+import { loadRules, menu, renderHome } from './home.js';
 import { summaryHtml } from './stats.js';
 import { onMatchQuit, onMatchUndone, onMatchWon, openTournament, quitTerms } from './tournament.js';
 import { careerResultHtml, onCareerUndone, onCareerWon, openCareer } from './career.js';
@@ -2516,6 +2516,60 @@ function dartCamsStageHtml(inSlots, roomId, visitKey) {
 }
 
 let said = [];  // each player's score as last read out
+let gameRulesOpen = false;
+let gameRulesMatchId = null;
+function gameRulesHtml(game) {
+  if (!gameRulesOpen || gameRulesMatchId !== match?.id) return '';
+  const body = rulesHtml(game.id)
+    ?? (menu.rules instanceof Promise ? `<p class="muted">${t('Loading the rules…')}</p>`
+    : menu.rules?.[game.id] ?? `<p class="muted">${t('The rules couldn\'t be loaded. Try again when you are back online.')}</p>`);
+  const options = game.options.map(o => {
+    const value = match.opts?.[o.key] ?? o.default;
+    const selected = o.choices?.find(([choice]) => choice === value)?.[1];
+    const help = o.help?.(value, match.opts);
+    return `<li><b>${esc(t(o.label))}: ${esc(t(selected ?? String(value)))}</b>${help ? `<p>${esc(help)}</p>` : ''}</li>`;
+  }).join('');
+  return `<div class="modal game-rules-back" data-act="game-rules-close">
+    <section class="modal-card game-rules-card" role="dialog" aria-modal="true" aria-labelledby="gameRulesTitle">
+      <h1 id="gameRulesTitle">${t('How to play {game}', { game: esc(t(game.name)) })}</h1>
+      <div class="game-rules-content rules-box">${body}</div>
+      ${options ? `<section class="game-rules-options"><h2>${t('Rules used in this match')}</h2><ul>${options}</ul></section>` : ''}
+      <div class="modal-actions"><button class="primary game-rules-dismiss" data-act="game-rules-close">${t('Close')}</button></div>
+    </section>
+  </div>`;
+}
+export function openGameRules() {
+  if (!match) return;
+  const game = gameById(match.gameId);
+  if (game.collection !== 'world-of-sports') return;
+  gameRulesOpen = true;
+  gameRulesMatchId = match.id;
+  if (!rulesHtml(game.id)) {
+    if (!menu.rules || (!(menu.rules instanceof Promise) && !Object.keys(menu.rules).length)) {
+      menu.rules = null;
+      loadRules();
+    }
+    if (menu.rules instanceof Promise) {
+      const id = match.id;
+      menu.rules.then(() => {
+        if (gameRulesOpen && gameRulesMatchId === id && screen === 'game') renderGame();
+      }, () => {
+        if (gameRulesOpen && gameRulesMatchId === id && screen === 'game') renderGame();
+      });
+    }
+  }
+  renderGame();
+  $app.querySelector?.('.game-rules-dismiss')?.focus?.();
+}
+export function closeGameRules(target) {
+  if (!gameRulesOpen) return false;
+  if (target?.closest?.('.game-rules-card') && !target.closest('.game-rules-dismiss')) return false;
+  gameRulesOpen = false;
+  gameRulesMatchId = null;
+  renderGame();
+  $app.querySelector?.('[data-act="game-rules"]')?.focus?.();
+  return true;
+}
 export function renderGame() {
   if (account.locked) return renderLanding();
   menu.rulesOpen = false;  // the menu, when it is next seen, starts from its games
@@ -2546,6 +2600,10 @@ export function renderGame() {
     }, { onPan });
   }
   const game = gameById(match.gameId);
+  if (gameRulesOpen && gameRulesMatchId !== match.id) {
+    gameRulesOpen = false;
+    gameRulesMatchId = null;
+  }
   const s = compute(match);
   if (careerActive(match) && banter?.matchId !== match.id) setBanter('intro', careerLvl(match), match);
   loadBases();  // (once a game: what everyone held before it)
@@ -2766,7 +2824,9 @@ export function renderGame() {
     camsOn && `<button class="ghost" data-act="report" title="${esc(t('A dart was scored wrongly: save what the cameras saw'))}">${t('Report a dart')}</button>`,
   ].filter(Boolean).join('');
   viewOptsHtml = viewOpts;
-  const tools = [...matchTools, `<button class="ghost" data-act="view-open">${t('View')}</button>`, quitTool,
+  const rulesTool = game.collection === 'world-of-sports'
+    ? `<button class="ghost" data-act="game-rules">${t('Rules')}</button>` : '';
+  const tools = [...matchTools, rulesTool, `<button class="ghost" data-act="view-open">${t('View')}</button>`, quitTool,
     offer && `<div class="replay-offer">
       <strong role="status">${t('Save this replay?')} · ${offer.total}</strong>
       <button data-act="save-replay" data-clip="${offer.key}">${t('Save')}</button>
@@ -2798,6 +2858,7 @@ export function renderGame() {
     : micOn ? `<div class="micbar live" role="status"><i class="micdot"></i>${speech.listening() ? (pad ? t('Listening… say a score, "no score", "bust" or "undo"') : t('Listening… say a bed (e.g. "treble 20"), "miss", "bust" or "undo"')) : t('Paused while caller speaks…')}</div>` : '';
   const coHints = settings.checkouts !== false;
   const hintText = !warming && view.winner == null && game.hint ? game.hint(view, { checkouts: coHints }) : '';
+  const transition = game.transition?.(view);
   const onFinish = !warming && view.winner == null && !!game.checkoutRoute?.(view, { checkouts: coHints });
   const onSetup = !warming && view.winner == null && !onFinish && !!game.setupTarget?.(view, { checkouts: coHints });
   const coClass = onFinish ? ' checkout-on' : onSetup ? ' checkout-on setup-on' : '';  // checkout or setup suggestion: made to stand out
@@ -2842,6 +2903,11 @@ export function renderGame() {
     ${simple ? '' : visit}
     ${!simple && game.hint && !showTvRemain && !inlineCardCo && !(s.players.length === 1 && game.checkoutRoute && !hintText)
       ? `<div class="hint${game.collection === 'world-of-sports' ? ' sports-hint' : ''}${coClass}${hintText.length > 32 ? ' long' : ''}">${esc(hintText)}</div>` : ''}
+    ${transition ? `<div class="sports-handoff" role="status" aria-live="assertive">
+      <strong>${esc(transition.title)}</strong><span>${esc(transition.period)}</span>
+      ${transition.detail ? `<span>${esc(transition.detail)}</span>` : ''}
+      <b>${esc(transition.prompt)}</b>
+    </div>` : ''}
     ${s.winner != null && match.opts?.career ? careerResultHtml(match) : ''}${s.winner != null ? earnedLine() : ''}
     <div class="statusslot"><div class="statusslot-in">
     ${micBar}
@@ -2902,7 +2968,7 @@ export function renderGame() {
                   ? `<button class="primary" data-act="warmup-next">${t('Next: {name} ›', { name: esc(t(nextWarmup.short)) })}</button>`
                   : `<button class="primary" data-act="${match.opts.practice ? 'practice-again' : 'rematch'}">${t('Play again')}</button>`}`
           : pad ? '' : `<button data-act="miss" ${botUp(s) || onlineWait(match, s) || view.turnOver ? 'disabled' : ''}>${t('Miss')}</button>
-             <button class="${view.turnOver ? 'primary ready ' : ''}end" data-act="next" ${botUp(s) || onlineWait(match, s) ? 'disabled' : ''}>${t('End turn')}</button>`}
+             <button class="${view.turnOver ? 'primary ready ' : ''}end" data-act="next" ${botUp(s) || onlineWait(match, s) ? 'disabled' : ''}>${game.endTurnLabel?.(view) ?? t('End turn')}</button>`}
     </div>
     ${againLine}
     ${!simple && !warming && s.winner == null && !pad ? `<div class="quick-acts${game.bust ? '' : ' solo'}">
@@ -2910,6 +2976,7 @@ export function renderGame() {
       game.bust ? `<button class="bust-btn" data-act="bust" ${botUp(s) || onlineWait(match, s) || view.turnOver || !game.canBust?.(view) ? 'disabled' : ''}>${t('Bust')}</button>` : ''}
     </div>` : ''}
     ${tools ? `<div class="tools">${tools}</div>` : ''}
+    ${gameRulesHtml(game)}
     ${!simple && s.winner == null ? `<div class="kbd-hint">${pad
       ? t('Keys: 0–9 type · Enter submit · N no score{bust} · P board · Z undo{voice}', { bust: game.bust ? t(' · B bust') : '', voice: speech.supported() ? t(' · V voice') : '' })
       : t('Keys: M miss · N no score{bust} · Space end turn · Z undo · T TV · P keypad{voice}', { bust: game.bust ? t(' · B bust') : '', voice: speech.supported() ? t(' · V voice') : '' })}</div>` : ''}`;

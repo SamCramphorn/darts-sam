@@ -741,16 +741,51 @@ test('suggested checkout sits inline on the same row as the score in 121 and X01
   delete state.settings.simple;
 });
 
-test('World of Sports instruction hints include the collection-specific styling hook', () => {
+test('World of Sports prompts are named and full selected rules are available in-game', () => {
   appStub.__setCam(false, 0);
   state.autoScore = false;
   delete state.settings.view;
   delete state.settings.simple;
-  setupMatch(['Alice', 'Bob'], null, 'football-soccer', { target: 5 });
+  setupMatch(['Alice', 'Bob'], null, 'english-cricket', { batterBullOut: true });
 
   game.renderGame();
 
-  assert.ok(sideEl.innerHTML.includes('<div class="hint sports-hint">Hit the bull to win possession.</div>'));
+  assert.ok(sideEl.innerHTML.includes('<div class="hint sports-hint long">Alice batting: score more than 40 this visit.</div>'));
+  assert.ok(sideEl.innerHTML.includes('data-act="game-rules"'));
+
+  game.openGameRules();
+  assert.ok(sideEl.innerHTML.includes('Rules used in this match'));
+  assert.ok(sideEl.innerHTML.includes('<b>Batter out on inner bull: On</b>'));
+  assert.ok(sideEl.innerHTML.includes('An inner bull by the batter costs one wicket instead of scoring its 50 points.'));
+
+  assert.equal(game.closeGameRules({ closest: sel => sel === '.game-rules-card' ? {} : null }), false);
+  assert.ok(sideEl.innerHTML.includes('game-rules-back'), 'clicking inside the card keeps it open');
+  assert.equal(game.closeGameRules({ closest: sel => sel === '.game-rules-dismiss' || sel === '.game-rules-card' ? {} : null }), true);
+  assert.ok(!sideEl.innerHTML.includes('game-rules-back'));
+});
+
+test('Baseball third out makes the side-change action clear before the next batter starts', () => {
+  appStub.__setCam(false, 0);
+  state.autoScore = false;
+  const m = setupMatch(['Alice', 'Bob'], null, 'baseball', { halfInning: 'outs' });
+  m.log = [
+    { t: 'dart', seg: 1, mult: 1, src: 'tap' },
+    { t: 'dart', seg: 0, mult: 0, src: 'tap' },
+    { t: 'dart', seg: 0, mult: 0, src: 'tap' },
+    { t: 'dart', seg: 0, mult: 0, src: 'tap' },
+  ];
+  game.renderGame();
+
+  const prompt = sideEl.innerHTML.match(/<div class="hint[^"]*"[^>]*>[\s\S]*?<\/div>/)?.[0] ?? '';
+  assert.ok(prompt.includes('Third out! Switch sides: Bob bats next.'), prompt);
+  assert.ok(sideEl.innerHTML.includes('Tap Change sides to continue.'));
+  assert.ok(sideEl.innerHTML.includes('data-act="next"'));
+  assert.ok(sideEl.innerHTML.includes('>Change sides</button>'));
+  assert.ok(sideEl.innerHTML.includes('<div class="sports-handoff" role="status" aria-live="assertive">'));
+  assert.ok(sideEl.innerHTML.includes('<strong>Side retired</strong>'));
+  assert.ok(sideEl.innerHTML.includes('Middle of inning 1'));
+  assert.ok(sideEl.innerHTML.includes('1 left on base'));
+  assert.ok(sideEl.innerHTML.includes('Remove darts · Switch players'));
 });
 
 test('setup suggestion shows inline like checkout and highlights the bed on the board', () => {

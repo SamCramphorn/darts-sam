@@ -49,9 +49,9 @@ import { onlineAct, onlineKeydown, onlineView, openOnline, renderOnline, showOnl
 import { slipTapped } from './screens/earned.js';
 import {
   applyOnlineChat, applyOnlineCorrectReq, applyOnlineCorrectRes, applyOnlineError, applyOnlineEvent, applyOnlineReact, applyOnlineRematch, applyOnlineSnap, applyOnlineState,
-  askQuit, botThrow, botTimer, botUp, bustVisit, closeQuit, confirmNewGame, endHold, finishWarmup, handleVoice,
+  askQuit, botThrow, botTimer, botUp, bustVisit, closeGameRules, closeQuit, confirmNewGame, endHold, finishWarmup, handleVoice,
   isOnlineMatch, localEditing, localGameAct, micState, noScore, numPad, onBounce, onlineGameAct, onlineHolding, onlineWait, onTakeout, padCommit, padKey, padQuick,
-  pullWaiting, push, renderGame, toggleArcadeBoard, toggleMatchStats, toggleRealtime, undo, unmountArcade, viewOptions
+  openGameRules, pullWaiting, push, renderGame, toggleArcadeBoard, toggleMatchStats, toggleRealtime, undo, unmountArcade, viewOptions
 } from './screens/game.js';
 import {
   askFirst, bull, bullDart, bullRandom, bullStart, closeBull, closeFirst, dropBull, homePlay, playRemapped, renderBull, startMatch
@@ -1397,7 +1397,7 @@ $app.addEventListener('click', e => {
   const camview = e.target.closest('.camview');
   if (camview && e.target.tagName === 'IMG') return calibTap(+camview.dataset.cam, e.target, e);
   // tiles and lines can be tapped too, and so can the tournament's bracket and its matches
-  const b = e.target.closest('button, a[data-act], .cam-sheet-back[data-act], .bracket [data-act], .bracket[data-act], [data-drill], [data-sort], [data-sheet], [data-gear], [data-onboard], [data-slip]');
+  const b = e.target.closest('button, a[data-act], .cam-sheet-back[data-act], .game-rules-back[data-act], .bracket [data-act], .bracket[data-act], [data-drill], [data-sort], [data-sheet], [data-gear], [data-onboard], [data-slip]');
   if (!b) return;
   if (b.tagName === 'A') e.preventDefault();  // a link that does something on this page instead (see siteHead)
   const d = b.dataset;
@@ -1789,6 +1789,8 @@ $app.addEventListener('click', e => {
     }
     case 'view-open': return openViewSheet($app, viewOptions());
     case 'view-close': return void viewSheetTap($app, e.target);
+    case 'game-rules': return openGameRules();
+    case 'game-rules-close': return closeGameRules(e.target);
     case 'cam-sheet-toggle':
       $app.querySelector('.cam-sheet-back')?.remove();
       setAutoScore(!autoScoreOn());
@@ -1999,6 +2001,10 @@ $app.addEventListener('keydown', e => {
 });
 // Desktop keyboard shortcuts during a match (ignored when typing in a field or dialog).
 document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && closeGameRules()) {
+    e.preventDefault();
+    return;
+  }
   if (e.key === 'Escape' && closeViewSheet($app)) {
     e.preventDefault();
     return;

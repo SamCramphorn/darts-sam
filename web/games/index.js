@@ -17,6 +17,9 @@ import bullseye from './bullseye.js';
 import c121 from './c121.js';
 import killer from './killer.js';
 import gotcha from './gotcha.js';
+// World of Sports guide for future modules: name the player, role and next action in hints;
+// make role/period handoffs explicit, with endTurnLabel when confirmation is needed.
+// Keep full rules and option explanations in rules.html / locale __rules and available in-match.
 import aussieRules from './aussieRules.js';
 import football from './football.js';
 import englishCricket from './englishCricket.js';

@@ -110,11 +110,12 @@ export default {
   hint(s) {
     const q = Math.min(QUARTERS.length - 1, Math.max(0, s.round - 1));
     const target = QUARTERS[q];
-    const tip = tr('{q} · Goal: {goal} (6 pts) · Behinds: {b1}, {b2} (1 pt)', {
+    const tip = tr('{name} · {q}: hit {goal} for a goal or {first}/{second} for a behind.', {
+      name: s.players[s.current],
       q: tr('Quarter {n}', { n: q + 1 }),
       goal: target.goal,
-      b1: target.behinds[0],
-      b2: target.behinds[1],
+      first: target.behinds[0],
+      second: target.behinds[1],
     });
     return [s.event, tip].filter(Boolean).join(' · ');
   },

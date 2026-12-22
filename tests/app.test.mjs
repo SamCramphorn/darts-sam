@@ -128,6 +128,17 @@ test('app: Play Now opens the top-level game picker, not the last collection sub
   assert.deepEqual(drawn(), ['renderHome']);
 });
 
+test('app: in-game rules actions open and close through delegated clicks', async () => {
+  await fresh([sam, phil]);
+  calls.length = 0;
+
+  tap({ act: 'game-rules' });
+  tap({ act: 'game-rules-close' });
+
+  assert.equal(asked('openGameRules').length, 1);
+  assert.equal(asked('closeGameRules').length, 1);
+});
+
 test('app: a pull that brings a tournament changed on another screen draws the bracket again', async () => {
   await fresh([sam, phil, mum]);
   data.saveTournament(cup('T1'));
