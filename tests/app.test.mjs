@@ -47,6 +47,7 @@ const { makeDraw, recordResult } = await import('../web/tournament.js');
 const { newMatch } = await import('../web/engine.js');
 const { server, calls, asked, tourView } = S;
 const { data, store } = app;
+const { menu } = await import('./app/standins.mjs');
 
 // ---------- a pretend server ----------
 // players, tournaments and saved settings as it has them; hold: a request whose address starts with this waits until let go.
@@ -113,6 +114,18 @@ test('app: it starts at the menu, and has the server\'s players once its first s
   await fresh([sam, phil]);
   assert.equal(app.screen, 'home');
   assert.deepEqual(app.players, [sam, phil]);
+});
+
+test('app: Play Now opens the top-level game picker, not the last collection submenu', async () => {
+  await fresh([sam, phil]);
+  menu.gameGroup = 'world-of-sports';
+  app.setScreen('hub');
+  calls.length = 0;
+
+  tap({ nav: 'home' });
+
+  assert.equal(menu.gameGroup, null);
+  assert.deepEqual(drawn(), ['renderHome']);
 });
 
 test('app: a pull that brings a tournament changed on another screen draws the bracket again', async () => {

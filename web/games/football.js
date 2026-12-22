@@ -1,0 +1,91 @@
+// Darts S.A.M. Copyright (C) 2026 Sam Cramphorn. Free software under the GNU
+// AGPL v3: see LICENSE and NOTICE, or https://github.com/SonicSamShop/darts-sam
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// Football-inspired match: win possession at the bull, then score on doubles.
+import { throwAt } from '../bot.js';
+import { fullViewShot, tvCameraForTarget } from '../tv-camera.js';
+import { t as tr } from '../i18n.js';
+
+const goalTarget = s => s.opts.target ?? 5;
+const esc = text => String(text).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+
+export default {
+  id: 'football-soccer',
+  kind: 'match',
+  collection: 'world-of-sports',
+  name: 'Football (Soccer)',
+  blurb: 'Win possession at the bull. Score by hitting any double; tackle your opponent by hitting the bull. First to 5 or 10 goals wins.',
+  minPlayers: 2,
+  maxPlayers: 2,
+  bot: true,
+  showTotal: false,
+  options: [
+    { key: 'target', label: 'Goals to win', choices: [[5, '5 goals'], [10, '10 goals']], default: 5,
+      brief: v => tr('First to {n} goals', { n: v }),
+      help: v => tr('The first player to score {n} goals wins.', { n: v }) },
+  ],
+
+  init(n) {
+    return { goals: Array(n).fill(0), possession: null, event: '' };
+  },
+
+  dart(s, d) {
+    const p = s.current;
+    s.event = '';
+    if (d.seg === 25 && d.mult > 0) {
+      if (s.possession !== p) {
+        s.event = s.possession == null
+          ? tr('{name} wins possession.', { name: s.players[p] })
+          : tr('{name} tackles and takes possession.', { name: s.players[p] });
+        s.possession = p;
+      }
+      return;
+    }
+
+    if (s.possession === p && d.seg >= 1 && d.seg <= 20 && d.mult === 2) {
+      s.goals[p]++;
+      s.event = tr('{name} scores a goal.', { name: s.players[p] });
+      if (s.goals[p] >= goalTarget(s)) s.winner = p;
+    }
+  },
+
+  summary(s, i) {
+    return { big: s.goals[i], small: s.possession === i ? tr('Possession') : '' };
+  },
+
+  panel(s) {
+    const ball = s.possession == null
+      ? tr('No possession')
+      : tr('Ball with {name}', { name: esc(s.players[s.possession]) });
+    return `<div class="football-panel"><strong>${ball}</strong><span>${tr('First to {n} goals', { n: goalTarget(s) })}</span></div>`;
+  },
+
+  result(s) {
+    return tr('{name} wins with {n} goals.', { name: s.players[s.winner], n: s.goals[s.winner] });
+  },
+
+  call(s) { return s.event; },
+
+  hint(s) {
+    return s.possession === s.current ? tr('Hit any double to score.') : tr('Hit the bull to win possession.');
+  },
+
+  aim(s) {
+    return s.possession === s.current ? tr('Any double to score') : tr('Bull to win possession');
+  },
+
+  target(s) {
+    return s.winner == null && s.possession !== s.current ? { seg: 25, mult: 2 } : null;
+  },
+
+  bot(s, skill, random) {
+    const aim = s.possession === s.current ? { seg: 20, mult: 2 } : { seg: 25, mult: 2 };
+    return throwAt(aim, skill.finish, random);
+  },
+
+  tvCamera(s) {
+    if (s.winner != null) return fullViewShot();
+    return tvCameraForTarget(s.possession === s.current ? { seg: 20, mult: 2 } : { seg: 25, mult: 2 });
+  },
+};

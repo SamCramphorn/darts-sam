@@ -741,6 +741,18 @@ test('suggested checkout sits inline on the same row as the score in 121 and X01
   delete state.settings.simple;
 });
 
+test('World of Sports instruction hints include the collection-specific styling hook', () => {
+  appStub.__setCam(false, 0);
+  state.autoScore = false;
+  delete state.settings.view;
+  delete state.settings.simple;
+  setupMatch(['Alice', 'Bob'], null, 'football-soccer', { target: 5 });
+
+  game.renderGame();
+
+  assert.ok(sideEl.innerHTML.includes('<div class="hint sports-hint">Hit the bull to win possession.</div>'));
+});
+
 test('setup suggestion shows inline like checkout and highlights the bed on the board', () => {
   appStub.__setCam(false, 0);
   state.autoScore = false;

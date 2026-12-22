@@ -2832,7 +2832,7 @@ export function renderGame() {
     ${simple ? '' : (game.panel ? game.panel(view, isRealtimeGame(match) ? rtStatus(s) : null) : '')}
     ${simple ? '' : visit}
     ${!simple && game.hint && !showTvRemain && !inlineCardCo && !(s.players.length === 1 && game.checkoutRoute && !hintText)
-      ? `<div class="hint${coClass}${hintText.length > 32 ? ' long' : ''}">${esc(hintText)}</div>` : ''}
+      ? `<div class="hint${game.collection === 'world-of-sports' ? ' sports-hint' : ''}${coClass}${hintText.length > 32 ? ' long' : ''}">${esc(hintText)}</div>` : ''}
     ${s.winner != null && match.opts?.career ? careerResultHtml(match) : ''}${s.winner != null ? earnedLine() : ''}
     <div class="statusslot"><div class="statusslot-in">
     ${micBar}

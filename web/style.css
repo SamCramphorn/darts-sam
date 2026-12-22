@@ -324,6 +324,22 @@ select.plain { min-height: 48px; padding: 10px 36px 10px 14px; }  /* no label in
 .game-card b { display: block; font-size: 19px; margin-bottom: 4px; }
 .game-card span { color: var(--muted); font-size: 14px; }
 .game-card.on b { color: var(--accent-ink, var(--accent)); }
+.game-group-heading { display: flex; align-items: baseline; gap: 12px; margin-bottom: 6px; }
+.game-group-heading .group { margin: 0; }
+.football-panel, .english-cricket-panel { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--round); }
+.football-panel span, .english-cricket-panel span { color: var(--muted); }
+.baseball-panel { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--round); }
+.baseball-heading, .baseball-body { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.baseball-heading span, .baseball-status span { color: var(--muted); }
+.baseball-body { justify-content: flex-start; margin-top: 8px; }
+.baseball-diamond { position: relative; flex: 0 0 112px; width: 112px; height: 100px; }
+.baseball-diamond::before { content: ""; position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; border: 1px solid var(--line); transform: translate(-50%, -50%) rotate(45deg); }
+.baseball-base { position: absolute; z-index: 1; width: 18px; height: 18px; border: 2px solid var(--muted); border-radius: 2px; background: var(--panel); transform: translate(-50%, -50%) rotate(45deg); }
+.baseball-base.first { left: 80%; top: 50%; }
+.baseball-base.second { left: 50%; top: 20%; }
+.baseball-base.third { left: 20%; top: 50%; }
+.baseball-base.occupied { border-color: var(--accent); background: var(--accent); }
+.baseball-status { display: grid; gap: 3px; }
 .blurb { margin: 10px 0 0; }
 /* home: Mode tabs */
 .home-tabs {
@@ -1069,6 +1085,11 @@ svg.heat .b-num { fill: #d9dce3; }
 .lastvisit b { color: var(--text); font-family: var(--display); font-size: 32px; font-weight: 700; line-height: 1; }
 .lastvisit b.warn { color: var(--warn); }
 .hint { min-height: 26px; color: var(--accent-ink, var(--gold)); font-size: 18px; text-align: center; }
+.game .side > .hint.sports-hint:not(.checkout-on) {
+  box-sizing: border-box; min-height: 48px; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--gold) 36%, transparent);
+  border-radius: var(--round); background: color-mix(in srgb, var(--gold) 12%, transparent);
+  font-size: clamp(21px, 2.4vh, 24px); font-weight: 700; line-height: 1.25;
+}
 /* a finish is on: the same line, a little larger on a soft gold ground */
 .game .side .checkout-on {
   align-self: stretch; padding: 6px 10px; text-align: center; font-weight: 800;
@@ -3510,6 +3531,10 @@ button.online-step:hover { border-color: var(--accent); color: var(--text); }
     display: grid; align-content: safe center; padding-top: 0; padding-bottom: 0; line-height: 1.1;
   }
   #app .game .side > .hint:not(:empty) { font-size: 16px; }
+  #app .game .side > .hint.sports-hint:not(.checkout-on) {
+    height: 56px; min-height: 56px; padding: 4px 8px; line-height: 1.15;
+  }
+  #app .game .side > .hint.sports-hint:not(.checkout-on):not(:empty) { font-size: 18px; }
   #app .game .side > .hint.checkout-on { font-size: 22px; }
   #app .game .side > .hint.long:not(.checkout-on) { overflow-y: auto; }
   #app .game .visit .lastvisit { padding-top: 4px; }

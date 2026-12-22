@@ -32,6 +32,7 @@ function finish(s) {
 export default {
   id: 'aussie-rules',
   kind: 'match',
+  collection: 'world-of-sports',
   name: 'Aussie Rules',
   blurb: 'Four quarters with changing targets: gold is the goal (6 points), blue marks behinds (1 point). Doubles and trebles count multiple. Add several bots at different levels for a party game.',
   showTotal: false,

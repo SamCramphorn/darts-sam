@@ -1308,7 +1308,7 @@ function goTo(place) {
   menu.rulesOpen = false;
   const deep = screen === 'hub' || screen === 'home' || screen === 'sheet' || (screen === 'players' && statsView.drill.length > 0)
     || (screen === 'game' && place === 'cameras');  // Back from there returns to the game
-  if (place === 'home') { renderHome(); return mark(deep); }
+  if (place === 'home') { menu.gameGroup = null; renderHome(); return mark(deep); }
   if (place === 'tournament') { openTournament(); return mark(deep); }
   if (place === 'online') openOnline();
   if (place === 'players') { statsView.drill = []; renderPlayers(); }
@@ -1359,12 +1359,21 @@ $app.addEventListener('click', e => {
       confirmNewGame,
       startMatch,
       openSheet: (id, g) => { renderSheet(id, g); mark(true); },
-      goPlay: () => { renderHome(); mark(true); },
+      goPlay: () => { menu.gameGroup = null; renderHome(); mark(true); },
     });
   }
   if (d.act?.startsWith('online-')) return onlineAct(d.act, d);
   if (d.hometab) {
     if (switchHomeTab(d.hometab)) saveSetup();
+    return renderHome();
+  }
+  if (d.gamegroup) {
+    menu.gameGroup = d.gamegroup === 'world-of-sports' ? d.gamegroup : null;
+    menu.rulesOpen = false;
+    return renderHome();
+  }
+  if (d.groupback !== undefined) {
+    menu.gameGroup = null;
     return renderHome();
   }
   if (d.act === 'homedetails') {
@@ -1377,6 +1386,7 @@ $app.addEventListener('click', e => {
     const tab = tabOfGame(g);
     if (d.game !== 'aussie-rules') setup.players = setup.players.filter(id => !isBotSeat(id));
     setup.gameId = d.game;
+    menu.gameGroup = g.collection ?? null;
     setup.lastGame = { ...setup.lastGame, [tab]: d.game };
     menu.tab = tab;
     menu.optHelp = null;  // the "?" that was open belonged to the last game's options

@@ -1,6 +1,9 @@
 {
   "version": "2.10",
-  "unreleased": [],
+  "unreleased": [
+    "Football (Soccer) joins World of Sports: win possession at the bull, score on doubles, and choose a 5- or 10-goal match.",
+    "English Cricket and Baseball / Dartball join World of Sports, with selectable local rules and a baseball diamond scoreboard."
+  ],
   "notes": {
     "1.0": [
       "First release."

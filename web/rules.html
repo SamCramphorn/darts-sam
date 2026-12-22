@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#2b1b11">
-<meta name="description" content="How to play all 17 darts games in Darts S.A.M, from 501 and Cricket to Killer, Gotcha, Aussie Rules and the practice games, with what each option changes.">
+<meta name="description" content="How to play all 20 darts games in Darts S.A.M, from 501 and Cricket to Aussie Rules, Football (Soccer), English Cricket, Baseball / Dartball and practice games.">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon.png">
 <script src="theme.js"></script>  <!-- the saved look, and a head start on its lettering -->
 <link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/source-sans-3-200-900.woff2">  <!-- the body lettering, asked for at once: it is narrower than a stand-in face, and the page would jump when it arrived -->
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="themes.css">
-<title>Darts rules: 501, Cricket, Aussie Rules and 14 more games · Darts S.A.M</title>
+<title>Darts rules: 501 and 19 more games · Darts S.A.M</title>
 </head>
 <body>
 <!-- The rules of every game, one section each, with the game's id (web/games/*.js) as the
@@ -32,7 +32,7 @@
   </nav>
   <h1>How to play</h1>
   <p class="lead">How each game is scored in Darts S.A.M, and what the options do. The app handles the maths, so you just need to know what to throw at.</p>
-  <p class="jump">Matches: <a href="#x01">X01</a> · <a href="#cricket">Cricket</a> · <a href="#killer">Killer</a> · <a href="#gotcha">Gotcha</a> · <a href="#aussie-rules">Aussie Rules</a><br>
+  <p class="jump">Matches: <a href="#x01">X01</a> · <a href="#cricket">Cricket</a> · <a href="#killer">Killer</a> · <a href="#gotcha">Gotcha</a> · World of Sports (<a href="#aussie-rules">Aussie Rules</a>, <a href="#football-soccer">Football (Soccer)</a>, <a href="#english-cricket">English Cricket</a>, <a href="#baseball">Baseball / Dartball</a>)<br>
     Training: <a href="#clock">Around the Clock</a> · <a href="#bobs27">Bob's 27</a> · <a href="#shanghai">Shanghai</a> · <a href="#bermuda">Bermuda</a> ·
     <a href="#segment">Segment Training</a> · <a href="#d99">99 Darts</a> · <a href="#bullseye">Bullseye</a> · <a href="#rcheckout">Random Checkout</a> · <a href="#c121">121 Checkout</a> · <a href="#countup">Count Up</a> ·
     <a href="#random">Random Targets</a> · <a href="#free">Free Mode</a></p>
@@ -117,6 +117,40 @@
       <li>Doubles and trebles count as two or three goals/behinds respectively. The highest total after Q4 wins; a tie is a draw.</li>
     </ul>
     <p>Aussie Rules has no options and can be played solo, against one or more bots with separate difficulty levels, or with other players.</p>
+  </section>
+
+  <section id="football-soccer">
+    <h2>Football (Soccer)</h2>
+    <p>For two players. Hit the outer bull or bullseye to win possession. While you have the ball, any double scores one goal. Your opponent can tackle you by hitting either bull and taking possession. If the player with the ball hits a bull, they keep possession.</p>
+    <ul>
+      <li><b>Possession:</b> the first player to hit either bull gets the ball. Only the player who currently has possession can score.</li>
+      <li><b>Scoring:</b> every numbered double hit while in possession scores one goal. You keep possession when you score.</li>
+      <li><b>Goals to win:</b> choose first to 5 or 10 goals. The first player to reach the target wins.</li>
+    </ul>
+  </section>
+
+  <section id="english-cricket">
+    <h2>English Cricket</h2>
+    <p>For two players. One bats while the other bowls; you still take turns throwing. The first innings ends when the bowler takes 10 wickets, then the roles swap for the second innings.</p>
+    <ul>
+      <li><b>Batting:</b> add the points from a three-dart visit. Only the points above 40 become runs (so 45 points earns 5 runs).</li>
+      <li><b>Bowling:</b> an outer bull takes one wicket and the inner bull takes two. Other hits do not take wickets.</li>
+      <li><b>Result:</b> after both innings, the player with more runs wins; level scores are a draw.</li>
+    </ul>
+    <h3>Options</h3>
+    <ul><li><b>Batter out on inner bull:</b> Off by default, so the bull scores its normal 50 points. Turn it on and a batter's inner bull takes one wicket instead of scoring those 50 points.</li></ul>
+  </section>
+
+  <section id="baseball">
+    <h2>Baseball / Dartball</h2>
+    <p>For two players. Play nine innings, each with a half-inning for each player. In innings 1–9, aim at that inning's number. If the scores are level after nine, extra innings repeat targets 1–9 until the tie is broken.</p>
+    <ul>
+      <li>A single, double or treble on the target number advances the batter and any runners by one, two or three bases. Runners who reach home score one run.</li>
+      <li>The inner bull is a home run: the batter and every runner score. The outer bull and any other segment are misses.</li>
+    </ul>
+    <h3>Options</h3>
+    <ul><li><b>Half-inning ends:</b> choose <b>three outs</b> (each miss is an out; keep batting across visits until your third out) or <b>three darts</b> (one visit per player; misses are not outs).</li></ul>
+    <p>The board highlights the inning's target and shows runners on the diamond.</p>
   </section>
 
   <section id="clock">

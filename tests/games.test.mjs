@@ -782,7 +782,8 @@ test('closest to the bull: what each card shows', () => {
 
 test('games are grouped into matches, training, and arcade', () => {
   const ids = (list, k) => list.filter(g => g.kind === k).map(g => g.id);
-  assert.deepEqual(ids(LISTED_GAMES, 'match'), ['x01', 'cricket', 'killer', 'gotcha', 'aussie-rules']);
+  assert.deepEqual(ids(LISTED_GAMES, 'match'), ['x01', 'cricket', 'killer', 'gotcha', 'aussie-rules', 'football-soccer', 'english-cricket', 'baseball']);
+  assert.deepEqual(GAMES.filter(g => g.collection === 'world-of-sports').map(g => g.id), ['aussie-rules', 'football-soccer', 'english-cricket', 'baseball']);
   assert.deepEqual(ids(LISTED_GAMES, 'training'), ['clock', 'bobs27', 'shanghai', 'bermuda', 'segment', 'd99', 'bullseye', 'rcheckout', 'c121', 'countup', 'random', 'free']);
   assert.ok(GAMES.every(g => g.kind === 'match' || g.kind === 'training' || g.kind === 'arcade'));
 });
@@ -815,6 +816,131 @@ test('Aussie Rules: multiplier scoring, four quarters, solo finish and tied draw
   s = play('aussie-rules', ['A', 'B'], {}, Array.from({ length: 24 }, () => D(0, 0)));
   assert.equal(s.winner, -1);
   assert.equal(game.result(s), 'Match drawn.');
+});
+
+test('Football: bull possession, doubles score, tackles turn possession over, first to target wins', () => {
+  const game = gameById('football-soccer');
+  assert.equal(game.options[0].default, 5);
+  assert.deepEqual(game.options[0].choices, [[5, '5 goals'], [10, '10 goals']]);
+  assert.equal(canStart(game, 1), false);
+  assert.equal(canStart(game, 2), true);
+
+  let s = play('football-soccer', ['A', 'B'], { target: 2 }, [
+    D(25, 1), D(20, 2), D(18, 1),
+    D(25, 2), D(20, 2), D(20, 2),
+  ]);
+  assert.deepEqual(s.goals, [1, 2]);
+  assert.equal(s.possession, 1);
+  assert.equal(s.winner, 1);
+  assert.equal(game.result(s), 'B wins with 2 goals.');
+
+  s = play('football-soccer', ['A', 'B'], { target: 5 }, [
+    D(25, 2), D(19, 2), D(19, 3),
+    D(25, 1), D(19, 1), D(19, 1),
+    D(19, 2), D(0, 0), D(0, 0),
+  ]);
+  assert.deepEqual(s.goals, [1, 0]);
+  assert.equal(s.possession, 1);
+  assert.equal(game.summary(s, 1).small, 'Possession');
+  assert.equal(game.target(s), null);
+  assert.deepEqual(game.target({ ...s, current: 0 }), { seg: 25, mult: 2 });
+  assert.equal(game.hint({ ...s, current: 0 }), 'Hit the bull to win possession.');
+});
+
+test('English Cricket: runs above 40, bull wickets and role changes', () => {
+  const game = gameById('english-cricket');
+  assert.equal(game.options[0].default, false);
+  assert.deepEqual(game.options[0].choices, [[false, 'Off'], [true, 'On']]);
+  assert.equal(canStart(game, 1), false);
+  assert.equal(canStart(game, 2), true);
+
+  let s = play('english-cricket', ['A', 'B'], { batterBullOut: false }, [
+    D(15, 3), D(0, 0), D(0, 0),
+    D(25, 1), D(25, 2), D(25, 2),
+  ]);
+  assert.deepEqual(s.runs, [5, 0]);
+  assert.equal(s.wickets, 5);
+  assert.equal(s.innings, 1);
+  assert.equal(s.batter, 0);
+  assert.equal(s.current, 0);
+  assert.deepEqual(game.summary(s, 0), { big: 5, small: 'Batter' });
+  assert.deepEqual(game.summary(s, 1), { big: 0, small: 'Bowler' });
+
+  const dismiss = [D(25, 2), D(20, 2), D(5)];
+  s = play('english-cricket', ['A', 'B'], { batterBullOut: true }, dismiss);
+  assert.deepEqual(s.runs, [5, 0]);
+  assert.equal(s.wickets, 1);
+  s = play('english-cricket', ['A', 'B'], { batterBullOut: false }, dismiss);
+  assert.deepEqual(s.runs, [55, 0]);
+  assert.equal(s.wickets, 0);
+
+  s = play('english-cricket', ['A', 'B'], {}, [
+    ...miss3, D(25, 2), D(25, 2), D(25, 2),
+    ...miss3, D(25, 2), D(25, 2), NEXT,
+  ]);
+  assert.equal(s.innings, 2);
+  assert.equal(s.batter, 1);
+  assert.equal(s.wickets, 0);
+  assert.equal(s.current, 0);
+  assert.equal(game.result({ ...s, winner: -1 }), 'Match drawn.');
+
+  s = play('english-cricket', ['A', 'B'], {}, [
+    ...miss3, D(25, 2), D(25, 2), D(25, 2),
+    ...miss3, D(25, 2), D(25, 2), NEXT,
+    D(25, 2), D(25, 2), D(25, 2),
+    D(15, 3), D(0, 0), D(0, 0),
+    D(25, 2), D(25, 2), NEXT,
+  ]);
+  assert.equal(s.winner, 1);
+  assert.equal(game.result(s), 'B wins with 5 runs.');
+});
+
+test('Baseball: base running, three-out half innings, fixed-dart option and extra innings', () => {
+  const game = gameById('baseball');
+  assert.equal(game.options[0].default, 'outs');
+  assert.deepEqual(game.options[0].choices, [['outs', 'Three outs'], ['darts', 'Three darts']]);
+  assert.equal(canStart(game, 1), false);
+  assert.equal(canStart(game, 2), true);
+
+  const runner = play('baseball', ['A & B', 'C'], {}, [D(1)]);
+  assert.match(game.panel(runner), /baseball-base first occupied/);
+  assert.match(game.panel(runner), /A &#38; B batting/);
+
+  let s = play('baseball', ['A', 'B'], {}, [D(1), D(1, 2), D(25, 2)]);
+  assert.deepEqual(s.runs, [3, 0]);
+  assert.deepEqual(s.bases, [false, false, false]);
+  assert.equal(s.current, 0, 'the batter keeps batting over multiple visits');
+  assert.deepEqual(game.highlights(s), [{ seg: 1, tone: 'goal' }]);
+
+  s = play('baseball', ['A', 'B'], {}, [D(1), D(0, 0), D(0, 0), D(0, 0)]);
+  assert.equal(s.outs, 3, 'show the completed three-out half-inning until the turn advances');
+  assert.equal(s.batting, 1);
+  assert.equal(s.turnOver, true);
+  s = play('baseball', ['A', 'B'], {}, [D(1), D(0, 0), D(0, 0), D(0, 0), NEXT]);
+  assert.equal(s.outs, 0);
+  assert.equal(s.batting, 1);
+  assert.equal(s.current, 1);
+
+  s = play('baseball', ['A', 'B'], { halfInning: 'darts' }, [
+    D(1), D(1), D(0, 0),
+    D(1, 3), D(1), D(0, 0),
+  ]);
+  assert.deepEqual(s.runs, [0, 1]);
+  assert.equal(s.outs, 0);
+  assert.equal(s.inning, 2);
+  assert.equal(s.batting, 0);
+  assert.equal(s.current, 0);
+
+  s = play('baseball', ['A', 'B'], {}, Array.from({ length: 54 }, () => D(0, 0)));
+  assert.equal(s.inning, 10);
+  assert.equal(s.winner, null);
+  assert.deepEqual(game.highlights(s), [{ seg: 1, tone: 'goal' }]);
+  s = play('baseball', ['A', 'B'], {}, [
+    ...Array.from({ length: 54 }, () => D(0, 0)),
+    D(1, 3), D(1), D(0, 0), ...miss3, ...miss3,
+  ]);
+  assert.equal(s.winner, 0);
+  assert.equal(game.result(s), 'A wins with one run.');
 });
 
 const miss3 = [D(0, 0), D(0, 0), D(0, 0)];
