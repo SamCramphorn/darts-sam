@@ -781,11 +781,63 @@ test('Baseball third out makes the side-change action clear before the next batt
   assert.ok(sideEl.innerHTML.includes('Tap Change sides to continue.'));
   assert.ok(sideEl.innerHTML.includes('data-act="next"'));
   assert.ok(sideEl.innerHTML.includes('>Change sides</button>'));
-  assert.ok(sideEl.innerHTML.includes('<div class="sports-handoff" role="status" aria-live="assertive">'));
-  assert.ok(sideEl.innerHTML.includes('<strong>Side retired</strong>'));
-  assert.ok(sideEl.innerHTML.includes('Middle of inning 1'));
-  assert.ok(sideEl.innerHTML.includes('1 left on base'));
-  assert.ok(sideEl.innerHTML.includes('Remove darts · Switch players'));
+  assert.ok(!sideEl.innerHTML.includes('sports-handoff'));
+});
+
+test('sports phase changes use the visit flash, with sport-specific recap details', () => {
+  appStub.__setCam(false, 0);
+  state.autoScore = false;
+  state.settings.visitFlash = true;
+  delete state.settings.simple;
+
+  setupMatch(['Alice', 'Bob'], null, 'football-soccer', { target: 5 });
+  game.push({ t: 'dart', seg: 25, mult: 2, src: 'tap' });
+  game.push({ t: 'dart', seg: 20, mult: 2, src: 'tap' });
+  game.push({ t: 'dart', seg: 0, mult: 0, src: 'tap' });
+  assert.ok(sideEl.innerHTML.includes('class="vflash sports-visit"'));
+  assert.ok(sideEl.innerHTML.includes('<div class="big">Goal!</div>'));
+  assert.ok(sideEl.innerHTML.includes('Current score: Alice 1, Bob 0'));
+
+  setupMatch(['Alice', 'Bob'], null, 'baseball', { halfInning: 'outs' });
+  game.push({ t: 'dart', seg: 1, mult: 1, src: 'tap' });
+  game.push({ t: 'dart', seg: 0, mult: 0, src: 'tap' });
+  game.push({ t: 'dart', seg: 0, mult: 0, src: 'tap' });
+  assert.ok(sideEl.innerHTML.includes('class="vflash sports-visit"'));
+  assert.ok(sideEl.innerHTML.includes('1 hit · 2 outs'));
+  game.push({ t: 'dart', seg: 0, mult: 0, src: 'bot' });
+  assert.ok(!sideEl.innerHTML.includes('sports-handoff'));
+  assert.ok(sideEl.innerHTML.includes('class="vflash sports-visit"'));
+  assert.ok(sideEl.innerHTML.includes('<div class="big">Out 3 of 3!</div>'));
+  assert.ok(sideEl.innerHTML.includes('1 out · Side retired · Middle of inning 1 · 1 left on base · Remove darts · Switch players'));
+
+  setupMatch(['Alice', 'Bob'], null, 'aussie-rules');
+  for (const dart of [
+    { seg: 0, mult: 0 }, { seg: 0, mult: 0 }, { seg: 0, mult: 0 },
+    { seg: 20, mult: 1 }, { seg: 5, mult: 1 }, { seg: 0, mult: 0 },
+  ]) game.push({ t: 'dart', ...dart, src: 'bot' });
+  assert.ok(sideEl.innerHTML.includes('<div class="big">Quarter time</div>'));
+  assert.ok(sideEl.innerHTML.includes('Quarter 1 complete'));
+  assert.ok(!sideEl.innerHTML.includes('sports-handoff'));
+
+  setupMatch(['Alice', 'Bob'], null, 'english-cricket');
+  for (const dart of [
+    { seg: 0, mult: 0 }, { seg: 0, mult: 0 }, { seg: 0, mult: 0 },
+    { seg: 25, mult: 2 }, { seg: 25, mult: 2 }, { seg: 25, mult: 2 },
+    { seg: 0, mult: 0 }, { seg: 0, mult: 0 }, { seg: 0, mult: 0 },
+    { seg: 25, mult: 2 }, { seg: 25, mult: 2 },
+  ]) game.push({ t: 'dart', ...dart, src: 'bot' });
+  assert.ok(sideEl.innerHTML.includes('<div class="big">All out!</div>'));
+  assert.ok(sideEl.innerHTML.includes('First innings complete'));
+  assert.ok(sideEl.innerHTML.includes('Swap batter and bowler'));
+  assert.ok(!sideEl.innerHTML.includes('sports-handoff'));
+
+  setupMatch(['Alice', 'Bob'], null, 'football-soccer', { target: 1 });
+  game.push({ t: 'dart', seg: 25, mult: 2, src: 'tap' });
+  game.push({ t: 'dart', seg: 20, mult: 2, src: 'tap' });
+  assert.ok(sideEl.innerHTML.includes('<div class="big">Full time</div>'));
+  assert.ok(sideEl.innerHTML.includes('Final score · Alice 1, Bob 0'));
+
+  delete state.settings.visitFlash;
 });
 
 test('setup suggestion shows inline like checkout and highlights the bed on the board', () => {

@@ -30,9 +30,53 @@ function handoffCall(handoff) {
   return tr('Side retired.');
 }
 
+function handoffSummary(s, handoff, visitSummary) {
+  const parts = [];
+  if (handoff.thirdOut && !handoff.threeUpThreeDown) parts.push(visitSummary);
+  if (handoff.final) parts.push(tr('Ballgame over'));
+  else if (handoff.threeUpThreeDown) parts.push(tr('3 up, 3 down'));
+  else if (handoff.thirdOutOnThirdDart) parts.push(tr('Strike three! Side retired.'));
+  else if (s.opts.halfInning !== 'darts') parts.push(tr('Side retired'));
+  parts.push(tr(handoff.half === 'top' ? 'Middle of inning {n}' : 'End of inning {n}', { n: handoff.inning }));
+  if (handoff.runs) parts.push(tr('{n} runs in', { n: handoff.runs }));
+  if (handoff.runnersLeft) parts.push(tr('{n} left on base', { n: handoff.runnersLeft }));
+  parts.push(handoff.final ? resultText(s) : tr('Remove darts · Switch players'));
+  return parts.join(' · ');
+}
+
 function handoffIsCurrent(s, handoff) {
   return s.pendingHalfInning || s.winner != null
     || (s.lastVisit?.auto && s.throws.length === handoff.throwCount);
+}
+
+function countText(n, one, many) {
+  return tr(n === 1 ? one : many, { n });
+}
+
+function visitText(hits, runs, outs) {
+  const parts = [
+    hits ? countText(hits, '{n} hit', '{n} hits') : '',
+    runs ? countText(runs, '{n} run', '{n} runs') : '',
+    outs ? countText(outs, '{n} out', '{n} outs') : '',
+  ].filter(Boolean);
+  return parts.length ? parts.join(' · ') : tr('No score');
+}
+
+function captureVisitFeedback(s, player, handoff = null) {
+  const start = s.visitStart;
+  if (!start || start.player !== player) return;
+  const visitSummary = visitText(
+    s.halfHits - start.hits,
+    s.halfRuns - start.runs,
+    s.outs - start.outs,
+  );
+  s.lastVisitFeedback = {
+    player,
+    text: handoff?.thirdOut ? tr('Out {n} of 3!', { n: 3 }) : visitSummary,
+    visitSummary,
+    small: tr('Inning {n} of 9', { n: s.inning }),
+    throwCount: s.throws.length,
+  };
 }
 
 function endHalfInning(s) {
@@ -44,10 +88,12 @@ function endHalfInning(s) {
     runnersLeft: s.bases.filter(Boolean).length,
     threeUpThreeDown: s.opts.halfInning !== 'darts' && s.halfHits === 0,
     thirdOutOnThirdDart: s.opts.halfInning !== 'darts' && s.turn.length === 3,
+    thirdOut: s.opts.halfInning !== 'darts',
     final: endsMatch(s),
   };
   handoff.call = handoffCall(handoff);
   s.handoff = handoff;
+  captureVisitFeedback(s, s.current, handoff);
   s.halfRuns = 0;
   s.halfHits = 0;
   s.bases = [false, false, false];
@@ -104,16 +150,19 @@ export default {
   init(n) {
     return {
       runs: Array(n).fill(0), bases: [false, false, false], outs: 0, inning: 1, batting: 0,
-      halfHits: 0, halfRuns: 0, pendingHalfInning: false, event: '',
+      halfHits: 0, halfRuns: 0, pendingHalfInning: false,
+      visitStart: null, lastVisitFeedback: null, event: '',
     };
   },
 
   turnStart(s) {
-    if (!s.pendingHalfInning) return;
-    s.pendingHalfInning = false;
-    s.outs = 0;
-    if (s.winner == null) s.event = tr('New half-inning: {name} batting.', { name: s.players[s.batting] });
-    else s.event = tr('Game over.');
+    if (s.pendingHalfInning) {
+      s.pendingHalfInning = false;
+      s.outs = 0;
+      if (s.winner == null) s.event = tr('New half-inning: {name} batting.', { name: s.players[s.batting] });
+      else s.event = tr('Game over.');
+    }
+    s.visitStart = { player: s.current, runs: s.halfRuns, hits: s.halfHits, outs: s.outs };
   },
 
   out(s, i) {
@@ -153,6 +202,11 @@ export default {
       s.event = s.winner == null
         ? tr('Half-inning complete: {name} batting next.', { name: s.players[s.batting] })
         : tr('Game over.');
+    }
+
+    const inningEnded = s.handoff?.throwCount === s.throws.length;
+    if (s.turn.length === 3 && !inningEnded && s.winner == null && s.visitStart?.player === p) {
+      captureVisitFeedback(s, p);
     }
   },
 
@@ -203,19 +257,16 @@ export default {
       ? s.handoff.call : s.event;
   },
 
-  transition(s) {
-    const handoff = s.handoff;
-    if (!handoff || !handoffIsCurrent(s, handoff)) return null;
-    const detail = [
-      handoff.runs ? tr('{n} runs in', { n: handoff.runs }) : '',
-      handoff.runnersLeft ? tr('{n} left on base', { n: handoff.runnersLeft }) : '',
-    ].filter(Boolean).join(' · ');
-    return {
-      title: tr(handoff.final ? 'Ballgame over' : handoff.threeUpThreeDown ? '3 up, 3 down' : 'Side retired'),
-      period: tr(handoff.half === 'top' ? 'Middle of inning {n}' : 'End of inning {n}', { n: handoff.inning }),
-      detail,
-      prompt: handoff.final ? resultText(s) : tr('Remove darts · Switch players'),
-    };
+  visitFeedback(before, after) {
+    const summary = after.lastVisitFeedback;
+    return after.throws.length > before.throws.length && summary?.throwCount === after.throws.length
+      ? {
+          player: summary.player,
+          text: summary.text,
+          small: after.handoff?.throwCount === summary.throwCount
+            ? handoffSummary(after, after.handoff, summary.visitSummary) : summary.small,
+          ...(after.handoff?.final ? { showOnFinish: true } : {}),
+        } : null;
   },
 
   hint(s) {

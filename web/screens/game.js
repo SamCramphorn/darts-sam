@@ -1276,9 +1276,9 @@ export function botThrow() {
 // ---------- the visit's score, large ----------
 // When a visit is over, what it scored (or Bust) takes over the players' scores for a couple of
 // seconds, large, before they come back: easy to read from the oche when the voice can't be
-// heard (a noisy pub). The player cards give way to one panel saying who threw and what it
-// scored; in the TV view, the thrower's score on the scoreboard shows it instead. Games with no
-// total (Cricket, Killer and the like) and the end of a game, which has its banner, don't.
+// heard (a noisy pub). Games without a numeric total can provide a semantic recap instead.
+// In the TV view, the thrower's score on the scoreboard shows it. End-of-game and phase banners
+// take precedence unless a game opts its recap into displaying alongside a handoff.
 // When using a camera, it can stay up until the person pulls their darts out (not for bots).
 // Both are settings (Settings > In a game), on unless switched off.
 export const FLASH_MS = 2200;
@@ -1350,29 +1350,36 @@ function buildPullPreview(game, before, after, ev) {
   return preview;
 }
 function visitFlash(game, before, after) {
-  if (!flashOn() || game.showTotal === false || after.winner != null) return null;
+  if (!flashOn()) return null;
+  const feedback = game.visitFeedback?.(before, after);
+  if (after.winner != null && !feedback?.showOnFinish) return null;
   if (after.bust != null) return { player: after.bust, text: t('Bust'), bust: true };
   if (after.noOut != null) return { player: after.noOut, text: t("Can't check out"), bust: true, noOut: true };
-  if (after.lastVisit) return { player: after.lastVisit.player, text: after.lastVisit.total };
+  if (feedback) return { ...feedback, custom: true };
+  if (after.lastVisit) {
+    if (game.showTotal === false) return null;
+    return { player: after.lastVisit.player, text: after.lastVisit.total };
+  }
+  if (game.showTotal === false) return null;
   if (after.turnOver && !before.turnOver) return { player: after.current, text: after.turn.reduce((t, d) => t + value(d), 0) };
   return null;
 }
 // What player i's score on the TV scoreboard shows just now: the visit's flash, or their score as usual.
 const bigOf = (i, usual) => flash?.player === i
-  ? `<span class="flash${flash.bust ? ' bust' : ''}${flash.noOut ? ' noout' : ''}">${flash.text}</span><span class="tv-usual">${usual}</span>` : usual;
+  ? `<span class="flash${flash.bust ? ' bust' : ''}${flash.noOut ? ' noout' : ''}">${esc(String(flash.text))}</span><span class="tv-usual">${usual}</span>` : usual;
 // The panel that stands in for the player cards while the flash is on.
 const flashHtml = (s, game, darts = []) => {
   const n = typeof flash.text === 'number' ? flash.text : 0;
-  const cls = flash.bust ? `bust${flash.noOut ? ' noout' : ''}` : n >= 180 ? 'max' : n >= 100 ? 'ton' : '';
-  const base = flash.noOut ? t('Not enough darts left') : flash.bust ? t('Scores nothing')
+  const cls = flash.custom ? 'sports-visit' : flash.bust ? `bust${flash.noOut ? ' noout' : ''}` : n >= 180 ? 'max' : n >= 100 ? 'ton' : '';
+  const base = flash.custom ? flash.small : flash.noOut ? t('Not enough darts left') : flash.bust ? t('Scores nothing')
     : n >= 180 ? t('Maximum!') : n >= 140 ? t('Ton forty!') : n >= 100 ? t('Ton+!') : n === 0 ? t('No score') : t('Scored this visit');
   const fresh = game.freshTarget?.(s);
-  const sub = fresh ? `${base} · ${t('New target: {target}', { target: fresh.next })}` : base;
+  const sub = !base ? '' : flash.custom ? base : fresh ? `${base} · ${t('New target: {target}', { target: fresh.next })}` : base;
   const chips = darts.length ? `<div class="vflash-darts">${darts.map(d => `<span>${esc(dartLabel(d))}</span>`).join('')}</div>` : '';
   const pull = flash.onPull ? `<div class="vflash-pull">${t('Pull darts out to continue')}</div>` : '';
   return `<div class="vflash ${cls}" role="status">
   ${s.players.length > 1 ? `<div class="name">${playerFlag(flash.player)}${esc(s.players[flash.player])}</div>` : ''}
-  <div class="big">${flash.text}</div>${chips}<div class="small">${sub}</div>${pull}</div>`;
+  <div class="big">${esc(String(flash.text))}</div>${chips}${sub ? `<div class="small">${esc(String(sub))}</div>` : ''}${pull}</div>`;
 };
 // Prominent remaining/target card for the current thrower in TV view, where player cards are along the bottom.
 const tvRemainHtml = (game, s, hintText, coClass = '') => {
@@ -2858,7 +2865,6 @@ export function renderGame() {
     : micOn ? `<div class="micbar live" role="status"><i class="micdot"></i>${speech.listening() ? (pad ? t('Listening… say a score, "no score", "bust" or "undo"') : t('Listening… say a bed (e.g. "treble 20"), "miss", "bust" or "undo"')) : t('Paused while caller speaks…')}</div>` : '';
   const coHints = settings.checkouts !== false;
   const hintText = !warming && view.winner == null && game.hint ? game.hint(view, { checkouts: coHints }) : '';
-  const transition = game.transition?.(view);
   const onFinish = !warming && view.winner == null && !!game.checkoutRoute?.(view, { checkouts: coHints });
   const onSetup = !warming && view.winner == null && !onFinish && !!game.setupTarget?.(view, { checkouts: coHints });
   const coClass = onFinish ? ' checkout-on' : onSetup ? ' checkout-on setup-on' : '';  // checkout or setup suggestion: made to stand out
@@ -2903,11 +2909,6 @@ export function renderGame() {
     ${simple ? '' : visit}
     ${!simple && game.hint && !showTvRemain && !inlineCardCo && !(s.players.length === 1 && game.checkoutRoute && !hintText)
       ? `<div class="hint${game.collection === 'world-of-sports' ? ' sports-hint' : ''}${coClass}${hintText.length > 32 ? ' long' : ''}">${esc(hintText)}</div>` : ''}
-    ${transition ? `<div class="sports-handoff" role="status" aria-live="assertive">
-      <strong>${esc(transition.title)}</strong><span>${esc(transition.period)}</span>
-      ${transition.detail ? `<span>${esc(transition.detail)}</span>` : ''}
-      <b>${esc(transition.prompt)}</b>
-    </div>` : ''}
     ${s.winner != null && match.opts?.career ? careerResultHtml(match) : ''}${s.winner != null ? earnedLine() : ''}
     <div class="statusslot"><div class="statusslot-in">
     ${micBar}

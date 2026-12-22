@@ -26,6 +26,51 @@ function inningsHandoffIsCurrent(s, handoff) {
     || (s.lastVisit?.auto && s.throws?.length === handoff.throwCount);
 }
 
+function countText(n, one, many) {
+  return tr(n === 1 ? one : many, { n });
+}
+
+function visitText(s, player) {
+  const start = s.visitStart;
+  if (!start || start.player !== player) return '';
+  const runs = s.runs[player] - start.runs;
+  const wickets = s.wickets - start.wickets;
+  return start.batter === player
+    ? wickets
+      ? runs ? tr('Out · {n} runs', { n: runs }) : tr('Out')
+      : runs ? countText(runs, '{n} run', '{n} runs') : tr('No runs')
+    : wickets ? countText(wickets, '{n} wicket', '{n} wickets') : tr('No wickets');
+}
+
+function inningsSummary(s, handoff, visitSummary) {
+  const final = handoff.innings === 2;
+  const parts = [
+    visitSummary,
+    tr(final ? 'Second innings complete' : 'First innings complete'),
+  ];
+  if (final) {
+    parts.push(tr('{first}: {firstRuns} runs · {second}: {secondRuns} runs', {
+      first: s.players[0], firstRuns: s.runs[0], second: s.players[1], secondRuns: s.runs[1],
+    }));
+    parts.push(resultText(s, s.winner ?? resultWinner(s)));
+  } else {
+    parts.push(tr('{name} scored {n} runs', { name: s.players[handoff.batter], n: handoff.runs }));
+    parts.push(tr('Remove darts · Swap batter and bowler'));
+  }
+  return parts.filter(Boolean).join(' · ');
+}
+
+function captureVisitFeedback(s, player) {
+  const text = visitText(s, player);
+  if (!text) return;
+  s.lastVisitFeedback = {
+    player,
+    text,
+    small: tr(s.visitStart.batter === player ? 'Batter' : 'Bowler'),
+    throwCount: s.throws.length,
+  };
+}
+
 function finishInnings(s) {
   if (s.innings === 1) {
     s.innings = 2;
@@ -58,7 +103,7 @@ export default {
   init(n) {
     return {
       runs: Array(n).fill(0), batter: 0, innings: 1, wickets: 0,
-      pendingInnings: false, inningsHandoff: null, event: '',
+      pendingInnings: false, inningsHandoff: null, visitStart: null, lastVisitFeedback: null, event: '',
     };
   },
 
@@ -67,6 +112,13 @@ export default {
       finishInnings(s);
       s.event = s.winner == null ? tr('The roles have swapped.') : tr('The match is over.');
     }
+    s.visitStart = {
+      player: s.current,
+      batter: s.batter,
+      innings: s.innings,
+      runs: s.runs[s.current],
+      wickets: s.wickets,
+    };
   },
 
   dart(s, d) {
@@ -104,6 +156,11 @@ export default {
         throwCount: s.throws.length,
       };
       s.event = s.innings === 1 ? tr('All out! Innings complete.') : tr('All out! Match over.');
+      captureVisitFeedback(s, p);
+    }
+
+    if (s.turn.length === 3 && !s.pendingInnings && s.winner == null && s.visitStart?.player === p) {
+      captureVisitFeedback(s, p);
     }
   },
 
@@ -136,25 +193,18 @@ export default {
     return tr('Match over. {result}', { result: resultText(s, s.winner ?? resultWinner(s)) });
   },
 
-  transition(s) {
-    const handoff = s.inningsHandoff;
-    if (!handoff || !inningsHandoffIsCurrent(s, handoff)) return null;
-    const final = handoff.innings === 2;
-    const scores = tr('{first}: {firstRuns} runs · {second}: {secondRuns} runs', {
-      first: s.players[0],
-      firstRuns: s.runs[0],
-      second: s.players[1],
-      secondRuns: s.runs[1],
-    });
+  visitFeedback(before, after) {
+    const summary = after.lastVisitFeedback;
+    if (!summary || after.throws.length <= before.throws.length
+      || summary.throwCount !== after.throws.length) return null;
+    const handoff = after.inningsHandoff?.throwCount === summary.throwCount
+      && inningsHandoffIsCurrent(after, after.inningsHandoff)
+      ? after.inningsHandoff : null;
     return {
-      title: tr(final ? 'Match over' : 'Innings complete'),
-      period: tr(final ? 'Second innings complete' : 'First innings complete'),
-      detail: final
-        ? scores
-        : tr('{name} scored {n} runs', { name: s.players[handoff.batter], n: handoff.runs }),
-      prompt: final
-        ? resultText(s, s.winner ?? resultWinner(s))
-        : tr('Remove darts · Swap batter and bowler'),
+      player: summary.player,
+      text: handoff ? tr('All out!') : summary.text,
+      small: handoff ? inningsSummary(after, handoff, summary.text) : summary.small,
+      ...(handoff?.innings === 2 ? { showOnFinish: true } : {}),
     };
   },
 

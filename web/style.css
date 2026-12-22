@@ -995,6 +995,7 @@ svg.heat .b-num { fill: #d9dce3; }
   background: color-mix(in srgb, var(--accent) 14%, var(--panel)); animation: vflash-in .26s cubic-bezier(.2, 1.4, .4, 1); }
 .vflash .name { font-size: 18px; font-weight: 700; color: var(--accent-ink, var(--accent)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vflash .big { font-family: var(--display); font-size: 96px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; color: var(--text); }
+.vflash.sports-visit .big { font-size: clamp(26px, 4vw, 48px); line-height: 1.15; }
 .vflash .small { font-size: 15px; color: var(--muted); }
 .vflash.ton { border-color: var(--gold); background: color-mix(in srgb, var(--gold) 16%, var(--panel)); }
 .vflash.ton .small { color: var(--accent-ink, var(--gold)); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
@@ -1098,19 +1099,6 @@ svg.heat .b-num { fill: #d9dce3; }
   border-radius: var(--round); background: color-mix(in srgb, var(--gold) 12%, transparent);
   font-size: clamp(21px, 2.4vh, 24px); font-weight: 700; line-height: 1.25;
 }
-.sports-handoff {
-  position: absolute; z-index: 30; top: 56px; left: 8px; right: 8px;
-  display: grid; justify-items: center; gap: 5px; padding: 14px 12px;
-  border: 3px solid var(--gold); border-radius: var(--round);
-  background: color-mix(in srgb, var(--panel) 95%, var(--gold));
-  box-shadow: 0 12px 32px rgba(0, 0, 0, .45); color: var(--text);
-  text-align: center; pointer-events: none; animation: sports-handoff-in .22s ease-out;
-}
-.sports-handoff strong { font-size: clamp(24px, 3.2vw, 36px); font-weight: 900; line-height: 1.05; letter-spacing: .04em; text-transform: uppercase; }
-.sports-handoff span { font-size: clamp(15px, 2vw, 20px); font-weight: 800; text-transform: uppercase; }
-.sports-handoff b { color: var(--accent-ink, var(--gold)); font-size: clamp(14px, 1.8vw, 18px); letter-spacing: .04em; text-transform: uppercase; }
-@keyframes sports-handoff-in { from { transform: translateY(-8px); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .sports-handoff { animation: none; } }
 /* a finish is on: the same line, a little larger on a soft gold ground */
 .game .side .checkout-on {
   align-self: stretch; padding: 6px 10px; text-align: center; font-weight: 800;

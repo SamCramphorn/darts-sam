@@ -28,9 +28,9 @@
 //   visit?(state, total, n)   -> optional: mutate state for a typed visit total
 //   visitDarts?(state, total) -> optional: null if total isn't a finish, else
 //                                the dart counts it could have taken ([] = can't)
+//   visitFeedback?(before, after) -> optional semantic recap; showOnFinish opts into showing after a win
 //   turnStart?(state)         -> called when a new player's turn begins
 //   endTurnLabel?(state)      -> optional translated label for the End turn action
-//   transition?(state)        -> optional short-lived message shown over the scoreboard
 //   summary(state, i)         -> {big, small} for player i's scoreboard card
 //   panel?(state)             -> optional extra HTML (e.g. cricket marks)
 //   hint?(state, {checkouts}) -> optional one-line tip for the current player;

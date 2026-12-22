@@ -36,7 +36,14 @@ export default {
   ],
 
   init(n) {
-    return { goals: Array(n).fill(0), possession: null, event: '' };
+    return {
+      goals: Array(n).fill(0), possession: null, event: '',
+      visitStart: null, lastVisitFeedback: null,
+    };
+  },
+
+  turnStart(s) {
+    s.visitStart = { player: s.current, goals: [...s.goals], possession: s.possession };
   },
 
   dart(s, d) {
@@ -59,6 +66,32 @@ export default {
         ? tr('Full time! {name} wins. Final score: {score}.', { name: s.players[p], score: scoreline(s) })
         : tr('{name} scores! Current score: {score}.', { name: s.players[p], score: scoreline(s) });
     }
+
+    if (s.winner === p && s.visitStart?.player === p) {
+      s.lastVisitFeedback = {
+        player: p,
+        text: tr('Full time'),
+        small: [tr('Goal!'), tr('Final score'), scoreline(s)].join(' · '),
+        throwCount: s.throws.length,
+        showOnFinish: true,
+      };
+    } else if (s.turn.length === 3 && s.visitStart?.player === p) {
+      const scored = s.goals[p] - s.visitStart.goals[p];
+      let text, small;
+      if (scored) {
+        text = tr('Goal!');
+        small = tr('Current score: {score}', { score: scoreline(s) });
+      } else if (s.possession !== s.visitStart.possession) {
+        text = tr(s.visitStart.possession == null ? 'Possession won' : 'Tackle won');
+        small = tr('Ball with {name}', { name: s.players[s.possession] });
+      } else {
+        text = tr('No goal');
+        small = s.possession == null
+          ? tr('No possession')
+          : tr('Possession retained by {name}', { name: s.players[s.possession] });
+      }
+      s.lastVisitFeedback = { player: p, text, small, throwCount: s.throws.length };
+    }
   },
 
   summary(s, i) {
@@ -77,6 +110,17 @@ export default {
   },
 
   call(s) { return s.event; },
+
+  visitFeedback(before, after) {
+    const summary = after.lastVisitFeedback;
+    return after.throws.length > before.throws.length && summary?.throwCount === after.throws.length
+      ? {
+          player: summary.player,
+          text: summary.text,
+          small: summary.small,
+          ...(summary.showOnFinish ? { showOnFinish: true } : {}),
+        } : null;
+  },
 
   hint(s) {
     const name = s.players[s.current];
