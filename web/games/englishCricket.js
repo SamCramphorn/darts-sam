@@ -10,6 +10,22 @@ import { t as tr } from '../i18n.js';
 
 const esc = text => String(text).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 
+function resultWinner(s) {
+  return s.runs[0] === s.runs[1] ? -1 : s.runs[0] > s.runs[1] ? 0 : 1;
+}
+
+function resultText(s, winner = s.winner) {
+  if (winner < 0) return tr('Match drawn.');
+  const name = s.players[winner], runs = s.runs[winner];
+  return runs === 1 ? tr('{name} wins with one run.', { name })
+    : tr('{name} wins with {n} runs.', { name, n: runs });
+}
+
+function inningsHandoffIsCurrent(s, handoff) {
+  return s.pendingInnings || s.winner != null
+    || (s.lastVisit?.auto && s.throws?.length === handoff.throwCount);
+}
+
 function finishInnings(s) {
   if (s.innings === 1) {
     s.innings = 2;
@@ -40,7 +56,10 @@ export default {
   ],
 
   init(n) {
-    return { runs: Array(n).fill(0), batter: 0, innings: 1, wickets: 0, pendingInnings: false, event: '' };
+    return {
+      runs: Array(n).fill(0), batter: 0, innings: 1, wickets: 0,
+      pendingInnings: false, inningsHandoff: null, event: '',
+    };
   },
 
   turnStart(s) {
@@ -78,6 +97,13 @@ export default {
       s.wickets = 10;
       s.pendingInnings = true;
       s.turnOver = true;
+      s.inningsHandoff = {
+        innings: s.innings,
+        batter: s.batter,
+        runs: s.runs[s.batter],
+        throwCount: s.throws.length,
+      };
+      s.event = s.innings === 1 ? tr('All out! Innings complete.') : tr('All out! Match over.');
     }
   },
 
@@ -94,19 +120,49 @@ export default {
   },
 
   result(s) {
-    if (s.winner < 0) return tr('Match drawn.');
-    const name = s.players[s.winner], runs = s.runs[s.winner];
-    return runs === 1 ? tr('{name} wins with one run.', { name })
-      : tr('{name} wins with {n} runs.', { name, n: runs });
+    return resultText(s);
   },
 
-  call(s) { return s.event; },
+  call(s) {
+    const handoff = s.inningsHandoff;
+    if (!handoff || !inningsHandoffIsCurrent(s, handoff)) return s.event;
+    if (handoff.innings === 1) {
+      return tr('All out. {name} scored {n} runs; {next} bats next.', {
+        name: s.players[handoff.batter],
+        n: handoff.runs,
+        next: s.players[1 - handoff.batter],
+      });
+    }
+    return tr('Match over. {result}', { result: resultText(s, s.winner ?? resultWinner(s)) });
+  },
+
+  transition(s) {
+    const handoff = s.inningsHandoff;
+    if (!handoff || !inningsHandoffIsCurrent(s, handoff)) return null;
+    const final = handoff.innings === 2;
+    const scores = tr('{first}: {firstRuns} runs · {second}: {secondRuns} runs', {
+      first: s.players[0],
+      firstRuns: s.runs[0],
+      second: s.players[1],
+      secondRuns: s.runs[1],
+    });
+    return {
+      title: tr(final ? 'Match over' : 'Innings complete'),
+      period: tr(final ? 'Second innings complete' : 'First innings complete'),
+      detail: final
+        ? scores
+        : tr('{name} scored {n} runs', { name: s.players[handoff.batter], n: handoff.runs }),
+      prompt: final
+        ? resultText(s, s.winner ?? resultWinner(s))
+        : tr('Remove darts · Swap batter and bowler'),
+    };
+  },
 
   hint(s) {
     if (s.pendingInnings) {
       return s.innings === 1
         ? tr('Ten wickets! Change innings: {name} bats next.', { name: s.players[1 - s.batter] })
-        : tr('Ten wickets! Finish the match to see the result.');
+        : tr('Ten wickets! Confirm to finish the match.');
     }
     const name = s.players[s.current];
     return s.current === s.batter

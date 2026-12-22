@@ -10,6 +10,15 @@ import { t as tr } from '../i18n.js';
 const goalTarget = s => s.opts.target ?? 5;
 const esc = text => String(text).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 
+function scoreline(s) {
+  return tr('{first} {firstGoals}, {second} {secondGoals}', {
+    first: s.players[0],
+    firstGoals: s.goals[0],
+    second: s.players[1],
+    secondGoals: s.goals[1],
+  });
+}
+
 export default {
   id: 'football-soccer',
   kind: 'match',
@@ -45,8 +54,10 @@ export default {
 
     if (s.possession === p && d.seg >= 1 && d.seg <= 20 && d.mult === 2) {
       s.goals[p]++;
-      s.event = tr('{name} scores a goal.', { name: s.players[p] });
       if (s.goals[p] >= goalTarget(s)) s.winner = p;
+      s.event = s.winner === p
+        ? tr('Full time! {name} wins. Final score: {score}.', { name: s.players[p], score: scoreline(s) })
+        : tr('{name} scores! Current score: {score}.', { name: s.players[p], score: scoreline(s) });
     }
   },
 

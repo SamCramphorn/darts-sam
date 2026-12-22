@@ -29,6 +29,22 @@ function finish(s) {
   s.winner = leaders.length === 1 ? leaders[0] : -1;
 }
 
+function phaseHandoffIsCurrent(s, handoff) {
+  return s.winner != null || (s.lastVisit?.auto && s.throws.length === handoff.throwCount);
+}
+
+function quarterScore(s) {
+  return s.players.map((name, i) => tr('{name}: {points} points', { name, points: totalPoints(s, i) })).join(' · ');
+}
+
+function resultText(s) {
+  if (s.winner < 0) return tr('Match drawn.');
+  const points = totalPoints(s, s.winner);
+  return s.players.length === 1
+    ? tr('You finished on {points} points.', { points })
+    : tr('{name} wins with {points} points.', { name: s.players[s.winner], points });
+}
+
 export default {
   id: 'aussie-rules',
   kind: 'match',
@@ -42,6 +58,7 @@ export default {
     return {
       qGoals: Array.from({ length: n }, () => Array(4).fill(0)),
       qBehinds: Array.from({ length: n }, () => Array(4).fill(0)),
+      phaseHandoff: null,
       event: '',
     };
   },
@@ -67,8 +84,13 @@ export default {
       s.event = d.mult > 1 ? tr('{n} behinds!', { n: d.mult }) : tr('Behind! 1 point');
     }
 
-    const lastTurn = s.round === QUARTERS.length && s.current === s.players.length - 1;
-    if (lastTurn && s.turn.length === 3) finish(s);
+    const lastPlayerTurn = s.current === s.players.length - 1 && s.turn.length === 3;
+    if (lastPlayerTurn && s.round < QUARTERS.length) {
+      s.phaseHandoff = { quarter: s.round, throwCount: s.throws.length };
+    } else if (lastPlayerTurn && s.round === QUARTERS.length) {
+      finish(s);
+      s.phaseHandoff = { quarter: s.round, final: true, throwCount: s.throws.length };
+    }
   },
 
   summary(s, i) {
@@ -81,15 +103,34 @@ export default {
   },
 
   result(s) {
-    if (s.winner < 0) return tr('Match drawn.');
-    const points = totalPoints(s, s.winner);
-    return s.players.length === 1
-      ? tr('You finished on {points} points.', { points })
-      : tr('{name} wins with {points} points.', { name: s.players[s.winner], points });
+    return resultText(s);
   },
 
   call(s) {
-    return s.event;
+    const handoff = s.phaseHandoff;
+    if (!handoff || !phaseHandoffIsCurrent(s, handoff)) return s.event;
+    if (handoff.final) return tr('Final siren. {result}', { result: resultText(s) });
+    return tr('Quarter {n} complete. {score}', { n: handoff.quarter, score: quarterScore(s) });
+  },
+
+  transition(s) {
+    const handoff = s.phaseHandoff;
+    if (!handoff || !phaseHandoffIsCurrent(s, handoff)) return null;
+    const score = quarterScore(s);
+    if (handoff.final) {
+      return {
+        title: tr('Final siren'),
+        period: tr('Final score'),
+        detail: score,
+        prompt: resultText(s),
+      };
+    }
+    return {
+      title: tr('Quarter time'),
+      period: tr('Quarter {n} complete', { n: handoff.quarter }),
+      detail: score,
+      prompt: tr('Quarter {n} starts · {name} up', { n: handoff.quarter + 1, name: s.players[0] }),
+    };
   },
 
   highlights(s) {

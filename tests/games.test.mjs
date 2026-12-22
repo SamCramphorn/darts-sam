@@ -806,16 +806,22 @@ test('Aussie Rules: multiplier scoring, four quarters, solo finish and tied draw
   assert.deepEqual(s.qBehinds[0], [2, 0, 0, 0]);
   assert.deepEqual(game.summary(s, 0), { big: 20, small: '3.2 · Q2/4' });
   assert.equal(s.winner, null);
+  assert.equal(game.transition(s).title, 'Quarter time');
+  assert.match(game.call(s), /Quarter 1 complete/);
+  s = play('aussie-rules', ['A'], {}, [D(20, 3), D(5, 2), D(0, 0), D(6)]);
+  assert.equal(game.transition(s), null, 'a later ordinary turn must not repeat the quarter-time banner');
 
   const solo = [20, 0, 0, 6, 0, 0, 3, 0, 0, 11, 0, 0].map(seg => D(seg, seg ? 1 : 0));
   s = play('aussie-rules', ['A'], {}, solo);
   assert.equal(s.winner, 0);
   assert.deepEqual(game.highlights(s), []);
   assert.match(game.result(s), /You finished on 24 points/);
+  assert.equal(game.transition(s).title, 'Final siren');
 
   s = play('aussie-rules', ['A', 'B'], {}, Array.from({ length: 24 }, () => D(0, 0)));
   assert.equal(s.winner, -1);
   assert.equal(game.result(s), 'Match drawn.');
+  assert.equal(game.transition(s).title, 'Final siren');
 });
 
 test('Football: bull possession, doubles score, tackles turn possession over, first to target wins', () => {
@@ -833,6 +839,10 @@ test('Football: bull possession, doubles score, tackles turn possession over, fi
   assert.equal(s.possession, 1);
   assert.equal(s.winner, 1);
   assert.equal(game.result(s), 'B wins with 2 goals.');
+  assert.equal(game.call(s), 'Full time! B wins. Final score: A 1, B 2.');
+
+  s = play('football-soccer', ['A', 'B'], { target: 5 }, [D(25, 2), D(19, 2)]);
+  assert.equal(game.call(s), 'A scores! Current score: A 1, B 0.');
 
   s = play('football-soccer', ['A', 'B'], { target: 5 }, [
     D(25, 2), D(19, 2), D(19, 3),
@@ -881,6 +891,27 @@ test('English Cricket: runs above 40, bull wickets and role changes', () => {
 
   s = play('english-cricket', ['A', 'B'], {}, [
     ...miss3, D(25, 2), D(25, 2), D(25, 2),
+    ...miss3, D(25, 2), D(25, 2),
+  ]);
+  assert.equal(s.pendingInnings, true);
+  assert.equal(game.transition(s).title, 'Innings complete');
+  assert.equal(game.call(s), 'All out. A scored 0 runs; B bats next.');
+
+  s = play('english-cricket', ['A', 'B'], {}, [
+    ...miss3, D(25, 2), D(25, 2), D(25, 2),
+    ...miss3, D(25), D(25, 2), D(25),
+  ]);
+  assert.equal(s.lastVisit.auto, true);
+  assert.equal(game.transition(s).title, 'Innings complete');
+  s = play('english-cricket', ['A', 'B'], {}, [
+    ...miss3, D(25, 2), D(25, 2), D(25, 2),
+    ...miss3, D(25), D(25, 2), D(25),
+    ...miss3,
+  ]);
+  assert.equal(game.transition(s), null, 'a later ordinary visit must not repeat the innings banner');
+
+  s = play('english-cricket', ['A', 'B'], {}, [
+    ...miss3, D(25, 2), D(25, 2), D(25, 2),
     ...miss3, D(25, 2), D(25, 2), NEXT,
   ]);
   assert.equal(s.innings, 2);
@@ -898,6 +929,8 @@ test('English Cricket: runs above 40, bull wickets and role changes', () => {
   ]);
   assert.equal(s.winner, 1);
   assert.equal(game.result(s), 'B wins with 5 runs.');
+  assert.equal(game.transition(s).title, 'Match over');
+  assert.equal(game.call(s), 'Match over. B wins with 5 runs.');
 });
 
 test('Baseball: base running, three-out half innings, fixed-dart option and extra innings', () => {
