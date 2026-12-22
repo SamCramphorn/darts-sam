@@ -1314,6 +1314,7 @@ table.tv tr.win td.name { opacity: 1; background: var(--gold); }
   .game.flashing .side > :is(.quick-acts, .tools, .kbd-hint) { visibility: hidden; }  /* keeping their room: no button moves */
   .game.flashing .side > .flashwrap { flex: 1 1 auto; }
   .game.flashing .flashwrap > .players { display: flex; min-height: 0; }
+  .game.flashing .flashwrap > .players:has(.sports-visit) { container: sports-card / size; }
   .game.flashing .vflash {
     flex: 1 1 auto; width: 100%; min-height: 0;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -1332,6 +1333,19 @@ table.tv tr.win td.name { opacity: 1; background: var(--gold); }
   .game.simple:not(.flashing) .simple-board { flex: 1 1 auto; }
   .game.simple:not(.flashing) .simple-rem { flex: 1 1 auto; }
 }
+/* A short landscape card needs a shared row for the player, result and darts. */
+@container sports-card (max-height: 250px) {
+  .game.flashing .vflash.sports-visit {
+    flex-flow: row wrap; align-content: center; gap: 2px 8px; padding: 4px 8px;
+  }
+  .game.flashing .sports-visit .name { max-width: 32%; font-size: 15px; }
+  .game.flashing .vflash.sports-visit .big { font-size: clamp(21px, 6cqi, 36px); }
+  .game.flashing .sports-visit .vflash-darts { margin: 0; gap: 4px; }
+  .game.flashing .sports-visit .vflash-darts span { font-size: 14px; padding: 2px 6px; }
+  .game.flashing .sports-visit :is(.small, .vflash-next, .vflash-pull) {
+    flex-basis: 100%; font-size: 14px; line-height: 1.15; margin: 0;
+  }
+}
 @media (orientation: portrait) {
   .players.tv-flash { display: none; }
   /* the visit's score takes the room of the players' cards and no more, so nothing below moves: name, score and darts in a line */
@@ -1344,7 +1358,7 @@ table.tv tr.win td.name { opacity: 1; background: var(--gold); }
   .flashwrap > .players:has(.sports-visit) { grid-template-rows: auto; }
   .flashwrap .vflash.sports-visit { gap: 2px 8px; min-height: min-content; padding: 5px 8px; }
   .flashwrap .sports-visit .name { max-width: 40%; font-size: 14px; }
-  .flashwrap .sports-visit .big { font-size: clamp(18px, 6cqi, 32px); }
+  .flashwrap .sports-visit .big { font-size: clamp(23px, 8cqi, 36px); }
   .flashwrap .sports-visit .vflash-next { flex-basis: 100%; line-height: 1.1; }
   .flashwrap .vflash.noout .big { font-size: 28px; }
   .flashwrap .vflash .small { flex-basis: 100%; font-size: 13px; line-height: 1.2; }
