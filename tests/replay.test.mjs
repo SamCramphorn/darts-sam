@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newMatch, compute, gameById } from '../web/engine.js';
-import { replayScores, clipsFor, followVisit, replayDart, stopReplay, missingClip } from '../web/replay.js';
+import { dismissReplayOffer, openReplay, replayOffer, replayScores, clipsFor, followVisit, replayDart, stopReplay, missingClip } from '../web/replay.js';
 import { captureCheckout } from '../web/sharecard.js';
 import { add } from '../web/achievements.js';
 
@@ -79,4 +79,205 @@ test('game view adds only landed darts and restores the score on a bust', t => {
   const [clip] = clipsFor(m);
   assert.deepEqual(replayScores(clip, 1), { left: 41, total: 60, label: 'Visit score', landed: [clip.darts[0]] });
   assert.deepEqual(replayScores(clip, 2), { left: 101, total: 0, label: 'Bust', landed: clip.darts });
+});
+
+test('ask once per completed camera visit, keep declined clips and skip missing visits', t => {
+  const { m, land, follow } = play(t, 501);
+  land(20, 3);
+  land(20, 3);
+  assert.equal(replayOffer(m), null);
+  land(20, 3);
+  const first = replayOffer(m);
+  assert.equal(first.total, 180);
+  follow();
+  assert.equal(replayOffer(m), first);
+  dismissReplayOffer();
+  follow();
+  assert.equal(replayOffer(m), null);
+  assert.equal(clipsFor(m)[0], first);
+  for (let i = 0; i < 3; i++) land(20, 1);
+  assert.equal(replayOffer(m).total, 60);
+  missingClip(replayOffer(m).key);
+  assert.equal(replayOffer(m), null);
+  assert.deepEqual(clipsFor(m), [first]);
+  for (let i = 0; i < 3; i++) land(5, 1);
+  assert.equal(replayOffer(m).total, 15);
+  assert.equal(clipsFor(m)[0].key, replayOffer(m).key);
+  assert.deepEqual(clipsFor(m).map(c => c.total), [15, 180]);
+  land(1, 1);
+  assert.equal(replayOffer(m), null);
+});
+
+function mockReplayDom(t, fetchImpl) {
+  let focused = null;
+  let removed = false;
+  const listeners = new Map();
+  const makeNode = () => {
+    const classes = new Set();
+    const attrs = new Map();
+    const node = {
+      textContent: '',
+      disabled: false,
+      hidden: false,
+      children: [],
+      classList: {
+        toggle(cls, force) {
+          if (force === undefined) return classes.has(cls) ? (classes.delete(cls), false) : (classes.add(cls), true);
+          if (force) classes.add(cls); else classes.delete(cls);
+          return force;
+        },
+        contains(cls) { return classes.has(cls); },
+      },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.get(k) ?? null; },
+      removeAttribute(k) { attrs.delete(k); },
+      appendChild(child) { this.children.push(child); return child; },
+      focus() { focused = this; doc.activeElement = this; },
+      click() { this.onclick?.(); },
+      load() {},
+      play() { return Promise.resolve(); },
+    };
+    return node;
+  };
+  const opener = makeNode();
+  opener.isConnected = true;
+  const downloads = [];
+  const revoked = [];
+  let box = null;
+  let els = {};
+  const ctx = {
+    fillRect() {}, fillText() {}, drawImage() {},
+    getImageData: () => ({ data: new Uint8Array(4) }),
+  };
+  const canvas = { width: 0, height: 0, getContext: () => ctx };
+  const svgNode = () => ({
+    setAttribute() {}, append() {}, appendChild() {}, replaceChildren() {}, querySelector() { return null; },
+  });
+  const doc = {
+    activeElement: opener,
+    body: {
+      appendChild(node) { box = node; removed = false; return node; },
+    },
+    addEventListener(type, fn) { listeners.set(type, fn); },
+    removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type); },
+    createElement(tag) {
+      if (tag === 'canvas') return canvas;
+      if (tag === 'a') return { click() { downloads.push([this.href, this.download]); } };
+      if (tag === 'div') {
+        const boxEls = els = {};
+        const div = {
+          className: '',
+          innerHTML: '',
+          querySelector(sel) { return boxEls[sel] ??= makeNode(); },
+          remove() { removed = true; },
+        };
+        return div;
+      }
+      return makeNode();
+    },
+    createElementNS: () => svgNode(),
+  };
+  const orig = {};
+  const setGlobal = (key, value) => {
+    orig[key] = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+  };
+  setGlobal('document', doc);
+  setGlobal('fetch', fetchImpl);
+  setGlobal('navigator', {});
+  setGlobal('matchMedia', () => ({ matches: false }));
+  setGlobal('XMLSerializer', class { serializeToString() { return '<svg/>'; } });
+  setGlobal('Image', class { decode() { return Promise.resolve(); } set src(v) { this._src = v; this.onload?.(); } });
+  const origCreate = URL.createObjectURL;
+  const origRevoke = URL.revokeObjectURL;
+  URL.createObjectURL = () => 'blob:replay';
+  URL.revokeObjectURL = url => { revoked.push(url); };
+  t.after(() => {
+    URL.createObjectURL = origCreate;
+    URL.revokeObjectURL = origRevoke;
+    for (const [key, desc] of Object.entries(orig)) {
+      if (desc) Object.defineProperty(globalThis, key, desc);
+      else delete globalThis[key];
+    }
+  });
+  const flush = () => new Promise(r => setTimeout(r, 0));
+  return {
+    opener, downloads, revoked, flush,
+    get els() { return els; },
+    get box() { return box; },
+    get focused() { return focused; },
+    get removed() { return removed; },
+  };
+}
+
+test('openReplay handles clip selection, choice aria-pressed, 404/409 errors, backdrop close and focus restoration', async t => {
+  const { m, land } = play(t, 501);
+  for (let i = 0; i < 3; i++) land(20, 3);
+  const clip180 = replayOffer(m);
+  for (let i = 0; i < 3; i++) land(20, 1);
+  missingClip(replayOffer(m).key);
+  for (let i = 0; i < 3; i++) land(5, 1);
+  const offer = replayOffer(m);
+  assert.equal(clipsFor(m)[0].key, offer.key);
+
+  const requested = [];
+  let nextStatus = 200;
+  const dom = mockReplayDom(t, async url => {
+    requested.push(url);
+    if (nextStatus !== 200) return { ok: false, status: nextStatus };
+    return { ok: true, status: 200, blob: async () => new Blob(['mp4'], { type: 'video/mp4' }) };
+  });
+
+  // Open with the latest offer key after 180 -> 60(missing) -> 15
+  openReplay(m, offer.key);
+  await dom.flush();
+  assert.ok(dom.box, 'modal opened');
+  assert.match(requested[0], new RegExp('/api/replay/' + offer.key));
+  assert.equal(dom.downloads.length, 1);
+
+  const choices = dom.els['.choices'].children;
+  assert.equal(choices.length, 2);
+  assert.equal(choices[0].getAttribute('aria-pressed'), 'true');
+  assert.equal(choices[0].classList.contains('on'), true);
+  assert.equal(choices[1].getAttribute('aria-pressed'), 'false');
+  assert.equal(choices[1].classList.contains('on'), false);
+
+  // Switch to the highlight clip -> 409 busy message keeps clip available
+  nextStatus = 409;
+  choices[1].onclick();
+  await dom.flush();
+  assert.equal(choices[0].getAttribute('aria-pressed'), 'false');
+  assert.equal(choices[0].classList.contains('on'), false);
+  assert.equal(choices[1].getAttribute('aria-pressed'), 'true');
+  assert.equal(choices[1].classList.contains('on'), true);
+  assert.equal(dom.els['p'].textContent, 'Another video is being prepared. Try again in a moment.');
+  assert.equal(clipsFor(m).length, 2);
+
+  // Switch back to latest clip -> 404 calls missingClip and shows Video unavailable
+  nextStatus = 404;
+  choices[0].onclick();
+  await dom.flush();
+  assert.equal(dom.els['p'].textContent, 'Video unavailable');
+  assert.deepEqual(clipsFor(m).map(c => c.key), [clip180.key]);
+
+  // Clicking inside the dialog does not close; clicking backdrop closes and restores focus to opener
+  dom.box.onclick({ target: dom.els['h3'] });
+  assert.equal(dom.removed, false);
+  dom.box.onclick({ target: dom.box });
+  assert.equal(dom.removed, true);
+  assert.equal(dom.focused, dom.opener);
+
+  // Opening a specific non-first clip by downloadKey works directly too
+  for (let i = 0; i < 3; i++) land(1, 1);
+  assert.equal(clipsFor(m).length, 2);
+  assert.equal(clipsFor(m)[1].key, clip180.key);
+  nextStatus = 200;
+  openReplay(m, clip180.key);
+  await dom.flush();
+  assert.match(requested.at(-1), new RegExp('/api/replay/' + clip180.key));
+  const reopenedChoices = dom.els['.choices'].children;
+  assert.equal(reopenedChoices.length, 2);
+  assert.equal(reopenedChoices[0].getAttribute('aria-pressed'), 'false');
+  assert.equal(reopenedChoices[1].getAttribute('aria-pressed'), 'true');
+  assert.equal(reopenedChoices[1].classList.contains('on'), true);
 });

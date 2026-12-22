@@ -36,6 +36,7 @@ export const statsView = {
   game: null,  // a game id, or null for all games together
   darts: null,  // one of the player's sets of darts, or null for all of them
   board: null,  // one of the boards, or null for all of them
+  x01Start: null,  // X01 start-score filter (e.g. 301, 501, 701), or null for all
   tab: 'stats',
   trendBy: 'legs',
   drill: [],
@@ -70,6 +71,8 @@ const GAME_TILES = {
   rcheckout: [['Checkout rate', 'rate', '%', coNote], ['Checkouts hit', 'made'], ['Average darts per checkout', 'avg_darts']],
   c121: [['Checkout rate', 'rate', '%', coNote], ['Checkouts hit', 'made'], ['Highest checkout', 'highest'],
     ['Average darts per checkout', 'avg_darts']],
+  'aussie-rules': [['Average score', 'avg_total'], ['Best score', 'best_total'],
+    ['Goals', 'goals'], ['Behinds', 'behinds'], ['Hit rate', 'hit_rate', '%']],
 };
 export function exportStatsCsv() {
   if (!statsData) return;
@@ -89,6 +92,7 @@ export async function renderPlayers(id = statsView.player) {
   if (account.locked) return renderLanding();
   if (account.guest) return guestWall('players');
   setScreen('players');
+  const prevPlayer = statsView.player;
   const last = store.get('lastPlayer', null);
   const fallback = [last, ...(setup.order ?? [])].find(pid => players.some(p => p.id === pid)) ?? players[0]?.id ?? null;
   if (id != null && players.some(p => p.id === id)) {
@@ -97,6 +101,7 @@ export async function renderPlayers(id = statsView.player) {
   } else {
     statsView.player = fallback;
   }
+  if (statsView.player !== prevPlayer) statsView.x01Start = null;
   achTab.all = null;  // (asked for again if the Achievements tab needs it)
   // The stats the side-by-side tables need besides these (see alsoStats): asked for again, but
   // starting from the stats that were showing.
@@ -245,17 +250,27 @@ function dayChart(x) {
   </div>`;
 }
 
+function x01StartFilterHtml(starts, active) {
+  if (starts.length <= 1) return '';
+  const opts = [[null, t('All')], ...starts.map(n => [n, String(n)])];
+  return `<div class="trend-scales x01-start-filter" role="group" aria-label="${esc(t('X01 start score'))}">${opts.map(([val, lbl]) =>
+    `<button type="button" class="${active === val ? 'on' : ''}" data-x01start="${val == null ? '' : val}">${esc(lbl)}</button>`).join('')}</div>`;
+}
+
 function h2hHtml(matches) {
   const rows = headToHead(matches);
   if (!rows.length) return '';
   return `<h2>${t('Head-to-head')}</h2><div class="h2h">${rows.slice(0, 6).map(r => {
     const avg = r.myAvg != null ? `<span>${t('Avg {a} vs {b}', { a: `<b>${r.myAvg.toFixed(1)}</b>`, b: r.oppAvg != null ? r.oppAvg.toFixed(1) : '–' })}</span>` : '';
     const co = r.bestCheckout ? `<span>${t('Best out {v}', { v: `<b>${r.bestCheckout}</b>` })}</span>` : '';
-    return `<div class="h2h-row">
-      <div class="h2h-top"><b>${t('vs {name}', { name: esc(r.opponent) })}</b><span class="h2h-rec"><small class="muted">${t('Won–lost')}</small> <b class="w">${r.won}</b>–<b class="l">${r.lost}</b></span></div>
+    const rec = r.draws > 0
+      ? `<small class="muted">${t('W–D–L')}</small> <b class="w">${r.won}</b>–<b class="d">${r.draws}</b>–<b class="l">${r.lost}</b>`
+      : `<small class="muted">${t('Won–lost')}</small> <b class="w">${r.won}</b>–<b class="l">${r.lost}</b>`;
+    return `<button type="button" class="h2h-row tap" style="display:block;width:100%;text-align:left;font-weight:400;text-transform:none;letter-spacing:normal" ${opens({ v: 'rival', opponent: r.opponent })}>
+      <div class="h2h-top"><b>${t('vs {name}', { name: esc(r.opponent) })}</b><span class="h2h-rec">${rec}</span></div>
       <div class="h2h-bar"><i style="width:${r.winPct.toFixed(1)}%"></i></div>
       <div class="h2h-meta"><span>${tp(r.played, '{n} match', '{n} matches')} · ${t('{pct}% won', { pct: r.winPct.toFixed(0) })}</span>${avg}${co}</div>
-    </div>`;
+    </button>`;
   }).join('')}</div>`;
 }
 
@@ -283,12 +298,30 @@ function x01Tiles(s, only) {
 //   {v: 'match', id, at}   one game's scoresheet (at: the visit to point out)
 // A list's entry also holds how it is sorted: {by: a column, desc}.
 const DEEP = new WeakMap();  // what is worked out from a reply of the server's, kept while that reply is
+function x01StartsOf(matches) {
+  const set = new Set();
+  for (const m of matches ?? []) {
+    if (m.game === 'x01' && x01Legs(m).some(l => l.mine.length)) set.add(m.opts?.start ?? 501);
+  }
+  return [...set].sort((a, b) => a - b);
+}
 export function deep(st) {
   if (!DEEP.has(st)) {
     const matches = st.matches ?? [];  // stats saved by an older version have no history
-    DEEP.set(st, { matches, x01: x01Stats(matches), mine: matches.flatMap(m => visitsOf(m).filter(v => v.p === m.me)) });
+    DEEP.set(st, {
+      matches,
+      x01: x01Stats(matches),
+      x01Starts: x01StartsOf(matches),
+      mine: matches.flatMap(m => visitsOf(m).filter(v => v.p === m.me)),
+    });
   }
   return DEEP.get(st);
+}
+function x01ForView(st) {
+  const d = deep(st);
+  const starts = d.x01Starts;
+  const active = statsView.x01Start != null && starts.includes(statsView.x01Start) ? statsView.x01Start : null;
+  return { starts, active, x: active == null ? d.x01 : x01Stats(d.matches, active) };
 }
 // When something happened: "19 Nov 26, 00:44". Where there is no room for it on one line (a list on a
 // phone) it breaks after the day, never in the middle of it.
@@ -347,7 +380,16 @@ const LISTS = {
   matches: { open: m => ({ v: 'match', id: m.id }), cols: [
     ['when', 'When', m => when(m.finished ?? m.started), m => m.finished ?? m.started],
     ['players', 'Players', m => m.players.map(esc).join(', ')],
-    ['winner', 'Winner', m => m.players.length > 1 ? `<b>${esc(m.players[m.winner])}</b>` : '–'],
+    ['winner', 'Winner', m => m.players.length > 1
+      ? (m.winner != null ? `<b>${esc(m.players[m.winner])}</b>` : (isFinished(m) && !gameById(m.game)?.coop ? t('Draw') : '–'))
+      : '–'],
+    ['darts', 'Your darts', myDarts, myDarts],
+    ['time', 'Time', m => m.duration != null ? clock(m.duration) : '–', m => m.duration ?? -1],
+  ] },
+  rival: { open: m => ({ v: 'match', id: m.id }), cols: [
+    ['when', 'When', m => when(m.finished ?? m.started), m => m.finished ?? m.started],
+    ['game', 'Game', m => matchTitle(m)],
+    ['winner', 'Winner', m => m.winner != null ? `<b>${esc(m.players[m.winner])}</b>` : (isFinished(m) && !gameById(m.game)?.coop ? t('Draw') : '–')],
     ['darts', 'Your darts', myDarts, myDarts],
     ['time', 'Time', m => m.duration != null ? clock(m.duration) : '–', m => m.duration ?? -1],
   ] },
@@ -431,7 +473,10 @@ export async function deleteMatchAct(act, id) {
 function matchHtml(m, top) {
   const legs = m.game === 'x01' ? x01Legs(m) : null, game = gameById(m.game), wide = legs ? 2 : 1;
   const facts = [when(m.started), ...(legs ? [t(m.opts.out === 'straight' ? 'straight out' : 'double out')] : []),
-    !isFinished(m) ? t('not finished') : m.winner != null && m.players.length > 1 ? t('{name} won', { name: esc(m.players[m.winner]) }) : t('finished'),
+    !isFinished(m) ? t('not finished')
+      : m.winner != null && m.players.length > 1 ? t('{name} won', { name: esc(m.players[m.winner]) })
+      : m.winner == null && m.players.length > 1 && !game?.coop ? t('Draw')
+      : t('finished'),
     ...(m.duration != null ? [clock(m.duration)] : []),
     ...(boards.length > 1 && boards.some(b => b.id === m.board) ? [t('on {board}', { board: esc(boardName(boards.find(b => b.id === m.board), boards)) })] : [])];
   const cell = v => {
@@ -468,22 +513,24 @@ export function summaryHtml(m) {
 }
 // One level of `drill` as {title, html()}, or null if the stats no longer have it.
 function drillView(st, top) {
-  const d = deep(st), list = (title, kind, rows) => ({ title, html: () => listHtml(kind, rows, top) });
+  const d = deep(st), x = x01ForView(st).x, list = (title, kind, rows) => ({ title, html: () => listHtml(kind, rows, top) });
   const some = (title, kind, rows) => rows.length ? list(`${title} (${rows.length})`, kind, rows) : null;
   if (top.v === 'tile') {
     const tileDef = x01Tile(top.key);
-    if (!tileDef || !d.x01) return null;
-    const rows = tileDef.rows(d.x01);
+    if (!tileDef || !x) return null;
+    const rows = tileDef.rows(x);
     const kindWord = tileDef.kind === 'doubles' ? t('by double') : `(${rows.length} ${t(rows.length === 1 ? tileDef.kind.slice(0, -1) : tileDef.kind)})`;
     const lbl = getLang() === 'en' ? tileDef.label.toLowerCase() : t(tileDef.label);
     return rows.length ? list(`X01 ${lbl} ${kindWord}`, tileDef.kind, rows) : null;
   }
-  if (top.v === 'double') return d.x01 && some(t('Visits with a dart at {double}', { double: label({ seg: top.aim, mult: 2 }) }), 'visits',
-    d.x01.visits.filter(v => v.atDouble.some(a => a.aim === top.aim)));
+  if (top.v === 'double') return x && some(t('Visits with a dart at {double}', { double: label({ seg: top.aim, mult: 2 }) }), 'visits',
+    x.visits.filter(v => v.atDouble.some(a => a.aim === top.aim)));
   if (top.v === 'numbers') return d.mine.some(v => v.darts) ? list(t('Darts by number'), 'numbers', dartTable(d.mine)) : null;
   if (top.v === 'number') return some(top.seg === 25 ? t('Visits with a bull or 25') : top.seg ? t('Visits with a {seg}', { seg: top.seg }) : t('Visits with a miss'),
     'throws', visitsWith(d.mine, top.seg));
   if (top.v === 'matches') return some(t('{name} games', { name: esc(t(top.name)) }), 'matches', d.matches.filter(m => m.name === top.name && isFinished(m)));
+  if (top.v === 'rival') return some(t('vs {name}', { name: esc(top.opponent) }), 'rival',
+    d.matches.filter(m => m.players?.length === 2 && isFinished(m) && !gameById(m.game)?.coop && m.players[1 - (m.me ?? 0)] === top.opponent));
   if (top.v === 'achievement') return achievementView(top.id, d);
   const m = top.v === 'match' && d.matches.find(m => m.id === top.id);
   return m ? { title: matchTitle(m), html: () => matchHtml(m, top) } : null;
@@ -511,7 +558,9 @@ function drawDrill(st, old) {
 }
 
 export function drawPlayers() {
-  const st = statsData, x = st && deep(st).x01;
+  const st = statsData;
+  const xView = st ? x01ForView(st) : { starts: [], active: null, x: null };
+  const x = xView.x;
   const game = statsView.game && gameById(statsView.game);  // the one game this page is about, if any
   if (statsView.player == null) return drawNoPlayers();
   const tab = statsView.tab;
@@ -532,14 +581,14 @@ export function drawPlayers() {
   const numbers = st?.darts && deep(st).mine.some(v => v.darts) ? { v: 'numbers' } : null;
   const gamesOf = name => deep(st).matches.some(m => m.name === name && isFinished(m)) ? { v: 'matches', name } : null;
   const panes = () => `<div class="p-stats">
-    ${game?.id === 'x01' ? (x ? `${x01ChartsHtml(x)}${x01Tiles(x)}` : '')
+    ${game?.id === 'x01' ? (x ? `${x01StartFilterHtml(xView.starts, xView.active)}${x01ChartsHtml(x)}${x01Tiles(x)}` : '')
       : game && st.detail ? `<h2>${t('{game} averages', { game: t(game.name) })}</h2><div class="tiles">${gameTiles(game.id, st.detail, gamesOf(game.name))}</div>` : ''}
     <h2>${game ? t('{game} darts', { game: t(game.name) }) : t('All games')}${st.since ? ` · ${t('since {date}', { date: new Date(st.since).toLocaleDateString(loc, { day: 'numeric', month: 'short', year: 'numeric' }) })}` : ''}</h2>
     <div class="tiles">${tile(t('Darts thrown'), st.darts, numbers)}${tile(t('Time played'), st.played_ms ? timeSpent(st.played_ms) : null)}${tile(t('Trebles'), pct(st.trebles, st.darts), numbers)}
       ${tile(t('Doubles'), pct(st.doubles, st.darts), numbers)}${tile(t('Bulls and 25s'), st.bulls, numbers)}${tile(t('Misses'), pct(st.misses, st.darts), numbers)}
       ${tile(t('Most hit'), st.segments.slice(0, 3).map(g => g.seg === 25 ? t('Bull') : g.seg).join(', ') || null, numbers)}</div>
     <p class="muted small stat-hint">${t('Dart figures count each dart thrown, in unfinished games too; a visit typed as one total has no darts to count. Finished games leaves unfinished games out.')}</p>
-    ${x && !game ? `<h2>X01</h2>${x01ChartsHtml(x)}<div class="tiles">${x01Tiles(x, X01_HEADLINES)}</div>` : ''}
+    ${x && !game ? `<h2>X01</h2>${x01StartFilterHtml(xView.starts, xView.active)}${x01ChartsHtml(x)}<div class="tiles">${x01Tiles(x, X01_HEADLINES)}</div>` : ''}
     ${h2hHtml(deep(st).matches)}</div>
     <div class="p-games">${st.games.length ? `<div class="row games-head"><h2>${t('Finished games')}</h2>${deep(st).matches.length ? `<button class="ghost export-csv" data-act="export-csv" title="${esc(t('Download filtered visit history as CSV'))}">${t('Export CSV')}</button>` : ''}</div>
     <table class="plain"><tr><th>${t('Game')}</th><th>${t('Played')}</th><th>${t('Won (2+ players)')}</th><th>${t('Average time')}</th><th>${t('Quickest')}</th><th class="wide">${t('Total time')}</th></tr>${st.games.map(g =>
@@ -580,7 +629,18 @@ export function drawPlayers() {
   const svg = document.getElementById('statboard');
   if (svg) buildBoard(svg).showHeat(st.recent, heatMode());
   wireChartTips();
+  wireStartFilter();
   refreshStatus();
+}
+
+function wireStartFilter() {
+  for (const btn of $app.querySelectorAll?.('[data-x01start]') ?? []) {
+    btn.addEventListener('click', () => {
+      const v = btn.dataset.x01start;
+      statsView.x01Start = v ? Number(v) : null;
+      drawPlayers();
+    });
+  }
 }
 
 // Show the hovered/tapped point's value immediately above the trend chart.

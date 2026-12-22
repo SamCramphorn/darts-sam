@@ -49,3 +49,68 @@ test('Escape closes it (closeViewSheet) and says whether one was open', () => {
   assert.equal(closeViewSheet(root), true);
   assert.equal(root.html, '');
 });
+
+test('View sheet restores focus to opener on close and keeps option focus when re-invoked', t => {
+  let active = null;
+  const focusLog = [];
+  const doc = {
+    get activeElement() { return active; },
+    set activeElement(v) { active = v; },
+  };
+  const oldDoc = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', { value: doc, configurable: true });
+  t.after(() => oldDoc ? Object.defineProperty(globalThis, 'document', oldDoc) : delete globalThis.document);
+
+  const makeBtn = (name, act = null, inside = false) => ({
+    name,
+    isConnected: true,
+    getAttribute: k => (k === 'data-act' ? act : null),
+    closest: sel => (sel === '.view-sheet' && inside ? {} : null),
+    focus() { focusLog.push(this.name); active = this; },
+  });
+
+  const opener = makeBtn('view-open', 'view-open', false);
+  let sheetOpen = false;
+  let sheetBtns = {};
+  const root = {
+    insertAdjacentHTML(_w, h) {
+      sheetOpen = true;
+      sheetBtns = { close: makeBtn('close', 'view-close', true) };
+      for (const m of h.matchAll(/data-act="([^"]+)"/g)) {
+        if (m[1] !== 'view-close') sheetBtns[m[1]] = makeBtn(m[1], m[1], true);
+      }
+    },
+    querySelector(sel) {
+      if (!sheetOpen) return null;
+      if (sel === '.view-sheet-back') return { remove() { sheetOpen = false; sheetBtns = {}; } };
+      if (sel === '.view-sheet .modal-actions button') return sheetBtns.close;
+      const m = sel.match(/\[data-act="([^"]+)"\]/);
+      return m ? sheetBtns[m[1]] ?? null : null;
+    },
+  };
+
+  // Focus starts on opener; opening moves focus to Close
+  active = opener;
+  openViewSheet(root, '<button data-act="tv">TV view: off</button><button data-act="simple">Simple: off</button>');
+  assert.equal(focusLog.at(-1), 'close');
+
+  // User activates an option inside the sheet; re-invoking openViewSheet keeps focus on that [data-act]
+  sheetBtns.tv.focus();
+  openViewSheet(root, '<button data-act="tv">TV view: on</button><button data-act="simple">Simple: off</button>');
+  assert.equal(focusLog.at(-1), 'tv');
+  assert.equal(active, sheetBtns.tv);
+
+  // Closing restores focus to original opener
+  assert.equal(closeViewSheet(root), true);
+  assert.equal(focusLog.at(-1), 'view-open');
+  assert.equal(active, opener);
+
+  // If opener was detached before closing, do not focus it
+  focusLog.length = 0;
+  const detachedOpener = makeBtn('detached', 'view-open', false);
+  active = detachedOpener;
+  openViewSheet(root, '<button data-act="tv">TV view: off</button>');
+  detachedOpener.isConnected = false;
+  assert.equal(closeViewSheet(root), true);
+  assert.deepEqual(focusLog, ['close']);
+});

@@ -6,9 +6,14 @@ Built by `tools/phaseend_index.py history` from the PhaseEnds and rebuilt at eac
 
 - 2.1 | 2026-12-12 | Camera trust: tune the knock check, line cameras up at takeout, one game per board | Phase 2.1 (camera trust): T1 confirmed the five review fixes on main.
 - 2.2 | 2026-12-13 | Shell polish: finish the review's theme, phone, help and low findings in five themes | Phase 2.2 (Shell polish), closed on Sam's yes after his try-out on server-sam:8001 ("looks v good", marked passed; no per-item answers, so H3, R166 and R169 were not confirmed one by one).
+- 2.3 | 2026-12-21 | Public repo clean-up: rewrite GitHub's history without PA3 notes, testers' details or AI trailers | Phase 2.3 (public repo clean-up), closed on Sam's yes.
 - 2.10 | 2026-12-15 | Account sync: a linked home server and the online account share every player, game, dart set and board | Phase 2.10 Account sync, closed on Sam's yes.
 
 ## This generation's recaps (2, newest first)
+
+### 2.3: Public repo clean-up: rewrite GitHub's history without PA3 notes, testers' details or AI trailers (2026-12-21)
+
+Phase 2.3 (public repo clean-up), closed on Sam's yes. GitHub's history is clean: tools/public_history_check.py (T1) scans a fresh clone for PA3 note paths, AI credit lines, testers' details and unknown emails; GitHub main 69ed3f0 (258 commits) passes it with exit 0 (T4.2, T6). The rewrite itself reached GitHub on 2026-12-15, before T4 ran, and 2.10 was pushed on top, so T4's force-push block 2 was never needed and T5's fixes-2.3 export and VM reset to 9c1086b were dropped as overtaken (the VM already runs 69ed3f0). T2 removed two AI credit lines, moved CODE_OF_CONDUCT.md and SECURITY.md to hello@dartssam.co.uk and set config/cert files on server-sam to 600. The rewrite also folded Sam's Gmail into the noreply identity and replaced the old contact address in history (Sam's yes). The checker allows Sam's Gmail on the PR #3 web merge, the PR #4 contributor's own commit email and practice@dartssam.co.uk; the contributor's address was dropped from our notes (8e20994). docs/releasing.md and docs/hosting.md say fetch and reset, never pull, after the rewrite. Nothing pushed by us. Open for Sam: chmod 600 /etc/dartssam/host.json on the VM, the GitHub Support ticket (no removed values), delete or re-clone old clones, turn on GitHub's "Keep my email addresses private", docs/android.md's old Gmail once the Play Console contact changes. Off-plan alongside: the soft-tip board fix (replay 3fbdce7, red/blue autocalib and HISTORY 12 in 0585446), committed, not pushed.
 
 ### 2.10: Account sync: a linked home server and the online account share every player, game, dart set and board (2026-12-15)
 

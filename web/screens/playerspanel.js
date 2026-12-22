@@ -125,7 +125,7 @@ export function playersPanel() {
         <div class="picks">${PICKED.map(k => pick(k, det)).join('')}</div>
         <input type="text" id="dnotes" value="${esc(det.notes ?? '')}" placeholder="${esc(t('Notes, e.g. new points in March'))}" maxlength="${DARTS_DETAILS.notes}" aria-label="${esc(t('Notes'))}">
       </details>
-      ${roster.dartsError?.at === (d?.id ?? p.id) ? `<p class="warn">${esc(roster.dartsError.text)}</p>` : ''}
+      ${roster.dartsError?.at === (d?.id ?? p.id) ? `<p class="warn" role="alert">${esc(roster.dartsError.text)}</p>` : ''}
       <div class="row"><button class="primary" data-act="${d ? 'savedarts' : 'adddarts'}" data-id="${d ? esc(d.id) : p.id}">${d ? t('Save') : t('Add')}</button>
         ${d ? `<button data-act="retiredarts" data-id="${esc(d.id)}" data-retired="${d.retired ? 'no' : 'yes'}">${d.retired ? t('Bring back') : t('Put away')}</button>` : ''}
         <button class="ghost" data-act="closedarts">${t('Cancel')}</button></div>
@@ -136,7 +136,7 @@ export function playersPanel() {
       <h3>${t('Name')}</h3>
       <div class="player-row"><input type="text" id="pname" data-rename="${p.id}" value="${esc(p.name)}" maxlength="16" aria-label="${esc(t('Name of {name}', { name: p.name }))}">
         <button data-act="rename" data-id="${p.id}">${t('Save')}</button></div>
-      ${roster.formError && roster.renameFailed === p.id ? `<p class="warn">${esc(roster.formError)}</p>` : ''}
+      ${roster.formError && roster.renameFailed === p.id ? `<p class="warn" role="alert">${esc(roster.formError)}</p>` : ''}
       <h3>${t('Country flag')}</h3>
       <select class="plain" data-flag="${p.id}" aria-label="${esc(t('Country flag for {name}', { name: p.name }))}">
         <option value="">${t('None')}</option>
@@ -148,8 +148,8 @@ export function playersPanel() {
         <span>${said(d)}${d.retired ? ` <small>· ${t('put away')}</small>` : ''}${detailsLine(d) ? `<small class="dline">${esc(detailsLine(d))}</small>` : ''}</span><u>${t('Change')}</u></button>`).join('')}
       ${roster.dartsForm === 'new' ? form(p) : `<button class="chip ghost" data-act="newdarts">${t('+ Add darts')}</button>`}
       <div class="who-end"><button class="ghost danger" data-act="remove" data-id="${p.id}">${roster.removeArmed === p.id ? t('Tap again to remove') : t('Remove {name}', { name: esc(p.name) })}</button>
-        ${roster.removeArmed === p.id ? `<p class="muted small">${t('They leave the lists. Their throws are kept, and adding the same name again brings them back.')}</p>` : ''}
-        ${roster.formError && roster.refused === p.id ? `<p class="warn">${esc(roster.formError)}</p>` : ''}</div>
+        ${roster.removeArmed === p.id ? `<p class="muted small" role="status">${t('They leave the lists. Their throws are kept, and adding the same name again brings them back.')}</p>` : ''}
+        ${roster.formError && roster.refused === p.id ? `<p class="warn" role="alert">${esc(roster.formError)}</p>` : ''}</div>
     </div>`;
   };
   return `<div class="editplayers">

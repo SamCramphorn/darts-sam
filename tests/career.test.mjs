@@ -5,9 +5,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  PROS, TIERS, canPromote, careerMatchSummary, careerUndoKeep, dropUnnumberedResets, mergeCareers, moveCareers, newCareer, nextCareerMatch,
-  orderOfMerit, recommendedTier, recordCareerResult, seasonComplete, seasonReview, startNextSeason
+  PROS, TIERS, applyRecommendedTier, canPromote, careerMatchSummary, careerUndoKeep, dropUnnumberedResets, formatCareerEvent, mergeCareers, moveCareers, newCareer, nextCareerMatch,
+  orderOfMerit, recommendedTier, recordCareerResult, seasonComplete, seasonReview, selectCareerPlayer, startNextSeason
 } from '../web/career.js';
+import { setLang, t } from '../web/i18n.js';
 
 const seeded = (seed = 1) => () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
 
@@ -374,4 +375,83 @@ test('career: history caps at 50 entries while cumulative stats remain exact', (
   assert.equal(c.stats.played, played);
   assert.equal(c.stats.won, won);
   assert.equal(c.stats.lost, lost);
+});
+
+test('career: match history formats structured eventMeta live across en/de/ja and falls back for legacy entries', () => {
+  const rand = seeded(77);
+  let c = newCareer(1, { startTier: 0, random: rand });
+  try {
+    // Record league and cup matches while in English
+    setLang('en');
+    for (let i = 0; i < 3; i++) c = recordCareerResult(c, { won: true, legs: [2, 0], avg: 50, now: 100 + i, random: rand });
+    c = recordCareerResult(c, { won: true, legs: [2, 0], avg: 52, now: 200, random: rand }); // Semi-final
+    c = recordCareerResult(c, { won: true, legs: [3, 1], avg: 56, now: 300, random: rand }); // Final
+
+    const finalEntry = c.history[0];
+    const semiEntry = c.history[1];
+    const leagueEntry = c.history[4]; // match 1 of 3
+
+    assert.deepEqual(leagueEntry.eventMeta, { kind: 'league', tier: 0, matchNo: 1, of: 3 });
+    assert.deepEqual(semiEntry.eventMeta, { kind: 'cup', tier: 0, cupRound: 0, rounds: 2 });
+    assert.deepEqual(finalEntry.eventMeta, { kind: 'cup', tier: 0, cupRound: 1, rounds: 2 });
+
+    assert.equal(formatCareerEvent(leagueEntry), 'Pub League · match 1 of 3');
+    assert.equal(formatCareerEvent(semiEntry), 'Pub League Cup · Semi-final');
+    assert.equal(formatCareerEvent(finalEntry), 'Pub League Cup · Final');
+
+    setLang('de');
+    assert.equal(formatCareerEvent(leagueEntry), t('{tier} · match {a} of {b}', { tier: t('Pub League'), a: 1, b: 3 }));
+    assert.ok(formatCareerEvent(leagueEntry).includes(t('Pub League')) && !formatCareerEvent(leagueEntry).includes('Pub League'));
+    assert.equal(formatCareerEvent(semiEntry), `${t('Pub League Cup')} · ${t('Semi-final')}`);
+    assert.equal(formatCareerEvent(finalEntry), `${t('Pub League Cup')} · ${t('Final')}`);
+
+    setLang('ja');
+    assert.equal(formatCareerEvent(leagueEntry), t('{tier} · match {a} of {b}', { tier: t('Pub League'), a: 1, b: 3 }));
+    assert.ok(formatCareerEvent(leagueEntry).includes(t('Pub League')) && !formatCareerEvent(leagueEntry).includes('Pub League'));
+    assert.equal(formatCareerEvent(semiEntry), `${t('Pub League Cup')} · ${t('Semi-final')}`);
+    assert.equal(formatCareerEvent(finalEntry), `${t('Pub League Cup')} · ${t('Final')}`);
+
+    // Legacy saved history entry without eventMeta falls back to translating h.event
+    assert.equal(formatCareerEvent({ event: 'Pub League Cup' }), t('Pub League Cup'));
+    assert.equal(formatCareerEvent({ event: 'Custom Legacy Event' }), 'Custom Legacy Event');
+  } finally {
+    setLang('en');
+  }
+});
+
+test('career: setup auto-selects recommended tier on load and player switch while respecting manual pick', () => {
+  const view = { player: null, pickTier: 0, pickTierManual: false };
+
+  // Open player 1 before avg loads
+  selectCareerPlayer(view, 1, null);
+  assert.equal(view.player, 1);
+  assert.equal(view.pickTier, 0);
+  assert.equal(view.pickTierManual, false);
+
+  // Player 1's X01 avg resolves (70 -> Challenge Tour tier 2)
+  applyRecommendedTier(view, 70);
+  assert.equal(view.pickTier, 2);
+
+  // User manually picks tier 0 -> subsequent avg updates or re-opening same player keep manual pick
+  view.pickTier = 0;
+  view.pickTierManual = true;
+  applyRecommendedTier(view, 70);
+  assert.equal(view.pickTier, 0);
+  selectCareerPlayer(view, 1, 70);
+  assert.equal(view.pickTier, 0);
+  assert.equal(view.pickTierManual, true);
+
+  // Switching to player 2 clears manual override and auto-selects once avg resolves
+  selectCareerPlayer(view, 2, null);
+  assert.equal(view.player, 2);
+  assert.equal(view.pickTierManual, false);
+  assert.equal(view.pickTier, 0);
+  applyRecommendedTier(view, 90);
+  assert.equal(view.pickTier, 3);
+
+  // Switching back to player 1 with cached avg immediately selects player 1's recommended tier
+  selectCareerPlayer(view, 1, 70);
+  assert.equal(view.player, 1);
+  assert.equal(view.pickTierManual, false);
+  assert.equal(view.pickTier, 2);
 });

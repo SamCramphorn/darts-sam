@@ -9,14 +9,14 @@
 import { challengePlay, challengeScore, dailyDouble, dailyGoal, practicePlay, weeklyScores } from '../practice.js';
 import { compute, gameById } from '../engine.js';
 import { levelFor } from '../bot.js';
-import { x01HubSummary, x01Stats } from '../stats.js';
-import { WARMUP_STEPS, practiceStreak } from '../routine.js';
+import { x01HubSummary, x01Legs, x01Stats } from '../stats.js';
+import { WARMUP_STEPS, practiceStreak, warmupStepsToday } from '../routine.js';
 import { localeFor, t } from '../i18n.js';
 import { renderLanding } from './landing.js';
 import { currentTournament, onMatchWon, slotTitle, tourMarked } from './tournament.js';
 import { onlineEnabled } from './home.js';
 import {
-  $app, BOT, account, connected, esc, fit, loadStats, match, nameOf, pageFoot, pageHead,
+  $app, BOT, account, connected, dartsFor, esc, fit, loadStats, match, nameOf, pageFoot, pageHead,
   players, redraw, refreshStatus, screen, seats, setMatch, setScreen, setsOf, settings,
   setup, statsPath, store, updater,
 } from '../app.js';
@@ -78,13 +78,14 @@ function relDate(ts) {
   return d.toLocaleDateString(localeFor(), { day: 'numeric', month: 'short' });
 }
 
-function summarizeHubStats(allMatches) {
+export function summarizeHubStats(allMatches, playerList = players) {
   const list = Array.isArray(allMatches) ? allMatches : [];
   // History arrives oldest first by start time. Resumed matches can finish out of order.
   const playedAt = m => m.finished ?? m.started;
-  const finished = list.filter(m => m.finished || m.winner != null)
-    .sort((a, b) => playedAt(b) - playedAt(a));
-  const x01Matches = list.filter(m => m.game === 'x01');
+  const finished = list.filter(m => m.finished != null || m.winner != null)
+    .sort((a, b) => (playedAt(b) ?? 0) - (playedAt(a) ?? 0));
+  const x01Matches = list.filter(m => m.game === 'x01')
+    .sort((a, b) => (playedAt(b) ?? 0) - (playedAt(a) ?? 0));
 
   // Trend: last 10 X01 matches vs the 10 before them (if enough history)
   let delta = null;
@@ -106,9 +107,30 @@ function summarizeHubStats(allMatches) {
     const g = gameById(m.game);
     const oppIdx = (m.players ?? []).findIndex((_, i) => i !== m.me);
     const opp = oppIdx >= 0 ? m.players[oppIdx] : t('Solo');
-    const score = (m.legs && m.legs.length >= 2 && m.me != null && oppIdx >= 0)
-      ? `${m.legs[m.me]}–${m.legs[oppIdx]}`
-      : '';
+    const oppBot = oppIdx >= 0 ? (m.bots?.[oppIdx] ?? null) : null;
+    let oppId = oppIdx >= 0 ? (m.playerIds?.[oppIdx] ?? null) : null;
+    if (oppId == null && oppIdx >= 0) {
+      if (oppBot != null) {
+        oppId = BOT;
+      } else {
+        const found = (playerList ?? []).find(p => p.name === opp)
+          ?? (playerList ?? []).find(p => p.name?.toLowerCase() === String(opp).toLowerCase());
+        oppId = found?.id ?? null;
+      }
+    }
+    let score = '';
+    if (m.me != null && oppIdx >= 0) {
+      if (m.legs && m.legs.length >= 2) {
+        score = `${m.legs[m.me]}–${m.legs[oppIdx]}`;
+      } else if (m.game === 'x01') {
+        const legs = x01Legs(m).filter(l => l.winner != null);
+        if (legs.length) {
+          const myLegs = legs.filter(l => l.winner === m.me).length;
+          const oppLegs = legs.filter(l => l.winner === oppIdx).length;
+          score = `${myLegs}–${oppLegs}`;
+        }
+      }
+    }
     const won = m.winner != null && m.winner === m.me;
     const lost = m.winner != null && m.winner !== m.me;
     const mAvg = m.game === 'x01' ? x01Stats([m])?.average : null;
@@ -117,11 +139,12 @@ function summarizeHubStats(allMatches) {
       game: m.game,
       gameName: m.game === 'x01' ? `${m.opts?.start ?? 501}` : (g ? t(g.name) : m.game),
       opp,
-      oppId: oppIdx >= 0 ? m.playerIds?.[oppIdx] : null,
+      oppId,
+      oppBot,
       score,
       res: won ? 'W' : lost ? 'L' : '·',
       when: relDate(playedAt(m)),
-      stat: mAvg != null ? `${mAvg.toFixed(1)} avg` : '',
+      stat: mAvg != null ? t('{avg} avg', { avg: mAvg.toFixed(1) }) : '',
     };
   });
 
@@ -156,17 +179,20 @@ function loadHubData(player) {
   });
 }
 
-function pausedSummary(m) {
+export function pausedSummary(m) {
   const g = gameById(m.gameId);
   const title = m.gameId === 'x01' ? `${m.opts?.start ?? 501}` : (g ? t(g.name) : m.gameId);
   const st = compute(m);
-  const scores = m.gameId === 'x01' && st.rem?.length >= 2
-    ? `${st.rem[0]} – ${st.rem[1]}`
-    : (st.scores?.length >= 2 ? `${st.scores[0]} – ${st.scores[1]}` : '');
-  const legs = st.legs?.length >= 2 && (m.opts?.legs ?? 1) > 1
-    ? ` · ${t('Legs')} ${st.legs[0]}–${st.legs[1]}`
+  const vals = m.players.length >= 2 && g?.summary
+    ? m.players.map((_, i) => g.summary(st, i)?.big)
+    : [];
+  const scores = vals.length >= 2 && vals.every(v => v != null && v !== '')
+    ? vals.join(' – ')
     : '';
-  const vs = m.players.length === 2 ? `${m.players[0]} vs ${m.players[1]}` : m.players.join(', ');
+  const legs = st.legs?.length >= 2 && (m.opts?.legs ?? 1) > 1
+    ? ` · ${t('Legs')} ${st.legs.slice(0, m.players.length).join('–')}`
+    : '';
+  const vs = m.players.length === 2 ? `${m.players[0]} ${t('vs')} ${m.players[1]}` : m.players.join(', ');
   return { title, headline: scores ? `${scores}${legs}` : vs, sub: scores ? vs : '' };
 }
 
@@ -174,7 +200,8 @@ function renderPlayerBand(player, st) {
   const name = player?.name ?? t('Player');
   const mono = initialsOf(name);
   const dartSets = player ? setsOf(player.id) : [];
-  const activeSet = dartSets[0];
+  const activeId = player ? dartsFor(player.id) : null;
+  const activeSet = dartSets.find(d => d.id === activeId) ?? dartSets[0];
   const dartLabel = activeSet ? `${esc(activeSet.name)}${activeSet.grams != null ? ` ${activeSet.grams}g` : ''}` : '';
 
   if (!st || st.count === 0) {
@@ -231,7 +258,7 @@ function renderPlayerBand(player, st) {
           <div class="hub-stat">
             <span class="hub-stat-lbl">${t('Win Rate')}</span>
             <div class="hub-stat-val"><strong>${winText}</strong></div>
-            <span class="hub-stat-meta hub-desk-meta">${st.wins + st.losses > 0 ? `${st.wins}W – ${st.losses}L` : t('0 matches')}</span>
+            <span class="hub-stat-meta hub-desk-meta">${st.wins + st.losses > 0 ? t('{w}W – {l}L', { w: st.wins, l: st.losses }) : t('0 matches')}</span>
           </div>
           <div class="hub-stat checkout-cell">
             <span class="hub-stat-lbl">${t('Checkout %')}</span>
@@ -304,6 +331,7 @@ export function renderHub() {
   const st = player ? hubCache.get(player.id)?.summary ?? null : null;
   const notified = !!store.get('onlineNotify', false);
   const { days, doneToday } = practiceStreak(store);
+  const stepsDone = new Set(warmupStepsToday(store));
   const scores = store.get('practiceResults', []);
   const goal = dailyGoal(scores, player?.id);
   const challenge = challengeScore(location.hash);
@@ -384,13 +412,13 @@ export function renderHub() {
         <div class="hub-recent-item">
           <button class="hub-recent-hit" data-hub="open-match" data-id="${esc(m.id)}" data-game="${esc(m.game)}">
             <div class="hub-recent-top">
-              <span class="hub-res ${m.res === 'W' ? 'w' : 'l'}">${m.res}</span>
-              <b>${m.opp === t('Solo') ? esc(m.gameName) : esc(`vs ${m.opp}`)}</b>
+              <span class="hub-res${m.res === 'W' ? ' w' : m.res === 'L' ? ' l' : ' d'}">${m.res === 'W' ? t('W') : m.res === 'L' ? t('L') : '·'}</span>
+              <b>${m.opp === t('Solo') ? esc(m.gameName) : t('vs {name}', { name: esc(m.opp) })}</b>
               ${m.score ? `<span class="hub-score">${esc(m.score)}</span>` : ''}
             </div>
             <div class="hub-recent-meta">${[m.when, m.gameName, m.stat].filter(Boolean).map(esc).join(' · ')}</div>
           </button>
-          <button class="hub-rematch-btn" data-hub="rematch" data-game="${esc(m.game)}" data-opp="${esc(m.oppId ?? '')}">${t('Rematch')}</button>
+          <button class="hub-rematch-btn" data-hub="rematch" data-game="${esc(m.game)}" data-opp="${esc(m.oppId ?? '')}" data-opp-name="${esc(m.opp !== t('Solo') ? m.opp : '')}" data-opp-bot="${esc(m.oppBot ?? '')}">${t('Rematch')}</button>
         </div>`).join('')}</div>`
     : `<div class="hub-empty">
         <b>${t('No recent matches')}</b>
@@ -418,7 +446,10 @@ export function renderHub() {
       <span class="hub-streak-tag">${esc(streakLabel)}</span>
     </div>
     <div class="hub-warmup-steps">
-      ${WARMUP_STEPS.map((step, idx) => `<button class="hub-wstep${doneToday ? ' done' : ''}" data-hub="warmup-step" data-step="${idx}">${doneToday ? '✓ ' : ''}${esc(t(step.short))}</button>`).join('')}
+      ${WARMUP_STEPS.map((step, idx) => {
+        const done = stepsDone.has(step.gameId);
+        return `<button class="hub-wstep${done ? ' done' : ''}" data-hub="warmup-step" data-step="${idx}">${done ? '✓ ' : ''}${esc(t(step.short))}</button>`;
+      }).join('')}
     </div>
   </div>` : '';
 
@@ -529,7 +560,7 @@ export function hubAct(act, d, { confirmNewGame, startMatch, openSheet, goPlay }
     case 'quick-bot': {
       const pid = primaryPlayer()?.id;
       if (pid == null) { goPlay(); return true; }
-      const lvl = Math.max(1, Math.min(10, Number(d.level) || setup.bot || 4));
+      const lvl = Math.max(1, Math.min(15, Number(d.level) || setup.bot || 4));
       setup.gameId = 'x01';
       setup.players = [pid, BOT];
       setup.bot = lvl;
@@ -566,8 +597,21 @@ export function hubAct(act, d, { confirmNewGame, startMatch, openSheet, goPlay }
     case 'rematch': {
       const pid = primaryPlayer()?.id;
       if (d.game) setup.gameId = d.game;
-      const oppId = d.opp ? Number(d.opp) : null;
-      if (pid != null) setup.players = oppId && oppId !== pid ? [pid, oppId] : [pid];
+      const oppBot = d.oppBot !== '' && d.oppBot != null ? Number(d.oppBot) : null;
+      let oppId = d.opp !== '' && d.opp != null ? Number(d.opp) : null;
+      if (Number.isNaN(oppId)) oppId = null;
+      if (oppId == null && oppBot != null && !Number.isNaN(oppBot)) {
+        oppId = BOT;
+      }
+      if (oppId == null && d.oppName) {
+        const found = players.find(p => p.name === d.oppName)
+          ?? players.find(p => p.name?.toLowerCase() === d.oppName.toLowerCase());
+        oppId = found?.id ?? null;
+      }
+      if (oppBot != null && !Number.isNaN(oppBot)) {
+        setup.bot = Math.max(1, Math.min(15, oppBot));
+      }
+      if (pid != null) setup.players = oppId != null && oppId !== pid ? [pid, oppId] : [pid];
       goPlay();
       return true;
     }

@@ -16,7 +16,7 @@ export async function request(fetchFn, url, method = 'GET', body, timeout = 1000
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout?.(timeout),  // a server that is switched off can leave a request hanging
   });
-  if (r.ok) return r.json();
+  if (r.ok) return r.status === 204 ? null : r.json();
   const detail = (await r.json().catch(() => ({}))).detail;
   const error = new Error(typeof detail === 'string' ? detail : 'Something went wrong');
   if (r.status === 401) error.signedOut = true; else error.status = r.status;

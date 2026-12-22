@@ -376,9 +376,9 @@ def main():
         assert ann.post("/api/phone/reports/..%2Fx", content=body).status_code in (400, 404, 405)
         assert ann.post("/api/phone/reports/p1", content=body).json() == {"ok": True}
         assert store.report(acc["id"], "p1")["summary"] == "2 s ago: scored T20"
-        assert ann.post("/api/phone/reports/p2", content=b"x", headers={"Content-Length": str(61 * 2**20)}).status_code == 413
+        assert ann.post("/api/phone/reports/p2", content=b"x", headers={"Content-Length": str(129 * 2**20)}).status_code == 413  # was 61 (MOST was 60 MB)
         # too much: refused, and what is there is untouched
-        r = nobody.post("/api/helper/reports/r2", content=b"x", headers={**bearer, "Content-Length": str(61 * 2**20)})
+        r = nobody.post("/api/helper/reports/r2", content=b"x", headers={**bearer, "Content-Length": str(129 * 2**20)})
         assert r.status_code == 413
         with store.connect() as c:
             c.execute("UPDATE reports SET bytes = ? WHERE id = 'r1'", (2**30,))

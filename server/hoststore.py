@@ -43,7 +43,7 @@ APP_EVENTS = ("open", "correction", "calibrated", "report", "asked", "phone-chec
 # "phone-check" (the board was found but looked too dark, small or steep), "phone-game" (a game it scored darts in).
 EVENTS_AT_ONCE, DETAIL_MAX, FEEDBACK_MAX = 50, 2000, 2000
 REPORT_ROOM = 2**30  # bytes of problem reports kept per account
-INSTALL_REPORT_ROOM = 200 * 2**20  # ...per install, which anyone can make without signing in
+INSTALL_REPORT_ROOM = 400 * 2**20  # ...per install, which anyone can make without signing in; was 200 MB, before reports grew
 INSTALLS_REPORT_ROOM = 4 * 2**30   # ...and for all the installs together
 INSTALLS_A_DAY = 200  # new installs in any 24 hours
 DAY_MS = 24 * 3600 * 1000

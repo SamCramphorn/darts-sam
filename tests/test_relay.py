@@ -63,6 +63,34 @@ async def main():
     await r.helper_said("a", json.dumps({"t": "event", "event": {"type": "hello", "cameras": 99, "version": "evil"}}))
     assert len(app_a.sent) == n
 
+    # board-owner vs all-tabs routing and account isolation
+    assert await r.app_said("a", app_a, json.dumps({"type": "claim", "token": "tok1"}))
+    nb = len(app_b.sent)
+    for board_event in (
+        {"type": "bounce", "cam": 0},
+        {"type": "removed", "count": 1},
+    ):
+        n1, n2 = len(app_a.sent), len(app_a2.sent)
+        await r.helper_said("a", json.dumps({"t": "event", "event": board_event}))
+        assert len(app_a.sent) == n1 + 1 and app_a.sent[-1] == board_event
+        assert len(app_a2.sent) == n2, "non-owning tab must not get board-only events"
+        assert len(app_b.sent) == nb, "other accounts must not get board events"
+    for cam_event in (
+        {"type": "camera_health", "cameras": [{"id": 0, "ok": True}]},
+        {"type": "camera_lineup", "cameras": [0, 1]},
+        {"type": "camera_hold", "active": True},
+    ):
+        n1, n2 = len(app_a.sent), len(app_a2.sent)
+        await r.helper_said("a", json.dumps({"t": "event", "event": cam_event}))
+        assert len(app_a.sent) == n1 + 1 and app_a.sent[-1] == cam_event
+        assert len(app_a2.sent) == n2 + 1 and app_a2.sent[-1] == cam_event
+        assert len(app_b.sent) == nb, "other accounts must not get camera status events"
+    # hello remains rejected even when a board owner is active
+    n1, n2 = len(app_a.sent), len(app_a2.sent)
+    await r.helper_said("a", json.dumps({"t": "event", "event": {"type": "hello", "cameras": 99}}))
+    assert len(app_a.sent) == n1 and len(app_a2.sent) == n2 and len(app_b.sent) == nb
+    assert await r.app_said("a", app_a, json.dumps({"type": "release", "token": "tok1"}))
+
     # a request goes down and its answer comes back, megabytes and all
     big = bytes(range(256)) * 8192  # 2 MB
 

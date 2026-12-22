@@ -243,9 +243,11 @@ class Relay:
             event = m.get("event")
             # "hello" is the host's to say: it carries the host's own files stamp
             event_type = event.get("type") if isinstance(event, dict) else None
-            if event_type in ("dart", "takeout", "camera_hold") or (
+            if event_type in ("dart", "takeout", "removed", "bounce") or (
                     event_type == "replay-missing" and self.recording(account_id)):
                 await self._tell_board(account_id, event)
+            elif event_type in ("camera_health", "camera_lineup", "camera_hold"):
+                await self._tell(account_id, event)
         if kind == "res":
             owner, answer = self._waiting.get(m.get("id"), (None, None))
             if owner == account_id and not answer.done():

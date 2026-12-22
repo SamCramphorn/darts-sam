@@ -41,6 +41,23 @@ export function practiceStreak(store, now = new Date()) {
   return { days, doneToday };
 }
 
+export function warmupStepsToday(store, now = new Date()) {
+  const today = dayKey(now);
+  const saved = store.get('warmupSteps', null);
+  if (!saved || saved.day !== today || !Array.isArray(saved.steps)) return [];
+  return saved.steps;
+}
+
+export function recordWarmupStep(store, stepId, now = new Date()) {
+  if (stepId == null || stepId === '') return warmupStepsToday(store, now);
+  const today = dayKey(now);
+  const prev = warmupStepsToday(store, now);
+  const key = String(stepId);
+  const steps = prev.includes(key) ? prev : [...prev, key];
+  store.set('warmupSteps', { day: today, steps });
+  return steps;
+}
+
 // ---------- pre-match warm-up darts ----------
 // Optional 9 warm-up darts per human player before leg 1 starts. Kept separate
 // from match.log so warm-up throws never affect stats, averages, or achievements.

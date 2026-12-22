@@ -353,3 +353,147 @@ test('app: a change heard from elsewhere is not drawn over a field being typed i
   assert.equal(app.redrawHeld({ activeElement: null }, 'players'), false);
   app.drawHeld();  // nothing waiting: nothing happens
 });
+
+test('app: applyTheme updates html class and <meta name="theme-color"> for every theme', () => {
+  let metaContent = null;
+  const prevQs = document.querySelector;
+  document.querySelector = sel => (sel === 'meta[name="theme-color"]' ? { setAttribute: (k, v) => { if (k === 'content') metaContent = v; } } : null);
+  const prevTheme = app.settings.theme;
+  try {
+    for (const th of app.THEMES) {
+      app.settings.theme = th.id;
+      app.applyTheme();
+      assert.equal(document.documentElement.className, 't-' + th.id);
+      assert.equal(metaContent, th.bar, `meta theme-color should match ${th.id}`);
+    }
+  } finally {
+    app.settings.theme = prevTheme;
+    document.querySelector = prevQs;
+    app.applyTheme();
+  }
+});
+
+test('app: Z and Backspace hotkeys trigger undo during active 9-dart warm-up only when darts were thrown', async () => {
+  await fresh([sam]);
+  app.setScreen('game');
+  app.settings.entry = 'board';
+  const mkKey = key => {
+    let prevented = false;
+    return { key, ctrlKey: false, metaKey: false, altKey: false, target: { closest: () => null }, preventDefault() { prevented = true; }, get prevented() { return prevented; } };
+  };
+
+  // Active warm-up with 1 thrown dart and empty match.log: Z and Backspace both call undo()
+  const base = { ...newMatch('x01', ['Sam'], { start: 501 }), id: 'mw1', playerIds: [1], bots: [null], seq: 0 };
+  app.setMatch({ ...base, warmup: { darts: 9, thrown: [1], turn: [{ seg: 20, mult: 1 }], log: [{ player: 0, dart: { seg: 20, mult: 1 } }], current: 0, done: false } });
+  calls.length = 0;
+  const eZ = mkKey('z');
+  tell('keydown', eZ);
+  assert.equal(eZ.prevented, true);
+  assert.equal(asked('undo').length, 1);
+
+  const eBs = mkKey('Backspace');
+  tell('keydown', eBs);
+  assert.equal(eBs.prevented, true);
+  assert.equal(asked('undo').length, 2);
+
+  // Active warm-up with 0 thrown darts: Z does nothing
+  app.setMatch({ ...base, warmup: { darts: 9, thrown: [0], turn: [], log: [], current: 0, done: false } });
+  calls.length = 0;
+  const eEmpty = mkKey('z');
+  tell('keydown', eEmpty);
+  assert.equal(eEmpty.prevented, false);
+  assert.equal(asked('undo').length, 0);
+
+  // Completed warm-up with empty match.log: Z does nothing
+  app.setMatch({ ...base, warmup: { darts: 9, thrown: [9], turn: [], log: [{ player: 0, dart: { seg: 20, mult: 1 } }], current: 0, done: true } });
+  calls.length = 0;
+  const eDone = mkKey('z');
+  tell('keydown', eDone);
+  assert.equal(eDone.prevented, false);
+  assert.equal(asked('undo').length, 0);
+});
+
+test('app: Settings controls preserve keyboard focus across re-renders', async () => {
+  await fresh([sam]);
+  app.setScreen('settings');
+  const focused = [];
+  const prevQs = $app.querySelector;
+  $app.querySelector = sel => ({ focus: opts => { focused.push([sel, opts]); } });
+  try {
+    tap({ flashhold: 'off' });
+    assert.deepEqual(focused.at(-1), ['[data-flashhold]', { preventScroll: true }]);
+
+    tap({ visitVideo: 'off' });
+    assert.deepEqual(focused.at(-1), ['[data-visit-video]', { preventScroll: true }]);
+
+    tap({ theme: 'dark-blue' });
+    assert.deepEqual(focused.at(-1), ['[data-theme="dark-blue"]', { preventScroll: true }]);
+
+    tap({ stab: 'game' });
+    assert.deepEqual(focused.at(-1), ['[data-stab="game"]', { preventScroll: true }]);
+
+    tap({ act: 'openplayer', id: '1' });
+    assert.deepEqual(focused.at(-1), ['[data-act="openplayer"][data-id="1"]', { preventScroll: true }]);
+  } finally {
+    $app.querySelector = prevQs;
+  }
+});
+
+test('app: ArrowLeft/ArrowRight/Home/End navigate tablists and ArrowUp/ArrowDown navigate radiogroups', () => {
+  const mkItem = name => {
+    let focused = 0, clicked = 0;
+    return {
+      name,
+      focus() { focused++; },
+      click() { clicked++; },
+      get focused() { return focused; },
+      get clicked() { return clicked; },
+      closest: null,
+    };
+  };
+  const tabs = [mkItem('matches'), mkItem('practice'), mkItem('modes')];
+  const tablist = { querySelectorAll: () => tabs };
+  for (const tb of tabs) tb.closest = sel => (sel.includes('tablist') ? tablist : tb);
+
+  const fire = (target, key) => {
+    let prevented = false;
+    onApp.keydown({ key, target, ctrlKey: false, metaKey: false, altKey: false, preventDefault() { prevented = true; } });
+    return prevented;
+  };
+
+  assert.equal(fire(tabs[0], 'ArrowRight'), true);
+  assert.equal(tabs[1].focused, 1);
+  assert.equal(tabs[1].clicked, 1);
+
+  assert.equal(fire(tabs[0], 'ArrowLeft'), true);
+  assert.equal(tabs[2].focused, 1);
+  assert.equal(tabs[2].clicked, 1);
+
+  assert.equal(fire(tabs[2], 'Home'), true);
+  assert.equal(tabs[0].focused, 1);
+  assert.equal(tabs[0].clicked, 1);
+
+  assert.equal(fire(tabs[0], 'End'), true);
+  assert.equal(tabs[2].focused, 2);
+  assert.equal(tabs[2].clicked, 2);
+
+  // Radiogroup arrow navigation
+  const radios = [mkItem('chalk'), mkItem('stage'), mkItem('dark-blue')];
+  const group = { querySelectorAll: () => radios };
+  for (const r of radios) r.closest = sel => (sel.includes('radiogroup') ? group : r);
+
+  assert.equal(fire(radios[0], 'ArrowDown'), true);
+  assert.equal(radios[1].focused, 1);
+  assert.equal(radios[1].clicked, 1);
+
+  assert.equal(fire(radios[0], 'ArrowUp'), true);
+  assert.equal(radios[2].focused, 1);
+  assert.equal(radios[2].clicked, 1);
+});
+
+test('app: pageHead localizes brand aria-label and uses theme accent for BRAND_DART', () => {
+  const html = app.pageHead('home');
+  assert.ok(html.includes('aria-label="Darts S.A.M Home"'));
+  assert.ok(html.includes('stroke="var(--accent-ink, var(--accent, #f2d16b))"'));
+  assert.ok(!html.includes('stroke="#f2d16b"'));
+});

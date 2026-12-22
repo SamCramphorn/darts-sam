@@ -16,7 +16,7 @@ import { getLang, initLang, langPickerHtml, localeFor, setLang, speechLangFor, t
 import { createSfx } from './sfx.js';
 import { buildTvPayload, createCast } from './cast.js';
 import { flagCodeFor, flagHtmlFor } from './flags.js';
-import { missingClip, openReplay, stopReplay } from './replay.js';
+import { dismissReplayOffer, missingClip, openReplay, stopReplay } from './replay.js';
 import { saveCheckout, shareMatchCard } from './sharecard.js';
 import { WARMUP_STEPS } from './routine.js';
 import { botLevel } from './bot.js';
@@ -241,7 +241,7 @@ export const THEMES = [
 export function applyTheme() {
   const theme = THEMES.find(t => t.id === settings.theme) ?? THEMES[0];
   document.documentElement.className = 't-' + theme.id;
-  document.querySelector('meta[name=theme-color]')?.setAttribute('content', theme.bar);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme.bar);
   publishTv();
   return theme;
 }
@@ -285,7 +285,7 @@ export function publishTv(m = match) {
   cast?.publish?.(tvPayload(m));
 }
 export function castButtonHtml() {
-  if (!cast.available()) return '';
+  if (!cast?.available?.()) return '';
   const on = cast.connected();
   const busy = cast.connecting();
   const dev = cast.deviceName();
@@ -486,7 +486,7 @@ function synced({ remapped, pulled, sent, tournaments }) {
   if (replayChanged && settings.visitVideo === false) {
     // A game defers redraws during sync. Honour a switch-off on another device immediately.
     stopReplay();
-    for (const button of $app.querySelectorAll('[data-act="replay-video"]')) button.remove();
+    for (const button of $app.querySelectorAll('[data-act="replay-video"], .replay-offer')) button.remove();
   }
   delete settings.board;
   initLang(settings.lang);
@@ -982,9 +982,9 @@ export function sayBanter(text, opts = {}) {
   }
   voice?.sayBanter?.(text, opts);
 }
-addEventListener('click', () => { voice.unlock(); sfx.unlock(); }, { capture: true, once: true });
-addEventListener('pointerdown', () => sfx.unlock(), { capture: true });
-addEventListener('keydown', () => sfx.unlock(), { capture: true });
+addEventListener('click', () => { voice?.unlock?.(); sfx?.unlock?.(); }, { capture: true, once: true });
+addEventListener('pointerdown', () => sfx?.unlock?.(), { capture: true });
+addEventListener('keydown', () => sfx?.unlock?.(), { capture: true });
 
 // ---------- one screen, no scrolling ----------
 // Every view is laid out to fill the window. If one still doesn't fit (a small
@@ -1264,7 +1264,7 @@ export function applyLang(nextId, { persist = true, render = true } = {}) {
 }
 
 const ONLINE_PLACE = ['online', 'Online', 'Online', icon('<circle cx="9" cy="8" r="3"/><path d="M3 19a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.5a5 5 0 0 1 5.5 4.5"/>')];
-const BRAND_DART = '<svg class="brand-dart" viewBox="0 0 58 22" fill="none" stroke="#f2d16b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 11h8M10 11l10-3h14l4 3-4 3H20z M38 11h18"/><path d="M2 11L7 4h6l-3 7 3 7H7z" fill="#f2d16b" fill-opacity=".35"/></svg>';
+const BRAND_DART = '<svg class="brand-dart" viewBox="0 0 58 22" fill="none" stroke="var(--accent-ink, var(--accent, #f2d16b))" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 11h8M10 11l10-3h14l4 3-4 3H20z M38 11h18"/><path d="M2 11L7 4h6l-3 7 3 7H7z" fill="var(--accent-ink, var(--accent, #f2d16b))" fill-opacity=".35"/></svg>';
 const GEAR_ICO = icon('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/>');
 const navPlaces = () => onlineEnabled() ? [PLACES[0], PLACES[1], ONLINE_PLACE, ...PLACES.slice(2)] : PLACES;
 const nav = (on, where) => `<nav class="nav ${where}" aria-label="Darts S.A.M">${navPlaces().map(([id, name, short, pic]) =>
@@ -1275,7 +1275,7 @@ const userMono = () => {
   return parts.length >= 2 ? (parts[0][0] + parts[1][0]).toUpperCase() : (parts[0]?.slice(0, 2) || 'S').toUpperCase();
 };
 const sideNav = on => `<aside class="side-nav" aria-label="Darts S.A.M">
-  <button class="side-brand" data-nav="hub" aria-label="Darts S.A.M Home"><span class="brand-name"><span class="brand-text-full">Darts S.A.M</span>${BRAND_DART}</span></button>
+  <button class="side-brand" data-nav="hub" aria-label="${esc(t('Darts S.A.M Home'))}"><span class="brand-name"><span class="brand-text-full">Darts S.A.M</span>${BRAND_DART}</span></button>
   <div class="side-links">${navPlaces().map(([id, name, short, pic]) =>
     `<button class="side-item ${id === on ? 'on' : ''}" data-nav="${id}"${id === on ? ' aria-current="page"' : ''}>${pic}<span class="desk-lbl">${t(name)}</span><span class="tab-lbl">${t(name)}</span></button>`).join('')}</div>
   <div class="side-foot">
@@ -1292,7 +1292,7 @@ const sideNav = on => `<aside class="side-nav" aria-label="Darts S.A.M">
 </aside>`;
 // The top and the bottom of a screen: `on` is the place it belongs to.
 export const pageHead = on => `${sideNav(on)}<header class="row head">
-  <button class="brand-btn" data-nav="hub" aria-label="Darts S.A.M Home"><span class="brand-name">Darts S.A.M${BRAND_DART}</span></button>
+  <button class="brand-btn" data-nav="hub" aria-label="${esc(t('Darts S.A.M Home'))}"><span class="brand-name">Darts S.A.M${BRAND_DART}</span></button>
   <span class="spacer"></span>
   <div class="top-actions">
     <button class="cam-chip conn shell-cam ${on === 'cameras' ? 'on' : ''}" data-nav="cameras" aria-label="${esc(t('Cameras'))}"><span class="cam-pip" aria-hidden="true"></span><span class="cam-m">${t('Cams')}</span></button>
@@ -1323,11 +1323,74 @@ function goTo(place) {
 const SCREEN_NAMES = { hub: 'Home', home: 'Play', settings: 'Settings', cameras: 'Cameras', players: 'Stats', tournament: 'Tournaments', online: 'Online', accuracy: 'Accuracy test', bull: 'Who throws first?' };
 function landmarks() {
   if ($app.querySelector('main')) $app.removeAttribute('role'); else $app.setAttribute('role', 'main');
+  const stabs = $app.querySelector?.('.stabs');
+  if (stabs && !stabs.getAttribute?.('role')) {
+    stabs.setAttribute('role', 'tablist');
+    for (const btn of stabs.querySelectorAll('button')) {
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('aria-selected', String(btn.classList.contains('on')));
+    }
+  }
   if ($app.querySelector('h1')) return;
   const name = screen === 'game' ? gameById(match?.gameId)?.name : SCREEN_NAMES[screen];
   $app.insertAdjacentHTML('afterbegin', `<h1 class="sr-only">${esc(name ? t(name) : 'Darts S.A.M')}</h1>`);
 }
 if (globalThis.MutationObserver) new MutationObserver(landmarks).observe($app, { childList: true });
+
+// Preserve keyboard focus across full screen re-renders (Settings switches, radios, tabs, accordions).
+const FOCUS_ATTRS = ['data-stab', 'data-hometab', 'data-tab', 'data-sopen', 'data-lang', 'data-theme', 'data-flag', 'data-set'];
+const SWITCH_ATTRS = [
+  'data-sfx', 'data-atmosphere', 'data-checkouts', 'data-checkouthighlight', 'data-achievements', 'data-photos',
+  'data-visitflash', 'data-flashhold', 'data-simple', 'data-flight', 'data-botpullwait', 'data-voice',
+  'data-visit-video', 'data-tvpip', 'data-eachdart',
+];
+const cssEsc = v => String(v).replace(/["\\]/g, '\\$&');
+export function focusSelectorFor(el) {
+  if (!el) return null;
+  if (typeof el.getAttribute === 'function') {
+    for (const attr of FOCUS_ATTRS) {
+      const v = el.getAttribute(attr);
+      if (v != null) return `[${attr}="${cssEsc(v)}"]`;
+    }
+    for (const attr of SWITCH_ATTRS) {
+      if (el.hasAttribute(attr)) return `[${attr}]`;
+    }
+    const act = el.getAttribute('data-act');
+    if (act != null) {
+      const id = el.getAttribute('data-id');
+      if (id != null) return `[data-act="${cssEsc(act)}"][data-id="${cssEsc(id)}"]`;
+      const ctab = el.getAttribute('data-ctab');
+      if (ctab != null) return `[data-act="${cssEsc(act)}"][data-ctab="${cssEsc(ctab)}"]`;
+      const key = el.getAttribute('data-key');
+      if (key != null) return `[data-act="${cssEsc(act)}"][data-key="${cssEsc(key)}"]`;
+      return `[data-act="${cssEsc(act)}"]`;
+    }
+    const id = el.getAttribute('id');
+    return id ? `#${cssEsc(id)}` : null;
+  }
+  const d = el.dataset;
+  if (!d) return el.id ? `#${cssEsc(el.id)}` : null;
+  for (const k of ['stab', 'hometab', 'tab', 'sopen', 'lang', 'theme', 'flag', 'set']) {
+    if (d[k] !== undefined) return `[data-${k}="${cssEsc(d[k])}"]`;
+  }
+  if (d.visitVideo !== undefined) return '[data-visit-video]';
+  for (const attr of SWITCH_ATTRS) {
+    const prop = attr.slice(5);
+    if (d[prop] !== undefined) return `[${attr}]`;
+  }
+  if (d.act !== undefined) {
+    if (d.id !== undefined) return `[data-act="${cssEsc(d.act)}"][data-id="${cssEsc(d.id)}"]`;
+    if (d.ctab !== undefined) return `[data-act="${cssEsc(d.act)}"][data-ctab="${cssEsc(d.ctab)}"]`;
+    if (d.key !== undefined) return `[data-act="${cssEsc(d.act)}"][data-key="${cssEsc(d.key)}"]`;
+    return `[data-act="${cssEsc(d.act)}"]`;
+  }
+  return el.id ? `#${cssEsc(el.id)}` : null;
+}
+export function keepFocus(renderFn, selector = focusSelectorFor(document.activeElement)) {
+  const res = renderFn();
+  if (selector) $app.querySelector(selector)?.focus?.({ preventScroll: true });
+  return res;
+}
 
 // ---------- events ----------
 $app.addEventListener('click', e => {
@@ -1365,7 +1428,7 @@ $app.addEventListener('click', e => {
   if (d.act?.startsWith('online-')) return onlineAct(d.act, d);
   if (d.hometab) {
     if (switchHomeTab(d.hometab)) saveSetup();
-    return renderHome();
+    return keepFocus(renderHome, focusSelectorFor(b));
   }
   if (d.gamegroup) {
     menu.gameGroup = d.gamegroup === 'world-of-sports' ? d.gamegroup : null;
@@ -1442,7 +1505,7 @@ $app.addEventListener('click', e => {
   // Going somewhere new adds a history entry (mark(true)); changing what a
   // screen shows only updates the entry it has.
   if (d.sheet) { renderSheet(d.sheet); return mark(true); }
-  if (d.tab) { statsView.tab = d.tab; drawPlayers(); return mark(); }
+  if (d.tab) { statsView.tab = d.tab; keepFocus(drawPlayers, focusSelectorFor(b)); return mark(); }
   if (d.heatmode) { settings.heatMode = d.heatmode; saveSettings(); return drawPlayers(); }
   if (d.trend) { statsView.trendBy = d.trend; drawPlayers(); return; }
   if (d.slip !== undefined) return slipTapped();
@@ -1455,8 +1518,16 @@ $app.addEventListener('click', e => {
     return mark();
   }
   if (d.nav) return goTo(d.nav);
-  if (d.stab) { settingsView.tab = d.stab; renderSettings(); return mark(); }
-  if (d.sopen) return openSection(d.sopen);
+  if (d.stab) { settingsView.tab = d.stab; keepFocus(renderSettings, focusSelectorFor(b)); return mark(); }
+  if (d.sopen) {
+    const sel = focusSelectorFor(b);
+    const prev = document.activeElement;
+    openSection(d.sopen);
+    if (document.activeElement === prev || !document.activeElement || document.activeElement === document.body) {
+      $app.querySelector(sel)?.focus?.({ preventScroll: true });
+    }
+    return;
+  }
   if (d.camremove) return changeCameras('/cameras/remove', { name: d.camremove });
   if (d.camoff) return changeCameras('/cameras/enabled', { name: d.camoff, on: false });
   if (d.camon) return changeCameras('/cameras/enabled', { name: d.camon, on: true });
@@ -1465,30 +1536,30 @@ $app.addEventListener('click', e => {
   if (d.key) return padKey(d.key);
   if (d.quick !== undefined) return padQuick(+d.quick);
   if (d.fin) return padCommit(numPad.ask.total, +d.fin);
-  if (d.lang) { applyLang(d.lang); say(t('One hundred and eighty')); return mark(); }
-  if (d.theme) { settings.theme = d.theme; saveSettings(); applyTheme(); renderSettings(); return mark(); }
+  if (d.lang) { keepFocus(() => applyLang(d.lang), focusSelectorFor(b)); say(t('One hundred and eighty')); return mark(); }
+  if (d.theme) { settings.theme = d.theme; saveSettings(); applyTheme(); keepFocus(renderSettings, focusSelectorFor(b)); return mark(); }
   if (d.wtheme) { settings.theme = d.wtheme; saveSettings(); applyTheme(); return renderWelcome(); }
   if (d.sfx) {
     settings.sfx = d.sfx === 'on';
     saveSettings();
     if (settings.sfx) sfx.ton(180); else sfx.ambienceStop();
-    return renderSettings();
+    return keepFocus(renderSettings, focusSelectorFor(b));
   }
   if (d.atmosphere) {
     settings.atmosphere = d.atmosphere === 'on';
     saveSettings();
     if (!settings.atmosphere) sfx.ambienceStop();
-    return renderSettings();
+    return keepFocus(renderSettings, focusSelectorFor(b));
   }
-  if (d.checkouts) { settings.checkouts = d.checkouts === 'on'; saveSettings(); return renderSettings(); }
-  if (d.checkouthighlight) { settings.checkoutHighlight = d.checkouthighlight === 'on'; saveSettings(); return renderSettings(); }
-  if (d.achievements) { settings.achievements = d.achievements === 'on'; saveSettings(); return renderSettings(); }
-  if (d.photos) { settings.photos = d.photos === 'on'; saveSettings(); return renderSettings(); }
-  if (d.visitflash) { settings.visitFlash = d.visitflash === 'on'; saveSettings(); return renderSettings(); }
-  if (d.flashhold) { settings.flashHold = d.flashhold === 'on'; saveSettings(); return renderSettings(); }
-  if (d.simple) { settings.simple = d.simple === 'on'; saveSettings(); return renderSettings(); }
-  if (d.flight) { settings.flight = d.flight === 'on'; saveSettings(); return renderSettings(); }
-  if (d.botpullwait) { settings.botPullWait = d.botpullwait === 'on'; saveSettings(); return renderSettings(); }
+  if (d.checkouts) { settings.checkouts = d.checkouts === 'on'; saveSettings(); return keepFocus(renderSettings, focusSelectorFor(b)); }
+  if (d.checkouthighlight) { settings.checkoutHighlight = d.checkouthighlight === 'on'; saveSettings(); return keepFocus(renderSettings, focusSelectorFor(b)); }
+  if (d.achievements) { settings.achievements = d.achievements === 'on'; saveSettings(); return keepFocus(renderSettings, focusSelectorFor(b)); }
+  if (d.photos) { settings.photos = d.photos === 'on'; saveSettings(); return keepFocus(renderSettings, focusSelectorFor(b)); }
+  if (d.visitflash) { settings.visitFlash = d.visitflash === 'on'; saveSettings(); return keepFocus(renderSettings, focusSelectorFor(b)); }
+  if (d.flashhold) { settings.flashHold = d.flashhold === 'on'; saveSettings(); return keepFocus(renderSettings, focusSelectorFor(b)); }
+  if (d.simple) { settings.simple = d.simple === 'on'; saveSettings(); return keepFocus(renderSettings, focusSelectorFor(b)); }
+  if (d.flight) { settings.flight = d.flight === 'on'; saveSettings(); return keepFocus(renderSettings, focusSelectorFor(b)); }
+  if (d.botpullwait) { settings.botPullWait = d.botpullwait === 'on'; saveSettings(); return keepFocus(renderSettings, focusSelectorFor(b)); }
   if (d.autostart) return setAutoStart(d.autostart === 'on');
   if (d.autolowacc) return setAutoLowAcc(d.autolowacc === 'on');
   if (d.botlevel) { setup.bot = botLevel(botAt().level + +d.botlevel).level; setup.botAuto = false; saveSetup(); return renderHome(); }
@@ -1498,23 +1569,23 @@ $app.addEventListener('click', e => {
     settings.voice = d.voice === 'on';
     saveSettings();
     say(t('One hundred and eighty'));  // so the voice can be heard, and checked, from here
-    return renderSettings();
+    return keepFocus(renderSettings, focusSelectorFor(b));
   }
   if (d.visitVideo) {
     settings.visitVideo = d.visitVideo === 'on';
     saveSettings();
-    return renderSettings();
+    return keepFocus(renderSettings, focusSelectorFor(b));
   }
   if (d.tvpip) {
     settings.tvPip = d.tvpip === 'on';
     saveSettings();
-    return renderSettings();
+    return keepFocus(renderSettings, focusSelectorFor(b));
   }
   if (d.eachdart) {
     settings.eachDart = d.eachdart === 'on';
     saveSettings();
     say(settings.eachDart ? t('Treble 20. Treble 20. Treble 20. One hundred and eighty') : t('One hundred and eighty'));
-    return renderSettings();
+    return keepFocus(renderSettings, focusSelectorFor(b));
   }
   if (d.camctrlReset !== undefined) return resetCameraControls(+d.camctrlReset);
   if (d.calibPt !== undefined) return selectCalibPoint(camScreen.shown, +d.calibPt);
@@ -1562,10 +1633,10 @@ $app.addEventListener('click', e => {
       roster.open = roster.dartsForm = null;
       renderSettings();
       return document.getElementById('newplayer')?.focus();
-    case 'openplayer': roster.open = roster.open === +d.id ? null : +d.id; roster.dartsForm = null; return renderSettings();
-    case 'editdarts': roster.dartsForm = d.id; roster.dartsError = null; return renderSettings();
+    case 'openplayer': roster.open = roster.open === +d.id ? null : +d.id; roster.dartsForm = null; return keepFocus(renderSettings, focusSelectorFor(b));
+    case 'editdarts': roster.dartsForm = d.id; roster.dartsError = null; renderSettings(); return document.getElementById('dname')?.focus();
     case 'newdarts': roster.dartsForm = 'new'; roster.dartsError = null; renderSettings(); return document.getElementById('dname')?.focus();
-    case 'closedarts': roster.dartsForm = roster.dartsError = null; return renderSettings();
+    case 'closedarts': roster.dartsForm = roster.dartsError = null; return keepFocus(renderSettings, '[data-act="newdarts"]');
     case 'rename': return renamePlayer(+d.id);
     case 'remove': return removePlayer(+d.id);
     // To the players' cards: with one player down to play theirs is open, and with nobody to list, the box for a name.
@@ -1666,7 +1737,14 @@ $app.addEventListener('click', e => {
       return renderGame();
     case 'matchstats': return toggleMatchStats();
     case 'export-csv': return exportStatsCsv();
-    case 'replay-video': return openReplay(match);
+    case 'skip-replay':
+      dismissReplayOffer();
+      return renderGame();
+    case 'save-replay':
+    case 'replay-video':
+      openReplay(match, d.clip);
+      $app.querySelector('.replay-offer')?.remove();
+      return;
     case 'save-checkout': return saveCheckout(match);
     case 'sharecard': return shareMatchCard(match);
     case 'tv': {
@@ -1782,19 +1860,20 @@ $app.addEventListener('click', e => {
     case 'mail-code': return signIn('email', { email: mailTo, code: document.getElementById('mail-code').value });
     case 'mail-back': landing.mailStep = 'ask'; landing.note = ''; renderLanding(); return document.getElementById('mail-addr').focus();
     case 'sback': return closeSection();
-    case 'openboard': case 'newboard': case 'closeboard': case 'askputup': case 'askbefore': case 'closeask':
+    case 'openboard': return keepFocus(() => boardAct(d.act, d.id), focusSelectorFor(b));
+    case 'newboard': case 'closeboard': case 'askputup': case 'askbefore': case 'closeask':
     case 'saveboard': case 'putup': case 'playedbefore': case 'retireboard': case 'restoreboard': case 'removeboard': return boardAct(d.act, d.id);
     case 'email-preferences': return emailPreferences();
-    case 'acct-signout': acct.signingOut = true; acct.note = ''; return renderSettings();
-    case 'acct-signout-no': acct.signingOut = false; return renderSettings();
+    case 'acct-signout': acct.signingOut = true; acct.note = ''; return keepFocus(renderSettings, '[data-act="acct-signout-no"]');
+    case 'acct-signout-no': acct.signingOut = false; return keepFocus(renderSettings, '[data-act="acct-signout"]');
     case 'acct-signout-yes': return accountDo('signout');
-    case 'acct-delete': acct.deleting = true; acct.signingOut = false; acct.note = ''; return renderSettings();
-    case 'acct-delete-no': acct.deleting = false; return renderSettings();
+    case 'acct-delete': acct.deleting = true; acct.signingOut = false; acct.note = ''; return keepFocus(renderSettings, '[data-act="acct-delete-no"]');
+    case 'acct-delete-no': acct.deleting = false; return keepFocus(renderSettings, '[data-act="acct-delete"]');
     case 'acct-delete-yes': return accountDo('delete');
     case 'share-on': return setShare(true);
     case 'share-off': return setShare(false);
-    case 'share-delete': sharing.deleting = true; sharing.note = ''; return renderSettings();
-    case 'share-delete-no': sharing.deleting = false; return renderSettings();
+    case 'share-delete': sharing.deleting = true; sharing.note = ''; return keepFocus(renderSettings, '[data-act="share-delete-no"]');
+    case 'share-delete-no': sharing.deleting = false; return keepFocus(renderSettings, '[data-act="share-delete"]');
     case 'share-delete-yes': return deleteShared();
   }
   if (d.act?.startsWith('tour-')) return tourAct(d.act, d);
@@ -1841,7 +1920,7 @@ $app.addEventListener('change', e => {
   }
   if (e.target.dataset?.flag !== undefined) {
     setPlayerFlag(+e.target.dataset.flag, e.target.value);
-    return renderSettings();
+    return keepFocus(renderSettings, focusSelectorFor(e.target));
   }
   if (e.target.dataset?.tapnumber !== undefined) { camScreen.number = +e.target.value; return renderCameras(); }
   if (e.target.dataset?.place !== undefined) return placeCamera(+e.target.dataset.place, e.target.value);
@@ -1870,6 +1949,38 @@ $app.addEventListener('toggle', e => {
 // The camera picture is sized once it has loaded ('load' doesn't bubble, hence the capture).
 $app.addEventListener('load', e => { if (e.target.matches?.('.camview img')) fitCam(); }, true);
 $app.addEventListener('keydown', e => {
+  if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+    const tablist = e.target?.closest?.('[role="tablist"], .stabs');
+    if (tablist && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) {
+      const tabs = [...tablist.querySelectorAll('button:not([disabled]), [role="tab"]:not([disabled])')];
+      const cur = e.target.closest('button, [role="tab"]');
+      const i = tabs.indexOf(cur);
+      if (i >= 0 && tabs.length > 1) {
+        const nextIdx = e.key === 'ArrowRight' ? (i + 1) % tabs.length
+          : e.key === 'ArrowLeft' ? (i - 1 + tabs.length) % tabs.length
+          : e.key === 'Home' ? 0 : tabs.length - 1;
+        e.preventDefault();
+        tabs[nextIdx].focus?.();
+        tabs[nextIdx].click?.();
+        return;
+      }
+    }
+    const radiogroup = e.target?.closest?.('[role="radiogroup"]');
+    if (radiogroup && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) {
+      const radios = [...radiogroup.querySelectorAll('[role="radio"]:not([disabled]), button:not([disabled])')];
+      const cur = e.target.closest('[role="radio"], button');
+      const i = radios.indexOf(cur);
+      if (i >= 0 && radios.length > 1) {
+        const nextIdx = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? (i + 1) % radios.length
+          : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? (i - 1 + radios.length) % radios.length
+          : e.key === 'Home' ? 0 : radios.length - 1;
+        e.preventDefault();
+        radios[nextIdx].focus?.();
+        radios[nextIdx].click?.();
+        return;
+      }
+    }
+  }
   if (e.key !== 'Enter') return;
   if (e.target.id === 'newplayer') addPlayer();
   if (e.target.dataset.rename) renamePlayer(+e.target.dataset.rename);
@@ -1946,7 +2057,7 @@ document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && numPad.ask) { e.preventDefault(); numPad.ask = null; numPad.value = ''; return renderGame(); }
   }
   if (k === 'z' || (e.key === 'Backspace' && !pad)) {
-    if (!match.log.length) return;
+    if (!match.log.length && !(match.warmup && !match.warmup.done && match.warmup.log?.length)) return;
     e.preventDefault();
     numPad.value = ''; numPad.ask = null; numPad.error = '';
     return undo();

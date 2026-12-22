@@ -19,7 +19,7 @@ from . import board, calib, detect
 MOTION_FRACTION = 0.0015  # frame-to-frame change above this = something moving
 STABLE_FRAMES = 3         # still frames required before we look for a dart
 STUCK_FRAMES = 90         # big static change for this long = re-baseline
-HISTORY = 4               # looks kept for a problem report (see report.py)
+HISTORY = 12              # looks kept for a problem report (see report.py); was 4, which one dart's looks (about 4) used up
 MAX_TIP_GAP = 40.0        # mm; a position further than this from every camera's own tip is no dart
 HEAL_AFTER = 2            # darts scored since the last pull-out before trusting a matching one
 BOUNCE_MAX_FRAMES = 25    # ~1.7 s at 15 fps: longer motion is a walk-up/hand, not a bounce-out

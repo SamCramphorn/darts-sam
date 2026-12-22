@@ -363,7 +363,7 @@ When an autonomous agent picks up work from this roadmap:
 - **Autonomy:** `safe`
 
 ### `CAM-03` — In-Game Camera Health Banner & Auto Line-Up at Next Takeout (Step 4)
-- **Status:** `[ ]`
+- **Status:** `[x]` (local server, UI banner, takeout re-line-up & hosted relay forwarding verified by automated tests)
 - **Goal & Player Value:** When a camera gets bumped mid-match, alert the player without ruining the leg and automatically trigger re-line-up on the next takeout.
 - **Scope & Key Files:** `web/screens/game.js` (non-blocking camera health banner + takeout re-line-up trigger), `server/app.py` / `server/camhealth.py`, `web/style.css`, `tests/test_camhealth.py`.
 - **Acceptance Criteria:**

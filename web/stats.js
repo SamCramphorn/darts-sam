@@ -427,11 +427,13 @@ export function x01Brackets(s) {
 export function headToHead(matches) {
   const map = new Map();
   for (const m of matches ?? []) {
-    if (m.players?.length !== 2 || m.winner == null) continue;
+    if (m.players?.length !== 2 || !isFinished(m) || gameById(m.game)?.coop) continue;
     const me = m.me ?? 0, them = 1 - me, opp = m.players[them];
-    const r = map.get(opp) ?? { opponent: opp, played: 0, won: 0, lost: 0, myPts: 0, myDarts: 0, oppPts: 0, oppDarts: 0, bestCo: 0 };
+    const r = map.get(opp) ?? { opponent: opp, played: 0, won: 0, draws: 0, lost: 0, myPts: 0, myDarts: 0, oppPts: 0, oppDarts: 0, bestCo: 0 };
     r.played++;
-    if (m.winner === me) r.won++; else r.lost++;
+    if (m.winner == null) r.draws++;
+    else if (m.winner === me) r.won++;
+    else r.lost++;
     if (m.game === 'x01') {
       for (const l of x01Legs(m)) {
         r.myPts += l.sides[me].points;
@@ -448,6 +450,7 @@ export function headToHead(matches) {
       opponent: r.opponent,
       played: r.played,
       won: r.won,
+      draws: r.draws,
       lost: r.lost,
       winPct: r.won / r.played * 100,
       myAvg: avg3(r.myPts, r.myDarts),
@@ -474,6 +477,23 @@ export function dartTable(visits) {
   return [...rows.values()].map(r => ({ ...r, share: r.n / all })).sort((a, b) => b.n - a.n);
 }
 export const visitsWith = (visits, seg) => visits.filter(v => v.darts?.some(d => (d.mult ? d.seg : 0) === seg));
+
+const AUSSIE_QUARTERS = [
+  { goal: 20, behinds: [5, 1] },
+  { goal: 6, behinds: [13, 10] },
+  { goal: 3, behinds: [17, 19] },
+  { goal: 11, behinds: [8, 14] },
+];
+function aussieVisitPoints(round, darts) {
+  const q = AUSSIE_QUARTERS[Math.min(AUSSIE_QUARTERS.length - 1, Math.max(0, (round ?? 1) - 1))];
+  let goals = 0, behinds = 0;
+  for (const d of darts ?? []) {
+    if (!d.mult) continue;
+    if (d.seg === q.goal) goals += d.mult;
+    else if (q.behinds.includes(d.seg)) behinds += d.mult;
+  }
+  return { goals, behinds, points: goals * 6 + behinds };
+}
 
 // A 121 Checkout or Random Checkout sheet played back through the game's own
 // rules: per player, {hit, darts} of darts thrown at a double to check out.
@@ -541,6 +561,20 @@ export function matchSummary(m) {
     row('Busts', each(p => visits(p).filter(v => v.bust).length), { more: false });
     row('Darts thrown', thrown, { more: null });
   } else {
+    if (m.game === 'aussie-rules') {
+      const totals = each(p => {
+        let goals = 0, behinds = 0;
+        for (const v of all) {
+          if (v.p !== p || v.bust) continue;
+          const res = aussieVisitPoints(v.round, v.darts);
+          goals += res.goals;
+          behinds += res.behinds;
+        }
+        return { goals, behinds, points: goals * 6 + behinds };
+      });
+      row('Score', totals.map(x => x.points));
+      row('Goals.Behinds', totals.map(x => `${x.goals}.${x.behinds}`), { more: null });
+    }
     if (m.game === 'c121' || m.game === 'rcheckout') {
       const at = checkoutAttempts(m);
       row('Checkout rate', at.map(c => c.darts ? c.hit / c.darts * 100 : null),
@@ -559,24 +593,34 @@ export function matchSummary(m) {
 // ---------- CSV export ----------
 // One row per visit thrown by the player across the given matches (RFC 4180 CSV).
 const csvCell = v => {
-  const s = v == null ? '' : String(v);
+  if (v == null) return '';
+  if (typeof v === 'number') return String(v);
+  let s = String(v);
+  if (/^[=+\-@\t\r]/.test(s) && !/^-\d+(\.\d+)?$/.test(s)) s = `'${s}`;
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
-// Whether a scoresheet represents a finished game: either a player won, or it is a co-op
-// run whose finished timestamp is set (winner stays null for team games).
-export const isFinished = sheet => sheet.winner != null || (!!gameById(sheet.game)?.coop && sheet.finished != null);
+const isoDate = ts => {
+  if (ts == null) return '';
+  const d = new Date(ts);
+  return Number.isNaN(d.getTime()) ? '' : d.toISOString();
+};
+// Whether a scoresheet represents a finished game: either a player won, or its
+// finished timestamp is set (e.g. drawn Aussie Rules or co-op runs where winner is null).
+export const isFinished = sheet => sheet.winner != null || sheet.finished != null;
 
 export function statsCsv(matches) {
   const header = ['Date', 'Match ID', 'Game', 'Players', 'Result', 'Leg', 'Round', 'Score', 'Bust', 'Darts Thrown', 'Darts', 'Left Before', 'Left After', 'Checkout'];
   const lines = [header.join(',')];
   for (const m of matches ?? []) {
-    const result = !isFinished(m) ? 'Unfinished' : m.winner == null || m.players.length === 1 ? 'Finished' : m.winner === m.me ? 'Won' : 'Lost';
+    const result = !isFinished(m) ? 'Unfinished'
+      : m.winner != null ? (m.players.length === 1 ? 'Finished' : m.winner === m.me ? 'Won' : 'Lost')
+      : (m.players.length > 1 && !gameById(m.game)?.coop ? 'Draw' : 'Finished');
     const players = m.players.join(' vs ');
     if (m.game === 'x01') {
       for (const leg of x01Legs(m)) {
         for (const v of leg.mine) {
           lines.push([
-            new Date(v.ts).toISOString(), m.id, m.name ?? m.game, players, result, leg.n, v.round,
+            isoDate(v.ts), m.id, m.name ?? m.game, players, result, leg.n, v.round,
             v.score, v.bust ? 'Yes' : 'No', v.thrown, v.darts ? v.darts.map(label).join(' ') : 'typed',
             v.before, v.after, v.checkout ? 'Yes' : 'No',
           ].map(csvCell).join(','));
@@ -584,9 +628,12 @@ export function statsCsv(matches) {
       }
     } else {
       for (const v of visitsOf(m).filter(v => v.p === m.me)) {
+        const score = v.bust ? 0
+          : m.game === 'aussie-rules' && v.darts ? aussieVisitPoints(v.round, v.darts).points
+          : v.total;
         lines.push([
-          new Date(v.ts).toISOString(), m.id, m.name ?? m.game, players, result, '', v.round,
-          v.bust ? 0 : v.total, v.bust ? 'Yes' : 'No', v.n, v.darts ? v.darts.map(label).join(' ') : 'typed',
+          isoDate(v.ts), m.id, m.name ?? m.game, players, result, '', v.round,
+          score, v.bust ? 'Yes' : 'No', v.n, v.darts ? v.darts.map(label).join(' ') : 'typed',
           '', '', '',
         ].map(csvCell).join(','));
       }

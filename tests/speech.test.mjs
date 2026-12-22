@@ -148,3 +148,51 @@ test('createSpeech sets SpeechRecognition lang and switches with setLang', () =>
   assert.equal(instances[1].lang, 'ja-JP');
   speech.stop();
 });
+
+test('createSpeech ignores stale callbacks from an aborted Recognition instance', async () => {
+  const instances = [];
+  class FakeRec {
+    constructor() { instances.push(this); this.aborted = false; }
+    start() { this.onstart?.(); }
+    abort() { this.aborted = true; }
+  }
+  const heard = [];
+  const states = [];
+  const speech = createSpeech({
+    Recognition: FakeRec,
+    lang: 'en',
+    onResult: a => heard.push(a),
+    onState: s => states.push(s),
+    resumeDelay: 5,
+  });
+
+  speech.start();
+  const first = instances[0];
+  assert.equal(speech.listening(), true);
+
+  // Switch language while active: aborts `first` and immediately starts `second`
+  speech.setLang('de');
+  assert.equal(instances.length, 2);
+  const second = instances[1];
+  assert.equal(first.aborted, true);
+  assert.equal(speech.listening(), true);
+
+  const statesBefore = states.length;
+  // Simulate browser firing delayed events on the aborted first instance
+  first.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: 'treble 20' }], { isFinal: true })] });
+  first.onerror({ error: 'not-allowed' });
+  first.onend();
+  first.onstart();
+
+  assert.equal(heard.length, 0);
+  assert.equal(states.length, statesBefore);
+  assert.equal(speech.active(), true);
+  assert.equal(speech.listening(), true);
+
+  // Second instance still delivers results normally and no spurious 3rd instance was scheduled
+  second.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: 'double 16' }], { isFinal: true })] });
+  assert.deepEqual(heard, [['double 16']]);
+  await new Promise(r => setTimeout(r, 300));
+  assert.equal(instances.length, 2);
+  speech.stop();
+});

@@ -22,6 +22,7 @@ import { ACHIEVEMENTS, byId as achById } from '../web/achievements.js';
 import { TIERS, cupRoundName } from '../web/career.js';
 import { ATMOSPHERE, BANTER_BANK } from '../web/banter.js';
 import { X01_TILES } from '../web/stats.js';
+import { WARMUP_STEPS } from '../web/routine.js';
 import { dartLabel, label, spoken } from '../web/board.js';
 import { boardName, boardState } from '../web/boards.js';
 import { roundName, suggestName } from '../web/tournament.js';
@@ -119,7 +120,17 @@ test('all four locale dictionaries cover every web/ translation key, game rules 
   for (const atm of ATMOSPHERE) { keys.add(atm.venue); keys.add(atm.vibe); keys.add(atm.blurb); }
   // Banter lines are shown and spoken through t(variable), which the literal scan misses (C0007).
   for (const tiers of Object.values(BANTER_BANK)) for (const pool of tiers) for (const line of pool) keys.add(line);
-  for (const xt of X01_TILES) { keys.add(xt.label); if (xt.group) keys.add(xt.group); if (xt.note) keys.add(xt.note); }
+  for (const g of X01_TILES) {
+    if (g.group) keys.add('X01 ' + g.group);
+    for (const tile of g.tiles) {
+      if (tile.label) keys.add(tile.label);
+    }
+  }
+  for (const step of WARMUP_STEPS) {
+    if (step.short) keys.add(step.short);
+  }
+  // Dynamic headers/labels passed via t(variable) in stats.js and screens/stats.js
+  for (const dyn of ['Against', 'Result', 'First 9', 'Goals', 'Behinds', 'Goals.Behinds']) keys.add(dyn);
 
   const varsOf = s => [...String(s).matchAll(/\{([a-zA-Z0-9_]+)\}/g)].map(m => m[1]).sort();
   const validKeys = [...keys].filter(Boolean);
@@ -180,7 +191,9 @@ test('t, tp, achievements, rulesHtml, board, games, and helpers translate into d
       assert.notEqual(boardState({ id: 1 }, d => String(d)), 'Not put up yet');
       assert.notEqual(roundName({ data: { slots: [0, 0, 0] } }, 0), 'Semi-finals');
       assert.notEqual(suggestName(new Date('2026-11-24T12:00:00Z')), 'Tournament 24 Nov');
-      assert.notEqual(cupRoundName(0, 4), 'Semi-final');
+      assert.notEqual(cupRoundName({ rounds: 3 }, 0), 'Quarter-final');
+      assert.notEqual(cupRoundName({ rounds: 3 }, 1), 'Semi-final');
+      assert.notEqual(cupRoundName({ rounds: 3 }, 2), 'Final');
       assert.notEqual(timeSpent(1000), enTime);
       assert.notEqual(question({ odds: [{ seg: 20, mult: 3, p: 0.6 }, { seg: 20, mult: 1, p: 0.3 }] }), enQuestion);
       assert.notEqual(cameraForBed(null).camTag, enCamTag);

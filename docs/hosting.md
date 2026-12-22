@@ -448,6 +448,13 @@ systemctl restart dartssam-host
 
 `fetch_pyodide.py` only downloads anything when its pinned version has changed.
 
+GitHub's history was rewritten on 2026-12-15 (`docs/releasing.md`). If
+`git pull` ever reports unrelated or diverging histories after such a rewrite,
+do not merge: move the clone with
+`runuser -u dartssam -- git fetch origin` then
+`runuser -u dartssam -- git reset --hard origin/main`, then restart as above.
+Config and data are untracked and are left alone.
+
 If the update changed the `Caddyfile`, copy it over again and reload Caddy:
 
 ```bash

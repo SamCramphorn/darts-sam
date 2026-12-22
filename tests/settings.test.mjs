@@ -13,6 +13,8 @@ const state = {
   voiceNames: ['Daniel'],
   voiceNone: false,
   storeData: new Map(),
+  players: [],
+  boards: [],
 };
 
 globalThis.__settingsTestState = state;
@@ -25,10 +27,10 @@ globalThis.document = {
 const loader = `
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-const REAL = new Set(['../i18n.js']);
+const REAL = new Set(['../i18n.js', '../sync.js', '../boards.js', '../tournament.js', './settings.js']);
 export async function resolve(spec, ctx, next) {
   const parent = ctx.parentURL ?? '';
-  if (/\\/web\\/screens\\/settings\\.js$/.test(parent) && !REAL.has(spec)) {
+  if (/\\/web\\/screens\\/(settings|playerspanel|boardspanel)\\.js$/.test(parent) && !REAL.has(spec)) {
     return { url: 'settings-stub:///' + encodeURIComponent(spec) + '?from=' + encodeURIComponent(parent), shortCircuit: true };
   }
   return next(spec, ctx);
@@ -55,7 +57,14 @@ export async function load(url, ctx, next) {
       mark: '() => {}',
       pageFoot: '() => ""',
       pageHead: '() => ""',
-      players: '[]',
+      players: 'globalThis.__settingsTestState.players',
+      boards: 'globalThis.__settingsTestState.boards',
+      countriesFor: '() => []',
+      flagCode: '() => ""',
+      flagHtml: '() => ""',
+      grams: 'g => g + "g"',
+      setsOf: '() => []',
+      MAX_PLAYERS: '4',
       refreshStatus: '() => {}',
       replayStatus: '() => globalThis.__settingsTestState.replayStatus',
       screen: '"home"',
@@ -120,6 +129,8 @@ export async function load(url, ctx, next) {
 register(`data:text/javascript;base64,${Buffer.from(loader).toString('base64')}`, import.meta.url);
 
 const { renderSettings, settingsView } = await import('../web/screens/settings.js');
+const { playersPanel, roster } = await import('../web/screens/playerspanel.js');
+const { boardsPanel, bench } = await import('../web/screens/boardspanel.js');
 
 function inGameSections(html) {
   const start = html.indexOf('<h2>In game</h2>');
@@ -196,4 +207,45 @@ test('hosted TV view keeps the replay preference available while waiting for the
     assert.match(tv(status), /aria-checked="false" data-visit-video="on"/);
   }
   assert.doesNotMatch(tv('ready'), /OBS live scoreboard overlay/);
+});
+
+test('Settings desktop tabs expose WAI-ARIA tablist, tab, aria-selected, tabindex and active tabpanel roles', () => {
+  state.account.hosted = false;
+  settingsView.tab = 'game';
+  renderSettings();
+
+  const html = appEl.innerHTML;
+  assert.match(html, /<div class="row tabs stabs" role="tablist" aria-label="Settings">/);
+  assert.match(html, /<button id="stab-game" class="on" role="tab" aria-selected="true" aria-controls="sect-game" tabindex="0" data-stab="game">In game<\/button>/);
+  assert.match(html, /<button id="stab-look" class="" role="tab" aria-selected="false" aria-controls="sect-look" tabindex="-1" data-stab="look">Theme<\/button>/);
+  assert.match(html, /<section class="sect on" id="sect-game" role="tabpanel" aria-labelledby="stab-game">/);
+  assert.match(html, /<section class="sect " id="sect-look"><h2>Theme<\/h2>/);
+  assert.equal((html.match(/role="tabpanel"/g) || []).length, 1);
+});
+
+test('Players and Boards panels mark errors with role="alert" and confirmations with role="status"', () => {
+  state.players.splice(0, state.players.length, { id: 1, name: 'Sam' });
+  Object.assign(roster, {
+    open: 1,
+    dartsForm: 'new',
+    dartsError: { at: 1, text: 'Duplicate darts name' },
+    formError: 'Name already taken',
+    renameFailed: 1,
+    refused: null,
+    removeArmed: 1,
+  });
+  let pHtml = playersPanel();
+  assert.match(pHtml, /<p class="warn" role="alert">Duplicate darts name<\/p>/);
+  assert.match(pHtml, /<p class="warn" role="alert">Name already taken<\/p>/);
+  assert.match(pHtml, /<p class="muted small" role="status">They leave the lists\./);
+
+  Object.assign(roster, { renameFailed: null, refused: 1, formError: 'Sam is still in Cup.', removeArmed: false });
+  pHtml = playersPanel();
+  assert.match(pHtml, /<p class="warn" role="alert">Sam is still in Cup\.<\/p>/);
+
+  state.boards.splice(0, state.boards.length, { id: 'b1', brand: 'Winmau', model: 'Blade 6', down: null, up: 1000 });
+  Object.assign(bench, { open: 'b1', ask: null, error: 'Pick a valid date', note: 'Saved.' });
+  const bHtml = boardsPanel();
+  assert.match(bHtml, /<p class="warn" role="alert">Pick a valid date<\/p>/);
+  assert.match(bHtml, /<p class="muted small" role="status">Saved\.<\/p>/);
 });

@@ -90,6 +90,14 @@ test('a guest on the Cameras wall has the way back too', () => {
   assert.ok(guest.indexOf('setScreen(place)') < guest.indexOf('${top()}'));
 });
 
+test('Target Omni status sheet messages are localized via t()', () => {
+  assert.match(camStatusSheet({ ...on, omni: true }), /Target Omni scoring is on\./);
+  assert.match(camStatusSheet({ ...on, omni: true, paused: true }), /Target Omni scoring is paused\./);
+  const src = readFileSync(new URL('../web/camchip.js', import.meta.url), 'utf8');
+  assert.match(src, /t\('Target Omni scoring is paused\.'\)/);
+  assert.match(src, /t\('Target Omni scoring is on\.'\)/);
+});
+
 test('desktop readiness requires live aligned cameras, including every configured view', async () => {
   const { camerasAligned } = await import('../web/camchip.js');
   const good = { ok: true, points: [[1, 2]] };

@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 from . import board, detect, report
-from . import calib, camhealth
+from . import calib, camhealth, tracker
 
 
 def replay(folder: Path) -> None:
@@ -28,12 +28,14 @@ def replay(folder: Path) -> None:
     H = {c: calib.view(p) for c, p in rep["calibration"].items() if p}
     print(f"\n{rep['id']}   should have been: {rep['expected'] or '?'}   {rep['note']}")
     health, skipped, names = camhealth.Health(), {}, {}
+    # The tracker's own comparison: it keeps a change to where a dart can be
+    # (and a camera board gives no strength map), so what is found is what it found.
+    track = tracker.Tracker(rep["calibration"], use_nn=False)
     for look in rep["looks"]:
         lines, seen, sight = [], [], {}
         for cam, c in look["cameras"].items():
             before, after = (calib.read_picture(folder / c[k]) for k in ("before", "after"))
-            s = detect.find_dart(detect.diff_mask(before, after), H[cam],
-                                 detect.diff_strength(before, after), after=after)
+            s = detect.find_dart(track._diff(cam, before, after), H[cam])
             names[cam] = True
             if s is not None:
                 sight[cam] = s

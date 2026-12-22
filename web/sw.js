@@ -66,8 +66,13 @@ const ARCADE_FILES = [
 const save = (cache, url) => cache.add(new Request(url, { cache: 'reload' })).catch(() => {});
 // Video streams use byte ranges. Cache.put rejects 206 and a cached whole
 // response cannot satisfy a seek. Leave playback to the browser.
+const parseUrl = u => { try { return new URL(u, location.href); } catch { return null; } };
 const isVideo = url => /\.(mp4|webm)$/i.test(url.pathname);
-const isArcadeUrl = u => { try { return new URL(u, location.href).pathname.startsWith('/arcade/'); } catch { return false; } };
+const isArcadeUrl = u => !!parseUrl(u)?.pathname.startsWith('/arcade/');
+const cacheFirst = (bucket, req) => caches.open(bucket).then(async c => (await c.match(req)) || fetch(req).then(res => {
+  if (res.ok && res.status !== 206) { const put = c.put(req, res.clone()); put?.catch?.(() => {}); }
+  return res;
+}).catch(() => Response.error()));
 
 self.addEventListener('install', e => e.waitUntil(
   caches.open(CACHE).then(c => Promise.all(FILES.map(f => save(c, f)))).then(() => self.skipWaiting())
@@ -88,8 +93,9 @@ self.addEventListener('message', e => {
     }));
   }
   if (!Array.isArray(e.data?.cache)) return;
-  const appUrls = e.data.cache.filter(u => !isArcadeUrl(u) && !isVideo(new URL(u, location.href)));
-  const arcadeUrls = e.data.cache.filter(isArcadeUrl);
+  const validUrls = e.data.cache.filter(u => typeof u === 'string' && parseUrl(u));
+  const appUrls = validUrls.filter(u => !isArcadeUrl(u) && !isVideo(parseUrl(u)));
+  const arcadeUrls = validUrls.filter(isArcadeUrl);
   e.waitUntil(Promise.all([
     appUrls.length ? caches.open(CACHE).then(c => Promise.all(appUrls.map(u => save(c, u)))) : null,
     arcadeUrls.length ? caches.open(ARCADE).then(c => Promise.all(arcadeUrls.map(u => save(c, u)))) : null,
@@ -103,26 +109,17 @@ self.addEventListener('fetch', e => {
       || url.pathname.startsWith('/downloads/')) return;  // the apps to download are far too big to keep a copy of
   if (e.request.destination === 'video' || isVideo(url)) return;
   if (url.pathname.startsWith('/vision/pyodide/')) {  // fixed files: the saved copy first
-    e.respondWith(caches.open(VISION).then(async c => (await c.match(e.request)) || fetch(e.request).then(res => {
-      if (res.ok) c.put(e.request, res.clone());
-      return res;
-    })));
+    e.respondWith(cacheFirst(VISION, e.request));
     return;
   }
   if (url.pathname.startsWith('/arcade/vendor/')) {  // versioned 3D engine files: saved copy first
-    e.respondWith(caches.open(ARCADE).then(async c => (await c.match(e.request)) || fetch(e.request).then(res => {
-      if (res.ok) c.put(e.request, res.clone());
-      return res;
-    })));
+    e.respondWith(cacheFirst(ARCADE, e.request));
     return;
   }
   if (url.pathname.startsWith('/audio/banter/') || url.pathname.startsWith('/audio/caller/')) {
     // Manifest refreshes over network; individual MP3 voice clips are served cache-first.
     if (!url.pathname.endsWith('.json')) {
-      e.respondWith(caches.open(AUDIO).then(async c => (await c.match(e.request)) || fetch(e.request).then(res => {
-        if (res.ok) c.put(e.request, res.clone());
-        return res;
-      })));
+      e.respondWith(cacheFirst(AUDIO, e.request));
       return;
     }
   }

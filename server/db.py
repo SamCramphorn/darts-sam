@@ -99,6 +99,8 @@ CREATE TABLE IF NOT EXISTS throws (
 );
 CREATE INDEX IF NOT EXISTS throws_player ON throws(player_id);
 CREATE INDEX IF NOT EXISTS throws_match ON throws(match_id);
+CREATE INDEX IF NOT EXISTS match_players_player ON match_players(player_id);
+CREATE INDEX IF NOT EXISTS throws_player_ts ON throws(player_id, ts DESC, id DESC);
 """
 
 
@@ -911,23 +913,36 @@ HEAT_DARTS = 5000  # most recent dart positions sent for the heat map
 PLAYED_MS = "COALESCE(m.duration, MAX(0, (SELECT MAX(ts) FROM throws WHERE match_id = m.id) - m.started), 0)"
 
 
+_CHUNK = 500
+
+
 def _matches(db, player_id: int, game_id: str | None, darts: str | None = None, board: str | None = None) -> list:
     """Every match the player took part in (of one game type, or of them all;
     with darts, only those they threw that set of darts in; with board, only
     those played on that board), oldest first, as
     (match row, player ids in throwing order, throws in the order thrown).
     The row's my_darts is the set the player threw, or None if not said."""
-    out = []
-    for m in db.execute(
-            "SELECT m.*, mp.darts AS my_darts FROM matches m JOIN match_players mp ON mp.match_id = m.id "
-            "WHERE mp.player_id = ?" + (" AND m.game_id = ?" if game_id else "")
-            + (" AND mp.darts = ?" if darts else "") + (" AND m.board = ?" if board else "") + " ORDER BY m.started",
-            (player_id, *([game_id] if game_id else []), *([darts] if darts else []), *([board] if board else []))).fetchall():
-        ids = [r["player_id"] for r in db.execute(
-            "SELECT player_id FROM match_players WHERE match_id = ? ORDER BY position", (m["id"],))]
-        throws = db.execute("SELECT * FROM throws WHERE match_id = ? ORDER BY id", (m["id"],)).fetchall()
-        out.append((m, ids, throws))
-    return out
+    rows = db.execute(
+        "SELECT m.*, mp.darts AS my_darts FROM matches m JOIN match_players mp ON mp.match_id = m.id "
+        "WHERE mp.player_id = ?" + (" AND m.game_id = ?" if game_id else "")
+        + (" AND mp.darts = ?" if darts else "") + (" AND m.board = ?" if board else "") + " ORDER BY m.started",
+        (player_id, *([game_id] if game_id else []), *([darts] if darts else []), *([board] if board else []))).fetchall()
+    if not rows:
+        return []
+    match_ids = [m["id"] for m in rows]
+    seats: dict[str, list[int]] = {mid: [] for mid in match_ids}
+    throws_by_match: dict[str, list] = {mid: [] for mid in match_ids}
+    for i in range(0, len(match_ids), _CHUNK):
+        chunk = match_ids[i:i + _CHUNK]
+        placeholders = ",".join("?" * len(chunk))
+        for r in db.execute(
+                f"SELECT match_id, player_id FROM match_players WHERE match_id IN ({placeholders}) "
+                "ORDER BY match_id, position", chunk):
+            seats[r["match_id"]].append(r["player_id"])
+        for t in db.execute(
+                f"SELECT * FROM throws WHERE match_id IN ({placeholders}) ORDER BY match_id, id", chunk):
+            throws_by_match[t["match_id"]].append(t)
+    return [(m, seats[m["id"]], throws_by_match[m["id"]]) for m in rows]
 
 
 def _visits(throws) -> list:
@@ -942,7 +957,7 @@ def _visits(throws) -> list:
 
 
 def _history(db, player_id: int, game_id: str | None, darts: str | None = None,
-             board: str | None = None) -> list[dict]:
+             board: str | None = None, *, loaded=None) -> list[dict]:
     """The player's matches, oldest first, visit by visit and with everyone's
     darts. The app works the X01 figures out from this, and opens any figure
     up into the visits, legs and scoresheets behind it (web/stats.js).
@@ -955,8 +970,9 @@ def _history(db, player_id: int, game_id: str | None, darts: str | None = None,
     played on, so the app can put their sets, and the boards, side by side.
     """
     names, bots = _names(db), _bots(db)
+    items = _matches(db, player_id, game_id, darts, board) if loaded is None else loaded
     return [{**_sheet(m, ids, throws, names, bots), "me": ids.index(player_id), "darts": m["my_darts"], "board": m["board"]}
-            for m, ids, throws in _matches(db, player_id, game_id, darts, board)]
+            for m, ids, throws in items]
 
 
 def _names(db) -> dict:
@@ -1002,11 +1018,11 @@ def match(match_id: str) -> dict:
         return _sheet(m, ids, throws, _names(db), _bots(db))
 
 
-def _cricket(db, player_id: int, dart_set: str | None = None, board: str | None = None):
+def _cricket(db, player_id: int, dart_set: str | None = None, board: str | None = None, *, loaded=None):
     """Marks per round, the usual Cricket average. A mark counts if it went
     towards closing a number or scored points; darts at a dead number don't."""
     marks = rounds = best = big = 0
-    for _m, ids, throws in _matches(db, player_id, "cricket", dart_set, board):
+    for _m, ids, throws in (_matches(db, player_id, "cricket", dart_set, board) if loaded is None else loaded):
         got = {p: dict.fromkeys(CRICKET, 0) for p in ids}
         for visit in _visits(throws):
             n = 0
@@ -1030,10 +1046,10 @@ def _cricket(db, player_id: int, dart_set: str | None = None, board: str | None 
     return {"mpr": round(marks / rounds, 2), "best_round": best, "big_rounds": big, "marks": marks}
 
 
-def _clock(db, player_id: int, dart_set: str | None = None, board: str | None = None):
+def _clock(db, player_id: int, dart_set: str | None = None, board: str | None = None, *, loaded=None):
     darts = hits = best_run = 0
     finishes = []  # darts taken in each game the player got all the way round
-    for m, _ids, throws in _matches(db, player_id, "clock", dart_set, board):
+    for m, _ids, throws in (_matches(db, player_id, "clock", dart_set, board) if loaded is None else loaded):
         opts = json.loads(m["opts"])
         ring = {"double": 2, "treble": 3}.get(opts.get("hit"))  # Round the World; None = any part
         skip = opts.get("skip") == "yes" and ring is None
@@ -1069,9 +1085,9 @@ def _clock(db, player_id: int, dart_set: str | None = None, board: str | None = 
     }
 
 
-def _countup(db, player_id: int, dart_set: str | None = None, board: str | None = None):
+def _countup(db, player_id: int, dart_set: str | None = None, board: str | None = None, *, loaded=None):
     scores, totals, darts = [], [], 0
-    for m, _ids, throws in _matches(db, player_id, "countup", dart_set, board):
+    for m, _ids, throws in (_matches(db, player_id, "countup", dart_set, board) if loaded is None else loaded):
         mine = [t for t in throws if t["player_id"] == player_id]
         visits = [sum(t["seg"] * t["mult"] for t in v) for v in _visits(mine)]
         scores += visits
@@ -1089,12 +1105,12 @@ def _countup(db, player_id: int, dart_set: str | None = None, board: str | None 
     }
 
 
-def _gotcha(db, player_id: int, dart_set: str | None = None, board: str | None = None):
+def _gotcha(db, player_id: int, dart_set: str | None = None, board: str | None = None, *, loaded=None):
     """Gotcha: games won, and the three-dart average over the player's visits
     that did not bust (the score being sent back to zero does not matter here)."""
     won = darts = points = 0
     played = False
-    for m, _ids, throws in _matches(db, player_id, "gotcha", dart_set, board):
+    for m, _ids, throws in (_matches(db, player_id, "gotcha", dart_set, board) if loaded is None else loaded):
         played = True
         won += m["winner_id"] == player_id
         for v in _visits([t for t in throws if t["player_id"] == player_id]):
@@ -1106,13 +1122,13 @@ def _gotcha(db, player_id: int, dart_set: str | None = None, board: str | None =
     return {"won": won, "average": round(points / darts * 3, 1) if darts else None}
 
 
-def _bobs27(db, player_id: int, dart_set: str | None = None, board: str | None = None):
+def _bobs27(db, player_id: int, dart_set: str | None = None, board: str | None = None, *, loaded=None):
     """Bob's 27: every player has their own score and double, so only the
     player's own visits are replayed, with the game's own options. Score
     figures count finished games only."""
     darts = hits = 0
     scores = []
-    for m, _ids, throws in _matches(db, player_id, "bobs27", dart_set, board):
+    for m, _ids, throws in (_matches(db, player_id, "bobs27", dart_set, board) if loaded is None else loaded):
         o = json.loads(m["opts"])
         last = 20 if o.get("bull") == "no" else 25
         stop = o.get("zero") != "on"
@@ -1143,14 +1159,14 @@ def _bobs27(db, player_id: int, dart_set: str | None = None, board: str | None =
     }
 
 
-def _shanghai(db, player_id: int, dart_set: str | None = None, board: str | None = None):
+def _shanghai(db, player_id: int, dart_set: str | None = None, board: str | None = None, *, loaded=None):
     """Shanghai: in round N only the number N scores, so the player's own
     visits are read by round. A Shanghai is a single, a double and a treble of
     the round's number in one visit, counted whether or not it ended the game.
     Total figures count finished games only."""
     darts = hits = shanghais = 0
     totals = []
-    for m, _ids, throws in _matches(db, player_id, "shanghai", dart_set, board):
+    for m, _ids, throws in (_matches(db, player_id, "shanghai", dart_set, board) if loaded is None else loaded):
         total = 0
         for visit in _visits(throws):
             if visit[0]["player_id"] != player_id:
@@ -1172,7 +1188,7 @@ def _shanghai(db, player_id: int, dart_set: str | None = None, board: str | None
     }
 
 
-def _bermuda(db, player_id: int, dart_set: str | None = None, board: str | None = None):
+def _bermuda(db, player_id: int, dart_set: str | None = None, board: str | None = None, *, loaded=None):
     """Bermuda: round N has its own target (see ROUNDS in web/games/bermuda.js),
     so the player's visits are read by round. A visit with no hit halves the
     total. Total and halved figures count finished games only."""
@@ -1189,7 +1205,7 @@ def _bermuda(db, player_id: int, dart_set: str | None = None, board: str | None 
 
     darts = hits = 0
     totals, halves = [], []
-    for m, _ids, throws in _matches(db, player_id, "bermuda", dart_set, board):
+    for m, _ids, throws in (_matches(db, player_id, "bermuda", dart_set, board) if loaded is None else loaded):
         total = halved = 0
         for visit in _visits(throws):
             if visit[0]["player_id"] != player_id:
@@ -1215,7 +1231,7 @@ def _bermuda(db, player_id: int, dart_set: str | None = None, board: str | None 
     }
 
 
-def _segment(db, player_id: int, dart_set: str | None = None, board: str | None = None):
+def _segment(db, player_id: int, dart_set: str | None = None, board: str | None = None, *, loaded=None):
     """Segment Training: a dart counts if it is in the game's bed (and ring, when
     the game asks for one) and scores its multiplier. One figure over all the
     player's segment games, whichever bed they aimed at; best session counts
@@ -1223,7 +1239,7 @@ def _segment(db, player_id: int, dart_set: str | None = None, board: str | None 
     ring = {"single": 1, "double": 2, "treble": 3}
     darts = hits = points = 0
     best = []
-    for m, _ids, throws in _matches(db, player_id, "segment", dart_set, board):
+    for m, _ids, throws in (_matches(db, player_id, "segment", dart_set, board) if loaded is None else loaded):
         o = json.loads(m["opts"])
         want = ring.get(o.get("counts"))
         if o.get("seg", 20) == 25 and want == 3:  # the bull has no treble: Trebles means the inner bull
@@ -1245,14 +1261,14 @@ def _segment(db, player_id: int, dart_set: str | None = None, board: str | None 
     }
 
 
-def _d99(db, player_id: int, dart_set: str | None = None, board: str | None = None):
+def _d99(db, player_id: int, dart_set: str | None = None, board: str | None = None, *, loaded=None):
     """99 Darts: a dart is a hit if it is anywhere in the game's number. The
     rates are of all darts thrown, over every 99 Darts game whatever the number
     or the darts; best game is the best hit rate in a finished game."""
     darts = hits = 0
     by = [0, 0, 0, 0]
     best = []
-    for m, _ids, throws in _matches(db, player_id, "d99", dart_set, board):
+    for m, _ids, throws in (_matches(db, player_id, "d99", dart_set, board) if loaded is None else loaded):
         seg = json.loads(m["opts"]).get("seg", 20)
         mine = [t for t in throws if t["player_id"] == player_id]
         got = [t for t in mine if t["mult"] and t["seg"] == seg]
@@ -1283,14 +1299,14 @@ def _at_double(left: int, seg: int, mult: int, k: int) -> bool:
     return 2 <= left <= 40 and left % 2 == 0
 
 
-def _c121(db, player_id: int, dart_set: str | None = None, board: str | None = None):
+def _c121(db, player_id: int, dart_set: str | None = None, board: str | None = None, *, loaded=None):
     """121 Checkout: solo players work through their own targets; with two or
     more players it is head-to-head on a shared target. Checkout rate is per
     dart thrown at a double, matching X01."""
     made = highest = co_hit = co_darts = 0
     took = []  # darts used on each target that was checked out
     played = False
-    for m, ids, throws in _matches(db, player_id, "c121", dart_set, board):
+    for m, ids, throws in (_matches(db, player_id, "c121", dart_set, board) if loaded is None else loaded):
         o = json.loads(m["opts"])
         start, limit = o.get("start", 121), o.get("darts", 9)
         inc, dec = o.get("inc", 1), o.get("dec", 0)
@@ -1399,14 +1415,14 @@ def _rc_targets(seed: int, rng_range: str, count: int) -> list[int]:
     return out
 
 
-def _rcheckout(db, player_id: int, dart_set: str | None = None, board: str | None = None):
+def _rcheckout(db, player_id: int, dart_set: str | None = None, board: str | None = None, *, loaded=None):
     """Random Checkout: the targets are made again from the game's seed, and
     only the player's own visits are replayed, as in 121. Checkout rate is per
     dart thrown at a double, matching X01."""
     made = co_hit = co_darts = 0
     took = []  # darts used on each target that was checked out
     played = False
-    for m, _ids, throws in _matches(db, player_id, "rcheckout", dart_set, board):
+    for m, _ids, throws in (_matches(db, player_id, "rcheckout", dart_set, board) if loaded is None else loaded):
         o = json.loads(m["opts"])
         limit, count = o.get("darts", 6), o.get("count", 10)
         targets = _rc_targets(o.get("seed", 1), o.get("range", "low"), count)
@@ -1457,12 +1473,12 @@ def _rcheckout(db, player_id: int, dart_set: str | None = None, board: str | Non
     }
 
 
-def _bullseye(db, player_id: int, dart_set: str | None = None, board: str | None = None):
+def _bullseye(db, player_id: int, dart_set: str | None = None, board: str | None = None, *, loaded=None):
     """Bullseye: 2 points for the bull (seg 25, mult 2), 1 for the outer bull
     (seg 25, mult 1)."""
     darts = bulls = outer = points = 0
     best = []
-    for m, _ids, throws in _matches(db, player_id, "bullseye", dart_set, board):
+    for m, _ids, throws in (_matches(db, player_id, "bullseye", dart_set, board) if loaded is None else loaded):
         mine = [t for t in throws if t["player_id"] == player_id]
         darts += len(mine)
         b = sum(1 for t in mine if t["seg"] == 25 and t["mult"] == 2)
@@ -1484,7 +1500,58 @@ def _bullseye(db, player_id: int, dart_set: str | None = None, board: str | None
     }
 
 
-GAME_STATS = {"cricket": _cricket, "clock": _clock, "countup": _countup, "c121": _c121, "bobs27": _bobs27, "shanghai": _shanghai, "bermuda": _bermuda, "segment": _segment, "d99": _d99, "bullseye": _bullseye, "rcheckout": _rcheckout, "gotcha": _gotcha}
+_AUSSIE_QUARTERS = (
+    (20, (5, 1)),
+    (6, (13, 10)),
+    (3, (17, 19)),
+    (11, (8, 14)),
+)
+
+
+def _aussie_rules(db, player_id: int, dart_set: str | None = None, board: str | None = None, *, loaded=None):
+    """Aussie Rules: four quarters with fixed goal (6 pts) and behind (1 pt)
+    numbers (see QUARTERS in web/games/aussieRules.js). Doubles and trebles
+    count multiple goals/behinds. Total figures count finished games only."""
+    darts = hits = goal_darts = goals = behinds = 0
+    totals = []
+    for m, _ids, throws in (_matches(db, player_id, "aussie-rules", dart_set, board) if loaded is None else loaded):
+        m_goals = m_behinds = 0
+        for t in throws:
+            if t["player_id"] != player_id:
+                continue
+            darts += 1
+            if not t["mult"]:
+                continue
+            q = min(len(_AUSSIE_QUARTERS) - 1, max(0, t["round"] - 1))
+            goal_seg, behind_segs = _AUSSIE_QUARTERS[q]
+            if t["seg"] == goal_seg:
+                m_goals += t["mult"]
+                goal_darts += 1
+                hits += 1
+            elif t["seg"] in behind_segs:
+                m_behinds += t["mult"]
+                hits += 1
+        goals += m_goals
+        behinds += m_behinds
+        if m["finished"]:
+            totals.append(m_goals * 6 + m_behinds)
+    if not darts:
+        return None
+    return {
+        "avg_total": round(sum(totals) / len(totals), 1) if totals else None,
+        "best_total": max(totals, default=None),
+        "goals": goals,
+        "behinds": behinds,
+        "hit_rate": round(hits / darts * 100, 1),
+        "goal_rate": round(goal_darts / darts * 100, 1),
+    }
+
+
+GAME_STATS = {
+    "cricket": _cricket, "clock": _clock, "countup": _countup, "c121": _c121, "bobs27": _bobs27,
+    "shanghai": _shanghai, "bermuda": _bermuda, "segment": _segment, "d99": _d99, "bullseye": _bullseye,
+    "rcheckout": _rcheckout, "gotcha": _gotcha, "aussie-rules": _aussie_rules,
+}
 
 
 def _gear(db, player_id: int, game_id: str | None, board: str | None = None) -> list[dict]:
@@ -1599,8 +1666,9 @@ def stats(player_id: int, game_id: str | None = None, darts: str | None = None, 
         recent = db.execute(
             "SELECT x, y FROM throws WHERE player_id = ? AND x IS NOT NULL" + scope
             + " ORDER BY ts DESC, id DESC LIMIT ?", (*args, HEAT_DARTS)).fetchall()
-        matches = _history(db, player_id, game_id, darts, board)
-        detail = GAME_STATS[game_id](db, player_id, darts, board) if game_id in GAME_STATS else None
+        loaded = _matches(db, player_id, game_id, darts, board)
+        matches = _history(db, player_id, game_id, darts, board, loaded=loaded)
+        detail = GAME_STATS[game_id](db, player_id, darts, board, loaded=loaded) if game_id in GAME_STATS else None
         gear = _gear(db, player_id, game_id, board)
         boards = _board_use(db, player_id, game_id, darts)
     return {

@@ -184,10 +184,14 @@ def run(tmp, port, base, site, ann, home):
     assert matches(theirs) == ["before", "home-1", "site-1"] and darts(theirs) == ["home-set", "site-set"]
 
     # every kind, both ways: a player, a flag, a board, a tournament made on either side
+    def set_flag(client, pid, code):
+        cur = dict(client.get("/api/settings").json().get("settings") or {})
+        cur["flags"] = {**(cur.get("flags") or {}), str(pid): code}
+        assert client.put("/api/settings/settings", json={"value": cur}).status_code == 200
+
     assert home.post("/api/players", json={"name": "Cyd"}).status_code == 200
     assert ann.post("/api/players", json={"name": "Dax"}).status_code == 200
     cyd_home = column(None, "SELECT id FROM players WHERE name = 'Cyd'")[0]
-    assert home.put("/api/settings/settings", json={"value": {"flags": {str(cyd_home): "GB"}}}).status_code == 200
     assert home.put("/api/boards/home-board", json={"brand": "Hbrand", "created": 1}).status_code == 200
     cup = {"seq": 1, "name": "Home cup", "created": 7000, "finished": None, "abandoned": False, "winner": None,
            "data": {"rounds": 1, "entrants": [{"id": me, "name": "Ann"}, {"id": bea, "name": "Bea"}],
@@ -195,8 +199,12 @@ def run(tmp, port, base, site, ann, home):
     assert home.put("/api/tournaments/t-home", json=cup).status_code == 200
     assert ann.put("/api/boards/site-board", json={"brand": "Sbrand", "created": 2}).status_code == 200
     dax_site = column(theirs, "SELECT id FROM players WHERE name = 'Dax'")[0]
-    assert ann.put("/api/settings/settings", json={"value": {"flags": {str(dax_site): "FR"}}}).status_code == 200
     until(lambda: {"Cyd", "Dax"} <= set(names(theirs)) and {"Cyd", "Dax"} <= set(names(None)), 15)
+    # Set each side's flag after players settle so a raw settings PUT cannot race with a
+    # background sync and accidentally overwrite the other side's freshly-synced flag.
+    set_flag(home, cyd_home, "GB")
+    until(lambda: flags(theirs).get("Cyd") == "GB", 15)
+    set_flag(ann, dax_site, "FR")
     until(lambda: flags(theirs).get("Cyd") == "GB" and flags(None).get("Dax") == "FR", 15)
     until(lambda: column(theirs, "SELECT id FROM boards ORDER BY id") == column(None, "SELECT id FROM boards ORDER BY id")
           and {"home-board", "site-board"} <= set(column(None, "SELECT id FROM boards")), 15)  # (each side had a board of its own)

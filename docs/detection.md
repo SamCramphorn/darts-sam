@@ -101,7 +101,7 @@ curl -X POST localhost:8000/api/simulate -H 'Content-Type: application/json' -d 
 
 Tap **Report** in the game's top bar straight away, before pulling the darts.
 The server saves a folder in `data/reports/` with the cameras' pictures from
-the last four times the board changed (before and after each), what each
+the last twelve times the board changed (before and after each), what each
 camera made of them, what was scored and why, and the board as it is now. The
 app then shows each camera's picture marked up (what changed, the board as
 calibrated, the dart's line and tip, the scored position) and asks what the
@@ -114,8 +114,11 @@ python -m server.replay        # run today's detection over every saved report
 
 That prints, for each reported dart, what was scored then, what the code
 scores now and what you said it should have been, so a change to `detect.py`
-can be checked against the darts that went wrong. A report is about 20-35 MB
-(the pictures are kept exact); delete the folders you no longer need.
+can be checked against the darts that went wrong. The replay finds each dart
+with the tracker's own comparison (same region, no strength map for a camera
+board), so a report made by the live system replays to what it scored. A report is 25 to 80 MB
+(the pictures are kept exact, and it holds the last 12 times the board changed,
+which is about three darts; `tracker.HISTORY`, was 4); delete the folders you no longer need.
 
 ## Tuning
 

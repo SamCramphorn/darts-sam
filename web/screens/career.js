@@ -7,8 +7,8 @@
 
 import { compute, newMatch } from '../engine.js';
 import {
-  PROS, TIERS, canPromote, careerMatchSummary, careerUndoKeep, cupRoundName, dropUnnumberedResets, moveCareers, newCareer, nextCareerMatch,
-  orderOfMerit, proById, recommendedTier, recordCareerResult, seasonComplete, seasonReview, startNextSeason, tierByIndex
+  PROS, TIERS, applyRecommendedTier, canPromote, careerMatchSummary, careerUndoKeep, cupRoundName, dropUnnumberedResets, formatCareerEvent, moveCareers, newCareer, nextCareerMatch,
+  orderOfMerit, proById, recommendedTier, recordCareerResult, seasonComplete, seasonReview, selectCareerPlayer, startNextSeason, tierByIndex
 } from '../career.js';
 import { x01Stats } from '../stats.js';
 import { accentFor, banterClipUrl, careerIntensity, pickBanter, tierAtmosphere } from '../banter.js';
@@ -27,6 +27,7 @@ export const careerView = {
   player: null,
   tab: 'tour',      // 'tour' | 'rankings' | 'trophies' | 'settings'
   pickTier: 0,      // starting tier chosen on the setup screen
+  pickTierManual: false,  // true once the user clicks a tier card for the current player
   resetArmed: false,
 };
 
@@ -69,8 +70,10 @@ export function careerRemapped(remapped) {
 
 export function openCareer(playerId = careerView.player) {
   careerView.resetArmed = false;
-  if (playerId != null && players.some(p => p.id === playerId)) careerView.player = playerId;
-  else if (!players.some(p => p.id === careerView.player)) careerView.player = players[0]?.id ?? null;
+  const nextPid = playerId != null && players.some(p => p.id === playerId)
+    ? playerId
+    : players.some(p => p.id === careerView.player) ? careerView.player : players[0]?.id ?? null;
+  selectCareerPlayer(careerView, nextPid, avgByPlayer.get(nextPid) ?? null);
   renderCareer();
 }
 
@@ -177,6 +180,7 @@ export function careerAct(act, d) {
       return renderCareer();
     case 'career-picktier':
       careerView.pickTier = +d.tier || 0;
+      careerView.pickTierManual = true;
       return renderCareer();
     case 'career-start':
       if (pid == null) return;
@@ -225,7 +229,8 @@ export function careerAct(act, d) {
       if (!careerView.resetArmed) { careerView.resetArmed = true; return renderCareer(); }
       careerView.resetArmed = false;
       saveCareer(pid, null);
-      careerView.pickTier = 0;
+      careerView.pickTierManual = false;
+      careerView.pickTier = recommendedTier(avgByPlayer.get(pid) ?? 0);
       careerView.tab = 'tour';
       return renderCareer();
   }
@@ -245,7 +250,10 @@ function loadAvg(pid) {
     .then(st => x01Stats(st.matches ?? [])?.average ?? null, () => null)
     .then(avg => {
       avgByPlayer.set(pid, avg);
-      if (avg != null && screen === 'career' && careerView.player === pid) renderCareer();
+      if (avg != null && screen === 'career' && careerView.player === pid) {
+        applyRecommendedTier(careerView, avg);
+        renderCareer();
+      }
     });
 }
 
@@ -254,6 +262,7 @@ function setupHtml(pid) {
   loadAvg(pid);
   const avg = avgByPlayer.get(pid) ?? null;
   const rec = recommendedTier(avg ?? 0);
+  applyRecommendedTier(careerView, avg);
   return `<div class="career-setup">
     <h2>${tr("Start {name}'s pro career", { name })}</h2>
     <p class="muted">${tr('Climb 5 tiers from the Pub League to the World Championship against 30 named AI pros. Earn Order of Merit points and trophies in league fixtures and knockout cups.')}</p>
@@ -382,7 +391,7 @@ function trophiesPane(career) {
   const hist = career.history.length
     ? `<h3>${tr('Recent career matches')}</h3><div class="career-table-wrap"><table class="plain"><tr><th>${tr('Event')}</th><th>${tr('Opponent')}</th><th>${tr('Score')}</th><th class="num">${tr('Avg')}</th><th class="num">${tr('Pts')}</th></tr>
       ${career.history.slice(0, 20).map(h => `<tr>
-        <td>${esc(tr(h.event))}</td>
+        <td>${esc(formatCareerEvent(h))}</td>
         <td>${flagHtmlFor(h.oppFlag)}${esc(h.opponent)}</td>
         <td><b class="${h.won ? '' : 'warn'}">${h.won ? tr('W') : tr('L')} ${esc(h.score)}</b></td>
         <td class="num">${h.avg ? h.avg.toFixed(1) : '–'}</td>
@@ -432,7 +441,7 @@ export function renderCareer() {
         <button data-act="manageplayers">${tr('Add a player')}</button></div>${pageFoot('home')}</div>`;
     return refreshStatus();
   }
-  if (!players.some(p => p.id === careerView.player)) careerView.player = players[0].id;
+  if (!players.some(p => p.id === careerView.player)) selectCareerPlayer(careerView, players[0].id, avgByPlayer.get(players[0].id) ?? null);
   const pid = careerView.player;
   const career = careerOf(pid);
   const pName = nameOf(pid), pFlag = flagOf(pid);

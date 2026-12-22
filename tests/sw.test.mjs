@@ -64,3 +64,79 @@ test('checkout video streams bypass the service worker cache on playback and see
     }
   }
 });
+
+test('service worker: skips caching 206 audio, returns Response.error() offline, and tolerates malformed cache URLs', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const handlers = {};
+  const location = new URL('https://example.org/sw.js');
+  const buckets = new Map();
+  const puts = [];
+  const added = [];
+  const caches = {
+    open: async name => {
+      if (!buckets.has(name)) {
+        buckets.set(name, {
+          match: async () => undefined,
+          put: async (req, res) => { puts.push({ name, url: req.url, status: res.status }); },
+          add: async req => { added.push({ name, url: req.url }); },
+        });
+      }
+      return buckets.get(name);
+    },
+    match: async () => undefined,
+  };
+  let nextFetch = async () => { throw new TypeError('offline'); };
+  class SwRequest extends Request {
+    constructor(input, init) { super(typeof input === 'string' ? new URL(input, location.href).href : input, init); }
+  }
+  runInNewContext(read('sw.js'), {
+    URL,
+    Request: SwRequest,
+    Response,
+    location,
+    caches,
+    fetch: req => nextFetch(req),
+    self: { addEventListener: (name, fn) => { handlers[name] = fn; } },
+  });
+
+  // 1. 206 partial audio response must be returned without calling cache.put()
+  nextFetch = async () => new Response('part', { status: 206 });
+  let pending;
+  handlers.fetch({
+    request: { url: 'https://example.org/audio/caller/british/score-180.mp3', method: 'GET', destination: 'audio' },
+    respondWith: p => { pending = p; },
+    waitUntil: () => {},
+  });
+  const partial = await pending;
+  assert.equal(partial.status, 206);
+  assert.equal(puts.length, 0);
+
+  // 2. Offline uncached fetch in VISION, ARCADE vendor, and AUDIO returns Response.error()
+  nextFetch = async () => { throw new TypeError('Failed to fetch'); };
+  for (const path of [
+    '/vision/pyodide/pyodide.js',
+    '/arcade/vendor/three.module.min.js',
+    '/audio/banter/pro-1.mp3',
+  ]) {
+    let resPromise;
+    handlers.fetch({
+      request: { url: new URL(path, location).href, method: 'GET', destination: '' },
+      respondWith: p => { resPromise = p; },
+      waitUntil: () => {},
+    });
+    const res = await resPromise;
+    assert.equal(res.type, 'error', `${path} should resolve to Response.error() offline`);
+  }
+
+  // 3. Malformed cache message entries do not throw and valid entries still cache into the right buckets
+  let waited;
+  handlers.message({
+    data: { cache: ['app.js', 'http://[bad', null, 42, 'shots/live-checkout.mp4', 'arcade/sfx.js'] },
+    waitUntil: p => { waited = p; },
+  });
+  await waited;
+  assert.deepEqual(
+    added.map(a => [a.name.startsWith('dartssam-arcade') ? 'ARCADE' : 'CACHE', new URL(a.url).pathname]),
+    [['CACHE', '/app.js'], ['ARCADE', '/arcade/sfx.js']],
+  );
+});

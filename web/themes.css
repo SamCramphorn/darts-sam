@@ -1114,6 +1114,7 @@ body:has(> #app > .site) {
 .hub-res { font-size: 12px; font-weight: 700; width: 22px; height: 22px; border-radius: 4px; display: inline-grid; place-items: center; flex-shrink: 0; }
 .hub-res.w { background: var(--s-forest-mid); color: var(--s-on-forest); }
 .hub-res.l { background: var(--s-charcoal-3); color: var(--s-muted); }
+.hub-res.d { background: var(--s-charcoal-2); color: var(--s-muted); border: 1px solid var(--s-hair); }
 .hub-score { color: var(--s-muted); font-weight: 600; font-variant-numeric: tabular-nums; }
 .hub-recent-meta { font-size: 13.5px; color: var(--s-muted); margin-top: 3px; padding-left: 30px; font-variant-numeric: tabular-nums; }
 #app > .page .hub-rematch-btn {
@@ -1550,11 +1551,19 @@ body:has(> #app > :is(.page, .site)) .install button.ghost { border-color: trans
   .t-sheet #app .game .side > .hint.long:not(.checkout-on) { font-size: 13px; letter-spacing: 0; line-height: 1.05; border-width: 3px; }
   .t-sheet #app .game .side > .hint.checkout-on { font-size: 20px; }
 
+  .t-dark-blue #app .game .pcard { padding: 5px 8px 5px 10px; gap: 0 8px; }
+  .t-dark-blue #app .game .players:not(:has(.pcard:nth-child(3))) .pcard .name { font-size: 18px; }
+  .t-dark-blue #app .game .players:not(:has(.pcard:nth-child(3))) .pcard .big { font-size: 48px; padding: 3px 10px; }
+  .t-dark-blue #app .game .pcard .small { font-size: 12px; }
+  .t-dark-blue #app .game .side > .hint:not(:empty) { padding: 0 10px; font-size: 16px; }
+  .t-dark-blue #app .game .side > .hint.checkout-on { font-size: 20px; }
+
   /* a player on their own: the checkout moves into the card, which stays the height it was */
   .t-chalk #app .game .players > .pcard:only-child { min-height: 121px; align-content: center; }
   .t-stage #app .game .players > .pcard:only-child { min-height: 88px; }
   .t-arcade #app .game .players > .pcard:only-child { min-height: 134px; align-content: center; }
   .t-sheet #app .game .players > .pcard:only-child { min-height: 149px; align-content: center; }
+  .t-dark-blue #app .game .players > .pcard:only-child { min-height: 88px; align-content: center; }
 }
 
 .practice-result { padding: 12px; border: 1px solid currentColor; border-radius: 10px; margin-bottom: 12px; }
@@ -1586,7 +1595,7 @@ body:has(> #app > :is(.page, .site)) .install button.ghost { border-color: trans
 
 /* ================= Dark Blue: low-glare esports scoreboard ================= */
 .t-dark-blue {
-  --bg: #0B0E14; --panel: #12161F; --panel2: #18202C; --line: rgba(241, 245, 249, .08);
+  --bg: #0B0E14; --panel: #12161F; --panel2: #18202C; --line: #334155;
   --text: #F1F5F9; --muted: #8291A6; --accent: #38BDF8; --on-accent: #0B0E14; --warn: #FB5474; --gold: #38BDF8;
   --font: 'Barlow', 'Source Sans 3', system-ui, sans-serif; --display: 'Barlow Condensed', 'Arial Narrow', sans-serif;
   --b-surround: #080A0F; --b-dark: #12161F; --b-light: #18202C; --b-red: #E11D48; --b-green: #10B981;
@@ -1599,23 +1608,25 @@ body:has(> #app > :is(.page, .site)) .install button.ghost { border-color: trans
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(110px, auto); grid-template-rows: auto auto;
   align-items: center; gap: 0 12px; padding: 6px 10px 6px 12px;
   background: var(--panel); border: 1px solid var(--line); border-left: 3px solid transparent;
-  border-radius: var(--round); opacity: .38; filter: grayscale(65%);
+  border-radius: var(--round); opacity: 1;
 }
 .t-dark-blue .pcard .name {
-  grid-column: 1; grid-row: 1; color: var(--text); align-self: end;
+  grid-column: 1; grid-row: 1; color: #CBD5E1; align-self: end;
   font: 700 clamp(17px, 2.2vw, 23px)/1.2 var(--font); letter-spacing: .06em; text-transform: uppercase;
 }
-.t-dark-blue .pcard > .big {
+.t-dark-blue .pcard .big {
   grid-column: 2; grid-row: 1 / span 2; min-width: 0; padding: 4px 12px;
   background: rgba(0, 0, 0, .38); border: 1px solid var(--line); border-radius: 5px;
-  color: var(--text); text-align: right; font: 800 clamp(42px, 7vw, 72px)/.95 var(--display);
+  color: #CBD5E1; text-align: right; font: 800 clamp(42px, 7vw, 72px)/.95 var(--display);
 }
 .t-dark-blue .pcard .small { grid-column: 1; grid-row: 2; min-height: 0; color: var(--muted); font: 600 13px/1.3 var(--font); }
 .t-dark-blue .pcard.cur {
-  background: var(--panel2); border-color: var(--line); border-left-color: var(--accent);
-  opacity: 1; filter: none;
+  background: var(--panel2); border-color: rgba(56, 189, 248, .38); border-left-color: var(--accent);
 }
-.t-dark-blue .pcard.win { border-color: var(--accent); opacity: 1; filter: none; }
+.t-dark-blue .pcard.cur .name, .t-dark-blue .pcard.cur .big { color: var(--text); }
+.t-dark-blue .pcard.cur .big { border-color: rgba(56, 189, 248, .35); }
+.t-dark-blue .pcard.win { background: var(--panel2); border-color: var(--accent); }
+.t-dark-blue .pcard.win .name, .t-dark-blue .pcard.win .big { color: var(--text); }
 .t-dark-blue .pcard .score-row { grid-column: 2; grid-row: 1 / span 2; display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
 .t-dark-blue .pcard .score-row .big { min-width: 0; font-size: clamp(42px, 7vw, 72px); }
 .t-dark-blue .pcard .score-row .checkout-on {
@@ -1623,6 +1634,12 @@ body:has(> #app > :is(.page, .site)) .install button.ghost { border-color: trans
   background: rgba(56, 189, 248, .14); color: var(--accent); font: 700 clamp(11px, 1.2vw, 14px)/1.2 var(--font);
   text-align: center; white-space: normal;
 }
+/* three or more players: two compact strips per row */
+.t-dark-blue .players:has(.pcard:nth-child(3)) { grid-template-columns: 1fr 1fr; }
+.t-dark-blue .players:has(.pcard:nth-child(3)) .pcard { grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; padding: 5px 8px 5px 10px; }
+.t-dark-blue .players:has(.pcard:nth-child(3)) .pcard .name { font-size: clamp(14px, 1.8vw, 18px); }
+.t-dark-blue .players:has(.pcard:nth-child(3)) .pcard .small { font-size: 12px; }
+.t-dark-blue .players:has(.pcard:nth-child(3)) .pcard .big { font-size: clamp(32px, 5vw, 48px); padding: 3px 8px; }
 .t-dark-blue .pcard .online-turn-pill { grid-column: 1 / -1; }
 .t-dark-blue .boardwrap {
   background: radial-gradient(circle at center, #18202C 0%, #10151D 52%, #0B0E14 78%);
@@ -1635,7 +1652,7 @@ body:has(> #app > :is(.page, .site)) .install button.ghost { border-color: trans
 .t-dark-blue .b-mark.last { fill: var(--mark); }
 .t-dark-blue .visit { background: var(--panel); border: 1px solid var(--line); border-radius: var(--round); }
 .t-dark-blue .visit .slot, .t-dark-blue .slot { background: rgba(0, 0, 0, .38); border: 1px solid var(--line); border-radius: 4px; }
-.t-dark-blue .slot.empty { color: #64748B; }
+.t-dark-blue .slot.empty, .t-dark-blue .simple-visit-darts span.empty { color: #64748B; }
 .t-dark-blue .slot.total { background: rgba(56, 189, 248, .12); border-color: rgba(56, 189, 248, .38); color: var(--accent); }
 .t-dark-blue .slot.bust { color: var(--warn); border-color: var(--warn); }
 .t-dark-blue .hint:not(:empty) {
@@ -1656,7 +1673,7 @@ html.t-dark-blue {
   --s-forest-deep: #102A3A; --s-forest-mid: #16435A; --s-forest-line: #38BDF8; --s-forest-bright: #38BDF8;
   --s-on-forest: #F1F5F9; --s-pick: #7DD3FC;
   --s-warn-bg: #3A1D29; --s-warn-line: #FB5474; --s-warn-text: #FF9AAC;
-  --s-hair: rgba(241, 245, 249, .08); --s-hair-strong: rgba(241, 245, 249, .16);
+  --s-hair: rgba(241, 245, 249, .14); --s-hair-strong: rgba(241, 245, 249, .26);
   --s-display: 'Barlow Condensed', 'Arial Narrow', sans-serif;
   --s-ui: 'Barlow', 'Source Sans 3', system-ui, sans-serif;
 }

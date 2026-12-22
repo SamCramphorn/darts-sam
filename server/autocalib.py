@@ -70,9 +70,14 @@ COARSE = np.arange(0, 360, 0.5)  # angles used for the first rough look
 WINDOW = 7.0               # degrees searched either side of where a wire should be
 RANSAC_PX = 3.0            # a join further than this from the fit is ignored (wires glint, lenses bend)
 MIN_JOINS = 24             # of 40; fewer than this and we don't trust the result
+MIN_RINGS = 60.0           # _rings of a red and blue board's rings in the right place is 80 or more; a blurred picture of one gives 44
 MAX_RMS_PX = 2.0
 LENSES = np.round(np.arange(-0.2, 1.21, 0.2), 2)  # bends (calib.py's k) tried first; then either side of the best
 LENS_STEP = 0.1
+FACE_VAL = 100             # HSV value: brighter than this is the board's face, not its black number ring (red and blue boards)
+FACE_OPEN = 25             # px: bright strips thinner than this (numerals, rim reflections) are not part of the face
+FACES = 4                  # bright blobs tried as the board's face
+REFINED = 10               # best first guesses at the board polished (red and blue boards)
 BIGGEST = 2000             # px: the command looks at a bigger picture file in a copy this far across
 
 
@@ -88,6 +93,8 @@ class Result:
     rms_px: float        # how far those joins are from the fit, on average
     lens: float = 0.0    # the lens's bend, k in calib.py
     size: tuple = (1, 1)  # the picture's width and height
+    blue: bool = False   # a red and blue board, found the way docs/calibration.md describes
+    bias: tuple = (0.0, 0.0)  # red and blue boards: how far joins were pulled toward one colour (see _joins)
 
     def saved(self) -> dict:
         """What config.json keeps for this camera (calib.view() reads it back)."""
@@ -109,24 +116,44 @@ def _apply(H, pts) -> np.ndarray:
     return cv2.perspectiveTransform(pts, H).reshape(-1, 2)
 
 
-def _colour_mask(img) -> np.ndarray:
+def _blue_board(img) -> bool:
+    """Might this be a red and BLUE board (electronic soft-tip ones are)? Only
+    asked of a picture the red and green search could not read. Counts the strongly coloured, bright pixels of each (a cool
+    white balance makes black plastic faintly blue, but not bright)."""
+    h, s, v = cv2.split(cv2.cvtColor(img, cv2.COLOR_BGR2HSV))
+    coloured = (s >= 120) & (v >= 100)
+    return int(np.count_nonzero(coloured & (h > 95) & (h <= 130))) > 2 * int(np.count_nonzero(coloured & (h >= 35) & (h <= 95)))
+
+
+def _other_hue(blue) -> int:
+    """Top of the hue range (OpenCV's 0-179) of the board's second colour, which starts at 35."""
+    return 130 if blue else 95
+
+
+def _colour_mask(img, blue=False) -> np.ndarray:
     h, s, v = cv2.split(cv2.cvtColor(img, cv2.COLOR_BGR2HSV))
     red = (h <= 10) | (h >= 165)
-    green = (h >= 35) & (h <= 95)
+    green = (h >= 35) & (h <= _other_hue(blue))
     return ((red | green) & (s >= MIN_SAT) & (v >= MIN_VAL)).astype(np.uint8) * 255
 
 
-def _green_mask(img) -> np.ndarray:
+def _green_mask(img, blue=False) -> np.ndarray:
     h, s, v = cv2.split(cv2.cvtColor(img, cv2.COLOR_BGR2HSV))
-    return ((h >= 35) & (h <= 95) & (s >= MIN_SAT) & (v >= MIN_VAL)).astype(np.uint8) * 255
+    return ((h >= 35) & (h <= _other_hue(blue)) & (s >= MIN_SAT) & (v >= MIN_VAL)).astype(np.uint8) * 255
 
 
-def _lab_a(img) -> np.ndarray:
-    """Lab's "a" channel: red is high, green is low, black and cream are near 0."""
+def _lab_a(img, blue=False) -> np.ndarray:
+    """Lab's "a" channel: red is high, green is low, black and cream are near 0.
+    On a red and blue board "a" hardly tells blue from cream (17 against 110 for
+    red minus blue), so there it is red minus the stronger of green and blue,
+    a quarter as big: red is high, blue is low, black and white are near 0."""
+    if blue:
+        b = cv2.GaussianBlur(img, (3, 3), 0).astype(np.float32)
+        return 0.25 * (b[..., 2] - np.maximum(b[..., 0], b[..., 1]))
     return cv2.cvtColor(cv2.GaussianBlur(img, (3, 3), 0), cv2.COLOR_BGR2LAB)[..., 1].astype(np.float32) - 128
 
 
-def _outlines(img, mask) -> list:
+def _outlines(img, mask, blue=False) -> list:
     """Shapes that might be the outside of the double ring. Usually it is the
     biggest coloured blob, but a red surround can be bigger, so offer several
     and also the outline of everything green (surrounds are rarely green)."""
@@ -134,15 +161,78 @@ def _outlines(img, mask) -> list:
                               cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
     contours, _ = cv2.findContours(closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
     hulls = sorted((cv2.convexHull(c) for c in contours), key=cv2.contourArea, reverse=True)[:5]
-    green = cv2.morphologyEx(_green_mask(img), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    green = cv2.morphologyEx(_green_mask(img, blue), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
     if cv2.countNonZero(green) >= 5:
         hulls.append(cv2.convexHull(cv2.findNonZero(green)))
+    if blue:
+        # Blue (and a dark plastic that is nearly blue) joins the board to the
+        # buttons and panels round it, so the outlines above are all too big. But the
+        # board's face, colours and white wires, is bright and the number ring
+        # round it is black: the bright blob that is the face is the double ring and its rim.
+        bright = cv2.morphologyEx((cv2.GaussianBlur(cv2.cvtColor(img, cv2.COLOR_BGR2HSV)[..., 2], (5, 5), 0) >= FACE_VAL)
+                                  .astype(np.uint8) * 255, cv2.MORPH_OPEN,
+                                  cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (FACE_OPEN, FACE_OPEN)))
+        n, labels, stats, _ = cv2.connectedComponentsWithStats(bright, connectivity=8)
+        for o in np.argsort(-stats[1:, cv2.CC_STAT_AREA])[:FACES] + 1:
+            contours, _ = cv2.findContours((labels == o).astype(np.uint8) * 255, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+            hulls.append(cv2.convexHull(max(contours, key=cv2.contourArea)))
     return [h for h in hulls if len(h) >= 5 and cv2.contourArea(h) >= 0.02 * mask.size]
 
 
-def _coarse(img, chan) -> np.ndarray:
-    """Steps 1 and 2: a first homography, right up to a rotation."""
-    mask = _colour_mask(img)
+def _rings(chan, H) -> float:
+    """How well H puts the treble and double rings where the red and blue
+    pattern is: the 10-fold red/blue pattern round those rings, minus the same
+    round the singles between them (whose colours are the other way round).
+    Unlike the pattern round one ring alone it is no larger on a single, so it
+    peaks only where the rings are."""
+    H_inv = np.linalg.inv(H)
+
+    def phasor(radii):
+        s = _unroll(chan, H_inv, radii, COARSE).mean(0)
+        return np.sum((s - s.mean()) * np.exp(-10j * np.radians(COARSE))) * 2 / len(COARSE)
+    return float(abs(phasor(np.arange(100.0, 106.0, 1.0)) + phasor(np.arange(163.0, 169.0, 1.0))
+                     - phasor(np.arange(115.0, 155.0, 2.0)) - phasor(np.arange(25.0, 90.0, 3.0))))
+
+
+def _polish(chan, H) -> tuple[float, np.ndarray]:
+    """Move H a little (centre, size, tilt) to where _rings is largest, by
+    stepping each way on each and halving the steps when none helps.
+    Returns (_rings of it, H)."""
+    def move(p):
+        tx, ty, grow, px, py = p
+        return np.array([[1 + grow, 0, tx], [0, 1 + grow, ty], [px, py, 1.0]])
+    step, p = np.array([3.0, 3.0, 0.03, 0.0004, 0.0004]), np.zeros(5)
+    best = _rings(chan, H)
+    # The pattern only shows within a few mm of the rings, and the bright face
+    # an outline gives is up to a tenth too big (it takes in the white rim), so
+    # first look over a range of sizes for where it shows.
+    for grow in np.arange(-0.12, 0.061, 0.03):
+        v = _rings(chan, move([0, 0, grow, 0, 0]) @ H)
+        if v > best:
+            best, p[2] = v, grow
+    for _ in range(60):
+        better = False
+        for k in range(5):
+            for way in (1, -1):
+                q = p.copy()
+                q[k] += way * step[k]
+                v = _rings(chan, move(q) @ H)
+                if v > best:
+                    best, p, better = v, q, True
+        if not better:
+            step = step * 0.5
+            if step[0] < 0.1:
+                break
+    return best, move(p) @ H
+
+
+def _coarse(img, chan, seed=None, blue=False) -> np.ndarray:
+    """Steps 1 and 2: a first homography, right up to a rotation. `seed` is the
+    one a bend of the lens nearby gave: on a red and blue board it is only
+    polished again, which is much quicker than looking again."""
+    if seed is not None and blue:
+        return _flip(_polish(chan, seed)[1])
+    mask = _colour_mask(img, blue)
     # The bull is one of the solid coloured blobs inside the ring, but so are
     # the treble blocks, and from a low camera a near treble can look bigger
     # than the bull. So try each blob as the centre and keep the one that
@@ -154,7 +244,8 @@ def _coarse(img, chan) -> np.ndarray:
     blobs = cents[1:][solid][np.argsort(-area[solid])]
     treble = np.arange(board.R_TRIPLE_IN + 1, board.R_TRIPLE_OUT - 1, 1.0)
     best = None
-    for hull in _outlines(img, mask):
+    guesses = []
+    for hull in _outlines(img, mask, blue):
         (cx, cy), (w, h), ang = cv2.fitEllipse(hull)
         if min(w, h) < 20:
             continue
@@ -173,12 +264,29 @@ def _coarse(img, chan) -> np.ndarray:
             slide = np.array([[1, 0, -d], [0, np.sqrt(1 - d * d), 0], [-d, 0, 1.0]])
             H = np.diag([board.R_DOUBLE_OUT, board.R_DOUBLE_OUT, 1.0]) @ slide @ turn @ T
             strength = _pattern(chan, H, treble)[0]
+            guesses.append((strength, H))
             if best is None or strength > best[0]:
                 best = (strength, H)
-    if best is None or best[0] < MIN_CONTRAST / 4:
+    if best is not None and blue:
+        # The treble band is thin and the outline only roughly the double ring,
+        # so the best first guess by the treble pattern is not always the best
+        # board: rank them all by _rings, polish the few best and keep the one
+        # that matches the rings most.
+        guesses = [(_rings(chan, H), H) for _, H in guesses]
+        guesses.sort(key=lambda g: -g[0])
+        polished = [_polish(chan, H) for _, H in guesses[:REFINED]]
+        best = max(polished, key=lambda g: g[0])
+        if best[0] < MIN_RINGS:
+            best = None
+    elif best is not None and best[0] < MIN_CONTRAST / 4:
+        best = None
+    if best is None:
         raise Failed("Couldn't find the board's red and green rings. Check the lighting, that the board is empty "
                      "and that the whole double ring is in view.")
-    H = best[1]
+    return _flip(best[1])
+
+
+def _flip(H) -> np.ndarray:
     # A camera in front of the board sees it the right way round: picture y
     # runs down and board y runs up, so the map must flip handedness.
     p = _apply(np.linalg.inv(H), [[0, 0], [1, 0], [0, 1]])
@@ -241,12 +349,18 @@ def _edges(p, radii, r_in, r_out) -> tuple[float, float] | None:
     return out[0], out[1]
 
 
-def _joins(chan, H):
+def _joins(chan, H, bias=(0.0, 0.0), tags=None):
     """Step 4: where the joins between red and green blocks are in the picture
-    (on the centre line of each ring), paired with where they are on a real board."""
+    (on the centre line of each ring), paired with where they are on a real board.
+
+    `bias` (degrees, treble ring then double) is how far the crossing point is
+    pulled toward one colour on a red and blue board, where white wires sit
+    nearer the red than the blue on the channel: it moves red-then-blue joins
+    one way and blue-then-red ones the other. `tags` is given a list, which is
+    filled with (ring, which way round, wire angle) for each join returned."""
     H_inv = np.linalg.inv(H)
     found, truth = [], []
-    for r_in, r_out in ((board.R_TRIPLE_IN, board.R_TRIPLE_OUT), (board.R_DOUBLE_IN, board.R_DOUBLE_OUT)):
+    for ring, (r_in, r_out) in enumerate(((board.R_TRIPLE_IN, board.R_TRIPLE_OUT), (board.R_DOUBLE_IN, board.R_DOUBLE_OUT))):
         radii = np.arange(r_in - PAD, r_out + PAD + 1e-6, R_STEP)
         u = _unroll(chan, H_inv, radii)
         s = u[(radii > r_in + 2) & (radii < r_out - 2)].mean(0)
@@ -261,6 +375,7 @@ def _joins(chan, H):
             theta = _falling(sign * (s - mid), wire)
             if theta is None:
                 continue
+            theta -= sign * bias[ring]
             # Ring edges just either side of the wire (not on it: wires shine).
             sides = []
             for side, colour in ((-1, sign), (1, -sign)):
@@ -274,6 +389,8 @@ def _joins(chan, H):
             # both sides alike, so the middle of the band is what to trust.
             found.append(board.polar(theta, float(np.mean(sides))))
             truth.append(board.polar(wire, (r_in + r_out) / 2))
+            if tags is not None:
+                tags.append((ring, sign, wire))
     if not found:
         return np.empty((0, 2)), np.empty((0, 2))
     return _apply(H_inv, found), np.array(truth)
@@ -302,10 +419,10 @@ def _band_edges(chan, H):
     return _apply(H_inv, found), np.array(truth)
 
 
-def _edge_misfit(img, H) -> float:
+def _edge_misfit(img, H, blue=False) -> float:
     """How far (px, root mean square) the coloured rings' edges are from the
     best flat board through them. Low when the lens's bend is taken out."""
-    chan = _lab_a(img)
+    chan = _lab_a(img, blue)
     px, mm = _band_edges(chan, H)
     if len(px) < 40:
         return float("inf")
@@ -322,19 +439,42 @@ def detect(img, twenty_px=None, number: int = 20) -> Result:
     the board is. Or inside the segment `number`, for a camera that can't see
     the 20 (a board whose number ring hides the top numbers from below). Left
     out, the 20 is taken to be straight up the picture from the bull. Raises Failed, with a message for the user, rather than return a
-    calibration it can't trust."""
+    calibration it can't trust.
+
+    A board is first read as red and green. Only a picture that fails that and
+    has far more bright blue than green is read again as red and blue (see
+    docs/calibration.md), so what worked before is untouched."""
+    try:
+        return _search(img, twenty_px, number, False)
+    except Failed:
+        if not _blue_board(img):
+            raise
+        return _search(img, twenty_px, number, True)
+
+
+def _search(img, twenty_px, number: int, blue: bool) -> Result:
+    """detect() for one reading of the colours: red and green, or red and blue."""
     size = (img.shape[1], img.shape[0])
     tried = {}  # bend -> (edge misfit, Result) or the reason it failed
+    seeds = {}
 
     def attempt(k):
         k = round(float(k), 3)
         if k not in tried:
             straight = img if not k else cv2.remap(img, *calib.straighten_maps(k, size), cv2.INTER_LINEAR,
                                                    borderMode=cv2.BORDER_CONSTANT)
+            tap = None if twenty_px is None else calib.straighten([twenty_px], k, size)[0]
             try:
-                res = _flat(straight, None if twenty_px is None else calib.straighten([twenty_px], k, size)[0], number)
-                res.lens, res.size = k, size
-                tried[k] = (_edge_misfit(straight, res.H), res)
+                try:
+                    res = _flat(straight, tap, number, seeds, blue)
+                except Failed:
+                    if "H" not in seeds:
+                        raise
+                    res = _flat(straight, tap, number, None, blue)  # the seed led nowhere: look again from scratch
+                if blue:
+                    seeds["H"] = res.H  # a board found at this bend is where to start at the next
+                res.lens, res.size, res.blue = k, size, blue
+                tried[k] = (_edge_misfit(straight, res.H, blue), res)
             except Failed as e:
                 tried[k] = e
         return tried[k]
@@ -351,16 +491,19 @@ def detect(img, twenty_px=None, number: int = 20) -> Result:
     return good[min(good, key=lambda k: good[k][0])][1]
 
 
-def _flat(img, twenty_px, number: int = 20) -> Result:
-    """Steps 1-5, taking the picture's lens to be perfect."""
-    chan = _lab_a(img)
-    H = _coarse(img, chan)
+def _flat(img, twenty_px, number: int = 20, seeds=None, blue=False) -> Result:
+    """Steps 1-5, taking the picture's lens to be perfect. `seeds`, a dict kept
+    between calls on bends of the same picture, passes on the first guess."""
+    chan = _lab_a(img, blue)
+    H = _coarse(img, chan, None if seeds is None else seeds.get("H"), blue)
     double = np.arange(board.R_DOUBLE_IN + 1, board.R_DOUBLE_OUT - 1, 1.0)
     H = _rot(_pattern(chan, H, double)[1]) @ H
 
-    best = None  # (joins that agree, -error, H): the fit can wobble, keep the best
-    for _ in range(6):
-        px, mm = _joins(chan, H)
+    best = None  # (joins that agree, -error, H, bias): the fit can wobble, keep the best
+    bias = [0.0, 0.0]
+    for _ in range(8 if blue else 6):
+        tags = []
+        px, mm = _joins(chan, H, bias, tags)
         if len(px) < MIN_JOINS:
             break
         # Fit board -> picture, so the errors being minimised are in pixels:
@@ -373,11 +516,20 @@ def _flat(img, twenty_px, number: int = 20) -> Result:
         used = used.ravel().astype(bool)
         rms = float(np.sqrt(np.mean(np.sum((_apply(H_inv, mm[used]) - px[used]) ** 2, axis=1))))
         if best is None or (int(used.sum()), -rms) > best[:2]:
-            best = (int(used.sum()), -rms, H)
+            best = (int(used.sum()), -rms, H, tuple(bias))
+        if blue:
+            # Which way round each join was is known, so what the fit says is
+            # left over, one way round against the other, is the pull.
+            there = _apply(H, px)
+            turned = (np.degrees(np.arctan2(there[:, 0], there[:, 1])) - [t[2] for t in tags] + 180) % 360 - 180
+            for ring in (0, 1):
+                left = [t[1] * a for t, a in zip(tags, turned) if t[0] == ring]
+                if left:
+                    bias[ring] += float(np.median(left))
     if best is None:
         raise Failed("Found the board but too few of the joins between red and green. Check it is empty, "
                      "evenly lit and fully in view.")
-    inliers, rms, H = best[0], -best[1], best[2]
+    inliers, rms, H, bias = best[0], -best[1], best[2], best[3]
     if inliers < MIN_JOINS or rms > MAX_RMS_PX:
         raise Failed(f"The fit wasn't good enough to trust ({inliers}/40 joins, {rms:.1f} px off). Calibrate by tapping instead.")
 
@@ -393,7 +545,7 @@ def _flat(img, twenty_px, number: int = 20) -> Result:
     turn = 36 * round((np.degrees(np.arctan2(x, y)) - 18 * board.SEGMENTS.index(number)) / 36)
     H = _rot(turn) @ H
     points = _apply(np.linalg.inv(H), [p["xy"] for p in board.CALIBRATION_POINTS]).tolist()
-    return Result(H=H, points=points, joins=inliers, rms_px=rms)
+    return Result(H=H, points=points, joins=inliers, rms_px=rms, bias=bias)
 
 
 # ---------- looking at what it did, and using it by itself ----------
@@ -416,9 +568,10 @@ def explain(img, found: Result | None = None) -> dict:
       overlay   the wires and numbers drawn on the picture
     """
     grey = cv2.cvtColor(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), cv2.COLOR_GRAY2BGR)
-    mask = _colour_mask(img)
+    blue = found.blue if found is not None else _blue_board(img)
+    mask = _colour_mask(img, blue)
     colours = np.where(mask[..., None] > 0, img, grey // 3 + 30)
-    for hull in _outlines(img, mask):
+    for hull in _outlines(img, mask, blue):
         cv2.ellipse(colours, cv2.fitEllipse(hull), (0, 255, 255), 2, cv2.LINE_AA)
     out = {"colours": colours}
     if found is None:
@@ -428,7 +581,7 @@ def explain(img, found: Result | None = None) -> dict:
     # The joins are measured in the picture with the lens's bend taken out, as detect() did.
     straight = img if not found.lens else cv2.remap(img, *calib.straighten_maps(found.lens, found.size),
                                                     cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
-    px, mm = _joins(_lab_a(straight), found.H)
+    px, mm = _joins(_lab_a(straight, found.blue), found.H, found.bias)
     joins = img.copy()
     if len(px):
         agree = np.linalg.norm(px - _apply(np.linalg.inv(found.H), mm), axis=1) <= RANSAC_PX

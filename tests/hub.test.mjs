@@ -1,0 +1,385 @@
+// Darts S.A.M. Copyright (C) 2026 Sam Cramphorn. Free software under the GNU
+// AGPL v3: see LICENSE and NOTICE, or https://github.com/SonicSamShop/darts-sam
+// SPDX-License-Identifier: AGPL-3.0-only
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { register } from 'node:module';
+import { newMatch } from '../web/engine.js';
+import { recordPracticeDay, recordWarmupStep } from '../web/routine.js';
+
+const storeMap = new Map();
+const appEl = {
+  innerHTML: '',
+  querySelector: () => null,
+  querySelectorAll: () => [],
+};
+const state = {
+  players: [
+    { id: 1, name: 'Sam' },
+    { id: 2, name: 'Alex' },
+  ],
+  darts: [
+    { id: 'd1', player: 1, name: 'Old Brass', grams: 22 },
+    { id: 'd2', player: 1, name: 'Match Tungsten', grams: 24 },
+  ],
+  activeDartId: 'd2',
+  setup: { gameId: 'x01', players: [1], bot: 4, opts: {}, darts: { 1: 'd2' } },
+  settings: { heatMode: 'dots' },
+  account: { locked: false, guest: false, showHubIntro: () => false },
+  match: null,
+  screen: 'hub',
+  statsPayload: null,
+  loadStatsCalls: [],
+};
+
+globalThis.__hubTestState = state;
+globalThis.__hubTestAppEl = appEl;
+globalThis.__hubTestStore = {
+  get: (k, d) => (storeMap.has(k) ? storeMap.get(k) : d),
+  set: (k, v) => storeMap.set(k, v),
+};
+globalThis.location = { hash: '' };
+globalThis.document = {
+  getElementById: () => null,
+  querySelector: () => null,
+  querySelectorAll: () => [],
+  addEventListener: () => {},
+  removeEventListener: () => {},
+};
+globalThis.matchMedia = () => ({ matches: false });
+
+const loader = `
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+const REAL_HUB = new Set(['../practice.js', '../engine.js', '../bot.js', '../stats.js', '../routine.js', '../i18n.js']);
+const REAL_STATS = new Set(['../games/index.js', '../engine.js', '../board.js', '../stats.js', '../boards.js', '../i18n.js']);
+export async function resolve(spec, ctx, next) {
+  const parent = ctx.parentURL ?? '';
+  if (/\\/web\\/screens\\/hub\\.js$/.test(parent) && !REAL_HUB.has(spec)) {
+    return { url: 'hub-stub:///' + encodeURIComponent(spec) + '?from=' + encodeURIComponent(parent), shortCircuit: true };
+  }
+  if (/\\/web\\/screens\\/stats\\.js$/.test(parent) && !REAL_STATS.has(spec)) {
+    return { url: 'hub-stub:///' + encodeURIComponent(spec) + '?from=' + encodeURIComponent(parent), shortCircuit: true };
+  }
+  return next(spec, ctx);
+}
+export async function load(url, ctx, next) {
+  if (!url.startsWith('hub-stub:///')) return next(url, ctx);
+  const u = new URL(url);
+  const spec = decodeURIComponent(u.pathname.slice(1));
+  const from = fileURLToPath(u.searchParams.get('from'));
+  const src = readFileSync(from, 'utf8');
+  const m = [...src.matchAll(/^import\\s*\\{([^}]*)\\}\\s*from\\s*'([^']+)';/gm)].find(x => x[2] === spec);
+  const names = m ? m[1].replace(/\\s+/g, ' ').split(',').map(s => s.trim()).filter(Boolean) : [];
+  if (spec === '../app.js') {
+    const map = {
+      $app: 'globalThis.__hubTestAppEl',
+      BOT: '0',
+      Machine: '() => "Server"',
+      machine: '() => "server"',
+      account: 'globalThis.__hubTestState.account',
+      boards: '[]',
+      connected: 'true',
+      dartsFor: 'id => globalThis.__hubTestState.activeDartId',
+      dartsName: 'id => globalThis.__hubTestState.darts.find(d => d.id === id)?.name ?? "?"',
+      data: '{ waitingGames: () => 0, sheet: () => null, quitMatch: () => {}, sync: async () => true }',
+      esc: 's => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")',
+      fit: '() => {}',
+      grams: 'g => g == null ? "" : g + "g"',
+      loadStats: 'async path => { globalThis.__hubTestState.loadStatsCalls.push(path); return globalThis.__hubTestState.statsPayload; }',
+      mark: '() => {}',
+      nameOf: 'id => globalThis.__hubTestState.players.find(p => p.id === id)?.name ?? "Player"',
+      pageFoot: '() => ""',
+      pageHead: '() => ""',
+      players: 'globalThis.__hubTestState.players',
+      redraw: 'fn => fn()',
+      refreshStatus: '() => {}',
+      seats: '() => globalThis.__hubTestState.setup.players',
+      setsOf: 'id => globalThis.__hubTestState.darts.filter(d => d.player === id)',
+      settings: 'globalThis.__hubTestState.settings',
+      setup: 'globalThis.__hubTestState.setup',
+      shelf: 'async () => ({ keys: async () => [] })',
+      statsPath: '(id, g, s, b) => "/players/" + id + "/stats"',
+      store: 'globalThis.__hubTestStore',
+      updater: '{ check: () => {} }',
+    };
+    const live = {
+      screen: 'export let screen = globalThis.__hubTestState.screen;',
+      setScreen: 'export const setScreen = v => { screen = v; globalThis.__hubTestState.screen = v; };',
+      match: 'export let match = globalThis.__hubTestState.match;',
+      setMatch: 'export const setMatch = v => { match = v; globalThis.__hubTestState.match = v; };',
+    };
+    const lines = [];
+    if (names.includes('setScreen') && !names.includes('screen')) lines.push('let screen = globalThis.__hubTestState.screen;');
+    if (names.includes('setMatch') && !names.includes('match')) lines.push('let match = globalThis.__hubTestState.match;');
+    for (const n of names) {
+      lines.push(live[n] ?? ('export const ' + n + ' = ' + (map[n] ?? '(() => {})') + ';'));
+    }
+    return {
+      format: 'module',
+      source: lines.join('\\n'),
+      shortCircuit: true,
+    };
+  }
+  const map = {
+    renderLanding: '() => {}',
+    currentTournament: '() => null',
+    onMatchWon: '() => {}',
+    slotTitle: '() => ""',
+    tourMarked: '() => null',
+    onlineEnabled: '() => false',
+    guestWall: '() => {}',
+    achTab: '{ all: null }',
+    achievementView: '() => null',
+    achievementsPane: '() => ""',
+    hubResetCache: '() => {}',
+  };
+  return {
+    format: 'module',
+    source: names.map(n => 'export const ' + n + ' = ' + (map[n] ?? '(() => {})') + ';').join('\\n'),
+    shortCircuit: true,
+  };
+}
+`;
+register(`data:text/javascript;base64,${Buffer.from(loader).toString('base64')}`, import.meta.url);
+
+const { hubAct, hubResetCache, pausedSummary, renderHub, summarizeHubStats } = await import('../web/screens/hub.js');
+const { drawPlayers, renderPlayers, statsView } = await import('../web/screens/stats.js');
+
+const x01Match = (id, started, finished, visits, extra = {}) => ({
+  id, game: 'x01', name: 'X01', opts: { start: 301, out: 'double' },
+  started, finished, players: ['Sam', 'Alex'], me: 0, winner: 0, visits, ...extra,
+});
+
+test('summarizeHubStats sorts X01 matches newest-first so improving recent averages produce a positive delta', () => {
+  // History arrives oldest-first: first 3 matches average ~30, latest 3 matches average ~90.
+  const oldMatches = [1, 2, 3].map(i => x01Match(`old${i}`, i * 1000, i * 1000 + 500, [
+    [0, 1, i * 1000 + 100, 0, null, 30, 3],
+    [0, 2, i * 1000 + 200, 0, null, 30, 3],
+  ]));
+  const newMatches = [4, 5, 6].map(i => x01Match(`new${i}`, i * 1000, i * 1000 + 500, [
+    [0, 1, i * 1000 + 100, 0, null, 90, 3],
+    [0, 2, i * 1000 + 200, 0, null, 90, 3],
+  ]));
+
+  const improving = summarizeHubStats([...oldMatches, ...newMatches], state.players);
+  assert.ok(improving.delta > 0, `expected positive delta, got ${improving.delta}`);
+  assert.equal(Math.round(improving.delta), 60);
+
+  // Also test declining trend (newest matches worse than older ones).
+  const declining = summarizeHubStats([
+    ...newMatches.map((m, i) => ({ ...m, id: `early${i}`, started: (i + 1) * 1000, finished: (i + 1) * 1000 + 500 })),
+    ...oldMatches.map((m, i) => ({ ...m, id: `late${i}`, started: (i + 10) * 1000, finished: (i + 10) * 1000 + 500 })),
+  ], state.players);
+  assert.ok(declining.delta < 0, `expected negative delta, got ${declining.delta}`);
+  assert.equal(Math.round(declining.delta), -60);
+});
+
+test('summarizeHubStats derives X01 leg score (2-1) when m.legs is absent and resolves oppId by player name or bot', () => {
+  const multiLeg = x01Match('m-legs', 10000, 20000, [
+    // Leg 1: Sam wins 101
+    [0, 1, 11000, 0, [203, 11, 202]],
+    // Leg 2: Alex wins 101
+    [1, 2, 12000, 0, [203, 11, 202]],
+    // Leg 3: Sam wins 101
+    [0, 3, 13000, 0, [203, 11, 202]],
+  ], { opts: { start: 101, out: 'double', legs: 2 }, winner: 0 });
+
+  const vsBot = x01Match('m-bot', 5000, 8000, [
+    [0, 1, 6000, 0, [203, 11, 202]],
+  ], { opts: { start: 101, out: 'double' }, players: ['Sam', 'Bot 12'], bots: [null, 12], winner: 0 });
+
+  const s = summarizeHubStats([vsBot, multiLeg], state.players);
+  assert.equal(s.recent[0].id, 'm-legs');
+  assert.equal(s.recent[0].score, '2–1');
+  assert.equal(s.recent[0].opp, 'Alex');
+  assert.equal(s.recent[0].oppId, 2);
+  assert.equal(s.recent[0].stat, '101.0 avg');
+
+  assert.equal(s.recent[1].id, 'm-bot');
+  assert.equal(s.recent[1].score, '1–0');
+  assert.equal(s.recent[1].oppId, 0);
+  assert.equal(s.recent[1].oppBot, 12);
+});
+
+test('pausedSummary shows real live scores for paused X01, Cricket, and Aussie Rules', () => {
+  const x01 = newMatch('x01', ['Sam', 'Alex'], { start: 501, out: 'double', legs: 2, sets: 1 });
+  x01.log.push(
+    { t: 'dart', seg: 20, mult: 3, ts: 1 },
+    { t: 'dart', seg: 20, mult: 3, ts: 2 },
+    { t: 'dart', seg: 20, mult: 3, ts: 3 },
+    { t: 'dart', seg: 20, mult: 1, ts: 4 },
+    { t: 'dart', seg: 20, mult: 1, ts: 5 },
+    { t: 'dart', seg: 20, mult: 1, ts: 6 },
+  );
+  const px = pausedSummary(x01);
+  assert.equal(px.title, '501');
+  assert.equal(px.headline, '321 – 441 · Legs 0–0');
+  assert.equal(px.sub, 'Sam vs Alex');
+
+  const crk = newMatch('cricket', ['Sam', 'Alex'], {});
+  crk.log.push(
+    { t: 'dart', seg: 20, mult: 3, ts: 1 },
+    { t: 'dart', seg: 20, mult: 1, ts: 2 },
+    { t: 'dart', seg: 0, mult: 0, ts: 3 },
+  );
+  const pc = pausedSummary(crk);
+  assert.equal(pc.headline, '20 – 0');
+  assert.equal(pc.sub, 'Sam vs Alex');
+
+  const aus = newMatch('aussie-rules', ['Sam', 'Alex', 'Jo'], {});
+  aus.log.push(
+    { t: 'dart', seg: 20, mult: 1, ts: 1 }, // Q1 goal = 6
+    { t: 'dart', seg: 5, mult: 1, ts: 2 },  // Q1 behind = 1
+    { t: 'dart', seg: 0, mult: 0, ts: 3 },
+    { t: 'dart', seg: 20, mult: 2, ts: 4 }, // Q1 2 goals = 12
+    { t: 'dart', seg: 0, mult: 0, ts: 5 },
+    { t: 'dart', seg: 0, mult: 0, ts: 6 },
+  );
+  const pa = pausedSummary(aus);
+  assert.equal(pa.headline, '7 – 12 – 0');
+  assert.equal(pa.sub, 'Sam, Alex, Jo');
+});
+
+test('hubAct quick-bot clamps level to 1..15 and rematch sets up 2P human or bot match', () => {
+  let started = null;
+  let wentPlay = false;
+  const hooks = {
+    confirmNewGame: fn => fn(),
+    startMatch: (_act, play) => { started = play; },
+    openSheet: () => {},
+    goPlay: () => { wentPlay = true; },
+  };
+
+  hubAct('quick-bot', { level: '14' }, hooks);
+  assert.equal(state.setup.bot, 14);
+  assert.deepEqual(started.ids, [1, 0]);
+
+  hubAct('quick-bot', { level: '20' }, hooks);
+  assert.equal(state.setup.bot, 15);
+
+  wentPlay = false;
+  hubAct('rematch', { game: 'cricket', opp: '', oppName: 'alex', oppBot: '' }, hooks);
+  assert.equal(wentPlay, true);
+  assert.equal(state.setup.gameId, 'cricket');
+  assert.deepEqual(state.setup.players, [1, 2]);
+
+  hubAct('rematch', { game: 'x01', opp: '0', oppName: 'Bot 13', oppBot: '13' }, hooks);
+  assert.deepEqual(state.setup.players, [1, 0]);
+  assert.equal(state.setup.bot, 13);
+});
+
+test('renderHub uses dartsFor active set, neutral badge for solo/draws, and per-step warm-up checks', async () => {
+  storeMap.clear();
+  hubResetCache();
+  recordPracticeDay(globalThis.__hubTestStore);
+  recordWarmupStep(globalThis.__hubTestStore, 'clock');
+
+  const solo = {
+    id: 'solo1', game: 'countup', name: 'Count Up', opts: { rounds: 5 },
+    started: 5000, finished: 6000, players: ['Sam'], me: 0, winner: 0,
+    visits: [[0, 1, 5500, 0, [201, 201, 201]]],
+  };
+  const drawnAus = {
+    id: 'aus1', game: 'aussie-rules', name: 'Aussie Rules', opts: {},
+    started: 7000, finished: 8000, players: ['Sam', 'Alex'], me: 0, winner: null,
+    visits: [[0, 1, 7100, 0, [201, 0, 0]], [1, 1, 7200, 0, [201, 0, 0]]],
+  };
+  state.statsPayload = { matches: [solo, drawnAus] };
+  state.screen = 'hub';
+  renderHub();
+  await new Promise(r => setTimeout(r, 10));
+
+  // Uses active dart set ('Match Tungsten 24g') rather than first set ('Old Brass 22g')
+  assert.match(appEl.innerHTML, /Match Tungsten 24g/);
+  assert.doesNotMatch(appEl.innerHTML, /Old Brass 22g/);
+
+  // Drawn & solo '·' badges use neutral .d class, not .l loss class
+  assert.match(appEl.innerHTML, /<span class="hub-res d">·<\/span>/);
+  assert.doesNotMatch(appEl.innerHTML, /<span class="hub-res l">·<\/span>/);
+
+  // Only Clock warm-up step shows checkmark, not Bob's 27 or 121
+  assert.match(appEl.innerHTML, /class="hub-wstep done" data-hub="warmup-step" data-step="0">✓ Clock<\/button>/);
+  assert.match(appEl.innerHTML, /class="hub-wstep" data-hub="warmup-step" data-step="1">Bob's 27<\/button>/);
+  assert.match(appEl.innerHTML, /class="hub-wstep" data-hub="warmup-step" data-step="2">121<\/button>/);
+});
+
+test('Stats screen renders Aussie Rules tiles, X01 start-score filter pills, and tappable H2H rival drill-down', async () => {
+  const m301 = x01Match('x301', 1000, 2000, [[0, 1, 1100, 0, null, 60, 3]], { opts: { start: 301, out: 'double' } });
+  const m501 = x01Match('x501', 3000, 4000, [[0, 1, 3100, 0, null, 120, 3]], { opts: { start: 501, out: 'double' } });
+  const drawAus = {
+    id: 'aus-draw', game: 'aussie-rules', name: 'Aussie Rules', opts: {},
+    started: 5000, finished: 6000, duration: 1000, players: ['Sam', 'Alex'], me: 0, winner: null,
+    visits: [[0, 1, 5100, 0, [201, 0, 0]], [1, 1, 5200, 0, [201, 0, 0]]],
+  };
+
+  state.screen = 'players';
+  statsView.player = 1;
+  statsView.game = 'x01';
+  statsView.x01Start = null;
+  statsView.drill = [];
+  state.statsPayload = {
+    player: { id: 1, name: 'Sam' },
+    game: 'x01',
+    set: null,
+    board: null,
+    darts: 12, misses: 0, trebles: 0, doubles: 0, bulls: 0, since: 1000, played_ms: 2000,
+    games: [],
+    detail: null,
+    matches: [m301, m501, drawAus],
+    segments: [],
+    recent: [],
+    gear: [],
+    boards: [],
+  };
+  await renderPlayers(1);
+
+  // X01 start-score pills appear for 301 & 501
+  assert.match(appEl.innerHTML, /data-x01start=""[^>]*>All<\/button>/);
+  assert.match(appEl.innerHTML, /data-x01start="301"[^>]*>301<\/button>/);
+  assert.match(appEl.innerHTML, /data-x01start="501"[^>]*>501<\/button>/);
+
+  // Filtering to 501 updates the 3-dart average tile from 90.0 to 120.0
+  assert.match(appEl.innerHTML, /<b>90\.0<\/b><span>3-dart average<\/span>/);
+  statsView.x01Start = 501;
+  drawPlayers();
+  assert.match(appEl.innerHTML, /<b>120\.0<\/b><span>3-dart average<\/span>/);
+
+  // H2H row is a tappable button with rival drill and W-D-L display (2-1-0)
+  assert.match(appEl.innerHTML, /<button type="button" class="h2h-row tap"[^>]*data-drill="\{&quot;v&quot;:&quot;rival&quot;,&quot;opponent&quot;:&quot;Alex&quot;\}"/);
+  assert.match(appEl.innerHTML, /W–D–L<\/small> <b class="w">2<\/b>–<b class="d">1<\/b>–<b class="l">0<\/b>/);
+
+  // Opening rival drill shows matches against Alex including Draw winner cell
+  statsView.drill = [{ v: 'rival', opponent: 'Alex' }];
+  drawPlayers();
+  assert.match(appEl.innerHTML, /vs Alex \(3\)/);
+  assert.match(appEl.innerHTML, /<td[^>]*>Draw<\/td>/);
+
+  // Matches list drill also shows Draw instead of undefined for drawn 2P Aussie Rules
+  statsView.drill = [{ v: 'matches', name: 'Aussie Rules' }];
+  drawPlayers();
+  assert.match(appEl.innerHTML, /<td[^>]*>Draw<\/td>/);
+  assert.doesNotMatch(appEl.innerHTML, /undefined/);
+
+  // Switching to Aussie Rules renders GAME_TILES['aussie-rules']
+  statsView.drill = [];
+  statsView.game = 'aussie-rules';
+  state.statsPayload = {
+    ...state.statsPayload,
+    game: 'aussie-rules',
+    detail: { avg_total: 42.5, best_total: 68, goals: 10, behinds: 8, hit_rate: 55.2 },
+    matches: [drawAus],
+  };
+  await renderPlayers(1);
+  assert.match(appEl.innerHTML, /<b>42\.5<\/b><span>Average score<\/span>/);
+  assert.match(appEl.innerHTML, /<b>68<\/b><span>Best score<\/span>/);
+  assert.match(appEl.innerHTML, /<b>10<\/b><span>Goals<\/span>/);
+  assert.match(appEl.innerHTML, /<b>8<\/b><span>Behinds<\/span>/);
+  assert.match(appEl.innerHTML, /<b>55\.2%<\/b><span>Hit rate<\/span>/);
+
+  // Switching players resets x01Start filter
+  statsView.x01Start = 301;
+  await renderPlayers(2);
+  assert.equal(statsView.x01Start, null);
+});

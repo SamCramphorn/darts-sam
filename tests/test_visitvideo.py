@@ -5,6 +5,8 @@
 
 """Run with python -m tests.test_visitvideo."""
 import asyncio
+import io
+import subprocess
 import tempfile
 import threading
 import time
@@ -106,8 +108,62 @@ def test_encode():
                 reader.release()
 
 
+def test_timeout_and_corrupt_frame_release_lock():
+    good_jpg = cv2.imencode('.jpg', np.full((720, 720, 3), 90, np.uint8))[1].tobytes()
+    small_jpg = cv2.imencode('.jpg', np.full((320, 240, 3), 120, np.uint8))[1].tobytes()
+    panels = np.zeros((2, video.PANEL, video.PANEL, 4), np.uint8).tobytes()
+
+    def make_recorder(key, frame_bytes):
+        rec = video.Recorder(lambda *_: None)
+        rec.last = (key, [(10.0, [(9.5, frame_bytes)])])
+        rec.tail_until = 0
+        return rec
+
+    async def exercise_failures():
+        # 1. TimeoutExpired kills hanging ffmpeg, releases lock, and allows subsequent encode
+        hang_proc = Mock()
+        hang_proc.stdin = io.BytesIO()
+        hang_proc.wait.side_effect = [subprocess.TimeoutExpired('ffmpeg', 15), -9]
+        rec_hang = make_recorder('hang', good_jpg)
+        with patch.object(subprocess, 'Popen', return_value=hang_proc):
+            try:
+                await video.export(rec_hang, 'hang', panels, False)
+                raise AssertionError('expected TimeoutExpired')
+            except subprocess.TimeoutExpired:
+                pass
+        hang_proc.kill.assert_called_once()
+        assert hang_proc.wait.call_count == 2
+        assert hang_proc.stdin.closed
+        assert not video.encoding.locked()
+
+        # 2. Corrupt JPEG frame kills started ffmpeg, releases lock, and does not hang
+        bad_proc = Mock()
+        bad_proc.stdin = io.BytesIO()
+        bad_proc.wait.return_value = -9
+        rec_bad = make_recorder('bad', b'not-a-valid-jpeg')
+        with patch.object(subprocess, 'Popen', return_value=bad_proc):
+            try:
+                await video.export(rec_bad, 'bad', panels, False)
+                raise AssertionError('expected RuntimeError on corrupt frame')
+            except RuntimeError:
+                pass
+        bad_proc.kill.assert_called_once()
+        bad_proc.wait.assert_called_once_with()
+        assert bad_proc.stdin.closed
+        assert not video.encoding.locked()
+
+        # 3. Subsequent real encode (including non-720x720 frame resize) succeeds cleanly
+        rec_ok = make_recorder('ok', small_jpg)
+        mp4 = await video.export(rec_ok, 'ok', panels, False)
+        assert len(mp4) > 0
+        assert not video.encoding.locked()
+
+    asyncio.run(exercise_failures())
+
+
 if __name__ == '__main__':
     test_buffer()
     test_lifecycle()
     test_encode()
+    test_timeout_and_corrupt_frame_release_lock()
     print('visit video: ok')

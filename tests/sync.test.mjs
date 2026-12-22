@@ -7,6 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanBoard, cleanDetails, createSync, matchBody, matchSheet } from '../web/sync.js';
+import { request } from '../web/api.js';
 import { newMatch } from '../web/engine.js';
 import { DEVICE_KEYS } from '../web/account.js';
 
@@ -873,4 +874,60 @@ test('guest unnumbered career & reset stay local on sync and never leak to serve
   assert.equal(store.get('settings').voice, false);
   assert.deepEqual(store.get('settings').careers, { 1: { playerId: 1, saved: 80 }, '-1': guestCareer });
   assert.deepEqual(store.get('settings').careerResets, { '-2': 75 });
+});
+
+test('request() handles 204 No Content and removeBoard() syncs cleanly in one pass', async () => {
+  const empty204 = await request(async () => new Response(null, { status: 204 }), '/api/boards/b1', 'DELETE');
+  assert.equal(empty204, null);
+
+  const kept = new Map();
+  const store = {
+    get: (k, d) => kept.has(k) ? JSON.parse(kept.get(k)) ?? d : d,
+    set: (k, v) => kept.set(k, JSON.stringify(v)),
+  };
+  const srv = { boards: new Map(), settings: {}, calls: [] };
+  const json = body => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  const fetchFn = async (url, init = {}) => {
+    const method = init.method || 'GET';
+    const path = url.replace(/^\/api/, '');
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    srv.calls.push(`${method} ${path}`);
+    if (path === '/players') return json([]);
+    if (path === '/darts') return json([]);
+    if (path === '/tournaments') return json([]);
+    if (path === '/rooms/pending') return new Response(JSON.stringify({ detail: 'Not Found' }), { status: 404 });
+    if (path.startsWith('/matches?')) return json([]);
+    if (path === '/settings') return json(srv.settings);
+    if (path.startsWith('/settings/')) { srv.settings[path.split('/')[2]] = body.value; return json({ ok: true }); }
+    if (path === '/boards') return json([...srv.boards.values()]);
+    if (path.startsWith('/boards/')) {
+      const id = path.split('/')[2];
+      if (method === 'DELETE') {
+        srv.boards.delete(id);
+        return new Response(null, { status: 204 });
+      }
+      srv.boards.set(id, { id, ...body });
+      return json(srv.boards.get(id));
+    }
+    throw new Error(`unexpected ${method} ${path}`);
+  };
+  const api = (path, method = 'GET', body) => request(fetchFn, '/api' + path, method, body);
+  const data = createSync({ store, api });
+
+  const wall = data.addBoard({ brand: 'Winmau' });
+  data.putUp(wall.id, null);
+  const spare = data.addBoard({ brand: 'Spare' });
+  assert.equal(await data.sync(true), true);
+  assert.ok(srv.boards.has(spare.id));
+
+  // Queue a board deletion (204 response) plus a setting update and sync in one pass.
+  srv.calls.length = 0;
+  data.removeBoard(spare.id);
+  data.saveSetting('settings', { voice: false });
+  assert.equal(await data.sync(true), true);
+  assert.equal(data.waiting(), 0);
+  assert.ok(!srv.boards.has(spare.id));
+  assert.deepEqual(srv.settings.settings, { voice: false });
+  assert.ok(srv.calls.includes(`DELETE /boards/${spare.id}`));
+  assert.ok(srv.calls.includes('PUT /settings/settings'));
 });

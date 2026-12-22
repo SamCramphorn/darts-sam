@@ -194,17 +194,38 @@ export function renderSettings(jump) {
   const view = settingsView.open ? settingsView.tab : '';
   $app.innerHTML = `<div class="page setpage ${settingsView.open ? 'insect' : 'atlist'}">
     ${pageHead('settings')}
-    <div class="row tabs stabs">${tabs.map(([id, , name]) =>
-      `<button class="${settingsView.tab === id ? 'on' : ''}" data-stab="${id}">${name}</button>`).join('')}</div>
+    <div class="row tabs stabs" role="tablist" aria-label="${esc(t('Settings'))}">${tabs.map(([id, , name]) => {
+      const active = settingsView.tab === id;
+      return `<button id="stab-${id}" class="${active ? 'on' : ''}" role="tab" aria-selected="${active}" aria-controls="sect-${id}" tabindex="${active ? '0' : '-1'}" data-stab="${id}">${name}</button>`;
+    }).join('')}</div>
     <div class="sethead"><button class="ghost sback" data-act="sback">${icon('<path d="M15 5l-7 7 7 7"/>')}${t('Settings')}</button></div>
     <div class="fill setbody" data-view="${view}">
       <nav class="setlist" aria-label="${esc(t('Settings'))}">${groups.map(g =>
         `<div class="rows">${g.map(([id, name, , value]) => setRow(id, name, value)).join('')}</div>`).join('')}</nav>
-      <div class="setsects">${tabs.map(([id, name, , , html]) =>
-        `<section class="sect ${settingsView.tab === id ? 'on' : ''}"><h2>${name}</h2>${html}</section>`).join('')}</div>
+      <div class="setsects">${tabs.map(([id, name, , , html]) => {
+        const active = settingsView.tab === id;
+        return `<section class="sect ${active ? 'on' : ''}" id="sect-${id}"${active ? ` role="tabpanel" aria-labelledby="stab-${id}"` : ''}><h2>${name}</h2>${html}</section>`;
+      }).join('')}</div>
     </div>
     ${pageFoot('settings')}
   </div>`;
+  const stabs = document.querySelector('.stabs');
+  if (stabs) {
+    stabs.onkeydown = e => {
+      const idx = tabs.findIndex(([id]) => id === settingsView.tab);
+      let next = -1;
+      if (e.key === 'ArrowRight') next = (idx + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft') next = (idx - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = tabs.length - 1;
+      if (next < 0) return;
+      e.preventDefault();
+      settingsView.tab = tabs[next][0];
+      renderSettings();
+      mark();
+      document.querySelector(`[data-stab="${settingsView.tab}"]`)?.focus?.();
+    };
+  }
   if (was?.dataset.view === view) document.querySelector('.setbody').scrollTop = was.scrollTop;  // a tap redraws: stay where it was
   refreshStatus();
   fit();
