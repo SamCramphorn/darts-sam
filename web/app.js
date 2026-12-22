@@ -1824,6 +1824,11 @@ $app.addEventListener('click', e => {
     case 'cast-toggle':
       cast.toggle();
       return;
+    case 'nominate':
+      if (match?.gameId === 'snooker' && !botUp() && !onlineWait() && !pullWaiting()) {
+        return push({ t: 'nominate', seg: Number(d.value) });
+      }
+      return;
     case 'miss': return localEditing() ? localGameAct('local-edit-miss') : botUp() || onlineWait() || pullWaiting() || compute(match).turnOver ? undefined : push({ t: 'dart', seg: 0, mult: 0, src: 'miss' });
     case 'warmup-skip': return finishWarmup();
     case 'noscore': return noScore();

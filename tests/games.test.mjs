@@ -782,8 +782,8 @@ test('closest to the bull: what each card shows', () => {
 
 test('games are grouped into matches, training, and arcade', () => {
   const ids = (list, k) => list.filter(g => g.kind === k).map(g => g.id);
-  assert.deepEqual(ids(LISTED_GAMES, 'match'), ['x01', 'cricket', 'killer', 'gotcha', 'aussie-rules', 'football-soccer', 'english-cricket', 'baseball']);
-  assert.deepEqual(GAMES.filter(g => g.collection === 'world-of-sports').map(g => g.id), ['aussie-rules', 'football-soccer', 'english-cricket', 'baseball']);
+  assert.deepEqual(ids(LISTED_GAMES, 'match'), ['x01', 'cricket', 'killer', 'gotcha', 'aussie-rules', 'football-soccer', 'english-cricket', 'baseball', 'golf', 'snooker', 'bowling']);
+  assert.deepEqual(GAMES.filter(g => g.collection === 'world-of-sports').map(g => g.id), ['aussie-rules', 'football-soccer', 'english-cricket', 'baseball', 'golf', 'snooker', 'bowling']);
   assert.deepEqual(ids(LISTED_GAMES, 'training'), ['clock', 'bobs27', 'shanghai', 'bermuda', 'segment', 'd99', 'bullseye', 'rcheckout', 'c121', 'countup', 'random', 'free']);
   assert.ok(GAMES.every(g => g.kind === 'match' || g.kind === 'training' || g.kind === 'arcade'));
 });

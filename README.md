@@ -22,9 +22,9 @@ source.
   on the site: no computer, and it asks when it isn't sure.
 - **Finds the board by itself.** No stickers, no markers, no clicking round the
   wires: [one tap per camera, once](#the-cameras-find-the-board-by-themselves).
-- **Twenty games.** Matches: X01 (legs and sets), Cricket, Killer,
+- **23 games.** Matches: X01 (legs and sets), Cricket, Killer,
   Gotcha, and the World of Sports collection (Aussie Rules, Football/Soccer,
-  English Cricket, and Baseball/Dartball).
+  English Cricket, Baseball/Dartball, Golf, Snooker and Ten-Pin Bowling).
   Training: Around the Clock (with a Round the World option),
   Bob's 27, Shanghai, Bermuda, Segment Training, 99 Darts, Bullseye,
   Random Checkout, 121 Checkout, Count Up, Random Targets and Free Mode. A game is one small

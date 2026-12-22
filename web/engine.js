@@ -24,7 +24,9 @@
 // A game module provides:
 //   id, name, blurb, options[]
 //   init(playerCount, opts)   -> game-specific state fields
-//   dart(state, dart)         -> mutate state for one dart
+//   dart(state, dart)         -> mutate state for one dart. Set visitComplete for an early automatic advance.
+//   keep?(state)              -> bank a partial visit when the player presses End turn
+//   nominate?(state, seg)     -> select a Snooker colour without throwing a dart
 //   visit?(state, total, n)   -> optional: mutate state for a typed visit total
 //   visitDarts?(state, total) -> optional: null if total isn't a finish, else
 //                                the dart counts it could have taken ([] = can't)
@@ -139,6 +141,7 @@ function advance(game, s) {
   }
   s.turn = [];
   s.turnOver = false;
+  if (s.visitComplete) s.visitComplete = false;
   s.note = '';
   game.turnStart?.(s);
 }
@@ -179,8 +182,8 @@ function throwDart(game, s, ev) {
     s.lastVisit = { player: who, total: darts.reduce((t, d) => t + value(d), 0), darts, auto: true };
     return true;
   }
-  if (s.turn.length >= 3 && s.winner == null) {
-    // Third dart: straight on to the next player, no need to press anything.
+  if ((s.turn.length >= 3 || s.visitComplete) && s.winner == null) {
+    // A full visit or an early finish (for example a strike) advances immediately.
     const who = s.current, darts = s.turn;
     advance(game, s);
     s.lastVisit = { player: who, total: darts.reduce((t, d) => t + value(d), 0), darts, auto: true };
@@ -213,12 +216,24 @@ export function compute(match) {
     s.noOut = null;
     s.lastVisit = null;
     s.legWon = null;
+    if (ev.t === 'nominate') {
+      game.nominate?.(s, ev.seg);
+      continue;
+    }
     if (ev.t === 'tick') {
       game.tick?.(s, ev.dt);
       continue;
     }
     if (ev.t === 'next') {
       if (movedOn && !ev.force) continue;  // the third dart already moved play on
+      // Golf can bank an actual throw without inventing misses.
+      if (game.keep && s.turn.length) {
+        const player = s.current, darts = s.turn;
+        game.keep(s);
+        if (s.winner == null) advance(game, s);
+        s.lastVisit = { player, darts, total: darts.reduce((n, d) => n + value(d), 0), auto: false };
+        continue;
+      }
       // Moving on early: any darts not entered count as misses, so the visit
       // is still three darts and scores nothing for the ones left out.
       let moved = false;

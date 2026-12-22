@@ -1,6 +1,8 @@
 {
   "version": "2.11",
   "unreleased": [
+    "You can keep reading the rules while a bot plays without losing your place.",
+    "Golf, Snooker and Ten-Pin Bowling join World of Sports with bots, scorecards and optional house rules.",
     "World of Sports summaries highlight the result of each turn, celebrate special scores and show who plays next at a change of sides.",
     "Football, English Cricket and Baseball have optional house rules and a Reset defaults button that keeps your players.",
     "World of Sports adds shorter matches: 3 goals in Football, 3 or 5 wickets in English Cricket and 3, 5 or 7 innings in Baseball. Baseball can start each half-inning with a runner on third, end in a draw or start extra innings with a runner on second."

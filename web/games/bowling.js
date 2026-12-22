@@ -1,0 +1,166 @@
+// Darts S.A.M. Copyright (C) 2026 Sam Cramphorn. Free software under the GNU
+// AGPL v3: see LICENSE and NOTICE, or https://github.com/SonicSamShop/darts-sam
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// Ten-pin bowling keeps each player’s rolls together so later rolls can score strikes and spares.
+import { half, SEGMENTS } from '../board.js';
+import { throwAt } from '../bot.js';
+import { t, tp } from '../i18n.js';
+import { option, toggle, shuffled, finish, result, recap, scorecard, visitFeedback } from './sports.js';
+
+const frames = s => s.opts.bowlFrames ?? 10;
+const bonuses = s => !s.opts.noBonus;
+const pins = n => tp(n, '{n} pin', '{n} pins');
+const left = s => tp(s.left, '{n} pin left', '{n} pins left');
+const frame = s => t('Frame {n}', { n: Math.min(s.round, frames(s)) });
+const lane = s => s.lane ?? s.lanes[s.round - 1];
+const choosing = s => s.opts.laneMode === 'dart' && s.lane == null;
+const target = s => {
+  if (s.left === 10 || s.opts.capPins) return { seg: lane(s), mult: 3 };
+  if (s.left === (s.opts.easyPins ? 6 : 9)) return { seg: lane(s), mult: 2 };
+  return { seg: lane(s), mult: 1, part: s.left >= (s.opts.easyPins ? 4 : 7) ? 'in' : 'out' };
+};
+const aim = s => choosing(s) ? t('Throw to choose a lane') : t('Lane {n}', { n: lane(s) });
+
+// A frame keeps its own rolls. Bonus rolls come from this player's later frames only.
+export function totals(cards, count, bonus) {
+  const rolls = cards.flat();
+  let index = 0, score = 0;
+  return cards.map((row, i) => {
+    const extra = !bonus || i === count - 1 ? 0 : row[0] === 10 ? 2 : row[0] + row[1] === 10 ? 1 : 0;
+    const end = index + row.length + extra;
+    const part = rolls.slice(index, end);
+    index += row.length;
+    if (end > rolls.length) return null;
+    score += part.reduce((a, b) => a + b, 0);
+    return score;
+  });
+}
+
+function pinfall(s, d) {
+  if (!d.mult) return 0;
+  if (d.seg !== lane(s)) {
+    const distance = Math.abs(SEGMENTS.indexOf(d.seg) - SEGMENTS.indexOf(lane(s)));
+    if (!s.opts.neighbours || d.seg === 25 || (distance !== 1 && distance !== 19)) return 0;
+  }
+  if (d.mult === 3) return 10;
+  if (d.mult === 2) return s.opts.easyPins ? 6 : 9;
+  return half(d) === 'in' ? (s.opts.easyPins ? 4 : 7) : 3;
+}
+
+function marks(row) {
+  return row.map((n, i) => {
+    const partial = (i === 1 && row[0] !== 10) || (i === 2 && row[0] === 10 && row[1] !== 10);
+    if (partial && n + row[i - 1] === 10) return '/';
+    return n === 10 ? 'X' : n || '–';
+  }).join(' ');
+}
+
+export default {
+  id: 'bowling', name: 'Ten-Pin Bowling', kind: 'match', collection: 'world-of-sports', showTotal: false, seeded: true,
+  blurb: 'Knock down ten pins in two darts. A treble on your lane is a strike.',
+  guide: () => t('Outer single 3, inner 7, double 9, treble 10. Too many pins scores zero for that dart.'),
+  options: [
+    option('bowlFrames', 'Frames', [3, 5, 10], 10, 'Play three, five or ten frames.', false),
+    option('laneMode', 'Lane selection', [['fixed', 'Fixed'], ['dart', 'First dart'], ['random', 'Random']], 'fixed',
+      'Choose a lane, throw to select one each frame or draw a random lane.', false),
+    { key: 'bowlLane', label: 'Lane', default: 20, min: 1, max: 20, visible: o => o.laneMode !== 'random',
+      help: () => t('Use this number for a fixed lane or if the selection dart misses.') },
+    toggle('easyPins', 'Beginner pins', 'Outer single 3, inner 4, double 6, treble 10.'),
+    toggle('capPins', 'Cap pinfall', 'Excess hits knock down the remaining pins instead of scoring zero.'),
+    option('noBonus', 'Strike and spare bonuses', [[false, 'On'], [true, 'Off']], false, 'Strikes add your next two rolls and spares add one.'),
+    { ...toggle('newLane', 'Change lane each frame', 'Move to the next number or draw another random lane.'), visible: o => o.laneMode !== 'dart' },
+    toggle('neighbours', 'Adjacent lanes', 'The two neighbouring numbers also count.'),
+  ],
+  init(n, opts = {}) {
+    const order = shuffled(20, opts.seed);
+    const lanes = Array.from({ length: opts.bowlFrames ?? 10 }, (_, i) => {
+      const step = opts.newLane ? i : 0;
+      return opts.laneMode === 'random' ? order[step] : ((opts.bowlLane ?? 20) - 1 + step) % 20 + 1;
+    });
+    return { lanes, scores: Array(n).fill(0), cards: Array.from({ length: n }, () => []) };
+  },
+  turnStart(s) {
+    s.round = s.cards[s.current].length + 1;
+    // A lane-selection dart plus two rolls fills the tray. Keep the rack for the fill ball.
+    if (s.extraRoll) {
+      s.extraRoll = false;
+      return;
+    }
+    s.lane = null;
+    s.rolls = [];
+    s.left = 10;
+    s.foul = false;
+  },
+  dart(s, d) {
+    if (choosing(s)) {
+      s.lane = d.mult && d.seg >= 1 && d.seg <= 20 ? d.seg : lane(s);
+      return;
+    }
+    const p = s.current, row = s.rolls;
+    const hit = pinfall(s, d);
+    s.foul = hit > s.left && !s.opts.capPins;
+    const down = s.foul ? 0 : Math.min(hit, s.left);
+    row.push(down);
+    s.left -= down;
+    const strike = row[0] === 10, spare = !strike && row[0] + row[1] === 10;
+    const last = s.round === frames(s);
+    const fill = last && bonuses(s) && (strike || spare);
+    if (!s.left) s.left = 10;
+    if (row.length < (fill ? 3 : strike ? 1 : 2)) {
+      // Selecting a lane can leave the final bonus roll for a fresh visit.
+      if (s.turn.length === 3) {
+        s.extraRoll = true;
+        recap(s, strike ? t('Strike!') : t('Spare!'), t('Bonus roll'), true, t('Continue'));
+      }
+      return;
+    }
+    const cards = s.cards[p];
+    cards.push(row);
+    const cumulative = totals(cards, frames(s), bonuses(s));
+    s.scores[p] = cumulative.filter(v => v != null).at(-1) ?? 0;
+    if (last && p === s.players.length - 1) finish(s);
+    const streak = strike && cards.at(-2)?.[0] === 10;
+    const total = row.reduce((a, b) => a + b, 0);
+    const text = s.scores[p] === 300 ? t('Perfect game!') : streak && cards.at(-3)?.[0] === 10 ? t('Turkey!')
+      : streak ? t('Double!') : strike ? t('Strike!') : spare ? t('Spare!') : pins(total);
+    const small = last || !bonuses(s) ? frame(s) + ' · ' + marks(row)
+      : strike ? t('10 pins · Next two rolls count again') : spare ? t('10 pins · Next roll counts again')
+      : s.foul ? t('Foul') : frame(s);
+    recap(s, text, small, strike || spare);
+  },
+  out: (s, i) => !!s.extraRoll && i !== s.current,
+  aim, result, visitFeedback,
+  target: s => choosing(s) ? null : target(s),
+  visitLimit(s) {
+    if (s.rolls.length >= 2) return Math.min(3, s.turn.length + 1);
+    return (s.rolls[0] === 10 || s.opts.laneMode === 'dart') ? 3 : 2;
+  },
+  summary(s, i) {
+    const row = s.cards[i].at(-1);
+    const pending = bonuses(s) && row && row.length <= 2 && row.reduce((a, b) => a + b, 0) === 10;
+    return { big: pending ? s.scores[i] + '…' : s.scores[i], small: row ? marks(row) : frame(s) };
+  },
+  hint(s) {
+    return [s.players[s.current], aim(s), s.foul && t('Foul'), (s.rolls[0] === 10 || s.rolls.length >= 2) && t('Bonus roll'), !choosing(s) && left(s)].filter(Boolean).join(' · ');
+  },
+  panel(s) {
+    const labels = s.lanes.map((_, i) => i + 1);
+    const rows = s.cards.map(cards => {
+      const sums = totals(cards, frames(s), bonuses(s));
+      return cards.map((row, i) => marks(row) + '\n' + (sums[i] ?? '…'));
+    });
+    if (s.winner != null) return scorecard(s, labels, rows);
+    const rack = [4, 3, 2, 1].map((n, i) => {
+      const start = [6, 3, 1, 0][i];
+      return Array.from({ length: n }, (_, j) => start + j < s.left ? '●' : '○').join(' ');
+    }).join('<br>');
+    return `<div class="sport-panel bowling-rack"><span>${frame(s)} · ${aim(s)}<br>${left(s)}${s.rolls.length ? ' · ' + marks(s.rolls) : ''}</span>
+      <b aria-hidden="true">${rack}</b></div>${scorecard(s, labels, rows)}`;
+  },
+  highlights: s => choosing(s) ? [] : [{ seg: lane(s), tone: 'goal' }],
+  bot(s, skill, random) {
+    const bed = choosing(s) ? { seg: lane(s), mult: 1 } : target(s);
+    return throwAt(bed, skill.spread, random);
+  },
+};

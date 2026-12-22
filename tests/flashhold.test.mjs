@@ -24,6 +24,7 @@ const fakeEl = () => {
 
 const gameEl = fakeEl();
 const sideEl = fakeEl();
+const rulesHost = { ...fakeEl(), dataset: {} };
 const tvBarEl = fakeEl();
 const camTagEl = fakeEl();
 const appEl = { innerHTML: '' };
@@ -47,7 +48,7 @@ globalThis.requestAnimationFrame = () => 0;
 globalThis.setInterval = () => 0;
 globalThis.document = {
   addEventListener: () => {},
-  querySelector: sel => (sel === '.game' ? gameEl : sel === '.side' ? sideEl : sel === '.tvbar' ? tvBarEl : sel === '.tvcam-tag' ? camTagEl : fakeEl()),
+  querySelector: sel => (sel === '.game' ? gameEl : sel === '.side' ? sideEl : sel === '.game-rules-host' ? rulesHost : sel === '.tvbar' ? tvBarEl : sel === '.tvcam-tag' ? camTagEl : fakeEl()),
   querySelectorAll: () => [],
   getElementById: () => fakeEl(),
 };
@@ -754,14 +755,19 @@ test('World of Sports prompts are named and full selected rules are available in
   assert.ok(sideEl.innerHTML.includes('data-act="game-rules"'));
 
   game.openGameRules();
-  assert.ok(sideEl.innerHTML.includes('Rules used in this match'));
-  assert.ok(sideEl.innerHTML.includes('<b>Batter bull dismissal: Inner bull</b>'));
-  assert.ok(sideEl.innerHTML.includes('An inner bull by the batter costs one wicket instead of scoring its 50 points.'));
+  assert.ok(rulesHost.innerHTML.includes('Rules used in this match'));
+  assert.ok(rulesHost.innerHTML.includes('<b>Batter bull dismissal: Inner bull</b>'));
+  assert.ok(rulesHost.innerHTML.includes('An inner bull by the batter costs one wicket instead of scoring its 50 points.'));
 
+  // Simulate an expanded section in the persistent host while a bot completes a visit.
+  rulesHost.innerHTML += '<details open>Reading here</details>';
+  for (let i = 0; i < 3; i++) game.push({ t: 'dart', seg: 20, mult: 1, src: 'bot' });
+  assert.match(rulesHost.innerHTML, /<details open>Reading here/);
+  assert.equal(state.match.log.length, 3);
   assert.equal(game.closeGameRules({ closest: sel => sel === '.game-rules-card' ? {} : null }), false);
-  assert.ok(sideEl.innerHTML.includes('game-rules-back'), 'clicking inside the card keeps it open');
+  assert.ok(rulesHost.innerHTML.includes('game-rules-back'), 'clicking inside the card keeps it open');
   assert.equal(game.closeGameRules({ closest: sel => sel === '.game-rules-dismiss' || sel === '.game-rules-card' ? {} : null }), true);
-  assert.ok(!sideEl.innerHTML.includes('game-rules-back'));
+  assert.ok(!rulesHost.innerHTML.includes('game-rules-back'));
 });
 
 test('Baseball third out makes the side-change action clear before the next batter starts', () => {

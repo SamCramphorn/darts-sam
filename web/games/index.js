@@ -23,10 +23,13 @@ import gotcha from './gotcha.js';
 import aussieRules from './aussieRules.js';
 import football from './football.js';
 import englishCricket from './englishCricket.js';
+import golf from './golf.js';
+import snooker from './snooker.js';
+import bowling from './bowling.js';
 import baseball from './baseball.js';
 import random from './random.js';
 import free from './free.js';
 import zombies from './zombies.js';
 
-export const GAMES = [x01, cricket, killer, gotcha, aussieRules, football, englishCricket, baseball, clock, bobs27, shanghai, bermuda, segment, d99, bullseye, rcheckout, c121, countup, random, free, zombies];
+export const GAMES = [x01, cricket, killer, gotcha, aussieRules, football, englishCricket, baseball, golf, snooker, bowling, clock, bobs27, shanghai, bermuda, segment, d99, bullseye, rcheckout, c121, countup, random, free, zombies];
 export const LISTED_GAMES = GAMES.filter(g => g.kind !== 'arcade');
