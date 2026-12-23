@@ -10,6 +10,8 @@ import { t, tp } from '../i18n.js';
 import { option, toggle, recap, visitFeedback, esc } from './sports.js';
 
 const edge = s => s.opts.edge ?? 10;
+// Saved bouts from before the rule change required crossing the edge.
+const winningSteps = s => edge(s) + (s.opts.reachEdge ? 0 : 1);
 const step = s => s.opts.step ?? 20;
 const movement = s => s.opts.slapDown && s.total < 20 ? -2 : Math.floor(s.total / step(s));
 const aim = s => (s.opts.contested ? t('Aim at {n}', { n: s.opts.contested }) : t('Score high'))
@@ -28,10 +30,11 @@ export default {
     toggle('quickBout', 'One-minute bouts', 'After a minute, finish both visits. Play another pair if tied.'),
     toggle('slapDown', 'Slap-down', 'Below 20 points you slip back two steps instead.'),
   ],
+  initOpts: () => ({ reachEdge: true }),
   init(n, opts = {}) {
     const scores = [0, 0];
     return { balance: 0, scores, total: 0, visits: 0, deadline: null,
-      ...(opts.teams && { teamScores: scores, nextSeat: [opts.teams.indexOf(0), opts.teams.indexOf(1)] }) };
+      ...(opts.teams && { teamScores: scores, contributions: Array(n).fill(0), nextSeat: [opts.teams.indexOf(0), opts.teams.indexOf(1)] }) };
   },
   turnStart(s) { s.total = 0; },
   dart(s, d) {
@@ -43,9 +46,10 @@ export default {
     // Keep each side's rotation even when the last side to throw opens the next bout.
     if (s.nextSeat) s.nextSeat[p] = (s.current + 2) % 4;
     const next = s.nextSeat?.[1 - p] ?? (1 - p);
+    if (s.contributions) s.contributions[s.current] += steps;
     s.balance += p ? -steps : steps;
     s.visits++;
-    const out = Math.abs(s.balance) > edge(s);
+    const out = Math.abs(s.balance) >= winningSteps(s);
     const decision = s.deadline != null && d.ts >= s.deadline && s.visits % 2 === 0 && s.balance !== 0;
     let title = slip ? t('Slap-down') : t('Push');
     if (out || decision) {
@@ -60,6 +64,7 @@ export default {
         const openingSide = sideOf(s, (s.legsEnded + 1) % 2);
         s.newLeg = { starter: s.nextSeat?.[openingSide] ?? openingSide, winner };
         s.balance = 0;
+        s.contributions?.fill(0);
       }
     }
     if (s.nextSeat && !s.newLeg && s.winner == null) s.nextThrower = next;
@@ -71,7 +76,7 @@ export default {
   hint: s => s.players[s.current] + ' · ' + aim(s),
   summary(s, i) {
     i = sideOf(s, i);
-    const n = Math.max(0, edge(s) + 1 + (i ? 1 : -1) * s.balance);
+    const n = Math.max(0, winningSteps(s) + (i ? 1 : -1) * s.balance);
     return { big: s.scores[i], small: tp(n, '{n} step to win', '{n} steps to win') };
   },
   panel(s) {

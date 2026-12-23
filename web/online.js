@@ -148,6 +148,7 @@ export function syncOnlineGameOpts(gameId, currentOpts = {}, { arcadeOn = false 
   if (id === 'zombies' && !arcadeOn) id = 'x01';
   const game = gameById(id) ?? gameById('x01');
   const opts = { ...(currentOpts ?? {}) };
+  if (game.id === 'football-soccer' && !opts.goalMode && opts.goalDouble) opts.goalMode = 'fixed';
   for (const o of game.options ?? []) {
     const v = opts[o.key];
     const valid = o.choices
@@ -173,6 +174,7 @@ export function onlineOptionsForGame(game, opts = {}) {
   if (!game || !Array.isArray(game.options) || !game.options.length) return [];
   const out = [];
   for (const opt of game.options) {
+    if (game.id === 'football-soccer' && opt.visible && !opt.visible(opts)) continue;
     if (game.id === 'petanque' && opt.key === 'deadJack') continue;
     if (game.id === 'sumo' && opt.key === 'quickBout') continue;
     if (game.id === 'bullseye') {
@@ -301,6 +303,13 @@ export function roomToMatch(room, myAccountId = null) {
   const gameId = room?.gameId || 'x01';
   const game = gameById(gameId);
   const opts = { ...(room?.opts ?? {}) };
+  if (gameId === 'football-soccer') {
+    if (!opts.goalMode && opts.goalDouble) opts.goalMode = 'fixed';
+    // Both clients must draw the same doubles, including after a reconnect.
+    if (opts.seed == null && ['random', 'changing'].includes(opts.goalMode)) {
+      opts.seed = [...String(room.id)].reduce((n, c) => (31 * n + c.charCodeAt(0)) >>> 0, 0);
+    }
+  }
   if (game?.options) {
     for (const o of game.options) {
       if (opts[o.key] == null) opts[o.key] = o.default;

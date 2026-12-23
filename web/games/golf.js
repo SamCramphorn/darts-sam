@@ -67,7 +67,8 @@ function keep(s) {
     const row = s.teamCards[side], old = row[hole];
     row[hole] = s.opts.teamMode === 'combined' ? (old ?? 0) + n : Math.min(old ?? n, n);
     s.teamScores[side] += row[hole] - (old ?? 0);
-    if (!alternate(s.opts)) s.contributions = s.scores;
+    if (alternate(s.opts)) s.contributions[s.current] += n;
+    else s.contributions = s.scores;
   }
   if (s.round === s.course.length && s.cards.every(card => card.length === s.course.length)) finish(s, true);
   recap(s, shot(n), strokes(n) + ' · ' + relative(s, p), n === 1);
@@ -80,18 +81,20 @@ export default {
     option('holes', 'Holes', [9, 18], 9, 'Play nine or eighteen holes at par three.', false),
     { ...option('golfBest', 'Which dart counts?', [[false, 'Last dart'], [true, 'Best dart']], false,
       'Each new dart replaces the previous score. Stop early to keep a good shot.'),
-      visible: o => !ambrose(o) && o.golfAttempts !== 1,
+      visible: o => !ambrose(o) && !(o.teams && (!o.teamMode || o.teamMode === 'best')) && o.golfAttempts !== 1,
       help: () => t('Last dart') + ' · ' + t('Each new dart replaces the previous score. Stop early to keep a good shot.')
         + ' ' + t('Best dart') + ' · ' + t('Keep your best dart even if you miss afterwards.') },
     option('golfFlat', 'Single scoring', [[false, 'Separate'], [true, 'Both par']], false, 'Inside the treble ring a single costs 3 strokes. Between treble and double it costs 4. Both par makes either single worth 3.'),
     option('golfRandom', 'Hole order', [[false, 'Sequential'], [true, 'Random']], false, 'Play 1, 2, 3 and so on, or shuffle the numbers. Everyone plays the same order.'),
     option('golfAttempts', 'Maximum darts per hole', [1, 2, 3], 3, 'Choose the maximum number of attempts per hole.'),
   ],
+  initOpts: opts => opts?.teams && (!opts.teamMode || opts.teamMode === 'best')
+    ? { golfBest: false } : {},
   init(n, opts = {}) {
     const holes = opts.holes ?? 9;
     if (alternate(opts)) n = 2;
-    return { ...(ambrose(opts) && { hole: 1, owners: [], order: [0, 1, 2, 3], contributions: Array(n).fill(0) }),
-      ...(opts.teams && { teamCards: [[], []], teamScores: [0, 0] }), course: opts.golfRandom ? shuffled(holes, opts.seed) : Array.from({ length: holes }, (_, i) => i + 1),
+    return { ...(ambrose(opts) && { hole: 1, owners: [], order: [0, 1, 2, 3] }),
+      ...(opts.teams && { teamCards: [[], []], teamScores: [0, 0], contributions: Array(4).fill(0) }), course: opts.golfRandom ? shuffled(holes, opts.seed) : Array.from({ length: holes }, (_, i) => i + 1),
       cards: Array.from({ length: n }, () => []), scores: Array(n).fill(0) };
   },
   turnStart(s) {

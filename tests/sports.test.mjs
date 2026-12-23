@@ -165,12 +165,15 @@ test('Curling takeouts remove one matching bed and the hammer survives a blank e
   assert.equal(duel('curling', log, {}).current, 0);
 });
 
-test('Sumo holds the edge, ignores partial steps and starts the next bout from centre', () => {
+test('Sumo wins at the edge, ignores partial steps and starts the next bout from centre', () => {
   const max = Array(3).fill(dart(20, 3));
   const log = [...max, ...blank, dart(13), dart(13), dart(13)];
   assert.equal(duel('sumo', log).balance, 10);
-  assert.equal(duel('sumo', log).winner, null);
-  const win = [...log, ...blank, ...max];
+  assert.equal(duel('sumo', log).winner, 0);
+  assert.equal(duel('sumo', log.slice(0, -1)).winner, null);
+  const old = { gameId: 'sumo', opts: {}, players: ['A', 'B'], log };
+  assert.equal(compute(old).winner, null);
+  const win = log;
   assert.equal(duel('sumo', win).winner, 0);
   const bout = duel('sumo', win, { bouts: 3 });
   assert.equal(bout.current, 1);
@@ -331,6 +334,7 @@ test('Alternate Shot Golf advances after two players, including a voluntary keep
   for (let n = 2; n <= 9; n++) log.push(dart(n, 2), dart(n, 2));
   const s = play();
   assert.deepEqual(s.teamScores, [9, 11]);
+  assert.deepEqual(s.contributions, [7, 5, 4, 4]);
   assert.equal(winners(s), 'B & D');
   assert.equal(s.throws.length, 18);
   assert.deepEqual(s.throws.slice(0, 4).map(d => d.player), [0, 1, 2, 3]);
@@ -341,6 +345,7 @@ test('Baker Bowling shares strike and spare bonuses, keeping the last fill rolls
   const log = [x, miss, miss, three, seven, miss, miss, x, x, x, miss, miss];
   const s = pairs('bowling', log, { bowlFrames: 3 });
   assert.deepEqual(s.teamScores, [0, 70]);
+  assert.deepEqual(s.contributions, [50, 0, 20, 0]);
   assert.deepEqual(s.cards[1], [[10], [3, 7], [10, 10, 10]]);
   assert.deepEqual(s.throws.map(d => d.player), [0, 1, 1, 2, 2, 3, 3, 0, 0, 0, 1, 1]);
   assert.equal(winners(s), 'A & C');
@@ -364,13 +369,13 @@ test('Combined Bowling gives all players complete games and individual bonuses',
 
 test('All four Aussie Rules players throw every quarter and retain their own points', () => {
   const log = [20, 6, 3, 11].flatMap(n => [dart(n), miss, miss, ...blank, dart(n, 2), miss, miss, ...blank]);
-  const s = pairs('aussie-rules', log);
+  const s = pairs('aussie-rules', log, { teamMode: 'everyone' });
   assert.deepEqual(s.teamScores, [0, 72]);
   assert.deepEqual(s.contributions, [24, 0, 48, 0]);
   assert.equal(winners(s), 'A & C');
   assert.match(gameById('aussie-rules').result(s), /Gold.*72/);
-  assert.equal(pairs('aussie-rules', log.slice(0, -1)).winner, null);
-  assert.equal(pairs('aussie-rules', Array(48).fill(miss)).winner, -1);
+  assert.equal(pairs('aussie-rules', log.slice(0, -1), { teamMode: 'everyone' }).winner, null);
+  assert.equal(pairs('aussie-rules', Array(48).fill(miss), { teamMode: 'everyone' }).winner, -1);
 });
 
 test('Sumo rotates partners across bouts and applies a slap-down to the whole side', () => {
@@ -382,6 +387,7 @@ test('Sumo rotates partners across bouts and applies a slap-down to the whole si
   assert.equal(s.balance, 0);
   const slip = pairs('sumo', [...shove, ...blank], { slapDown: true });
   assert.equal(slip.balance, -11);
+  assert.deepEqual(slip.contributions, [9, -2, 0, 0]);
   assert.equal(winners(slip), 'A & C');
   const rotate = pairs('sumo', [...shove, ...shove, ...shove], { edge: 5, bouts: 5 });
   assert.equal(rotate.current, 3);
@@ -565,7 +571,7 @@ test('Rules explain the active scoring before team options and the optional refe
 
 test('Scoring guidance follows selected targets and house rules', () => {
   assert.match(scoringGuide('football-soccer', { gainBall: 'pair', goalDouble: 7, target: 3 }), /two outer bulls.*D7.*3 goals/);
-  assert.match(scoringGuide('sumo', { edge: 5, step: 30, contested: 18 }), /18.*30 points.*exactly on 5 is safe/);
+  assert.match(scoringGuide('sumo', { edge: 5, step: 30, contested: 18 }), /18.*30 points.*Reach 5 steps/);
   assert.match(scoringGuide('english-cricket', { allRuns: true, wickets: 3 }), /Every point.*3 wickets/);
   assert.doesNotMatch(scoringGuide('baseball', { directRuns: true, halfInning: 'darts' }), /runners|misses/);
   assert.match(scoringGuide('snooker', { singleRed: true }), /single 1.*2–7/);
@@ -575,4 +581,51 @@ test('Scoring guidance follows selected targets and house rules', () => {
   assert.match(scoringGuide('curling', { ends: 4 }), /4 rounds/);
   assert.match(scoringGuide('petanque', { goalPoints: 7 }), /at least 7/);
   assert.match(scoringGuide('aussie-rules'), /goal scores 6/);
+});
+
+test('Aussie Rules alternates both pairs over four quarters and announces the right starter', () => {
+  const log = [20, 6, 3, 11].flatMap(n => [dart(n), miss, miss, ...blank]);
+  const play = n => pairs('aussie-rules', log.slice(0, n));
+  for (let q = 0; q < 4; q++) {
+    const start = play(q * 6);
+    assert.equal(start.round, q + 1);
+    assert.equal(start.current, (q % 2) * 2);
+    if (q) assert.match(gameById('aussie-rules').visitFeedback(play(q * 6 - 1), start).next, new RegExp(start.players[start.current] + ' up'));
+  }
+  assert.equal(play(23).winner, null);
+  const s = play(24);
+  assert.equal(winners(s), 'A & C');
+  assert.deepEqual(s.contributions, [12, 0, 12, 0]);
+  assert.deepEqual(s.teamScores, [0, 24]);
+  assert.equal(s.throws.filter(d => d.player === 3).length, 6);
+  assert.equal(compute({ gameId: 'aussie-rules', players: s.players, opts: { teams: s.opts.teams }, log }).winner, null);
+});
+
+test('Football shares a seeded double and only changes it on goals in changing mode', () => {
+  const game = gameById('football-soccer');
+  for (const goalMode of ['changing', 'random']) {
+    const m = newMatch(game.id, ['A', 'B'], { seed: 22, goalMode, target: 10 });
+    m.log.push(dart(25));
+    const first = compute(m).scoringDouble;
+    assert.ok(first >= 1 && first <= 20);
+    m.log.push(dart(first % 20 + 1, 2));
+    assert.equal(compute(m).scoringDouble, first);
+    m.log.push(dart(first, 2), dart(25));
+    const s = compute(m);
+    assert.deepEqual(s.goals, [1, 0]);
+    assert.equal(s.possession, 1);
+    assert.equal(s.scoringDouble === first, goalMode === 'random');
+    assert.equal(game.target(s).seg, s.scoringDouble);
+    assert.equal(game.bot(s, botLevel(8), () => 0).seg, s.scoringDouble);
+    assert.equal(compute(JSON.parse(JSON.stringify(m))).scoringDouble, s.scoringDouble);
+    assert.equal(compute({ ...m, log: m.log.slice(0, 2) }).scoringDouble, first);
+  }
+});
+
+test('New Best Ball matches use finished scores while Ambrose keeps earlier good darts', () => {
+  const log = [dart(1, 3), miss, miss];
+  const best = pairs('golf', log, { teamMode: 'best', golfBest: true });
+  assert.equal(best.teamScores[1], 5);
+  assert.equal(ambrose(log).teamScores[1], 2);
+  assert.equal(golf(log, { golfBest: true }).scores[0], 2);
 });

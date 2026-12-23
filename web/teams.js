@@ -30,8 +30,12 @@ export function setTeamSlots(setup, slots) {
 
 // These choices only apply to local pairs. Keep them separate from individual and online rules.
 export function teamModes(id) {
+  if (id === 'aussie-rules') return [
+    ['alternate', t('Alternate quarters'), t('The first partner plays quarters 1 and 3. The second plays 2 and 4. Each side throws three darts per quarter.')],
+    ['everyone', t('Everyone plays'), t('Everyone throws each quarter. Both partners’ goals and behinds count.')],
+  ];
   if (id === 'golf') return [
-    ['best', t('Best Ball'), t('Finish your own hole first. Compare both finished scores and keep the lower one.')],
+    ['best', t('Best Ball'), t('Both partners finish the hole separately. Your last dart counts, so stop when happy. Keep the lower finished score.')],
     ['ambrose', t('Ambrose'), t('Keep the best dart across both partners. A hole-in-one ends your team’s hole. Ties favour the partner with fewer counted holes, then the first thrower.')],
     ['alternate', t('Alternate Shot'), t('Partners take turns playing whole holes.')],
     ['combined', t('Combined Score'), t('Both partners play every hole. Add their strokes.')],
@@ -55,7 +59,6 @@ export function teamRule(id, mode, balanced = false) {
   if (id === 'english-cricket') return t('Partners rotate visits. Share runs and wickets, then swap roles at the innings break.');
   if (id === 'snooker') return t('Scotch Doubles. Pass to your partner after every pot. A miss passes play to the other team.');
   if (id === 'sumo') return t('Partners take turns pushing the same marker. A slip moves your team back.');
-  if (id === 'aussie-rules') return t('Everyone throws each quarter. Both partners’ goals and behinds count.');
   return t('Teams alternate visits. Both partners share possession and goals.');
 }
 

@@ -78,8 +78,11 @@ function breakResult(s, handoff, visit) {
     ? `${s.players[0]} ${totalPoints(s, 0)} — ${totalPoints(s, 1)} ${s.players[1]}` : '';
   const small = [visit.celebrate && tr('Maximum!'), visit.text, board].filter(Boolean).join(' · ');
   if (final) return { text, small, next: resultText(s), showOnFinish: true };
-  return { text, small, next: tr('Quarter {n} starts · {name} up', { n: quarter + 1, name: s.players[0] }) };
+  return { text, small, next: tr('Quarter {n} starts · {name} up', { n: quarter + 1, name: s.players[s.current] }) };
 }
+
+// Older match logs have no teamMode and used four visits per quarter.
+const alternating = s => s.opts?.teams && s.opts.teamMode === 'alternate';
 
 export default {
   id: 'aussie-rules',
@@ -89,6 +92,7 @@ export default {
   blurb: 'Score the most points over four quarters. Aim for gold for a goal or blue for a behind.',
   showTotal: false,
   options: [],
+  initOpts: opts => opts?.teams ? { teamMode: opts.teamMode ?? 'alternate' } : {},
 
   init(n, opts = {}) {
     return {
@@ -103,6 +107,7 @@ export default {
   },
 
   turnStart(s) {
+    if (alternating(s)) s.round = 1 + Math.floor(s.throws.length / 6);
     s.event = '';
     if (s.round > QUARTERS.length) finish(s);
     const q = Math.min(QUARTERS.length - 1, Math.max(0, s.round - 1));
@@ -144,7 +149,7 @@ export default {
       };
     }
 
-    const lastPlayerTurn = s.current === s.players.length - 1 && s.turn.length === 3;
+    const lastPlayerTurn = (alternating(s) ? s.current % 2 === 1 : s.current === s.players.length - 1) && s.turn.length === 3;
     if (lastPlayerTurn && s.round < QUARTERS.length) {
       s.phaseHandoff = { quarter: s.round, throwCount: s.throws.length };
     } else if (lastPlayerTurn && s.round === QUARTERS.length) {
@@ -236,6 +241,7 @@ export default {
     const rows = QUARTERS.map((qInfo, qIdx) => {
       const isCur = qIdx === activeQ && s.winner == null;
       const cells = s.players.map((_, pIdx) => {
+        if (alternating(s) && Math.floor(pIdx / 2) !== qIdx % 2) return '<td>–</td>';
         const goals = s.qGoals[pIdx][qIdx];
         const behinds = s.qBehinds[pIdx][qIdx];
         const points = goals * 6 + behinds;
@@ -253,7 +259,9 @@ export default {
       ${rows}
     </table>`;
     if (!s.teamScores) return banner + table;
-    return `<div class="sport-panel aussie-pairs">${banner}<details class="quarter-scores">
+    const next = s.winner == null && (s.round < 4 || p < 3)
+      ? tr('Up next') + ' · ' + esc(s.players[(p + 1) % 4]) : '';
+    return `<div class="sport-panel aussie-pairs">${banner}${next ? '<small>' + next + '</small>' : ''}<details class="quarter-scores">
       <summary>${tr('Quarter scores')}</summary>${table}</details></div>`;
   },
 

@@ -81,7 +81,7 @@ export default {
       return opts.laneMode === 'random' ? order[step] : ((opts.bowlLane ?? 20) - 1 + step) % 20 + 1;
     });
     if (baker(opts)) n = 2;
-    return { lanes, ...(opts.teams && { teamScores: [0, 0] }), scores: Array(n).fill(0), cards: Array.from({ length: n }, () => []) };
+    return { lanes, ...(opts.teams && { teamScores: [0, 0], contributions: Array(4).fill(0) }), scores: Array(n).fill(0), cards: Array.from({ length: n }, () => []) };
   },
   turnStart(s) {
     s.round = s.cards[cardOf(s, s.current)].length + 1;
@@ -124,7 +124,14 @@ export default {
     s.scores[p] = cumulative.filter(v => v != null).at(-1) ?? 0;
     if (s.opts.teams) {
       s.teamScores = baker(s.opts) ? s.scores : teamTotals(s, s.scores);
-      if (!baker(s.opts)) s.contributions = s.scores;
+      if (baker(s.opts)) {
+        // Credit bonuses to the bowler of the original frame when they resolve.
+        const first = s.opts.teams.indexOf(p);
+        s.contributions[first] = s.contributions[first + 2] = 0;
+        cumulative.forEach((score, i) => {
+          if (score != null) s.contributions[first + 2 * (i % 2)] += score - (cumulative[i - 1] ?? 0);
+        });
+      } else s.contributions = s.scores;
     }
     if (last && s.cards.every(card => card.length === frames(s))) finish(s);
     const streak = strike && cards.at(-2)?.[0] === 10;

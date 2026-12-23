@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Football-inspired match: win possession at the bull, then score on doubles.
+import { shuffled } from './sports.js';
 import { teamName } from '../teams.js';
 import { throwAt } from '../bot.js';
 import { fullViewShot, tvCameraForTarget } from '../tv-camera.js';
@@ -31,7 +32,7 @@ export default {
   blurb: 'Win the ball at the bull, then hit a double to score a goal.',
   minPlayers: 2,
   maxPlayers: 2,
-  bot: true,
+  bot: true, seeded: true,
   showTotal: false,
   options: [
     { key: 'target', label: 'Goals to win', choices: [[3, '3 goals'], [5, '5 goals'], [10, '10 goals']], default: 5,
@@ -46,12 +47,20 @@ export default {
     { key: 'bullGoal', house: true, label: 'Bullseye goals', default: false,
       choices: [[false, 'Off'], [true, 'On']],
       help: () => tr('With the ball, the inner bull also scores a goal when enabled.') },
-    { key: 'goalDouble', house: true, label: 'Scoring double', default: 0, min: 0, max: 20, zero: 'Any double',
+    { key: 'goalMode', house: true, label: 'Scoring double', default: 'any',
+      choices: [['any', 'Any double'], ['fixed', 'Fixed'], ['random', 'Random'], ['changing', 'After each goal']],
+      help: () => tr('Random picks one double for the whole match. After each goal draws a new double for both sides.') },
+    { key: 'goalDouble', house: true, label: 'Double number', default: 20, min: 1, max: 20,
+      visible: o => o.goalMode === 'fixed' || (!o.goalMode && !!o.goalDouble),
       help: () => tr('Choose any numbered double or require the same double for every goal, for example D16.') },
   ],
 
   init(n, opts = {}) {
+    // A ten-goal match lasts at most 19 goals. One shuffled board covers it.
+    const draw = ['random', 'changing'].includes(opts.goalMode) ? shuffled(20, opts.seed) : null;
+    const selected = opts.goalMode === 'any' ? 0 : opts.goalDouble ?? (opts.goalMode === 'fixed' ? 20 : 0);
     return {
+      draw, scoringDouble: draw?.[0] ?? selected,
       goals: Array(opts.teams ? 2 : n).fill(0), scorers: Array(n).fill(0), possession: null, event: '',
       visitStart: null, lastVisitFeedback: null,
     };
@@ -76,11 +85,12 @@ export default {
       }
     }
 
-    const numbered = d.seg >= 1 && d.seg <= 20 && (!s.opts.goalDouble || s.opts.goalDouble === d.seg);
+    const numbered = d.seg >= 1 && d.seg <= 20 && (!s.scoringDouble || s.scoringDouble === d.seg);
     if (hasBall && d.mult === 2 && (numbered || (bull && s.opts.bullGoal))) {
       s.goals[side]++;
       s.scorers[p]++;
       if (s.goals[side] >= goalTarget(s)) s.winner = p;
+      else if (s.opts.goalMode === 'changing') s.scoringDouble = s.draw[s.goals[0] + s.goals[1]];
       s.event = s.winner === p
         ? tr('Full time! {name} wins. Final score: {score}.', { name: sideName(s, side), score: scoreline(s) })
         : tr('{name} scores! Current score: {score}.', { name: s.players[p], score: scoreline(s) });
@@ -124,7 +134,7 @@ export default {
     const ball = s.possession == null
       ? tr('No possession')
       : tr('Ball with {name}', { name: esc(sideName(s, s.possession)) });
-    return `<div class="football-panel${s.opts?.teams ? ' sport-panel' : ''}"><strong>${ball}</strong><span>${tr('First to {n} goals', { n: goalTarget(s) })}</span></div>`;
+    return `<div class="football-panel${s.opts?.teams ? ' sport-panel' : ''}"><strong>${ball}${s.scoringDouble ? ` · D${s.scoringDouble}` : ''}</strong><span>${tr('First to {n} goals', { n: goalTarget(s) })}</span></div>`;
   },
 
   result(s) {
@@ -142,7 +152,7 @@ export default {
 
   hint(s) {
     const name = s.players[s.current];
-    if (s.possession === sideOf(s, s.current) ? s.opts?.goalDouble || s.opts?.bullGoal : ['inner', 'pair'].includes(s.opts?.gainBall))
+    if (s.possession === sideOf(s, s.current) ? s.scoringDouble || s.opts?.bullGoal : ['inner', 'pair'].includes(s.opts?.gainBall))
       return name + ' · ' + this.aim(s);
     if (s.possession === sideOf(s, s.current)) return tr('{name} has possession: hit any double to score.', { name });
     if (s.possession == null) return tr('{name}: hit the bull to win possession.', { name });
@@ -154,7 +164,7 @@ export default {
 
   aim(s) {
     if (s.possession === sideOf(s, s.current)) {
-      const target = s.opts.goalDouble ? 'D' + s.opts.goalDouble : tr('Any double to score');
+      const target = s.scoringDouble ? 'D' + s.scoringDouble : tr('Any double to score');
       return s.opts.bullGoal ? target + ' / ' + tr('Inner bull') : target;
     }
     if (s.opts.gainBall === 'inner') return tr('Inner bull');
@@ -170,7 +180,7 @@ export default {
       const first = s.opts.gainBall === 'pair' && !s.turn.some(d => d.seg === 25 && d.mult === 1);
       return [{ seg: 25, mult: 1, tone: first ? 'hint' : 'goal' }];
     }
-    const goals = s.opts.goalDouble ? [] : Array.from({ length: 20 }, (_, i) => ({ seg: i + 1, mult: 2, tone: 'goal' }));
+    const goals = s.scoringDouble ? [] : Array.from({ length: 20 }, (_, i) => ({ seg: i + 1, mult: 2, tone: 'goal' }));
     if (s.opts.bullGoal) goals.push({ seg: 25, mult: 2, tone: 'goal' });
     return goals;
   },
@@ -178,17 +188,17 @@ export default {
   target(s) {
     if (s.winner != null) return null;
     if (s.possession !== sideOf(s, s.current)) return { seg: 25, mult: 2 };
-    return s.opts.goalDouble ? { seg: s.opts.goalDouble, mult: 2 } : null;
+    return s.scoringDouble ? { seg: s.scoringDouble, mult: 2 } : null;
   },
 
   bot(s, skill, random) {
-    const aim = s.possession === sideOf(s, s.current) ? { seg: s.opts.goalDouble || 20, mult: 2 } : { seg: 25, mult: 2 };
+    const aim = s.possession === sideOf(s, s.current) ? { seg: s.scoringDouble || 20, mult: 2 } : { seg: 25, mult: 2 };
     return throwAt(aim, skill.finish, random);
   },
 
   tvCamera(s) {
     if (s.winner != null) return fullViewShot();
     if (s.possession === sideOf(s, s.current) && s.opts.bullGoal) return fullViewShot();
-    return tvCameraForTarget(s.possession === sideOf(s, s.current) ? { seg: s.opts.goalDouble || 20, mult: 2 } : { seg: 25, mult: 2 });
+    return tvCameraForTarget(s.possession === sideOf(s, s.current) ? { seg: s.scoringDouble || 20, mult: 2 } : { seg: 25, mult: 2 });
   },
 };

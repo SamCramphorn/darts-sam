@@ -261,3 +261,23 @@ test('sports setup keeps reset visible and hides irrelevant house rules', () => 
   On.renderHome();
   assert.doesNotMatch(app.$app.innerHTML, /data-act="reset-sport"/);
 });
+
+test('Sports setup keeps individual golf settings separate and shows only relevant Football targets', () => {
+  fresh();
+  Object.assign(app.setup, { gameId: 'golf', doubles: true, players: [1, 2], opts: { golfBest: true }, teamModes: {} });
+  Object.assign(On.menu, { tab: 'matches', gameGroup: 'world-of-sports', houseGame: 'golf' });
+  On.renderHome();
+  assert.doesNotMatch(app.$app.innerHTML, /data-opt="golfBest"/);
+  assert.equal(On.startOpts().golfBest, false);
+  app.setup.doubles = false;
+  On.renderHome();
+  assert.equal(On.startOpts().golfBest, true);
+  app.setup.gameId = On.menu.houseGame = 'football-soccer';
+  app.setup.opts = { goalDouble: 7 };
+  On.renderHome();
+  assert.equal(On.startOpts().goalMode, 'fixed');
+  assert.match(app.$app.innerHTML, /data-opt="goalDouble"/);
+  app.setup.opts.goalMode = 'random';
+  On.renderHome();
+  assert.doesNotMatch(app.$app.innerHTML, /data-opt="goalDouble"/);
+});

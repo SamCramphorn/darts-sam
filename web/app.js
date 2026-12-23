@@ -1532,7 +1532,7 @@ $app.addEventListener('click', e => {
   }
   if (d.act === 'reset-sport' || d.act === 'house-rules') {
     const game = gameById(setup.gameId);
-    if (!game.options.some(o => o.house)) return;
+    if (!game.options.some(o => o.house) && !(game.id === 'aussie-rules' && teamSetup(setup))) return;
     menu.optHelp = null;
     if (d.act === 'reset-sport') {
       for (const option of game.options) setup.opts[option.key] = option.default;

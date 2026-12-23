@@ -12,9 +12,11 @@ export function scoringGuide(id, o = {}) {
     case 'aussie-rules': return t('A goal scores 6 and a behind scores 1. Doubles and trebles multiply the points. Targets change each quarter.');
     case 'football-soccer': {
       const bull = o.gainBall === 'inner' ? t('Inner bull') : o.gainBall === 'pair' ? t('Two outer bulls in one turn or one inner bull') : t('Either bull');
-      const goal = o.goalDouble ? 'D' + o.goalDouble : t('A numbered double on the thin outer ring');
+      const fixed = o.goalMode === 'fixed' || (!o.goalMode && o.goalDouble);
+      const goal = fixed ? 'D' + (o.goalDouble ?? 20) : ['random', 'changing'].includes(o.goalMode)
+        ? t('The double shown on the scoreboard') : t('A numbered double on the thin outer ring');
       const phrase = text => getLang() === 'en' ? text[0].toLowerCase() + text.slice(1) : text;
-      return t('Hit {bull} to win or steal possession. With the ball, aim for {goal}. First to {n} goals wins.', { bull: phrase(bull), goal: (o.goalDouble ? goal : phrase(goal)) + (o.bullGoal ? ' / ' + t('Inner bull') : ''), n: o.target ?? 5 });
+      return t('Hit {bull} to win or steal possession. With the ball, aim for {goal}. First to {n} goals wins.', { bull: phrase(bull), goal: (fixed ? goal : phrase(goal)) + (o.bullGoal ? ' / ' + t('Inner bull') : ''), n: o.target ?? 5 });
     }
     case 'english-cricket':
       return (o.allRuns ? t('Every point you throw while batting counts as a run.') : t('Each point above 40 in three darts scores one run. A total of 60 earns 20 runs.')) + ' ' + t('Take turns batting and bowling. The outer bull takes one wicket and the inner bull takes two. Swap roles at {n} wickets.', { n: o.wickets ?? 10 });
@@ -40,7 +42,8 @@ export function scoringGuide(id, o = {}) {
         + t('Score one point for each stone closer than the other side’s best. A tie for closest scores nothing. Most points after {n} rounds wins.', { n: o.ends ?? 8 });
     case 'sumo':
       return (o.contested ? t('Only hits on {n} count.', { n: o.contested }) + ' ' : '')
-        + t('Every {step} points in three darts pushes one step. Pass {edge} to win. Landing exactly on {edge} is safe.', { step: o.step ?? 20, edge: o.edge ?? 10 });
+        + t(o.reachEdge === false ? 'Every {step} points in three darts pushes one step. Pass {edge} to win. Landing exactly on {edge} is safe.'
+          : 'Every {step} points in three darts pushes one step. Reach {edge} steps from the centre to win.', { step: o.step ?? 20, edge: o.edge ?? 10 });
     case 'petanque':
       return (o.deadJack ? '' : t('If the jack misses or hits the bull, aim for 20.') + ' ')
         + t('Throw two more darts after placing the jack. Everyone else throws three. Finish the round, then the highest score of at least {n} wins. Play another round if tied.', { n: o.goalPoints ?? 13 });
@@ -53,6 +56,9 @@ const explained = new Set(['golfBest', 'golfFlat', 'golfAttempts', 'allRuns', 'e
   'gainBall', 'goalDouble', 'contested']);
 
 export function sportRules(game, opts, players, reference) {
+  // Older saved matches predate the new rotation and edge defaults.
+  if (players && game.id === 'sumo' && opts.reachEdge == null) opts = { ...opts, reachEdge: false };
+  if (players && game.id === 'aussie-rules' && !opts.teamMode) opts = { ...opts, teamMode: 'everyone' };
   const items = [];
   if (opts.teams) {
     const names = players ? [0, 1].map(side => {
@@ -63,7 +69,7 @@ export function sportRules(game, opts, players, reference) {
   }
   for (const o of game.options) {
     const value = opts[o.key] ?? o.default;
-    if ((o.visible && !o.visible(opts)) || (o.house && value === o.default)) continue;
+    if ((o.visible && !o.visible(opts)) || (o.house && value === o.default && o.key !== 'goalDouble')) continue;
     const label = o.zero && !value ? o.zero : o.choices?.find(([v]) => v === value)?.[1];
     const help = o.house && !explained.has(o.key) && o.help?.(value, opts);
     items.push(`<li><b>${esc(t(o.label))}${o.label.endsWith('?') ? '' : ':'} ${esc(t(label ?? String(value)))}</b>${help ? `<p>${esc(help)}</p>` : ''}</li>`);

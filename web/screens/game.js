@@ -2581,9 +2581,9 @@ function teamCards(s, current) {
     const members = s.players.map((name, i) => {
       if (s.opts.teams[i] !== side) return '';
       const up = active && i === current;
-      const contribution = s.wicketsTaken && i % 2 !== s.batter
-        ? t(s.wicketsTaken[i] === 1 ? '{n} wicket' : '{n} wickets', { n: s.wicketsTaken[i] })
-        : s.contributions?.[i];
+      let contribution = s.contributions?.[i] ?? s.scorers?.[i];
+      if (s.wicketsTaken && i % 2 !== s.batter) contribution = tp(s.wicketsTaken[i], '{n} wicket', '{n} wickets');
+      if (s.nextSeat && s.balance != null) contribution = t('Steps') + ' ' + contribution;
       return `<div class="team-member${up ? ' up' : ''}">${up ? '▶ ' : ''}${esc(name)}${contribution != null ? ' · ' + esc(contribution) + (s.opts.balancedAmbrose ? '/2' : '') : ''}</div>`;
     }).join('');
     return `<div class="pcard side-${side} ${won ? 'win' : active ? 'cur' : ''}">

@@ -123,6 +123,7 @@ export function renderHome() {
   const game = gameById(setup.gameId);
   const gameTab = tabOfGame(game);
   if (setup.lastGame?.[gameTab] !== game.id) setup.lastGame = { ...setup.lastGame, [gameTab]: game.id };
+  if (game.id === 'football-soccer' && !setup.opts.goalMode && setup.opts.goalDouble) setup.opts.goalMode = 'fixed';
   for (const o of game.options) {
     const v = setup.opts[o.key];
     if (o.allowed && !o.allowed(v, setup.opts)) setup.opts[o.key] = o.default;
@@ -291,7 +292,7 @@ function howToPlay(game, where = '') {
   const reference = rulesHtml(game.id)
     ?? (menu.rules instanceof Promise ? `<p class="muted">${t('Loading the rules…')}</p>`
     : menu.rules?.[game.id] ?? `<p class="muted">${t('The rules couldn\'t be loaded. Try again when you are back online.')}</p>`);
-  const opts = teamSetup(setup) ? { ...setup.opts, teams: true, teamMode: setup.teamModes?.[game.id],
+  const opts = teamSetup(setup) ? { ...startOpts(), teams: true, teamMode: setup.teamModes?.[game.id],
     balancedAmbrose: setup.balancedAmbrose } : setup.opts;
   const body = game.collection === 'world-of-sports' ? sportRules(game, opts, null, reference) : reference;
   return `<div class="how open ${where}"><div class="how-head"><h3>${title}</h3>
@@ -344,7 +345,7 @@ function setupOptions(game) {
   return `<div class="sports-options">
     <div class="sports-reset"><span role="status">${standard ? t('Default rules') : t('Custom rules')}</span>
       <button class="chip" data-act="reset-sport">${t('Reset defaults')}</button></div>
-    <p class="muted">${esc(scoringGuide(game.id, { ...setup.opts, teamMode: mode }))}</p>
+    <p class="muted">${esc(scoringGuide(game.id, { ...startOpts(), teamMode: mode }))}</p>
     ${rows(options.filter(o => !o.house))}
     <button class="chip" data-act="house-rules" aria-expanded="${open}">${open ? '▾' : '▸'} ${t('House rules')}${changed ? ' (' + changed + ')' : ''}</button>
     ${open ? '<div class="house-options">' + rows(house) + '</div>' : ''}
@@ -422,7 +423,9 @@ function teamPicker() {
   const balance = mode === 'ambrose' ? `<div class="small">${t('Minimum contributions')}</div>
     <div class="choices team-modes">${[false, true].map(value =>
       `<button data-ambrose-balance="${value}" class="${!!setup.balancedAmbrose === value ? 'on' : ''}" aria-pressed="${!!setup.balancedAmbrose === value}">${value ? t('Balanced') : t('Off')}</button>`).join('')}</div>` : '';
-  return `${choices}${balance}<p class="muted small">${esc(teamRule(setup.gameId, mode, setup.balancedAmbrose))}</p>
+  const reset = setup.gameId === 'aussie-rules' && mode !== 'alternate'
+    ? `<button class="chip" data-act="reset-sport">${t('Reset defaults')}</button>` : '';
+  return `${choices}${reset}${balance}<p class="muted small">${esc(teamRule(setup.gameId, mode, setup.balancedAmbrose))}</p>
     <p class="small muted" role="status">${hint}</p><div class="team-pairs">${sides}</div>${fill}${shuffle}${ids.slice(4).map((id, i) => pickedPlayer(id, i)).join('')}`;
 }
 function multiBotChip() {

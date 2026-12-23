@@ -1917,3 +1917,14 @@ test('ONL-15: createOnlineClient visitSnaps hydration, visit reset, holdMs=0 pre
   await client.leaveRoom();
   assert.deepEqual(client.visitSnaps, [null, null, null]);
 });
+
+test('Football rooms share changing doubles and preserve older fixed targets', () => {
+  const room = { id: 'pitch-1', gameId: 'football-soccer', seats: [], log: [], opts: { goalMode: 'changing' } };
+  const a = roomToMatch(room, 'p0'), b = roomToMatch(room, 'p1');
+  assert.ok(Number.isInteger(a.opts.seed));
+  assert.equal(a.opts.seed, b.opts.seed);
+  assert.equal(roomToMatch({ ...room, opts: { goalDouble: 7 } }).opts.goalMode, 'fixed');
+  const { game, opts } = syncOnlineGameOpts(room.gameId, room.opts);
+  assert.ok(!onlineOptionsForGame(game, opts).some(({ opt }) => opt.key === 'goalDouble'));
+  assert.ok(onlineOptionsForGame(game, { goalMode: 'fixed' }).some(({ opt }) => opt.key === 'goalDouble'));
+});
