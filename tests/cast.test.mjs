@@ -191,6 +191,13 @@ describe('TV receiver helpers and rendering', () => {
     assert.ok(parts['.cast-left'].innerHTML.includes('T20'), 'shows thrown dart slots');
     assert.ok(parts['.cast-tvbar'].innerHTML.includes('Sam') && parts['.cast-tvbar'].innerHTML.includes('Alex'));
     assert.ok(parts['.cast-tvbar'].innerHTML.includes('381'));
+    const golf = { id: 'golfBot', gameId: 'golf', players: ['Sam', 'Bot'], opts: { holes: 9 },
+      log: [{ t: 'dart', seg: 1, mult: 2 }] };
+    receiver.applyPayload(buildTvPayload({ match: golf }));
+    golf.log.push({ t: 'dart', seg: 1, mult: 2, src: 'bot' });
+    receiver.applyPayload(buildTvPayload({ match: golf }));
+    assert.match(parts['.cast-left'].innerHTML, /Hole-in-one!/);
+    assert.match(parts['.cast-left'].innerHTML, /Hole 1 \/ 9.*Target 1/);
     receiver.destroy();
   });
 });

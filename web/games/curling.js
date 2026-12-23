@@ -109,7 +109,7 @@ export default {
     }
     recap(s, title, s.scores.join(' – '), points === 3, t('{name} to throw', { name: s.players[s.lead] }));
   },
-  result, visitFeedback, aim, hint: s => s.players[s.current] + ' · ' + aim(s),
+  result, visitFeedback, aim, hint: s => s.players[s.current] + ' · ' + t('Hit the bull'),
   summary: (s, i) => ({ big: s.scores[sideOf(s, i)], small: i === s.lead ? t('First') : t('Last') }),
   panel: house,
   highlights: () => [{ seg: 25, tone: 'goal' }],

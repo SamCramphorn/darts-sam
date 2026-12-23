@@ -74,7 +74,7 @@ export default {
       t('{name} to throw', { name: s.players[s.nextThrower ?? next] }));
     if (s.winner != null) s.recap.next = result(s);
   },
-  result, visitFeedback, aim, hint: s => needsChoice(s) ? aim(s) : s.players[s.current] + ' · ' + aim(s),
+  result, visitFeedback, aim, hint: s => needsChoice(s) ? aim(s) : s.players[s.current] + ' · ' + (s.jack ? aim(s) : t('Hit any number to set the jack')),
   summary: (s, i) => ({ big: s.scores[sideOf(s, i)], small: s.fanny && s.winner === i ? 'Fanny!' : t('First to') + ' ' + goal(s) }),
   panel(s) {
     if (s.fanny) return '<div class="sport-panel jack-panel"><b>Fanny!</b></div>';

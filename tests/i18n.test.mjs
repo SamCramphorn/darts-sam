@@ -218,7 +218,7 @@ test('t, tp, achievements, rulesHtml, board, games, and helpers translate into d
   }
 });
 
-test('Aussie Rules translates the quarter in the hint and progress strip', () => {
+test('Aussie Rules translates the throw hint and keeps the quarter in the progress strip', () => {
   const game = gameById('aussie-rules');
   const state = { ...game.init(1), players: ['Sam'], current: 0, round: 3 };
   const previous = getLang();
@@ -227,7 +227,8 @@ test('Aussie Rules translates the quarter in the hint and progress strip', () =>
       setLang(lang, { persist: false });
       const quarter = t('Quarter {n}', { n: 3 });
       assert.notEqual(quarter, 'Quarter 3');
-      assert.ok(game.hint(state).includes(quarter));
+      assert.ok(!game.hint(state).includes(quarter));
+      assert.ok(!game.hint(state).includes('for a goal'));
       assert.ok(sportProgress('aussie-rules', state).includes(quarter));
     }
   } finally {

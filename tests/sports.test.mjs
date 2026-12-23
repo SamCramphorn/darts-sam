@@ -686,3 +686,25 @@ test('Series progress distinguishes an opening game from a decider', () => {
   assert.match(sportProgress('sumo', duel('sumo', [...max, ...max], { bouts: 3, edge: 5 })), /Deciding bout.*1 – 1/);
   assert.match(sportProgress('snooker', snooker([], { bestOf: 3, reds: 3 })), /Frame 1 · Best of 3.*3 reds left/);
 });
+
+test('Golf explains the risk of replacing a shot only when the last dart counts', () => {
+  const game = gameById('golf');
+  assert.match(game.hint(golf([])), /Double 1 for a hole-in-one/);
+  const par = [dart(1, 1, 65)];
+  assert.match(game.hint(golf(par)), /Par · 3 strokes · Keep it or risk another dart/);
+  assert.match(game.hint(golf([...par, miss], { golfBest: true })), /Par · 3 strokes · Try again safely/);
+  assert.match(game.hint(pairs('golf', par, { teamMode: 'ambrose' })), /Try again safely/);
+});
+
+test('Bowling suggests a legal bed or clears guidance when no hit fits', () => {
+  const game = gameById('bowling');
+  assert.match(game.hint(bowl([])), /Treble 20/);
+  assert.match(game.hint(bowl([dart(20, 1, 130)])), /Inner single 20/);
+  const first = [dart(20, 2)];
+  const blocked = bowl(first);
+  assert.match(game.hint(blocked), /No scoring hit.*1 pin left/);
+  assert.equal(game.target(blocked), null);
+  assert.deepEqual(game.highlights(blocked), []);
+  assert.match(game.hint(bowl(first, { capPins: true })), /Treble 20/);
+  assert.match(game.hint(bowl(first, { easyPins: true })), /Inner single 20/);
+});

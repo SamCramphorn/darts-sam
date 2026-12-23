@@ -121,14 +121,12 @@ export default {
   },
   aim: s => t('Hole {hole} · Aim at {n}', { hole: s.round, n: target(s) }),
   hint(s) {
-    if (ambrose(s.opts)) {
-      const lead = s.players[s.current] + ' · ' + this.aim(s);
-      if (!s.shot && !retained(s)) return lead;
-      const n = best(s);
-      return lead + ' · ' + sideName(s, sideOf(s, s.current)) + ' · ' + shot(n) + ' · ' + strokes(n)
-        + (n > 1 ? ' · D' + target(s) + (n > 2 ? ' / T' + target(s) : '') : '');
-    }
-    return s.players[s.current] + ' · ' + this.aim(s) + (s.shot ? ' · ' + shot(s.shot) + ' · ' + strokes(s.shot) : '');
+    const team = ambrose(s.opts);
+    const name = s.players[s.current];
+    if (!s.shot && !(team && retained(s))) return name + ' · ' + t('Double {n} for a hole-in-one', { n: target(s) });
+    const n = best(s);
+    const advice = team || s.opts.golfBest ? t('Try again safely. Your best dart counts.') : t('Keep it or risk another dart');
+    return [name, team && sideName(s, sideOf(s, s.current)), shot(n), strokes(n), advice].filter(Boolean).join(' · ');
   },
   highlights: s => [{ seg: target(s), tone: 'goal' }],
   target: s => ({ seg: target(s), mult: 2 }),

@@ -1,6 +1,7 @@
 {
   "version": "2.11",
   "unreleased": [
+    "World of Sports gives clearer tips on where to aim and keeps bot darts in view briefly before moving to the next target.",
     "A progress strip keeps the current stage and match target visible across all ten World of Sports games.",
     "See which stones count in Curling, learn Golf strokes from an illustrated wedge and see the jack and neighbouring numbers in Pétanque.",
     "Aussie Rules partners alternate quarters by default. Sumo ends at the edge, Football adds random doubles and Best Ball counts each partner’s last dart.",
@@ -15,7 +16,9 @@
     "Golf, Snooker and Ten-Pin Bowling join World of Sports with bots, scorecards and optional house rules.",
     "World of Sports summaries highlight the result of each turn, celebrate special scores and show who plays next at a change of sides.",
     "Football, English Cricket and Baseball have optional house rules and a Reset defaults button that keeps your players.",
-    "World of Sports adds shorter matches: 3 goals in Football, 3 or 5 wickets in English Cricket and 3, 5 or 7 innings in Baseball. Baseball can start each half-inning with a runner on third, end in a draw or start extra innings with a runner on second."
+    "World of Sports adds shorter matches: 3 goals in Football, 3 or 5 wickets in English Cricket and 3, 5 or 7 innings in Baseball. Baseball can start each half-inning with a runner on third, end in a draw or start extra innings with a runner on second.",
+    "Football (Soccer) joins World of Sports: win possession at the bull, score on doubles, and choose a 5- or 10-goal match.",
+    "English Cricket and Baseball / Dartball join World of Sports, with selectable local rules and a baseball diamond scoreboard."
   ],
   "notes": {
     "1.0": [
@@ -303,9 +306,7 @@
       "Daily warm-up now ticks off each drill (Clock, Bob's 27, 121) only after you finish it, and Undo works during the 9-dart warm-up.",
       "Dark Blue theme has clearer inactive cards, visible button borders, consistent solo checkout boxes and compact 3+ player and portrait phone layouts.",
       "Paired devices now receive live bounce-out prompts and camera health/recalibration banners, board deletion syncs cleanly, and cancelling a Share card no longer downloads an unwanted PNG.",
-      "Replaying a saved problem report (python -m server.replay) now finds each dart the way the live tracker did, so a detection change can be checked against the reports.",
-      "Football (Soccer) joins World of Sports: win possession at the bull, score on doubles, and choose a 5- or 10-goal match.",
-      "English Cricket and Baseball / Dartball join World of Sports, with selectable local rules and a baseball diamond scoreboard."
+      "Replaying a saved problem report (python -m server.replay) now finds each dart the way the live tracker did, so a detection change can be checked against the reports."
     ]
   }
 }

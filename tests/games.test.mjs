@@ -1104,11 +1104,11 @@ test('World of Sports hints name the player, role and next action', () => {
 
   const baseball = gameById('baseball');
   const baseballState = { ...baseball.init(2), players: ['Jack', 'Sam'], current: 0 };
-  assert.equal(baseball.hint(baseballState), 'Jack batting · Inning 1: hit 1 to advance runners; the inner bull is a home run.');
+  assert.equal(baseball.hint(baseballState), 'Jack · Hit 1 to advance runners. Inner bull for a home run.');
 
   const aussie = gameById('aussie-rules');
   const aussieState = { ...aussie.init(2), players: ['Jack', 'Sam'], current: 0, round: 1 };
-  assert.equal(aussie.hint(aussieState), 'Jack · Quarter 1: hit 20 for a goal or 5/1 for a behind.');
+  assert.equal(aussie.hint(aussieState), 'Jack · Hit 20 for a goal or 5/1 for a behind.');
 });
 
 const miss3 = [D(0, 0), D(0, 0), D(0, 0)];

@@ -18,6 +18,7 @@ const left = s => tp(s.left, '{n} pin left', '{n} pins left');
 const frame = s => t('Frame {n}', { n: Math.min(s.round, frames(s)) });
 const lane = s => s.lane ?? s.lanes[s.round - 1];
 const choosing = s => s.opts.laneMode === 'dart' && s.lane == null;
+const blocked = s => s.left < 3 && !s.opts.capPins;
 const target = s => {
   if (s.left === 10 || s.opts.capPins) return { seg: lane(s), mult: 3 };
   if (s.left === (s.opts.easyPins ? 6 : 9)) return { seg: lane(s), mult: 2 };
@@ -145,7 +146,7 @@ export default {
   },
   out: (s, i) => !!s.extraRoll && i !== s.current,
   aim, result, visitFeedback,
-  target: s => choosing(s) ? null : target(s),
+  target: s => choosing(s) || blocked(s) ? null : target(s),
   visitLimit(s) {
     if (s.rolls.length >= 2) return Math.min(3, s.turn.length + 1);
     return (s.rolls[0] === 10 || s.opts.laneMode === 'dart') ? 3 : 2;
@@ -157,7 +158,14 @@ export default {
     return { big: pending ? s.scores[i] + '…' : s.scores[i], small: row ? marks(row) : frame(s) };
   },
   hint(s) {
-    return [s.players[s.current], aim(s), s.foul && t('Foul'), (s.rolls[0] === 10 || s.rolls.length >= 2) && t('Bonus roll'), !choosing(s) && left(s)].filter(Boolean).join(' · ');
+    const name = s.players[s.current];
+    if (choosing(s)) return name + ' · ' + aim(s);
+    const bed = target(s);
+    const tip = blocked(s) ? t('No scoring hit fits the pins left')
+      : bed.mult === 3 ? t('Treble {n}', { n: bed.seg })
+      : bed.mult === 2 ? t('Double {n}', { n: bed.seg })
+      : t(bed.part === 'in' ? 'Inner single' : 'Outer single') + ' ' + bed.seg;
+    return [name, s.foul && t('Foul'), tip, left(s)].filter(Boolean).join(' · ');
   },
   panel(s) {
     const labels = s.lanes.map((_, i) => i + 1);
@@ -174,7 +182,7 @@ export default {
       <b aria-hidden="true">${rack}</b></div>${scorecard(s, labels, rows)}`;
   },
   highlights(s) {
-    if (choosing(s)) return [];
+    if (choosing(s) || blocked(s)) return [];
     const marks = [{ seg: lane(s), tone: 'goal' }];
     if (s.opts.neighbours) {
       const i = SEGMENTS.indexOf(lane(s));

@@ -7,7 +7,7 @@
 // It still tries the server first, so editing files on the server updates the app; if
 // the server doesn't answer quickly the saved copy is used instead.
 // Browsers only run this over https or on localhost (see docs/setup.md).
-const CACHE = 'dartssam-v35-260';
+const CACHE = 'dartssam-v35-262';
 // Python for the browser, for the phone's camera (Beta): 27 MB that never
 // change for a given version (tools/fetch_pyodide.py's VERSION), so they are
 // kept apart, not thrown away with each new version of the app, and only
@@ -34,7 +34,7 @@ const FILES = [
   'screens/home.js', 'screens/hub.js', 'screens/start.js', 'screens/game.js', 'screens/earned.js', 'screens/report.js', 'screens/stats.js',
   'screens/settings.js', 'screens/playerspanel.js', 'screens/boardspanel.js', 'screens/release.js', 'screens/welcome.js', 'screens/compare.js', 'screens/guest.js',
   'screens/tournament.js', 'screens/bracket.js', 'screens/career.js', 'screens/accuracy.js', 'screens/overlay.js', 'screens/online.js',
-  'games/index.js', 'games/x01.js', 'games/cricket.js', 'games/clock.js', 'games/bobs27.js', 'games/shanghai.js', 'games/bermuda.js', 'games/segment.js', 'games/darts99.js', 'games/bullseye.js', 'games/rcheckout.js', 'games/countup.js', 'games/c121.js', 'games/random.js', 'games/killer.js', 'games/gotcha.js', 'games/aussieRules.js', 'games/football.js', 'games/englishCricket.js', 'games/baseball.js', 'games/sports.js', 'games/sportRules.js', 'games/sportProgress.js', 'games/golf.js', 'games/snooker.js', 'games/bowling.js', 'games/curling.js', 'games/sumo.js', 'games/petanque.js', 'games/free.js', 'games/zombies.js',
+  'games/index.js', 'games/x01.js', 'games/cricket.js', 'games/clock.js', 'games/bobs27.js', 'games/shanghai.js', 'games/bermuda.js', 'games/segment.js', 'games/darts99.js', 'games/bullseye.js', 'games/rcheckout.js', 'games/countup.js', 'games/c121.js', 'games/random.js', 'games/killer.js', 'games/gotcha.js', 'games/aussieRules.js', 'games/football.js', 'games/englishCricket.js', 'games/baseball.js', 'games/sports.js', 'games/sportRules.js', 'games/sportProgress.js', 'games/botFocus.js', 'games/golf.js', 'games/snooker.js', 'games/bowling.js', 'games/curling.js', 'games/sumo.js', 'games/petanque.js', 'games/free.js', 'games/zombies.js',
   'style.css', 'themes.css', 'cast.css', 'cast.html', 'manifest.json', 'home.html', 'about.html', 'privacy.html', 'faq.html', 'rules.html', 'howto.html', 'obs.html', 'download.html', 'opensource.html', 'releases.html', 'compare.html', 'free-darts-scorer.html', 'site-toc.js',
   'icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png',
   'fonts/anton-400.woff2', 'fonts/barlow-500.woff2', 'fonts/barlow-500-ext.woff2',

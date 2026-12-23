@@ -5,6 +5,7 @@
 // A game being played: the board and the scores (or the number pad, or the TV
 // view), every dart and Undo, the computer's throws, and quitting.
 
+import { botFocus } from '../games/botFocus.js';
 import { sportProgress } from '../games/sportProgress.js';
 import { sportRules } from '../games/sportRules.js';
 import { teamName, won as playerWon } from '../teams.js';
@@ -1237,6 +1238,8 @@ export function botHoldSecs() {
 export let botTimer = 0;
 let botTick = 0;
 let botHold = null;  // {at: match.log.length, due: time} while waiting after a person's visit
+let focus = null;
+let botDue = null;
 let botFlight = false;  // the dart about to be drawn is the computer's: show it landing
 export const botPullWaitOn = () => settings.botPullWait === true;
 const botPullWaiting = (s = compute(match)) => botPullWaitOn() && !!botUp(s) && pullWaiting();
@@ -1249,7 +1252,11 @@ function botSoon() {
   if (botPullWaiting(s)) { botHold = null; return; }
   if (!botHolds(s)) {
     botHold = null;
-    botTimer = setTimeout(botThrow, s.turn.length ? BOT_PACE : BOT_WAIT);
+    // A camera redraw must not restart the wait for the next bot dart.
+    const delay = s.turn.length ? BOT_PACE : BOT_WAIT;
+    if (focus && !botDue) botDue = { event: focus.event, at: Math.max(Date.now() + delay, focus.until + 340) };
+    const remaining = botDue && botDue.event === match.log.at(-1) ? botDue.at - Date.now() : delay;
+    botTimer = setTimeout(botThrow, Math.max(0, remaining));
     return;
   }
   if (botHold?.at !== match.log.length) botHold = { at: match.log.length, due: Date.now() + botHoldSecs() * 1000 };
@@ -1265,6 +1272,7 @@ function showBotHold() {
   if (el) el.textContent = botHoldLeft();
 }
 export function botThrow() {
+  botDue = null;
   clearInterval(botTick);
   botHold = null;
   if (screen !== 'game' || !match) return;
@@ -2026,13 +2034,17 @@ export function push(ev) {
     }
   }
   holdVisit(before, after, ev);
-  if (after.winner != null) clearTurnWait();
+  botDue = null;
+  focus = botFocus(game, before, after, ev);
+  if (focus) focus.event = match.log.at(-1);
+  // A virtual dart cannot bounce or double-tap into the human's visit.
+  if (after.winner != null || focus?.finished) clearTurnWait();
   else if (!isOnlineMatch(match) && match.players.length >= 2 && began && !botUp(after)) startTurnWait();
   const f = visitFlash(game, before, after);
   if (f) {
     const camDarts = ev.t === 'dart' && ev.src !== 'bot' && [...before.turn, ev].some(d => d.src === 'cam');
     const onPull = mineHere && camDarts && flashHoldOn() && usingCamera();
-    flash = { ...f, id: match.id, onPull, until: onPull ? null : Date.now() + Math.max(flashDuration(f), held ? held.until - Date.now() : 0) };
+    flash = { ...f, id: match.id, onPull, until: onPull ? null : focus?.finished ? focus.until : Math.max(Date.now() + flashDuration(f), held?.until ?? 0) };
   } else if (ev.t === 'dart' || ev.t === 'visit' || ev.t === 'next' || ev.t === 'bust') {
     flash = null;  // the next visit has begun
   }
@@ -2634,7 +2646,9 @@ export function renderGame() {
   if (flash && (flash.id !== match.id || (flash.until != null && Date.now() >= flash.until))) flash = null;
   if (pullWait && (pullWait.id !== match.id || pullWait.at !== match.log.length || !usingCamera())) pullWait = null;
   clearTimeout(flashTimer);
-  if (flash && flash.until != null) flashTimer = setTimeout(() => { if (screen === 'game' && match) renderGame(); }, flash.until - Date.now());
+  if (focus && (focus.event !== match.log.at(-1) || Date.now() >= focus.until)) focus = null;
+  const refreshAt = Math.min(flash?.until ?? Infinity, focus?.until ?? Infinity);
+  if (Number.isFinite(refreshAt)) flashTimer = setTimeout(() => { if (screen === 'game' && match) renderGame(); }, refreshAt - Date.now());
   if (held && !holding()) held = null;
   clearInterval(heldTick);
   if (held) heldTick = setInterval(() => {
@@ -2896,7 +2910,7 @@ export function renderGame() {
       ${micBtn}
       ${castButtonHtml()}
       <button class="ghost soundbtn ${sfxOn() ? 'on' : ''}" data-act="sfx-toggle" title="${esc(t(sfxOn() ? 'Mute sound effects' : 'Turn on sound effects'))}" aria-label="${esc(t(sfxOn() ? 'Mute sound effects' : 'Turn on sound effects'))}">${sfxIcon}</button></div>
-    ${!warming && game.collection === 'world-of-sports' ? sportProgress(game.id, s) : ''}
+    ${!warming && game.collection === 'world-of-sports' ? sportProgress(game.id, flash && focus?.finished && game.id === 'golf' ? focus.before : s) : ''}
     ${onlineBannerHtml(s)}
     ${localEditBannerHtml()}
     ${bounceBannerHtml()}
@@ -3065,12 +3079,13 @@ export function renderGame() {
     }
   }
   Object.assign(seen, { id: match.id, len: match.log.length, throws: s.throws.length, turn: view.turn.length, current: view.current, targetKey: targetKey || null, pulling });
-  gameBoard.ui.showDarts(shown, 5, botFlight && settings.flight !== false && !pad, fresh && !pad);
-  gameBoard.ui.showHighlights?.(s.winner == null ? (game.highlights?.(view) ?? []) : []);
-  const target = game.target?.(view) ?? null;
+  const boardState = focus?.before ?? view;
+  gameBoard.ui.showDarts(focus?.darts ?? shown, 5, botFlight && settings.flight !== false && !pad, fresh && !pad);
+  gameBoard.ui.showHighlights?.(s.winner == null ? (game.highlights?.(boardState) ?? []) : []);
+  const target = game.target?.(boardState) ?? null;
   const coOn = settings.checkouts !== false && settings.checkoutHighlight !== false;
   const coTarget = !target && !botUp(s) ? game.checkoutTarget?.(view, { checkouts: coOn }) ?? null : null;
-  let tvCam = tv && !pad && !summary && tvCamOn() ? withNeighbours(game.tvCamera?.(view) ?? (target ? cameraForBed(target) : null)) : null;
+  let tvCam = tv && !pad && !summary && tvCamOn() ? withNeighbours(game.tvCamera?.(boardState) ?? (target ? cameraForBed(target) : null)) : null;
   const autoCamKey = tvCam ? tvCam.viewBox.map(n => Math.round(n)).join(',') : '';
   if (!tvCam || view.winner != null || arrive || ((grew || shrank) && !view.turn.length) || autoCamKey !== lastAutoCamKey) tvPanned = false;
   lastAutoCamKey = autoCamKey;
@@ -3078,7 +3093,7 @@ export function renderGame() {
     tvPeek = null;
     clearTimeout(tvPeekTimer);
   }
-  if (fresh && tvCam && view.winner == null) {
+  if (fresh && !focus && tvCam && view.winner == null) {
     const lastDart = match.log.at(-1);
     const seenBox = tvPanned ? (gameBoard.ui.viewBox?.() ?? tvCam.viewBox) : (lastTvCam?.viewBox ?? tvCam.viewBox);
     const bullHit = lastDart?.seg === 25 && tvCam.mode !== 'bull';
@@ -3097,6 +3112,8 @@ export function renderGame() {
     }
   }
   if (tvPeek && tvCam) tvCam = tvPeek.cam;
+  const landing = focus?.darts.at(-1);
+  if (tvCam && landing?.x != null && !dartInView(landing, tvCam.viewBox)) tvCam = cameraForDart(landing);
   lastTvCam = tvCam;
   const camTag = document.querySelector('.tvcam-tag');
   if (camTag) {

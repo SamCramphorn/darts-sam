@@ -56,7 +56,7 @@ globalThis.document = {
 const loader = `
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-const REAL = new Set(['../engine.js', '../tv-camera.js', '../voice.js', '../speech.js', '../sync.js', '../bot.js', '../banter.js', '../routine.js', '../i18n.js', '../teams.js', '../games/sportRules.js', '../games/sportProgress.js']);
+const REAL = new Set(['../engine.js', '../tv-camera.js', '../voice.js', '../speech.js', '../sync.js', '../bot.js', '../banter.js', '../routine.js', '../i18n.js', '../teams.js', '../games/sportRules.js', '../games/sportProgress.js', '../games/botFocus.js']);
 export async function resolve(spec, ctx, next) {
   const parent = ctx.parentURL ?? '';
   if (/\\/web\\/screens\\/game\\.js$/.test(parent) && !REAL.has(spec)) {
@@ -1213,4 +1213,64 @@ test('sports flash timings prioritise finishes, changes of sides and camera remo
   appStub.__setCam(false, 0);
   state.autoScore = false;
   delete state.settings.visitFlash;
+});
+
+test('Golf keeps a bot landing and recap together until 2.5s, including an early keep', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  appStub.__setCam(false, 0);
+  state.autoScore = false;
+  state.settings.visitFlash = true;
+  for (const early of [false, true]) {
+    const m = setupMatch(['Alice', 'Bot'], [null, 5], 'golf', { holes: 9 });
+    m.log.push({ t: 'dart', seg: 1, mult: 2 });
+    let target, marks, highlights;
+    game.gameBoard.ui.showTarget = bed => { target = bed; };
+    game.gameBoard.ui.showDarts = darts => { marks = darts; };
+    game.gameBoard.ui.showHighlights = beds => { highlights = beds; };
+    game.renderGame();
+    game.push({ t: 'dart', src: 'bot', seg: 1, mult: early ? 3 : 2 });
+    if (early) game.push({ t: 'next', src: 'bot' });
+    t.mock.timers.tick(2499);
+    game.renderGame();
+    assert.equal(target.seg, 1);
+    assert.equal(highlights[0].seg, 1);
+    assert.equal(marks.at(-1).seg, 1);
+    assert.match(sideEl.innerHTML, /Hole 1 \/ 9.*Target 1/);
+    assert.ok(hasFlash());
+    t.mock.timers.tick(1);
+    assert.equal(target.seg, 2);
+    assert.equal(highlights[0].seg, 2);
+    assert.match(sideEl.innerHTML, /Hole 2 \/ 9.*Target 2/);
+    assert.ok(!hasFlash());
+  }
+});
+
+test('A human throw interrupts bot focus even with visit summaries disabled', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  state.settings.visitFlash = false;
+  try {
+    const m = setupMatch(['Alice', 'Bot'], [null, 5], 'golf', { holes: 9 });
+    m.log.push({ t: 'dart', seg: 1, mult: 2 });
+    let target;
+    game.gameBoard.ui.showTarget = bed => { target = bed; };
+    game.push({ t: 'dart', src: 'bot', seg: 1, mult: 2 });
+    assert.equal(target.seg, 1);
+    game.push({ t: 'dart', src: 'tap', seg: 2, mult: 1 });
+    assert.equal(target.seg, 2);
+    assert.equal(m.log.length, 3);
+  } finally { state.settings.visitFlash = true; }
+});
+
+test('Snooker holds the red for 800ms without delaying the next bot dart', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  const m = setupMatch(['Bot', 'Alice'], [5, null], 'snooker', { singleRed: true });
+  let target;
+  game.gameBoard.ui.showTarget = bed => { target = bed; };
+  game.push({ t: 'dart', src: 'bot', seg: 1, mult: 1 });
+  t.mock.timers.tick(799);
+  assert.equal(target.seg, 1);
+  t.mock.timers.tick(1);
+  assert.equal(target, null);
+  t.mock.timers.tick(400);
+  assert.equal(m.log.length, 2);
 });

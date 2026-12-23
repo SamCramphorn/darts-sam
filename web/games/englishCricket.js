@@ -246,7 +246,7 @@ export default {
         : tr('{n} wickets! Confirm to finish the match.', { n: wicketLimit(s) });
     }
     const name = s.players[s.current];
-    if (s.current % 2 === s.batter && s.opts?.allRuns) return name + ' · ' + tr('All runs');
+    if (s.current % 2 === s.batter && s.opts?.allRuns) return name + ' · ' + tr('Score high') + ' · ' + tr('All runs');
     return s.current % 2 === s.batter
       ? tr('{name} batting: score more than 40 this visit.', { name })
       : tr('{name} bowling to {batter}: hit the bull to take wickets.', { name, batter: pairName(s, s.batter) });

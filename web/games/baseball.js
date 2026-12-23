@@ -308,16 +308,9 @@ export default {
         ? s.event
         : tr('{event} Tap Change sides to continue.', { event: s.event });
     }
-    if (s.rotation) {
-      const aim = tr('Target {n}', { n: inningTarget(s) });
-      return [s.event, s.players[s.current], aim].filter(Boolean).join(' · ');
-    }
-    const tip = direct(s) ? scoringTip(s) : tr('{name} batting · Inning {inning}: hit {target} to advance runners; the inner bull is a home run.', {
-      name: s.players[s.current],
-      inning: s.inning,
-      target: inningTarget(s),
-    });
-    return s.event ? `${s.event} · ${tip}` : tip;
+    const tip = direct(s) ? scoringTip(s)
+      : tr('Hit {target} to advance runners. Inner bull for a home run.', { target: inningTarget(s) });
+    return [s.players[s.current], tip, s.event].filter(Boolean).join(' · ');
   },
 
   endTurnLabel(s) {
