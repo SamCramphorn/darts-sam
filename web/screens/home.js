@@ -179,7 +179,8 @@ export function renderHome() {
       <b>${t(g.name)}</b><span>${t(g.blurb)}</span></button>`;
   const sportsDescription = t('Darts games inspired by sports from around the world.');
   const matchGames = GAMES.filter(g => g.kind === 'match');
-  const sportGames = matchGames.filter(g => g.collection === 'world-of-sports');
+  const sportGames = matchGames.filter(g => g.collection === 'world-of-sports')
+    .sort((a, b) => t(a.name).localeCompare(t(b.name), localeFor()));
   const matchesBody = menu.gameGroup === 'world-of-sports'
     ? `<div class="game-group-heading"><button class="link" data-groupback="true">${t('‹ Back')}</button><h3 class="group">${t('World of Sports')}</h3></div>
       <div class="games">${sportGames.map(gameCard).join('')}</div>`

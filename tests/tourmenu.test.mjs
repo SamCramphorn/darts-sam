@@ -23,6 +23,7 @@ const app = await import('./tourscreen/app.mjs');
 const { text } = await import('./tourscreen/page.mjs');
 const { makeDraw } = await import('../web/tournament.js');
 const { newMatch, compute } = await import('../web/engine.js');
+const { LANGUAGES, getLang, setLang } = await import('../web/i18n.js');
 const { data, store, loadPlayers } = app;
 
 const sam = { id: 1, name: 'Sam' }, phil = { id: 2, name: 'Phil' }, mum = { id: 3, name: 'Mum' }, dad = { id: 4, name: 'Dad' };
@@ -165,6 +166,25 @@ test('menu: toggling between Matches, Practice and Modes remembers the last game
   assert.equal(On.menu.tab, 'practice');
   assert.equal(app.setup.gameId, 'bobs27');
   On.menu.tab = null;
+});
+
+test('World of Sports cards follow the displayed names in each language', t => {
+  fresh();
+  const before = getLang();
+  t.after(() => {
+    setLang(before, { persist: false });
+    On.menu.gameGroup = null;
+  });
+  app.setup.gameId = 'golf';
+  Object.assign(On.menu, { tab: 'matches', gameGroup: 'world-of-sports' });
+  for (const { id, locale } of LANGUAGES) {
+    setLang(id, { persist: false });
+    On.renderHome();
+    const names = Array.from(app.$app.innerHTML.matchAll(/data-game="[^"]+">\s*<b>([^<]+)<\/b>/g), m => m[1]);
+    assert.equal(names.length, 10, id);
+    assert.deepEqual(names, [...names].sort(new Intl.Collator(locale).compare), id);
+    assert.match(app.$app.innerHTML, /game-card on" data-game="golf"/);
+  }
 });
 
 test('menu: World of Sports is a collection entered from the top-level picker and has a back action', () => {
