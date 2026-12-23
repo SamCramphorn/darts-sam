@@ -3,11 +3,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Golf scores each hole from the dart the player keeps. The lowest total wins.
+import { sideOf, sideName } from '../teams.js';
 import { half } from '../board.js';
 import { throwAt } from '../bot.js';
 import { t, tp } from '../i18n.js';
 import { option, shuffled, finish, recap, visitFeedback, result, scorecard } from './sports.js';
 
+const ambrose = opts => opts.teams && opts.teamMode === 'ambrose';
+const retained = s => s.teamCards[sideOf(s, s.current)][s.round - 1];
+const best = s => ambrose(s.opts) ? Math.min(s.shot ?? 5, retained(s) ?? 5) : s.shot;
+const alternate = opts => opts.teams && opts.teamMode === 'alternate';
+const cardOf = (s, i) => alternate(s.opts) ? sideOf(s, i) : i;
 const target = s => s.course[s.round - 1];
 const strokes = n => tp(n, '{n} stroke', '{n} strokes');
 const shot = n => t(['', 'Hole-in-one!', 'Birdie', 'Par', 'Bogey', 'Double bogey'][n]);
@@ -16,54 +22,117 @@ const relative = (s, i) => {
   return delta === 0 ? t('Par') : t(delta > 0 ? '{n} over par' : '{n} under par', { n: Math.abs(delta) });
 };
 
+// Plan each hole separately. A team may need to reserve the remaining
+// holes of this nine for the partner who still needs two contributions.
+function planHole(s) {
+  const left = 9 - (s.hole - 1) % 9;
+  s.order = s.players.map((_, i) => i).filter(i =>
+    !s.opts.balancedAmbrose || 2 - s.contributions[(i + 2) % 4] < left);
+}
+
+function keepAmbrose(s) {
+  const p = s.current, side = sideOf(s, p), hole = s.round - 1;
+  const old = retained(s), n = best(s);
+  const previous = s.owners[side];
+  // Equal shots favour the player with fewer counted holes, then the first thrower.
+  if (old == null || s.shot != null && (s.shot < old ||
+      (s.shot === old && s.contributions[p] < s.contributions[previous]))) s.owners[side] = p;
+  const owner = s.owners[side];
+  s.teamCards[side][hole] = n;
+  s.teamScores[side] += n - (old ?? 0);
+  s.order.shift();
+  if (n === 1) s.order = s.order.filter(i => sideOf(s, i) !== side);
+  if (!s.order.some(i => sideOf(s, i) === side)) s.contributions[owner]++;
+  if (!s.order.length && s.hole === s.course.length) finish(s, true);
+  else {
+    if (!s.order.length) {
+      s.hole++;
+      if (s.hole === 10 && s.opts.balancedAmbrose) s.contributions.fill(0);
+      planHole(s);
+    }
+    s.nextThrower = s.order[0];
+  }
+  recap(s, shot(n), s.players[owner] + ' · ' + strokes(n), n === 1,
+    s.winner == null ? t('{name} to throw', { name: s.players[s.nextThrower] }) : '');
+}
+
 function keep(s) {
-  const p = s.current, n = s.shot;
+  if (ambrose(s.opts)) return keepAmbrose(s);
+  const p = cardOf(s, s.current), n = s.shot;
   s.cards[p].push(n);
   s.scores[p] += n;
-  if (p === s.players.length - 1 && s.round === s.course.length) finish(s, true);
+  if (s.opts.teams) {
+    // The first partner sets a provisional score. The second can improve it.
+    const side = sideOf(s, s.current), hole = s.round - 1;
+    const row = s.teamCards[side], old = row[hole];
+    row[hole] = s.opts.teamMode === 'combined' ? (old ?? 0) + n : Math.min(old ?? n, n);
+    s.teamScores[side] += row[hole] - (old ?? 0);
+    if (!alternate(s.opts)) s.contributions = s.scores;
+  }
+  if (s.round === s.course.length && s.cards.every(card => card.length === s.course.length)) finish(s, true);
   recap(s, shot(n), strokes(n) + ' · ' + relative(s, p), n === 1);
 }
 
 export default {
   id: 'golf', name: 'Golf', kind: 'match', collection: 'world-of-sports', showTotal: false, seeded: true,
-  blurb: 'Aim at each hole number. Keep a good shot or risk another dart. Fewest strokes wins.',
-  guide: () => t('Last dart counts. Double 1, treble 2, inner single 3, outer single 4, miss 5 strokes.'),
+  blurb: 'Finish in the fewest strokes. Aim for the hole number. A double is a hole-in-one.',
   options: [
     option('holes', 'Holes', [9, 18], 9, 'Play nine or eighteen holes at par three.', false),
-    option('golfBest', 'Scoring dart', [[false, 'Last dart'], [true, 'Best dart']], false, 'Keep the last shot or the best shot on each hole.'),
-    option('golfFlat', 'Single beds', [[false, 'Separate'], [true, 'Both par']], false, 'An outer single costs four strokes unless both singles count as par.'),
-    option('golfRandom', 'Course order', [[false, 'Sequential'], [true, 'Random']], false, 'Shuffle the same course for all players.'),
-    option('golfAttempts', 'Darts per hole', [1, 2, 3], 3, 'Choose the maximum number of attempts per hole.'),
+    { ...option('golfBest', 'Which dart counts?', [[false, 'Last dart'], [true, 'Best dart']], false,
+      'Each new dart replaces the previous score. Stop early to keep a good shot.'),
+      visible: o => !ambrose(o) && o.golfAttempts !== 1,
+      help: () => t('Last dart') + ' · ' + t('Each new dart replaces the previous score. Stop early to keep a good shot.')
+        + ' ' + t('Best dart') + ' · ' + t('Keep your best dart even if you miss afterwards.') },
+    option('golfFlat', 'Single scoring', [[false, 'Separate'], [true, 'Both par']], false, 'Inside the treble ring a single costs 3 strokes. Between treble and double it costs 4. Both par makes either single worth 3.'),
+    option('golfRandom', 'Hole order', [[false, 'Sequential'], [true, 'Random']], false, 'Play 1, 2, 3 and so on, or shuffle the numbers. Everyone plays the same order.'),
+    option('golfAttempts', 'Maximum darts per hole', [1, 2, 3], 3, 'Choose the maximum number of attempts per hole.'),
   ],
   init(n, opts = {}) {
     const holes = opts.holes ?? 9;
-    return { course: opts.golfRandom ? shuffled(holes, opts.seed) : Array.from({ length: holes }, (_, i) => i + 1),
+    if (alternate(opts)) n = 2;
+    return { ...(ambrose(opts) && { hole: 1, owners: [], order: [0, 1, 2, 3], contributions: Array(n).fill(0) }),
+      ...(opts.teams && { teamCards: [[], []], teamScores: [0, 0] }), course: opts.golfRandom ? shuffled(holes, opts.seed) : Array.from({ length: holes }, (_, i) => i + 1),
       cards: Array.from({ length: n }, () => []), scores: Array(n).fill(0) };
   },
-  turnStart(s) { s.shot = null; },
+  turnStart(s) {
+    if (alternate(s.opts)) s.round = s.cards[sideOf(s, s.current)].length + 1;
+    if (ambrose(s.opts)) s.round = s.hole;
+    s.shot = null;
+  },
   dart(s, d) {
     const n = d.seg !== target(s) || !d.mult ? 5 : d.mult === 2 ? 1 : d.mult === 3 ? 2
       : !s.opts.golfFlat && half(d) === 'out' ? 4 : 3;
-    s.shot = s.opts.golfBest ? Math.min(s.shot ?? 5, n) : n;
+    s.shot = ambrose(s.opts) || s.opts.golfBest ? Math.min(s.shot ?? 5, n) : n;
     if (s.shot === 1 || s.turn.length >= (s.opts.golfAttempts ?? 3)) keep(s);
   },
+  canKeep: s => ambrose(s.opts) && retained(s) != null,
   keep, result, visitFeedback,
   visitLimit: s => s.opts.golfAttempts ?? 3,
-  endTurnLabel: s => s.shot ? t('Keep {shot}', { shot: shot(s.shot) }) : t('End turn'),
-  summary: (s, i) => ({ big: s.scores[i], small: relative(s, i) }),
+  endTurnLabel: s => s.shot || (ambrose(s.opts) && retained(s)) ? t('Keep {shot}', { shot: shot(best(s)) }) : t('End turn'),
+  summary: (s, i) => s.opts.teams
+    ? { big: s.teamScores[sideOf(s, i)], small: sideName(s, sideOf(s, i)) }
+    : { big: s.scores[i], small: relative(s, i) },
   panel(s) {
     const offset = s.round > 9 ? 9 : 0;
-    return scorecard(s, s.course.slice(offset, offset + 9), s.cards.map(row => row.slice(offset)));
+    return scorecard(s, s.course.slice(offset, offset + 9), (s.teamCards ?? s.cards).map(row => row.slice(offset)));
   },
   aim: s => t('Hole {hole} · Aim at {n}', { hole: s.round, n: target(s) }),
   hint(s) {
+    if (ambrose(s.opts)) {
+      const lead = s.players[s.current] + ' · ' + this.aim(s);
+      if (!s.shot && !retained(s)) return lead;
+      const n = best(s);
+      return lead + ' · ' + sideName(s, sideOf(s, s.current)) + ' · ' + shot(n) + ' · ' + strokes(n)
+        + (n > 1 ? ' · D' + target(s) + (n > 2 ? ' / T' + target(s) : '') : '');
+    }
     return s.players[s.current] + ' · ' + this.aim(s) + (s.shot ? ' · ' + shot(s.shot) + ' · ' + strokes(s.shot) : '');
   },
   highlights: s => [{ seg: target(s), tone: 'goal' }],
   target: s => ({ seg: target(s), mult: 2 }),
   bot(s, skill, random) {
+    if (ambrose(s.opts)) return throwAt(this.target(s), skill.finish, random);
     const par = s.cards.map((card, i) => s.scores[i] - 3 * card.length);
-    const trailing = par[s.current] > Math.min(...par);
+    const trailing = par[cardOf(s, s.current)] > Math.min(...par);
     if (s.shot && !s.opts.golfBest && s.shot <= (skill.level < 7 && !trailing ? 3 : 2)) return { t: 'next' };
     return throwAt(this.target(s), skill.finish, random);
   },

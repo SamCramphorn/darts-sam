@@ -512,7 +512,7 @@ test('app: pageHead localizes brand aria-label and uses theme accent for BRAND_D
 test('sports reset closes house rules and restores only the selected game', async () => {
   await fresh([sam, phil]);
   const { gameById } = await import('../web/engine.js');
-  for (const gameId of ['football-soccer', 'english-cricket', 'baseball', 'golf', 'snooker', 'bowling']) {
+  for (const gameId of ['football-soccer', 'english-cricket', 'baseball', 'golf', 'snooker', 'bowling', 'curling', 'sumo', 'petanque']) {
     const game = gameById(gameId);
     Object.assign(app.setup, { gameId, players: [1, 2], opts: { start: 301 } });
     for (const o of game.options) app.setup.opts[o.key] = o.choices?.find(([v]) => v !== o.default)[0] ?? 7;
@@ -524,4 +524,95 @@ test('sports reset closes house rules and restores only the selected game', asyn
     assert.deepEqual(app.setup.players, [1, 2]);
     assert.equal(app.setup.opts.start, 301);
   }
+});
+
+test('Football doubles fills the opposite side, adjusts each bot and switches partners', async () => {
+  await fresh([sam, phil]);
+  Object.assign(app.setup, { gameId: 'football-soccer', players: [1, 2], opts: {}, bot: 5 });
+  tap({ format: 'teams' });
+  tap({ act: 'fill-team' });
+  const [a, b, first, second] = app.seats();
+  assert.deepEqual([a, b], [1, 2]);
+  assert.notEqual(first, second);
+  assert.deepEqual(app.seats().map(app.levelOf), [null, null, 5, 5]);
+  tap({ botseatlevel: first, step: '1' });
+  tap({ act: 'addbot' });
+  assert.deepEqual(app.seats().map(app.levelOf), [null, null, 6, 5]);
+  tap({ teamSlot: '1' });
+  tap({ teamSlot: '2' });
+  assert.deepEqual(app.seats().map(app.levelOf), [null, 6, null, 5]);
+  tap({ act: 'shuffle-teams' });
+  assert.notEqual(app.levelOf(app.seats()[1]), 6);
+  tap({ format: 'individual' });
+  assert.deepEqual(app.seats(), [1, 2]);
+});
+
+test('Doubles formats reset independently without removing the four selected players', async () => {
+  await fresh([sam, phil]);
+  Object.assign(app.setup, { gameId: 'golf', players: [1, 2], opts: {}, doubles: false, teamModes: {} });
+  tap({ format: 'teams' });
+  tap({ act: 'fill-team' });
+  const ids = app.seats();
+  assert.equal(ids.length, 4);
+  tap({ teamMode: 'ambrose' });
+  tap({ ambroseBalance: 'true' });
+  assert.equal(app.setup.balancedAmbrose, true);
+  tap({ teamMode: 'alternate' });
+  assert.equal(app.setup.teamModes.golf, 'alternate');
+  tap({ teamMode: 'baker' });
+  assert.equal(app.setup.teamModes.golf, 'alternate');
+  app.setup.gameId = 'bowling';
+  tap({ teamMode: 'combined' });
+  assert.equal(app.setup.teamModes.bowling, 'combined');
+  tap({ act: 'reset-sport' });
+  assert.equal(app.setup.teamModes.bowling, undefined);
+  assert.equal(app.setup.teamModes.golf, 'alternate');
+  assert.deepEqual(app.seats(), ids);
+  app.setup.gameId = 'golf';
+  tap({ act: 'reset-sport' });
+  assert.equal(app.setup.balancedAmbrose, false);
+  assert.equal(app.setup.teamModes.golf, undefined);
+  assert.deepEqual(app.seats(), ids);
+  tap({ format: 'individual' });
+  assert.deepEqual(app.seats(), [1, 2]);
+});
+
+test('Aussie Rules keeps its multiple individual bots when leaving doubles', async () => {
+  await fresh([sam, phil]);
+  Object.assign(app.setup, { gameId: 'aussie-rules', players: [1, 2], opts: {}, doubles: false });
+  tap({ format: 'teams' });
+  tap({ act: 'fill-team' });
+  const ids = app.seats();
+  tap({ format: 'individual' });
+  assert.deepEqual(app.seats(), ids);
+  tap({ act: 'addbot' });
+  assert.equal(app.seats().length, 5);
+  app.setup.gameId = 'sumo';
+  tap({ format: 'teams' });
+  assert.equal(app.setup.doubles, true);
+  tap({ format: 'individual' });
+  assert.deepEqual(app.seats(), [1, 2]);
+});
+
+test('Doubles keeps empty positions when moving, removing, adding and filling seats', async () => {
+  await fresh([sam, phil]);
+  Object.assign(app.setup, { gameId: 'golf', players: [1, 2], opts: {} });
+  tap({ format: 'teams' });
+  const slot = i => tap({ teamSlot: String(i) });
+  slot(0); slot(0);
+  slot(1); slot(3);
+  assert.deepEqual(app.setup.teamPositions, [0, 3]);
+  slot(2); tap({ act: 'addbot' });
+  const bot = app.seats()[1];
+  assert.ok(app.isBotSeat(bot));
+  assert.deepEqual(app.setup.teamPositions, [0, 2, 3]);
+  tap({ pick: '1' });
+  assert.deepEqual(app.setup.teamPositions, [2, 3]);
+  slot(1); tap({ pick: '1' });
+  assert.deepEqual(app.setup.teamPositions, [1, 2, 3]);
+  tap({ act: 'fill-team' });
+  assert.deepEqual(app.seats().slice(1), [1, bot, 2]);
+  slot(2); slot(3);
+  assert.deepEqual(app.seats().slice(1), [1, 2, bot]);
+  assert.equal(app.setup.teamPositions, undefined);
 });

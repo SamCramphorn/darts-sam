@@ -13,6 +13,7 @@
 // Every figure is counted from a list of visits or legs, and that same list is
 // what the stats screen shows when the figure is tapped, so the two can never
 // disagree. Plain data in, plain data out: nothing here touches the page.
+import { won } from './teams.js';
 import { value, label } from './board.js';
 import { compute, gameById } from './engine.js';
 import { doubleAttempt } from './games/x01.js';
@@ -432,7 +433,7 @@ export function headToHead(matches) {
     const r = map.get(opp) ?? { opponent: opp, played: 0, won: 0, draws: 0, lost: 0, myPts: 0, myDarts: 0, oppPts: 0, oppDarts: 0, bestCo: 0 };
     r.played++;
     if (m.winner == null) r.draws++;
-    else if (m.winner === me) r.won++;
+    else if (won(m, me)) r.won++;
     else r.lost++;
     if (m.game === 'x01') {
       for (const l of x01Legs(m)) {
@@ -499,11 +500,15 @@ function aussieVisitPoints(round, darts) {
 // rules: per player, {hit, darts} of darts thrown at a double to check out.
 // No 'next' events are needed: a visit short of three darts ended itself
 // (checkout, bust or no way out).
-function checkoutAttempts(m) {
+function replayVisits(m) {
   const log = visitsOf(m).flatMap(v => v.darts
     ? [...v.darts.map(d => ({ t: 'dart', seg: d.mult ? d.seg : 0, mult: d.mult })), ...(v.bust ? [{ t: 'bust', replay: true }] : [])]
     : [v.bust ? { t: 'bust' } : { t: 'visit', total: v.total, darts: v.n }]);
-  const s = compute({ gameId: m.game, players: m.players, opts: m.opts, log });
+  return compute({ gameId: m.game, players: m.players, opts: m.opts, log });
+}
+
+function checkoutAttempts(m) {
+  const s = replayVisits(m);
   return m.players.map((_, p) => ({ hit: s.coHit[p], darts: s.coDarts[p] }));
 }
 
@@ -561,6 +566,7 @@ export function matchSummary(m) {
     row('Busts', each(p => visits(p).filter(v => v.bust).length), { more: false });
     row('Darts thrown', thrown, { more: null });
   } else {
+    if (m.game === 'football-soccer' && m.opts?.teams) row('Goals', replayVisits(m).scorers);
     if (m.game === 'aussie-rules') {
       const totals = each(p => {
         let goals = 0, behinds = 0;
@@ -613,7 +619,7 @@ export function statsCsv(matches) {
   const lines = [header.join(',')];
   for (const m of matches ?? []) {
     const result = !isFinished(m) ? 'Unfinished'
-      : m.winner != null ? (m.players.length === 1 ? 'Finished' : m.winner === m.me ? 'Won' : 'Lost')
+      : m.winner != null ? (m.players.length === 1 ? 'Finished' : won(m, m.me) ? 'Won' : 'Lost')
       : (m.players.length > 1 && !gameById(m.game)?.coop ? 'Draw' : 'Finished');
     const players = m.players.join(' vs ');
     if (m.game === 'x01') {

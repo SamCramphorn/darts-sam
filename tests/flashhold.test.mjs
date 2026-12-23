@@ -56,7 +56,7 @@ globalThis.document = {
 const loader = `
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-const REAL = new Set(['../engine.js', '../tv-camera.js', '../voice.js', '../speech.js', '../sync.js', '../bot.js', '../banter.js', '../routine.js', '../i18n.js']);
+const REAL = new Set(['../engine.js', '../tv-camera.js', '../voice.js', '../speech.js', '../sync.js', '../bot.js', '../banter.js', '../routine.js', '../i18n.js', '../teams.js', '../games/sportRules.js']);
 export async function resolve(spec, ctx, next) {
   const parent = ctx.parentURL ?? '';
   if (/\\/web\\/screens\\/game\\.js$/.test(parent) && !REAL.has(spec)) {
@@ -755,6 +755,9 @@ test('World of Sports prompts are named and full selected rules are available in
   assert.ok(sideEl.innerHTML.includes('data-act="game-rules"'));
 
   game.openGameRules();
+  assert.match(rulesHost.innerHTML, /Score the most runs.*<\/strong>/);
+  assert.ok(rulesHost.innerHTML.indexOf('Each point above 40') < rulesHost.innerHTML.indexOf('Rules used in this match'));
+  assert.ok(rulesHost.innerHTML.indexOf('Rules used in this match') < rulesHost.innerHTML.indexOf('<details'));
   assert.ok(rulesHost.innerHTML.includes('Rules used in this match'));
   assert.ok(rulesHost.innerHTML.includes('<b>Batter bull dismissal: Inner bull</b>'));
   assert.ok(rulesHost.innerHTML.includes('An inner bull by the batter costs one wicket instead of scoring its 50 points.'));

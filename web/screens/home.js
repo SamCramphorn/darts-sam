@@ -5,6 +5,8 @@
 // The menu (Play): the game, its options and who is playing, a step each, with
 // How to play, the computer's level and everyone's 501 average.
 
+import { sportRules, scoringGuide } from '../games/sportRules.js';
+import { teamSlots, teamName, teamSetup, multiBots, supportsTeams, teamModes, teamRule } from '../teams.js';
 import { GAMES } from '../games/index.js';
 import { canStart, compute, gameById, needsMore } from '../engine.js';
 import { LEVELS, levelFor } from '../bot.js';
@@ -57,6 +59,7 @@ export const onlineEnabled = () => ONLINE_ON_MENU
 // 'players'), or null for none. Not chosen yet (undefined): none when somebody is down to
 // play, so the menu opens as three lines and Start, and otherwise the players.
 export const menu = {
+  teamSlot: null,
   step: undefined,
   stepMoved: false,  // a step has just been opened: bring it into view
   tab: null,  // 'matches' | 'practice' | 'arcade' | 'modes' (null -> follows selected game's kind)
@@ -127,15 +130,18 @@ export function renderHome() {
   }
   cleanSetup();
   followSuggestion();
-  if (game.id === 'aussie-rules' && setup.players.includes(BOT)) {
+  if (multiBots(setup) && setup.players.includes(BOT)) {
     setup.players = setup.players.map(id => id === BOT ? makeBotSeat(botAt().level) : id);
   }
   store.set('setup', setup);
-  const tooMany = game.maxPlayers != null && seats().length > game.maxPlayers;
-  const enough = !tooMany && canStart(game, seats().length), people = seats().some(id => !isBotId(id));
+  const doubles = teamSetup(setup);
+  const limit = doubles ? 4 : game.maxPlayers;
+  const tooMany = limit != null && seats().length > limit;
+  const enough = doubles ? seats().length === 4 : !tooMany && canStart(game, seats().length), people = seats().some(id => !isBotId(id));
   // Why Start can't be pressed, said beside it: on a phone the players' step may be shut. (Nobody
   // picked at all needs no saying: that step's own line says it.)
-  const why = needsMore(game, seats().length) ? t('{game} needs two or more players.', { game: t(game.name) })
+  const why = doubles && seats().length !== 4 ? t('Choose four players, two per team.')
+    : needsMore(game, seats().length) ? t('{game} needs two or more players.', { game: t(game.name) })
     : tooMany ? t('{n} players at most.', { n: game.maxPlayers })
     : seats().length && !people ? t('Choose who plays the bot.') : '';
   const start = `${why ? `<p class="warn small startnote">${esc(why)}</p>` : ''}
@@ -220,15 +226,18 @@ export function renderHome() {
     ${activeTab !== 'modes' && showGameDetails ? `<div class="setup">
     ${game.options.length ? step('options', `${setupOptions(game)}
     <button class="step-next" data-step="${after('options')[0]}">${t('Next: {step}', { step: getLang() === 'en' ? after('options')[1].toLowerCase() : after('options')[1] })}</button>`) : ''}
-    ${step('players', `<div class="row player-add-row">${players.filter(p => !seats().includes(p.id)).map(p =>
-      `<button class="chip" data-pick="${p.id}">${flagHtml(p.id)}${esc(p.name)}</button>`).join('')}${
-      game.id === 'aussie-rules' ? aussieBotChips() : game.bot && !seats().includes(BOT) ? botChip() : ''
+    ${step('players', `${supportsTeams(game.id) ? `<div class="choices team-format">
+      <button data-format="individual" aria-pressed="${!doubles}" class="${doubles ? '' : 'on'}">${t('Individual')}</button>
+      <button data-format="teams" aria-pressed="${doubles}" class="${doubles ? 'on' : ''}">${t('Teams · 2 v 2')}</button></div>` : ''}
+    <div class="row player-add-row" ${doubles && seats().length === 4 ? 'hidden' : ''}>${players.filter(p => !seats().includes(p.id)).map(p =>
+      `<button class="chip" data-pick="${p.id}" ${doubles && seats().length >= 4 ? 'disabled' : ''}>${flagHtml(p.id)}${esc(p.name)}</button>`).join('')}${
+      multiBots(setup) ? multiBotChip() : game.bot && !seats().includes(BOT) ? botChip() : ''
     }${players.length && !roster.adding ? `<button class="chip ghost" data-act="newplayer">${t('+ Local')}</button>` : ''}</div>
-    ${seats().length ? `<div class="picked-players">${seats().map(pickedPlayer).join('')}</div>`
+    ${doubles ? teamPicker() : seats().length ? `<div class="picked-players">${seats().map((id, i) => pickedPlayer(id, i)).join('')}</div>`
       : `<p class="muted">${t('Add a player to get started.')}</p>`}
     ${botNote(game)}
-    ${game.id === 'aussie-rules' ? `<p class="muted small">${t('Each bot has its own level. New bots start at level {level}.', { level: botAt().level })}</p>` : ''}
-    ${seats().length ? `<p class="muted small">${t('Tap who is playing, in throwing order. With two or more, Start asks who throws first.')}</p>` : ''}
+    ${multiBots(setup) && !doubles ? `<p class="muted small">${t('Each bot has its own level. New bots start at level {level}.', { level: botAt().level })}</p>` : ''}
+    ${!doubles && seats().length ? `<p class="muted small">${t('Tap who is playing, in throwing order. With two or more, Start asks who throws first.')}</p>` : ''}
     <button class="details-toggle" data-act="homedetails" aria-expanded="${menu.detailsOpen || hasDetails && menu.detailsOpen}">
       ${menu.detailsOpen ? '▾' : '▸'} ${t('Warm-up darts &amp; dart sets')}
     </button>
@@ -279,9 +288,12 @@ export function loadRules() {
 function howToPlay(game, where = '') {
   const title = t('How to play {game}', { game: esc(t(game.name)) });
   if (!menu.rulesOpen) return `<div class="how ${where}"><button class="link" data-act="rules" aria-expanded="false">${title}</button></div>`;
-  const body = rulesHtml(game.id)
+  const reference = rulesHtml(game.id)
     ?? (menu.rules instanceof Promise ? `<p class="muted">${t('Loading the rules…')}</p>`
     : menu.rules?.[game.id] ?? `<p class="muted">${t('The rules couldn\'t be loaded. Try again when you are back online.')}</p>`);
+  const opts = teamSetup(setup) ? { ...setup.opts, teams: true, teamMode: setup.teamModes?.[game.id],
+    balancedAmbrose: setup.balancedAmbrose } : setup.opts;
+  const body = game.collection === 'world-of-sports' ? sportRules(game, opts, null, reference) : reference;
   return `<div class="how open ${where}"><div class="how-head"><h3>${title}</h3>
       <button class="link" data-act="rules" aria-expanded="true">${where ? t('Hide the rules') : t('Back to the games')}</button></div>
     <div class="rules-box">${body}</div></div>`;
@@ -312,21 +324,27 @@ function warmupHtml() {
     ${modeGo(t('Start'))}
   </button>`;
 }
+function visibleOption(o) {
+  return !o.visible || o.visible(teamSetup(setup) && setup.gameId === 'golf'
+    ? { ...setup.opts, teams: true, teamMode: setup.teamModes?.golf } : setup.opts);
+}
+
 function setupOptions(game) {
   const rows = options => options.map(o => `<div class="opt"><span>${o.help ? optLabelHelp(o) : t(o.label)}</span>${o.choices ? `<div class="choices">${o.choices.filter(([v]) => !o.allowed || o.allowed(v, setup.opts)).map(([v, l]) =>
       `<button class="${setup.opts[o.key] === v ? 'on' : ''}" data-opt="${o.key}" data-val="${esc(JSON.stringify(v))}"${
         o.help ? ` title="${esc(o.help(v, { ...setup.opts, [o.key]: v }))}"` : ''}>${t(l)}</button>`).join('')}</div>`
       : stepper(o)}</div>`).join('');
   if (!game.options.some(o => o.house)) return rows(game.options);
-  const options = game.options.filter(o => !o.visible || o.visible(setup.opts));
+  const options = game.options.filter(visibleOption);
   const house = options.filter(o => o.house);
   const changed = house.filter(o => setup.opts[o.key] !== o.default).length;
   const open = menu.houseGame === game.id;
-  const standard = options.every(o => setup.opts[o.key] === o.default);
+  const mode = teamSetup(setup) && setup.teamModes?.[game.id];
+  const standard = (!mode || mode === teamModes(game.id)[0]?.[0]) && options.every(o => setup.opts[o.key] === o.default);
   return `<div class="sports-options">
     <div class="sports-reset"><span role="status">${standard ? t('Default rules') : t('Custom rules')}</span>
       <button class="chip" data-act="reset-sport">${t('Reset defaults')}</button></div>
-    <p class="muted">${standard ? esc(game.guide()) : t('Reset restores this game’s rules and keeps your players.')}</p>
+    <p class="muted">${esc(scoringGuide(game.id, { ...setup.opts, teamMode: mode }))}</p>
     ${rows(options.filter(o => !o.house))}
     <button class="chip" data-act="house-rules" aria-expanded="${open}">${open ? '▾' : '▸'} ${t('House rules')}${changed ? ' (' + changed + ')' : ''}</button>
     ${open ? '<div class="house-options">' + rows(house) + '</div>' : ''}
@@ -365,7 +383,7 @@ document.addEventListener('click', e => {
 function optsBrief(game) {
   return game.options.map(o => {
     const v = setup.opts[o.key];
-    if ((o.visible && !o.visible(setup.opts)) || (o.house && v === o.default)) return null;
+    if (!visibleOption(o) || (o.house && v === o.default)) return null;
     if (o.brief) return o.brief(v, setup.opts);
     return `${t(o.label)}: ${o.choices ? t(o.choices.find(c => c[0] === v)[1]) : v}`;
   }).filter(Boolean).join(' · ');
@@ -373,16 +391,48 @@ function optsBrief(game) {
 // Who is playing, in the order they will throw.
 function playersBrief() {
   if (!seats().length) return players.length ? t('Choose who is playing') : t('Add a player');
-  return esc(seats().map(id => botSeatName(id) ?? nameOf(id)).join(', '));
+  const names = seats().map(id => botSeatName(id) ?? nameOf(id));
+  if (teamSetup(setup) && names.length === 4) return esc(names.slice(0, 2).join(' & ') + ' v ' + names.slice(2).join(' & '));
+  return esc(names.join(', '));
 }
-function aussieBotChips() {
-  return `<button class="chip ghost" data-act="addbot" ${seats().length >= MAX_PLAYERS ? 'disabled' : ''}>${t('+ Bot')}</button>`;
+function teamPicker() {
+  const ids = seats();
+  const slots = teamSlots(setup);
+  const sides = [0, 1].map(side => {
+    const start = side * 2;
+    const members = slots.slice(start, start + 2).map((id, i) => {
+      const pos = start + i;
+      return `<div class="team-slot" data-position="${pos}">${id == null
+        ? `<button class="empty-seat" data-team-slot="${pos}" aria-pressed="${menu.teamSlot === pos}">+ ${t('Empty slot')}</button>`
+        : pickedPlayer(id, pos, true)}</div>`;
+    });
+    return `<section class="team-box side-${side}" aria-label="${esc(teamName(side, setup))}"><input class="team-title" data-team-name="${side}" maxlength="16" aria-label="${esc(teamName(side))}"
+        value="${esc(setup.teamNames?.[side] ?? '')}" placeholder="${esc(teamName(side))}">
+      <div class="picked-players">${members.join('')}</div></section>`;
+  }).join('');
+  const shuffle = ids.length === 4 ? `<button class="chip ghost" data-act="shuffle-teams">${t('Shuffle teams')}</button>` : '';
+  const hint = menu.teamSlot != null && slots[menu.teamSlot] == null
+    ? t('Choose a player or add a bot for this spot.')
+    : t('Drag a player or tap two positions to move or swap.');
+  const fill = ids.length && ids.length < 4 ? `<button class="chip" data-act="fill-team">${t('Fill empty places with bots')}</button>` : '';
+  const modes = teamModes(setup.gameId);
+  const mode = setup.teamModes?.[setup.gameId] ?? modes[0]?.[0];
+  const choices = modes.length ? `<div class="choices team-modes">${modes.map(([value, label]) =>
+    `<button data-team-mode="${value}" class="${mode === value ? 'on' : ''}" aria-pressed="${mode === value}">${label}</button>`).join('')}</div>` : '';
+  const balance = mode === 'ambrose' ? `<div class="small">${t('Minimum contributions')}</div>
+    <div class="choices team-modes">${[false, true].map(value =>
+      `<button data-ambrose-balance="${value}" class="${!!setup.balancedAmbrose === value ? 'on' : ''}" aria-pressed="${!!setup.balancedAmbrose === value}">${value ? t('Balanced') : t('Off')}</button>`).join('')}</div>` : '';
+  return `${choices}${balance}<p class="muted small">${esc(teamRule(setup.gameId, mode, setup.balancedAmbrose))}</p>
+    <p class="small muted" role="status">${hint}</p><div class="team-pairs">${sides}</div>${fill}${shuffle}${ids.slice(4).map((id, i) => pickedPlayer(id, i)).join('')}`;
+}
+function multiBotChip() {
+  return `<button class="chip ghost" data-act="addbot" ${seats().length >= (teamSetup(setup) ? 4 : MAX_PLAYERS) ? 'disabled' : ''}>${t('+ Bot')}</button>`;
 }
 // The computer, among the players to tap (in a game it can play), and once it is playing, how good it is.
 function botChip() {
   return `<button class="chip ghost" data-pick="${BOT}" title="${esc(t('Play against the computer'))}">${t('+ Bot')}</button>`;
 }
-function pickedPlayer(id, i) {
+function pickedPlayer(id, i, team = false) {
   const bot = isBotId(id), name = botSeatName(id) ?? nameOf(id);
   const country = !bot && countriesFor().find(([code]) => code === flagCode(id));
   const average = !bot && onX01() ? averages[id] : null;
@@ -392,8 +442,11 @@ function pickedPlayer(id, i) {
   ].filter(Boolean);
   const details = meta.length ? `<small class="picked-player-meta">${meta.join('<span aria-hidden="true"> · </span>')}</small>` : '';
   const controls = isBotSeat(id) ? botControls(id) : id === BOT ? botControls(id) : '';
+  const content = `<span><b>${bot ? '' : flagHtml(id)}${esc(name)}</b>${details}</span>`;
   return `<div class="picked-player">
-    <div class="picked-player-main"><i class="picked-order">${i + 1}</i><span><b>${bot ? '' : flagHtml(id)}${esc(name)}</b>${details}</span></div>
+    ${team
+      ? `<button class="picked-player-main team-grip" data-team-slot="${i}" aria-pressed="${menu.teamSlot === i}"><span aria-hidden="true">⠿</span>${content}</button>`
+      : `<div class="picked-player-main"><i class="picked-order">${i + 1}</i>${content}</div>`}
     <div class="picked-player-actions">${controls}<button class="picked-remove ghost" data-pick="${esc(id)}"
       aria-label="${esc(t('Remove {name}', { name }))}" title="${esc(t('Remove {name}', { name }))}">×</button></div>
   </div>`;
@@ -412,7 +465,7 @@ function botControls(id) {
       <b>${b.level}</b><button data-botlevel="1" aria-label="${esc(t('Harder'))}" ${b.level >= LEVELS.length ? 'disabled' : ''}>+</button></div>`;
 }
 function botNote(game) {
-  if (game.id === 'aussie-rules') return '';
+  if (multiBots(setup)) return '';
   if (!seats().includes(BOT)) return '';
   const b = botAt();
   return `<p class="muted small">${t('Level {level} of {total}: the computer averages about {avg} and hits about {pct}% of its darts at a double.', {
@@ -494,7 +547,7 @@ function stepper(o) {
     ${mid}<button data-opt="${o.key}" data-step="${by}" aria-label="${esc(t('More'))}" ${v >= o.max ? 'disabled' : ''}>+</button></div>`;
 }
 // Only the chosen game's own options go into a match, not ones left over from another game.
-export const startOpts = () => Object.fromEntries(gameById(setup.gameId).options.map(o => [o.key, o.visible && !o.visible(setup.opts) ? o.default : setup.opts[o.key]]));
+export const startOpts = () => Object.fromEntries(gameById(setup.gameId).options.map(o => [o.key, !visibleOption(o) ? o.default : setup.opts[o.key]]));
 function resumeSummary(m) {
   const g = gameById(m.gameId);
   const title = m.gameId === 'x01' ? `${m.opts?.start ?? 501}` : (g ? t(g.name) : m.gameId);

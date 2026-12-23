@@ -6,6 +6,7 @@
 // secondary action (Find an Opponent / Quick Bot Match), recent matches, and
 // tournaments & daily warm-up routine.
 
+import { won as playerWon, supportsTeams } from '../teams.js';
 import { challengePlay, challengeScore, dailyDouble, dailyGoal, practicePlay, weeklyScores } from '../practice.js';
 import { compute, gameById } from '../engine.js';
 import { levelFor } from '../bot.js';
@@ -16,7 +17,7 @@ import { renderLanding } from './landing.js';
 import { currentTournament, onMatchWon, slotTitle, tourMarked } from './tournament.js';
 import { onlineEnabled } from './home.js';
 import {
-  $app, BOT, account, connected, dartsFor, esc, fit, loadStats, match, nameOf, pageFoot, pageHead,
+  $app, BOT, account, connected, dartsFor, esc, fit, loadStats, makeBotSeat, match, nameOf, pageFoot, pageHead,
   players, redraw, refreshStatus, screen, seats, setMatch, setScreen, setsOf, settings,
   setup, statsPath, store, updater,
 } from '../app.js';
@@ -98,14 +99,15 @@ export function summarizeHubStats(allMatches, playerList = players) {
 
   // Win rate across finished 2+ player matches
   const vsMatches = finished.filter(m => (m.players?.length ?? 0) >= 2 && m.winner != null);
-  const wins = vsMatches.filter(m => m.winner === m.me).length;
+  const wins = vsMatches.filter(m => playerWon(m, m.me)).length;
   const losses = vsMatches.length - wins;
   const winRate = vsMatches.length ? Math.round((wins / vsMatches.length) * 100) : null;
 
   // Recent 3 matches
   const recent = finished.slice(0, 3).map(m => {
     const g = gameById(m.game);
-    const oppIdx = (m.players ?? []).findIndex((_, i) => i !== m.me);
+    const teams = supportsTeams(m.game) && m.opts?.teams;
+    const oppIdx = (m.players ?? []).findIndex((_, i) => teams ? teams[i] !== teams[m.me] : i !== m.me);
     const opp = oppIdx >= 0 ? m.players[oppIdx] : t('Solo');
     const oppBot = oppIdx >= 0 ? (m.bots?.[oppIdx] ?? null) : null;
     let oppId = oppIdx >= 0 ? (m.playerIds?.[oppIdx] ?? null) : null;
@@ -131,14 +133,15 @@ export function summarizeHubStats(allMatches, playerList = players) {
         }
       }
     }
-    const won = m.winner != null && m.winner === m.me;
-    const lost = m.winner != null && m.winner !== m.me;
+    const won = m.winner != null && playerWon(m, m.me);
+    const lost = m.winner != null && !won;
     const mAvg = m.game === 'x01' ? x01Stats([m])?.average : null;
     return {
       id: m.id,
       game: m.game,
       gameName: m.game === 'x01' ? `${m.opts?.start ?? 501}` : (g ? t(g.name) : m.game),
-      opp,
+      opp: teams ? m.players.filter((_, i) => teams[i] !== teams[m.me]).join(' & ') : opp,
+      ...(teams ? { doubles: m } : {}),
       oppId,
       oppBot,
       score,
@@ -418,7 +421,7 @@ export function renderHub() {
             </div>
             <div class="hub-recent-meta">${[m.when, m.gameName, m.stat].filter(Boolean).map(esc).join(' · ')}</div>
           </button>
-          <button class="hub-rematch-btn" data-hub="rematch" data-game="${esc(m.game)}" data-opp="${esc(m.oppId ?? '')}" data-opp-name="${esc(m.opp !== t('Solo') ? m.opp : '')}" data-opp-bot="${esc(m.oppBot ?? '')}">${t('Rematch')}</button>
+          <button class="hub-rematch-btn" data-hub="rematch" data-game="${esc(m.game)}" ${m.doubles ? `data-doubles="${esc(m.id)}"` : ''} data-opp="${esc(m.oppId ?? '')}" data-opp-name="${esc(m.opp !== t('Solo') ? m.opp : '')}" data-opp-bot="${esc(m.oppBot ?? '')}">${t('Rematch')}</button>
         </div>`).join('')}</div>`
     : `<div class="hub-empty">
         <b>${t('No recent matches')}</b>
@@ -597,6 +600,26 @@ export function hubAct(act, d, { confirmNewGame, startMatch, openSheet, goPlay }
     case 'rematch': {
       const pid = primaryPlayer()?.id;
       if (d.game) setup.gameId = d.game;
+      if (supportsTeams(d.game)) {
+        setup.doubles = !!d.doubles;
+        if (d.doubles) {
+          const sheet = hubCache.get(pid)?.summary?.recent.find(m => m.id === d.doubles)?.doubles;
+          if (sheet) {
+            const { teams, teamNames, teamMode, balancedAmbrose, ...rules } = sheet.opts;
+            if (d.game === 'golf') setup.balancedAmbrose = !!balancedAmbrose;
+            setup.teamModes = { ...setup.teamModes, [d.game]: teamMode };
+            setup.teamNames = teamNames ?? ['', ''];
+            setup.opts = { ...setup.opts, ...rules };
+            setup.players = [0, 1].flatMap(side => sheet.players.flatMap((name, i) => {
+              if (teams[i] !== side) return [];
+              const id = sheet.bots?.[i] ? makeBotSeat(sheet.bots[i]) : players.find(p => p.name === name)?.id;
+              return id == null ? [] : [id];
+            }));
+          }
+          goPlay();
+          return true;
+        }
+      }
       const oppBot = d.oppBot !== '' && d.oppBot != null ? Number(d.oppBot) : null;
       let oppId = d.opp !== '' && d.opp != null ? Number(d.opp) : null;
       if (Number.isNaN(oppId)) oppId = null;

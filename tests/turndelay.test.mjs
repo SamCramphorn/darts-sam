@@ -28,7 +28,7 @@ globalThis.document = {
 const loader = `
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-const REAL = new Set(['../engine.js', '../tv-camera.js', '../voice.js', '../speech.js', '../sync.js', '../bot.js', '../banter.js', '../routine.js', '../i18n.js']);
+const REAL = new Set(['../engine.js', '../tv-camera.js', '../voice.js', '../speech.js', '../sync.js', '../bot.js', '../banter.js', '../routine.js', '../i18n.js', '../teams.js']);
 export async function resolve(spec, ctx, next) {
   const parent = ctx.parentURL ?? '';
   if (/\\/web\\/screens\\/game\\.js$/.test(parent) && !REAL.has(spec)) {

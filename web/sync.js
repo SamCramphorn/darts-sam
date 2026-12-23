@@ -33,6 +33,7 @@
 //   dirty     {setup?, settings?}   settings changed here since they were last sent
 //   pending   {matchId: {seq, m: match} | {seq, quit: true}}  matches to send
 //   recent    finished games as the server last listed them
+import { winners } from './teams.js';
 import { gameById, compute, elapsed } from './engine.js';
 import { mergeCareers, numbered, unnumbered } from './career.js';
 import { remapIds } from './tournament.js';
@@ -365,7 +366,7 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
       if (s.winner == null) return [];
       return [{
         id, game: gameById(item.m.gameId).name, when: item.m.log.at(-1)?.ts ?? item.m.started,
-        players: item.m.players, winner: s.winner >= 0 ? item.m.players[s.winner] : null, duration: elapsed(item.m, s), waiting: true,
+        players: item.m.players, winner: s.winner >= 0 ? winners(s) : null, duration: elapsed(item.m, s), waiting: true,
       }];
     });
     return [...mine, ...get('recent', []).filter(r => !mine.some(m => m.id === r.id))]

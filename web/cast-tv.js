@@ -7,6 +7,7 @@
 // Reuses the app's own engine, SVG dartboard, tungsten dart flight animations,
 // dynamic TV broadcast camera framing, themes, and sound effects.
 
+import { won } from './teams.js';
 import { compute, gameById, previousVisit } from './engine.js';
 import { R, SEGMENTS, buildBoard, dartLabel, value } from './board.js';
 import { cameraForBed, cameraForDart, dartInView } from './tv-camera.js';
@@ -76,7 +77,7 @@ function tvTableHtml(game, s, flags, simple) {
     return `<table class="tv"><thead><tr><th class="title">${esc(game.tvTitle(s))}</th>
       ${sets ? `<th>${t('Sets')}</th>` : ''}<th>${t('Legs')}</th><th>${t('Score')}</th>${simple ? '' : `<td class="gap"></td>
       <th>${t('100+')}</th><th>${t('140+')}</th><th>${t('180s')}</th><th>${t('Average')}</th>`}</tr></thead>
-      ${rows.map(r => `<tr class="${s.winner === r.i ? 'win' : s.winner == null && r.i === s.current ? 'cur' : ''}">
+      ${rows.map(r => `<tr class="${won(s, r.i) ? 'win' : s.winner == null && r.i === s.current ? 'cur' : ''}">
         <td class="name">${flagSpan(flags, r.i)}${esc(r.p)}</td>${sets ? `<td>${r.sets}</td>` : ''}<td>${r.legs}</td><td class="score">${esc(r.score)}</td>
         ${simple ? '' : `<td class="gap"></td><td>${r.t100}</td><td>${r.t140}</td><td>${r.t180}</td><td class="avg">${esc(r.average)}</td>`}</tr>`).join('')}
     </table>`;
@@ -85,7 +86,7 @@ function tvTableHtml(game, s, flags, simple) {
   return `<table class="tv"><thead><tr><th class="title">${esc(title)}</th><th>${t('Score')}</th>${simple ? '' : `<td class="gap"></td><th>${t('Progress')}</th>`}</tr></thead>
     ${s.players.map((p, i) => {
       const v = game.summary(s, i);
-      return `<tr class="${s.winner != null && s.winner >= 0 && s.winner === i ? 'win' : s.winner == null && i === s.current ? 'cur' : ''}">
+      return `<tr class="${s.winner != null && s.winner >= 0 && won(s, i) ? 'win' : s.winner == null && i === s.current ? 'cur' : ''}">
         <td class="name">${flagSpan(flags, i)}${esc(p)}</td><td class="score">${esc(v.big)}</td>
         ${simple ? '' : `<td class="gap"></td><td class="avg">${esc(v.small ?? '')}</td>`}</tr>`;
     }).join('')}

@@ -5,6 +5,8 @@
 // A game being played: the board and the scores (or the number pad, or the TV
 // view), every dart and Undo, the computer's throws, and quitting.
 
+import { sportRules } from '../games/sportRules.js';
+import { teamName, won as playerWon } from '../teams.js';
 import { clock, compute, elapsed, gameById, previousVisit } from '../engine.js';
 import { buildBoard, dartLabel, label, spoken, value } from '../board.js';
 import { rulesHtml, t, tp } from '../i18n.js';
@@ -1215,7 +1217,7 @@ function onlineSeatBadge(i) {
 
 // The level of the computer player whose throw it is in the game in progress, or null.
 export const warmupActive = (m = match) => !!m?.warmup && !m.warmup.done;
-export const botUp = (s = compute(match)) => warmupActive() ? null : s.winner == null ? match.bots?.[s.current] ?? null : null;
+export const botUp = (s = compute(match)) => warmupActive() ? null : s.winner == null ? match.bots?.[s.chooser ?? s.current] ?? null : null;
 // The computer throws by itself, a dart at a time, whenever the game is on screen and it is its
 // turn: renderGame() asks for the next dart each time it draws. Straight after a person's visit
 // it holds off for a while, counting down on screen, so a wrongly scored dart can be put right
@@ -1858,7 +1860,7 @@ export function push(ev) {
     return;
   }
   const before = compute(match);
-  if (before.winner != null) return;
+  if (before.winner != null || (before.chooser != null && ev.t !== 'nominate')) return;
   if (ev.t === 'dart' && ev.src !== 'bot' && gameById(match.gameId).needsChoice?.(before)) return;
   localEdit = null;
   bouncePrompt = null;
@@ -2453,7 +2455,7 @@ function tvHtml(game, s, simple = false) {
     return `<table class="tv"><thead><tr><th class="title">${esc(game.tvTitle(s))}</th>
       ${sets ? `<th>${t('Sets')}</th>` : ''}<th>${t('Legs')}</th><th>${t('Score')}</th>${simple ? '' : `<td class="gap"></td>
       <th>${t('100+')}</th><th>${t('140+')}</th><th>${t('180s')}</th><th>${t('Average')}</th>`}</tr></thead>
-      ${rows.map(r => `<tr class="${!disputed && s.winner === r.i ? 'win' : s.winner == null && r.i === curSeat ? 'cur' : ''}">
+      ${rows.map(r => `<tr class="${!disputed && playerWon(s, r.i) ? 'win' : s.winner == null && r.i === curSeat ? 'cur' : ''}">
         <td class="name">${playerFlag(r.i)}${esc(r.p)}${onlineSeatBadge(r.i)}</td>${sets ? `<td>${r.sets}</td>` : ''}<td>${r.legs}</td><td class="score">${bigOf(r.i, r.score)}</td>
         ${simple ? '' : `<td class="gap"></td><td>${r.t100}</td><td>${r.t140}</td><td>${r.t180}</td><td class="avg">${r.average}</td>`}</tr>`).join('')}
     </table>`;
@@ -2462,7 +2464,7 @@ function tvHtml(game, s, simple = false) {
   return `<table class="tv"><thead><tr><th class="title">${esc(title)}</th><th>${t('Score')}</th>${simple ? '' : `<td class="gap"></td><th>${t('Progress')}</th>`}</tr></thead>
     ${s.players.map((p, i) => {
       const v = game.summary(s, i);
-      return `<tr class="${!disputed && s.winner != null && s.winner >= 0 && s.winner === i ? 'win' : s.winner == null && i === curSeat ? 'cur' : ''}">
+      return `<tr class="${!disputed && s.winner != null && s.winner >= 0 && playerWon(s, i) ? 'win' : s.winner == null && i === curSeat ? 'cur' : ''}">
         <td class="name">${playerFlag(i)}${esc(p)}${onlineSeatBadge(i)}</td><td class="score">${bigOf(i, v.big)}</td>
         ${simple ? '' : `<td class="gap"></td><td class="avg">${esc(v.small ?? '')}</td>`}</tr>`;
     }).join('')}
@@ -2533,25 +2535,10 @@ function ruleText(game) {
     : menu.rules?.[game.id] ?? `<p class="muted">${t('The rules couldn\'t be loaded. Try again when you are back online.')}</p>`);
 }
 function gameRulesHtml(game) {
-  const body = `<div class="game-rules-text">${ruleText(game)}</div>`;
-  const active = game.options.filter(o => !o.visible || o.visible(match.opts ?? {}));
-  const changed = o => (match.opts?.[o.key] ?? o.default) !== o.default;
-  const guide = game.guide && !active.some(changed) ? `<p>${esc(game.guide())}</p>` : '';
-  const options = active.filter(o => !o.house || changed(o)).map(o => {
-    const value = match.opts?.[o.key] ?? o.default;
-    const selected = o.zero && !value ? o.zero : o.choices?.find(([choice]) => choice === value)?.[1];
-    const help = o.help?.(value, match.opts);
-    return `<li><b>${esc(t(o.label))}: ${esc(t(selected ?? String(value)))}</b>${help ? `<p>${esc(help)}</p>` : ''}</li>`;
-  }).join('');
-  const selectedRules = options ? `<section class="game-rules-options"><h2>${t('Rules used in this match')}</h2><ul>${options}</ul></section>` : '';
   return `<div class="modal game-rules-back" data-act="game-rules-close">
     <section class="modal-card game-rules-card" role="dialog" aria-modal="true" aria-labelledby="gameRulesTitle">
       <h1 id="gameRulesTitle">${t('How to play {game}', { game: esc(t(game.name)) })}</h1>
-      ${game.guide ? `<div class="game-rules-content">
-        ${guide}${selectedRules}
-        <details class="rules-box"><summary>${t('How to play {game}', { game: esc(t(game.name)) })}</summary>${body}</details>
-      </div>` : `<div class="game-rules-content rules-box">${body}</div>
-      ${selectedRules}`}
+      <div class="game-rules-content rules-box">${sportRules(game, match.opts ?? {}, match.players, ruleText(game))}</div>
       <div class="modal-actions"><button class="primary game-rules-dismiss" data-act="game-rules-close">${t('Close')}</button></div>
     </section>
   </div>`;
@@ -2587,6 +2574,23 @@ export function closeGameRules(target) {
   $app.querySelector?.('[data-act="game-rules"]')?.focus?.();
   return true;
 }
+function teamCards(s, current) {
+  return '<div class="players">' + [0, 1].map(side => {
+    const active = s.winner == null && s.opts.teams[current] === side;
+    const won = s.winner != null && s.opts.teams[s.winner] === side;
+    const members = s.players.map((name, i) => {
+      if (s.opts.teams[i] !== side) return '';
+      const up = active && i === current;
+      const contribution = s.wicketsTaken && i % 2 !== s.batter
+        ? t(s.wicketsTaken[i] === 1 ? '{n} wicket' : '{n} wickets', { n: s.wicketsTaken[i] })
+        : s.contributions?.[i];
+      return `<div class="team-member${up ? ' up' : ''}">${up ? '▶ ' : ''}${esc(name)}${contribution != null ? ' · ' + esc(contribution) + (s.opts.balancedAmbrose ? '/2' : '') : ''}</div>`;
+    }).join('');
+    return `<div class="pcard side-${side} ${won ? 'win' : active ? 'cur' : ''}">
+      <div class="name">${esc(teamName(side, s.opts))}</div><div class="big">${(s.teamScores ?? s.goals)[side]}</div>${s.frames && s.opts.bestOf > 1 ? t('Frames') + ' · ' + s.frames[s.opts.teams.indexOf(side)] : ''}${members}</div>`;
+  }).join('') + '</div>';
+}
+
 export function renderGame() {
   if (account.locked) return renderLanding();
   menu.rulesOpen = false;  // the menu, when it is next seen, starts from its games
@@ -2883,6 +2887,7 @@ export function renderGame() {
   const chatSelStart = chatWasFocused ? prevChatInput.selectionStart : null;
   const chatSelEnd = chatWasFocused ? prevChatInput.selectionEnd : null;
   if (prevChatInput) onlineChatDraft = prevChatInput.value;
+  const quartersOpen = same && document.querySelector('.quarter-scores')?.open;
   document.querySelector('.side').innerHTML = `
     <div class="top"><button class="ghost" data-act="home">${t('‹ Menu')}</button>
       <span class="title"><b>${t(game.name)}</b>${routineTag} <span class="clock" title="${esc(t('Match time'))}">${clock(elapsed(match, s))}</span></span>
@@ -2899,6 +2904,7 @@ export function renderGame() {
     ${flashing && tv ? '' : simple ? (view.winner == null ? simpleHtml(game, view, { tv, pad, inSlots, total, noteText, hintText, coClass, left }) : '')
       : showTvRemain ? tvRemainHtml(game, view, hintText, coClass)
       : tv ? ''
+      : !warming && view.opts.teams ? teamCards(view, curSeat)
       : `<div class="players">${s.players.map((p, i) => {
       const v = warming
         ? { big: w.thrown[i] >= w.darts ? t('Ready') : w.darts - w.thrown[i], small: w.thrown[i] >= w.darts ? t('warm-up done') : t('warm-up darts left') }
@@ -2915,7 +2921,7 @@ export function renderGame() {
     ${simple || tv ? '' : onlineReactionToastHtml()}
     ${simple && !game.needsChoice?.(view) ? '' : (game.panel ? game.panel(view, isRealtimeGame(match) ? rtStatus(s) : null) : '')}
     ${simple ? '' : visit}
-    ${!simple && game.hint && !showTvRemain && !inlineCardCo && !(s.players.length === 1 && game.checkoutRoute && !hintText)
+    ${!simple && game.hint && !(view.opts.teams && view.winner != null) && !showTvRemain && !inlineCardCo && !(s.players.length === 1 && game.checkoutRoute && !hintText)
       ? `<div class="hint${game.collection === 'world-of-sports' ? ' sports-hint' : ''}${coClass}${hintText.length > 32 ? ' long' : ''}">${esc(hintText)}</div>` : ''}
     ${s.winner != null && match.opts?.career ? careerResultHtml(match) : ''}${s.winner != null ? earnedLine() : ''}
     <div class="statusslot"><div class="statusslot-in">
@@ -2977,7 +2983,7 @@ export function renderGame() {
                   ? `<button class="primary" data-act="warmup-next">${t('Next: {name} ›', { name: esc(t(nextWarmup.short)) })}</button>`
                   : `<button class="primary" data-act="${match.opts.practice ? 'practice-again' : 'rematch'}">${t('Play again')}</button>`}`
           : pad ? '' : `<button data-act="miss" ${botUp(s) || onlineWait(match, s) || view.turnOver ? 'disabled' : ''}>${t('Miss')}</button>
-             <button class="${view.turnOver || (game.keep && view.turn.length) ? 'primary ready ' : ''}end" data-act="next" ${botUp(s) || onlineWait(match, s) ? 'disabled' : ''}>${game.endTurnLabel?.(view) ?? t('End turn')}</button>`}
+             <button class="${view.turnOver || (game.keep && (view.turn.length || game.canKeep?.(view))) ? 'primary ready ' : ''}end" data-act="next" ${botUp(s) || onlineWait(match, s) ? 'disabled' : ''}>${game.endTurnLabel?.(view) ?? t('End turn')}</button>`}
     </div>
     ${againLine}
     ${!simple && !warming && s.winner == null && !pad ? `<div class="quick-acts${game.bust ? '' : ' solo'}">
@@ -3001,6 +3007,7 @@ export function renderGame() {
       }
     }
   }
+  if (quartersOpen) document.querySelector('.quarter-scores')?.setAttribute('open', '');
   // A score that has changed counts down (or up) to its new figure.
   const cards = [...document.querySelectorAll('.side .pcard .big')].filter(el => !el.closest?.('.underflash'));
   if (cards.length) {
@@ -3112,11 +3119,14 @@ export function renderGame() {
     syncTvPip(null, '');
   }
   const activeView = tvPanned && tvCam ? (gameBoard.ui.viewBox?.() ?? tvCam.viewBox) : (tvCam?.viewBox ?? null);
-  gameBoard.ui.showTarget(target ?? coTarget, { zoom: !!target && !tvCam, viewBox: activeView, glideMs: tvPeek ? 260 : tvCam?.finishing ? 520 : 340 });
+  const wideTargets = (view.opts.teams && ['golf', 'bowling', 'baseball', 'english-cricket', 'snooker'].includes(game.id))
+    || (game.id === 'football-soccer' && view.opts.bullGoal && target?.seg !== 25);
+  gameBoard.ui.showTarget(target ?? coTarget, { zoom: !!target && !tvCam && !wideTargets, viewBox: activeView, glideMs: tvPeek ? 260 : tvCam?.finishing ? 520 : 340 });
   refreshStatus();
   rtc?.attachVideos?.($app);
   rtc?.syncSpeakingDom?.($app);
   fit();
+  if (match.opts?.quickBout) updateBoutClock();
   botSoon();
   syncOnlineGraceTimer();
   syncOnlineHoldTimer();
@@ -3158,6 +3168,7 @@ export function buildLiveSnapshot(game, s, { flash: fl = null, tvCam = null, war
     visitTotal,
     showTotal: game.showTotal !== false,
     winner: s.winner ?? null,
+    ...(s.opts?.teams ? { teams: s.opts.teams } : {}),
     banner: s.winner != null ? (s.capWin ? t('Max darts hit — {name} wins!', { name: s.players[s.winner] }) : game.result?.(s) ?? t('{name} wins!', { name: s.players[s.winner] })) : (s.legWon ? t('{unit} to {name}!', { unit: t(s.legWon.set ? 'Set' : 'Leg'), name: s.players[s.legWon.player] }) : ''),
     checkout: co,
     flash: fl ? { text: fl.bust ? t('Bust') : String(fl.text), bust: !!fl.bust } : null,
@@ -3165,8 +3176,20 @@ export function buildLiveSnapshot(game, s, { flash: fl = null, tvCam = null, war
   };
 }
 
+// The optional bout clock starts on the first dart, separately from match time.
+function updateBoutClock() {
+  const timer = document.querySelector('time[data-bout-end]');
+  if (timer?.dataset.boutEnd) {
+    const left = Number(timer.dataset.boutEnd) - Date.now();
+    timer.textContent = left > 0 ? clock(Math.ceil(left / 1000) * 1000) : t('Finish the round');
+  }
+}
+
 // The match clock in the top bar ticks between renders.
 setInterval(() => {
   const el = screen === 'game' && match && document.querySelector('.clock');
-  if (el) el.textContent = clock(elapsed(match));
+  if (el) {
+    el.textContent = clock(elapsed(match));
+    if (match.opts?.quickBout) updateBoutClock();
+  }
 }, 1000);

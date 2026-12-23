@@ -468,12 +468,16 @@ export function buildBoard(svg, onHit, { onPan } = {}) {  // leave onHit out for
     },
     // Multi-target segment highlights for arcade modes (kept separate from showTarget's aimAt).
     showHighlights(list = []) {
-      const key = list.map(h => `${h.seg}:${h.tone}`).join(',');
+      const key = list.map(h => `${h.seg}:${h.mult ?? 0}:${h.tone}`).join(',');
       if (key === hlKey) return;
       hlKey = key;
       if (!list.length) { highlights.replaceChildren(); return; }
       const nodes = [];
       for (const h of list) {
+        if (h.mult) {
+          for (const d of bed(h)) nodes.push(el('path', { d, class: `b-hl b-hl-${h.tone}`, 'fill-rule': 'evenodd' }));
+          continue;
+        }
         if (h.seg === 25) {
           nodes.push(el('path', { d: disc(R.outer), class: `b-hl b-hl-${h.tone}` }));
           continue;

@@ -7,6 +7,7 @@
 // Who plays is given as a "play": {gameId, ids, opts, tournament?: {id, slot}}. The menu
 // passes its own (homePlay); a tournament passes a match of its bracket, and leaves setup alone.
 
+import { teamSetup, doublesOrder, teamModes, teamRule } from '../teams.js';
 import { compute, gameById, newMatch } from '../engine.js';
 import { buildBoard, bullFar, bullUp } from '../board.js';
 import { starterCall } from '../voice.js';
@@ -22,7 +23,20 @@ import {
 } from '../app.js';
 
 // The menu's game: its players (BOT for the computer, made its level's player at the start), game and options.
-export const homePlay = () => ({ gameId: setup.gameId, ids: seats(), opts: startOpts() });
+export function homePlay() {
+  const opts = startOpts();
+  if (teamSetup(setup)) {
+    opts.teams = [0, 0, 1, 1];
+    const modes = teamModes(setup.gameId);
+    if (modes.length) opts.teamMode = setup.teamModes?.[setup.gameId] ?? modes[0][0];
+    if (opts.teamMode === 'ambrose') {
+      opts.golfBest = true;
+      opts.balancedAmbrose = !!setup.balancedAmbrose;
+    }
+    if (setup.teamNames?.some(Boolean)) opts.teamNames = [...setup.teamNames];
+  }
+  return { gameId: setup.gameId, ids: seats(), opts };
+}
 
 // With two or more playing, Start asks how to settle who throws first: a dart each at
 // the bull (see renderBull), or at random. The last answer is kept (setup.first): it is the
@@ -43,7 +57,7 @@ export function askFirst(act, play) {
     <div class="modal-actions"><button class="${setup.first === 'random' ? '' : 'primary'}" data-first="bull">${t('Closest to bull')}</button>
       <button class="${setup.first === 'random' ? 'primary' : ''}" data-first="random">${t('Random')}</button>
       <button data-first="cancel">${t('Cancel')}</button></div>
-    <p class="muted small"><b>${t('Closest to bull:')}</b> ${t('everyone throws one dart at the bull, taking it out before the next player throws. The nearest throws first and the rest follow, nearest first.')}<br><b>${t('Random:')}</b> ${t('one of you is picked to throw first, and the rest follow in the order they were picked on the menu.')}</p></div>`;
+    ${play.opts?.teams ? '<p class="muted small">' + esc(teamRule(play.gameId, play.opts.teamMode, play.opts.balancedAmbrose)) + '</p>' : `<p class="muted small"><b>${t('Closest to bull:')}</b> ${t('everyone throws one dart at the bull, taking it out before the next player throws. The nearest throws first and the rest follow, nearest first.')}<br><b>${t('Random:')}</b> ${t('one of you is picked to throw first, and the rest follow in the order they were picked on the menu.')}</p>`}</div>`;
   firstAsk.querySelector('.primary').focus();
 }
 export function closeFirst() { firstAsk?.remove(); firstAsk = null; firstPlay = null; }
@@ -170,8 +184,11 @@ export function renderBull() {
     if (f.kind === 'mm') return `${f.mm}<small> mm</small>`;
     return `<span class="word">${{ bull: t('In the bull'), miss: t('Miss'), ring: t('Outer bull') }[f.kind]}</span>`;
   };
+  const teams = bull.play.opts?.teams;
+  const order = teams && b.order ? doublesOrder(bull.ids, b.order, teams)?.ids : b.order;
   const place = id => {
-    const at = (b.order ?? [...b.round, ...b.tail]).indexOf(id);
+    const at = (order ?? [...b.round, ...b.tail]).indexOf(id);
+    if (!b.order && teams && !b.round.includes(id)) return t('thrown');
     if (b.order || !b.round.includes(id)) return t('throws {nth}', { nth: nth(at + 1) });
     if (id === b.next) return b.again ? t('to throw again') : t('to throw');
     return b.round.indexOf(id) < b.thrown ? t('thrown') : b.again ? t('level: throws again') : '';
@@ -202,7 +219,13 @@ export function renderBull() {
 export function startMatch(act, play, order) {
   // (the order settled a moment ago, less anyone removed since, on another device say)
   const here = id => id === BOT || isBotSeat(id) || players.some(p => p.id === id) || bots.some(b => b.id === id);
-  const seated = (order ?? play.ids).filter(id => play.ids.includes(id) && here(id));
+  let seated = (order ?? play.ids).filter(id => play.ids.includes(id) && here(id));
+  if (play.opts?.teams) {
+    const lineup = doublesOrder(play.ids, seated, play.opts.teams);
+    if (!lineup) return renderHome();
+    seated = lineup.ids;
+    play = { ...play, opts: { ...play.opts, teams: lineup.teams } };
+  }
   // A tournament's match is played by both its players or not at all, and only while the
   // bracket still waits for it: back to the bracket.
   if (play.tournament && (seated.length !== play.ids.length || moved(play))) return playBounced(play);

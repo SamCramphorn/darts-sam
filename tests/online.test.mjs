@@ -1066,6 +1066,10 @@ test('SOC-01: createOnlineClient friend lifecycle and live presence WS updates',
 
 test('ONL-09: onlineOptionsForGame filters mode-specific options accurately', () => {
   // X01: all 6 options, none locked, maxDarts.zero === 'Unlimited'
+  assert.equal(syncOnlineGameOpts('sumo', { quickBout: true }).opts.quickBout, false);
+  assert.ok(!onlineOptionsForGame(gameById('sumo')).some(({ opt }) => opt.key === 'quickBout'));
+  assert.equal(syncOnlineGameOpts('petanque', { deadJack: true }).opts.deadJack, false);
+  assert.ok(!onlineOptionsForGame(gameById('petanque')).some(({ opt }) => opt.key === 'deadJack'));
   const x01 = onlineOptionsForGame(gameById('x01'), {});
   assert.deepEqual(x01.map(e => e.opt.key), ['start', 'legs', 'sets', 'in', 'out', 'maxDarts']);
   assert.equal(x01.every(e => e.locked === false), true);

@@ -176,13 +176,13 @@ test('menu: World of Sports is a collection entered from the top-level picker an
   assert.match(app.$app.innerHTML, /data-gamegroup="world-of-sports"/);
   assert.doesNotMatch(app.$app.innerHTML, /data-groupback=/);
   assert.match(app.$app.innerHTML, /<p class="blurb muted small">Darts games inspired by sports from around the world\.<\/p>/);
-  assert.doesNotMatch(app.$app.innerHTML, /Four quarters with changing targets/);
+  assert.doesNotMatch(app.$app.innerHTML, /Score the most points over four quarters/);
 
   On.menu.gameGroup = 'world-of-sports';
   On.renderHome();
   assert.match(app.$app.innerHTML, /data-groupback="true"/);
   assert.match(app.$app.innerHTML, /data-game="football-soccer"/);
-  assert.match(app.$app.innerHTML, /Four quarters with changing targets/);
+  assert.match(app.$app.innerHTML, /Score the most points over four quarters/);
   On.menu.gameGroup = null;
 });
 

@@ -20,6 +20,7 @@
 // In a game the app asks, after each dart, what is held now that wasn't before
 // the dart (earnedBy). Plain data in, plain data out: nothing here touches the
 // page, the store or the network.
+import { won as playerWon } from './teams.js';
 import { isFinished, visitsOf, x01Legs } from './stats.js';
 import { compute } from './engine.js';
 import { LISTED_GAMES } from './games/index.js';
@@ -53,7 +54,7 @@ export const endOf = sheet => compute({ gameId: sheet.game, players: sheet.playe
 export function tally(sheet, me, open = -1) {
   const t = {}, count = (key, n = 1) => { if (n) t[key] = (t[key] ?? 0) + n; };
   const mine = visitsOf(sheet).filter(v => v.p === me), good = mine.filter(v => !v.bust);
-  const finished = isFinished(sheet), won = sheet.winner != null && sheet.winner === me && sheet.players.length > 1;
+  const finished = isFinished(sheet), won = sheet.winner != null && playerWon(sheet, me) && sheet.players.length > 1;
 
   count('darts', mine.reduce((n, v) => n + (v.darts ? v.n : 0), 0));
   for (const v of mine) t[dayOf(v.ts)] = 1;
@@ -99,7 +100,7 @@ export function tally(sheet, me, open = -1) {
 
   if (finished) { count('games'); count('g:' + sheet.game); }
   count('wins', +won);
-  const rivals = (sheet.bots ?? []).filter((b, i) => i !== me && b != null);
+  const rivals = (sheet.bots ?? []).filter((b, i) => i !== me && b != null && (!sheet.opts?.teams || sheet.opts.teams[i] !== sheet.opts.teams[me]));
   count('botWins', +(won && rivals.length > 0));
   count('topWins', +(won && rivals.includes(TOP_BOT)));
   return t;

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // A baseball match with repeat visits until three outs, or a one-visit option.
+import { pairState, pairName, syncPairScores } from '../teams.js';
 import { throwAt } from '../bot.js';
 import { fullViewShot, tvCameraForTarget } from '../tv-camera.js';
 import { t as tr } from '../i18n.js';
@@ -26,7 +27,7 @@ const inningLabel = s => s.inning <= innings(s)
 
 function resultText(s) {
   if (s.winner < 0) return tr('Match drawn.');
-  const name = s.players[s.winner], runs = s.runs[s.winner];
+  const name = pairName(s, s.winner), runs = s.runs[s.winner];
   return runs === 1 ? tr('{name} wins with one run.', { name })
     : tr('{name} wins with {n} runs.', { name, n: runs });
 }
@@ -83,7 +84,7 @@ function captureVisitFeedback(s, player, handoff = null) {
   s.lastVisitFeedback = {
     player, text, small: details.join(' · '), throwCount: s.throws.length,
     ...(award ? { celebrate: true } : {}),
-    ...(handoff && !handoff.final ? { next: tr('{name} bats next', { name: s.players[1 - player] }) } : {}),
+    ...(handoff && !handoff.final ? { next: tr('{name} bats next', { name: s.players[s.rotation?.[1 - player % 2] ?? (1 - player)] }) } : {}),
   };
 }
 
@@ -145,12 +146,11 @@ export default {
   kind: 'match',
   collection: 'world-of-sports',
   name: 'Baseball / Dartball',
-  blurb: 'Play 3, 5, 7 or 9 innings, targeting the inning number. Singles, doubles and trebles advance runners; the inner bull is a home run.',
+  blurb: 'Score the most runs. Aim for 1 in the first inning, 2 in the second and so on.',
   minPlayers: 2,
   maxPlayers: 2,
   bot: true,
   showTotal: false,
-  guide: () => tr('Aim for the inning number. Hits move runners around four bases. Each trip home scores a run. Switch after three misses.'),
   options: [
     { key: 'halfInning', label: 'Half-inning ends', choices: [['outs', 'Three outs'], ['darts', 'Three darts']], default: 'outs',
       brief: v => tr('Half-inning ends after {rule}', { rule: tr(v === 'outs' ? 'Three outs' : 'Three darts') }),
@@ -158,7 +158,7 @@ export default {
         ? 'A miss is an out. Keep batting across visits until you make three outs.'
         : 'Each player gets one three-dart visit per half-inning; misses are not outs.') },
     { key: 'innings', label: 'Innings', choices: [[3, '3'], [5, '5'], [7, '7'], [9, '9']], default: 9,
-      help: () => tr('For a quick game, choose 3 innings, three darts and a draw.') },
+      help: () => tr('For a shorter game choose three innings. Each side bats once per inning.') },
     { key: 'directRuns', label: 'Scoring system', default: false, choices: [[false, 'Base runners'], [true, 'Direct runs']],
       help: () => tr('Move runners around the bases or score 1, 2 or 3 runs immediately for a single, double or treble.') },
     { key: 'fourRunBull', house: true, visible: opts => opts.directRuns, label: 'Four-run home run', default: false,
@@ -176,24 +176,25 @@ export default {
 
   init(n, opts = {}) {
     return {
-      runs: Array(n).fill(0), bases: startingBases(opts), outs: 0, inning: 1, batting: 0,
+      ...pairState(opts), runs: [0, 0], bases: startingBases(opts), outs: 0, inning: 1, batting: 0,
       halfHits: 0, halfRuns: 0, pendingHalfInning: false,
       visitStart: null, lastVisitFeedback: null, event: '',
     };
   },
 
   turnStart(s) {
+    if (s.rotation) s.rotation[s.current % 2] = (s.current + 2) % 4;
     if (s.pendingHalfInning) {
       s.pendingHalfInning = false;
       s.outs = 0;
-      if (s.winner == null) s.event = tr('New half-inning: {name} batting.', { name: s.players[s.batting] });
+      if (s.winner == null) s.event = tr('New half-inning: {name} batting.', { name: pairName(s, s.batting) });
       else s.event = tr('Game over.');
     }
     s.visitStart = { player: s.current, runs: s.halfRuns, hits: s.halfHits, homer: false, slam: false };
   },
 
   out(s, i) {
-    return s.winner != null || i !== s.batting;
+    return s.winner != null || i !== (s.rotation?.[s.batting] ?? s.batting);
   },
 
   dart(s, d) {
@@ -214,7 +215,8 @@ export default {
       const scored = direct(s) ? hit : advanceRunners(s, hit);
       s.halfHits++;
       s.halfRuns += scored;
-      s.runs[p] += scored;
+      s.runs[s.batting] += scored;
+      if (s.rotation) s.contributions[p] += scored;
       s.event = tr(hit === 4 ? 'Home run!' : hit === 3 ? 'Triple!' : hit === 2 ? 'Double!' : 'Single!');
     } else if (!fixed) {
       s.outs++;
@@ -225,17 +227,18 @@ export default {
         endHalfInning(s);
         s.event = s.handoff.final
           ? tr('Third out! Game over.')
-          : tr('Third out! Switch sides: {name} bats next.', { name: s.players[s.batting] });
+          : tr('Third out! Switch sides: {name} bats next.', { name: pairName(s, s.batting) });
       }
     }
 
     if (fixed && s.turn.length === 3) {
       endHalfInning(s);
       s.event = s.winner == null
-        ? tr('Half-inning complete: {name} batting next.', { name: s.players[s.batting] })
+        ? tr('Half-inning complete: {name} batting next.', { name: pairName(s, s.batting) })
         : tr('Game over.');
     }
 
+    syncPairScores(s, s.runs);
     const inningEnded = s.handoff?.throwCount === s.throws.length;
     if (s.turn.length === 3 && !inningEnded && s.winner == null && s.visitStart?.player === p) {
       captureVisitFeedback(s, p);
@@ -243,7 +246,7 @@ export default {
   },
 
   summary(s, i) {
-    return { big: s.runs[i], small: i === s.batting ? tr('Batting') : '' };
+    return { big: s.runs[i % 2], small: i % 2 === s.batting ? tr('Batting') : '' };
   },
 
   panel(s) {
@@ -272,7 +275,7 @@ export default {
       <div class="baseball-body">
         <div class="baseball-diamond" role="img" aria-label="${tr('Baseball diamond')}">${bases}</div>
         <div class="baseball-status">
-          <strong>${tr('{name} batting', { name: esc(s.players[s.batting]) })}</strong>
+          <strong>${tr('{name} batting', { name: esc(pairName(s, s.batting)) })}</strong>
           <span>${count}</span>
           <span>${runners.length ? tr('Runners on {bases}', { bases: runners.join(', ') }) : tr('Bases empty')}</span>
         </div>
@@ -293,6 +296,9 @@ export default {
     const summary = after.lastVisitFeedback;
     if (after.throws.length <= before.throws.length || summary?.throwCount !== after.throws.length) return null;
     const { throwCount, ...visit } = summary;
+    if (after.rotation && !after.handoff?.final) {
+      visit.next = tr('{name} bats next', { name: after.players[after.pendingHalfInning ? after.rotation[after.batting] : after.current] });
+    }
     if (!after.handoff?.final) return visit;
     return { ...visit, next: tr('Ballgame over') + ' · ' + resultText(after), showOnFinish: true };
   },
@@ -302,6 +308,10 @@ export default {
       return s.winner != null
         ? s.event
         : tr('{event} Tap Change sides to continue.', { event: s.event });
+    }
+    if (s.rotation) {
+      const aim = tr('Target {n}', { n: inningTarget(s) });
+      return [s.event, s.players[s.current], aim].filter(Boolean).join(' · ');
     }
     const tip = direct(s) ? scoringTip(s) : tr('{name} batting · Inning {inning}: hit {target} to advance runners; the inner bull is a home run.', {
       name: s.players[s.current],
@@ -326,10 +336,14 @@ export default {
   },
 
   highlights(s) {
-    return s.winner == null ? [{ seg: inningTarget(s), tone: 'goal' }] : [];
+    if (s.winner != null) return [];
+    const hits = [{ seg: inningTarget(s), tone: 'goal' }];
+    if (!bullExtra(s) && (!direct(s) || s.opts.fourRunBull)) hits.push({ seg: 25, mult: 2, tone: 'hint' });
+    return hits;
   },
 
   bot(s, skill, random) {
+    if (s.rotation && s.turnOver) return { t: 'next' };
     return throwAt(aimBed(s), bullExtra(s) ? skill.finish : skill.spread, random);
   },
 

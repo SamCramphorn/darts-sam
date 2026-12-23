@@ -782,8 +782,8 @@ test('closest to the bull: what each card shows', () => {
 
 test('games are grouped into matches, training, and arcade', () => {
   const ids = (list, k) => list.filter(g => g.kind === k).map(g => g.id);
-  assert.deepEqual(ids(LISTED_GAMES, 'match'), ['x01', 'cricket', 'killer', 'gotcha', 'aussie-rules', 'football-soccer', 'english-cricket', 'baseball', 'golf', 'snooker', 'bowling']);
-  assert.deepEqual(GAMES.filter(g => g.collection === 'world-of-sports').map(g => g.id), ['aussie-rules', 'football-soccer', 'english-cricket', 'baseball', 'golf', 'snooker', 'bowling']);
+  assert.deepEqual(ids(LISTED_GAMES, 'match'), ['x01', 'cricket', 'killer', 'gotcha', 'aussie-rules', 'football-soccer', 'english-cricket', 'baseball', 'golf', 'snooker', 'bowling', 'curling', 'sumo', 'petanque']);
+  assert.deepEqual(GAMES.filter(g => g.collection === 'world-of-sports').map(g => g.id), ['aussie-rules', 'football-soccer', 'english-cricket', 'baseball', 'golf', 'snooker', 'bowling', 'curling', 'sumo', 'petanque']);
   assert.deepEqual(ids(LISTED_GAMES, 'training'), ['clock', 'bobs27', 'shanghai', 'bermuda', 'segment', 'd99', 'bullseye', 'rcheckout', 'c121', 'countup', 'random', 'free']);
   assert.ok(GAMES.every(g => g.kind === 'match' || g.kind === 'training' || g.kind === 'arcade'));
 });
@@ -1011,7 +1011,7 @@ test('Baseball: base running, three-out half innings, fixed-dart option and extr
   assert.deepEqual(s.runs, [3, 0]);
   assert.deepEqual(s.bases, [false, false, false]);
   assert.equal(s.current, 0, 'the batter keeps batting over multiple visits');
-  assert.deepEqual(game.highlights(s), [{ seg: 1, tone: 'goal' }]);
+  assert.deepEqual(game.highlights(s), [{ seg: 1, tone: 'goal' }, { seg: 25, mult: 2, tone: 'hint' }]);
 
   const beforeThirdOut = play('baseball', ['A', 'B'], {}, [D(1), D(0, 0), D(0, 0)]);
   s = play('baseball', ['A', 'B'], {}, [D(1), D(0, 0), D(0, 0), D(0, 0)]);
@@ -1072,7 +1072,7 @@ test('Baseball: base running, three-out half innings, fixed-dart option and extr
   s = play('baseball', ['A', 'B'], {}, [...Array.from({ length: 54 }, () => D(0, 0)), NEXT]);
   assert.equal(s.inning, 10);
   assert.equal(s.winner, null);
-  assert.deepEqual(game.highlights(s), [{ seg: 1, tone: 'goal' }]);
+  assert.deepEqual(game.highlights(s), [{ seg: 1, tone: 'goal' }, { seg: 25, mult: 2, tone: 'hint' }]);
   const winningHalfLog = [
     ...Array.from({ length: 54 }, () => D(0, 0)),
     D(1, 3), D(1), D(0, 0), ...miss3, ...miss3, NEXT,

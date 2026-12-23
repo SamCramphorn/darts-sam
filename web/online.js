@@ -155,6 +155,10 @@ export function syncOnlineGameOpts(gameId, currentOpts = {}, { arcadeOn = false 
       : (Number.isInteger(v) && v >= o.min && v <= o.max);
     if (!valid) opts[o.key] = o.default;
   }
+  // A room cannot pass control to the opponent to choose a jack mid-visit.
+  if (game.id === 'petanque') opts.deadJack = false;
+  // A timed bout needs a single clock shared by both players.
+  if (game.id === 'sumo') opts.quickBout = false;
   const st = Number(opts.shotTimer);
   opts.shotTimer = SHOT_TIMER_CHOICES.includes(st) ? st : 0;
   if (game.id === 'zombies') {
@@ -169,6 +173,8 @@ export function onlineOptionsForGame(game, opts = {}) {
   if (!game || !Array.isArray(game.options) || !game.options.length) return [];
   const out = [];
   for (const opt of game.options) {
+    if (game.id === 'petanque' && opt.key === 'deadJack') continue;
+    if (game.id === 'sumo' && opt.key === 'quickBout') continue;
     if (game.id === 'bullseye') {
       const mode = opts?.mode ?? 'darts';
       if (mode === 'darts' && opt.key === 'target') continue;
