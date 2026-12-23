@@ -6,7 +6,7 @@
 import { pairState, pairName, syncPairScores } from '../teams.js';
 import { half, value } from '../board.js';
 import { throwAt } from '../bot.js';
-import { fullViewShot, tvCameraForTarget } from '../tv-camera.js';
+import { sportCamera } from '../tv-camera.js';
 import { t as tr } from '../i18n.js';
 
 const esc = text => String(text).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
@@ -276,8 +276,5 @@ export default {
     return throwAt(aim, s.current % 2 === s.batter ? skill.spread : skill.finish, random);
   },
 
-  tvCamera(s) {
-    if (s.winner != null) return fullViewShot();
-    return tvCameraForTarget(s.current % 2 === s.batter ? { seg: 20, mult: 3 } : { seg: 25, mult: 2 });
-  },
+  tvCamera(s) { return sportCamera(this, s); },
 };

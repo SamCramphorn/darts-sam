@@ -1274,3 +1274,25 @@ test('Snooker holds the red for 800ms without delaying the next bot dart', t => 
   t.mock.timers.tick(400);
   assert.equal(m.log.length, 2);
 });
+
+test('A bot finish keeps the last visit on the board until stats are requested', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  const m = setupMatch(['Alice', 'Bot'], [null, 5], 'football-soccer', { target: 3 });
+  const goal = { t: 'dart', seg: 1, mult: 2, src: 'bot', x: 51, y: 157 };
+  const misses = Array(3).fill({ t: 'dart', seg: 0, mult: 0 });
+  m.log = [...misses, { t: 'dart', seg: 25, mult: 2, src: 'bot' }, goal, goal, ...misses];
+  let marks;
+  game.gameBoard.ui.showDarts = darts => { marks = darts; };
+  game.renderGame();
+  game.push(goal);
+  t.mock.timers.tick(5000);
+  game.renderGame();
+  assert.match(sideEl.innerHTML, /Bot wins with 3 goals/);
+  assert.match(sideEl.innerHTML, /sport-last[\s\S]*Bot[\s\S]*D1/);
+  assert.match(sideEl.innerHTML, /data-act="matchstats">Match stats/);
+  assert.equal(marks.at(-1).x, 51);
+  game.toggleMatchStats();
+  assert.match(sideEl.innerHTML, /data-act="matchstats">Show the board/);
+  game.toggleMatchStats();
+  assert.equal(marks.at(-1).y, 157);
+});

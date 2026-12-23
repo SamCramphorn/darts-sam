@@ -6,7 +6,7 @@
 import { shuffled } from './sports.js';
 import { teamName } from '../teams.js';
 import { throwAt } from '../bot.js';
-import { fullViewShot, tvCameraForTarget } from '../tv-camera.js';
+import { sportCamera } from '../tv-camera.js';
 import { t as tr } from '../i18n.js';
 
 const goalTarget = s => s.opts.target ?? 5;
@@ -126,7 +126,7 @@ export default {
 
   summary(s, i) {
     const side = sideOf(s, i);
-    return { big: s.goals[side], small: [s.opts?.teams ? teamName(side, s.opts) : '', s.possession === side ? tr('Possession') : ''].filter(Boolean).join(' · ') };
+    return { big: s.goals[side], small: [s.opts?.teams ? teamName(side, s.opts) : '', s.winner == null && s.possession === side ? tr('Possession') : ''].filter(Boolean).join(' · ') };
   },
 
 
@@ -189,9 +189,5 @@ export default {
     return throwAt(aim, skill.finish, random);
   },
 
-  tvCamera(s) {
-    if (s.winner != null) return fullViewShot();
-    if (s.possession === sideOf(s, s.current) && s.opts.bullGoal) return fullViewShot();
-    return tvCameraForTarget(s.possession === sideOf(s, s.current) ? { seg: s.scoringDouble || 20, mult: 2 } : { seg: 25, mult: 2 });
-  },
+  tvCamera(s) { return sportCamera(this, s); },
 };

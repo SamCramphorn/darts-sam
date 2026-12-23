@@ -5,7 +5,7 @@
 // A baseball match with repeat visits until three outs, or a one-visit option.
 import { pairState, pairName, syncPairScores } from '../teams.js';
 import { throwAt } from '../bot.js';
-import { fullViewShot, tvCameraForTarget } from '../tv-camera.js';
+import { sportCamera } from '../tv-camera.js';
 import { t as tr } from '../i18n.js';
 
 const esc = text => String(text).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
@@ -339,8 +339,5 @@ export default {
     return throwAt(aimBed(s), bullExtra(s) ? skill.finish : skill.spread, random);
   },
 
-  tvCamera(s) {
-    if (s.winner != null) return fullViewShot();
-    return tvCameraForTarget(aimBed(s));
-  },
+  tvCamera(s) { return sportCamera(this, s); },
 };

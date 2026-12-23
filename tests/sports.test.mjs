@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Check scoring, turn changes and replay across World of Sports.
+import { FULL_VIEW, sportCamera, pointInView } from '../web/tv-camera.js';
 import { sportProgress } from '../web/games/sportProgress.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -707,4 +708,23 @@ test('Bowling suggests a legal bed or clears guidance when no hit fits', () => {
   assert.deepEqual(game.highlights(blocked), []);
   assert.match(game.hint(bowl(first, { capPins: true })), /Treble 20/);
   assert.match(game.hint(bowl(first, { easyPins: true })), /Inner single 20/);
+});
+
+test('Sports keep open choices wide and leave the treble ring around the bull', () => {
+  const camera = (id, log = [], opts = {}) => sportCamera(gameById(id), duel(id, log, opts));
+  for (const id of ['english-cricket', 'petanque', 'sumo', 'snooker'])
+    assert.deepEqual(camera(id).viewBox, FULL_VIEW, id);
+  assert.deepEqual(camera('football-soccer', [dart(25)]).viewBox, FULL_VIEW);
+  for (const cam of [camera('football-soccer'), camera('english-cricket', blank), camera('curling')]) {
+    assert.equal(cam.mode, 'bull');
+    for (const n of [-107, 107]) {
+      assert.ok(pointInView(n, 0, cam.viewBox));
+      assert.ok(pointInView(0, n, cam.viewBox));
+    }
+  }
+  for (const cam of [camera('golf'), camera('baseball'), camera('bowling'),
+    camera('petanque', [dart(14)]), camera('sumo', [], { contested: 19 })]) {
+    assert.ok(cam.viewBox[2] >= 254 && cam.viewBox[2] < 452);
+    assert.ok(pointInView(0, 0, cam.viewBox));
+  }
 });

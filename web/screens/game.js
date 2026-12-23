@@ -14,7 +14,7 @@ import { buildBoard, dartLabel, label, spoken, value } from '../board.js';
 import { rulesHtml, t, tp } from '../i18n.js';
 import { clipsFor, followVisit, replayDart, replayOffer, stopReplay } from '../replay.js';
 import { captureCheckout, checkoutFor } from '../sharecard.js';
-import { cameraForBed, cameraForDart, dartInView } from '../tv-camera.js';
+import { sportCamera, cameraForBed, cameraForDart, dartInView } from '../tv-camera.js';
 import { starterCall } from '../voice.js';
 import { parseSpeech } from '../speech.js';
 import { matchSheet } from '../sync.js';
@@ -918,7 +918,7 @@ export function applyOnlineState(room) {
       revokeAllLocalDartSnaps();
       onlineChatDraft = '';
       lastConfirmedKey = '';
-      gameBoard.boardBack = null;
+      gameBoard.statsToggled = null;
     } else if (room.status === 'finished' || room.status === 'disputed') {
       revokeAllLocalDartSnaps();
     } else {
@@ -2487,12 +2487,13 @@ function tvHtml(game, s, simple = false) {
 // ---------- game ----------
 export const gameBoard = {
   ui: null,
-  boardBack: null,  // the id of a won game whose board has been asked back in place of its match stats
+  statsToggled: null,  // match where the player switched away from the default finish view
 };
-// Once a game is won its match stats take the board's place, until the board is asked back.
-const statsUp = s => s.winner != null && gameBoard.boardBack !== match.id;
+// Leave the last visit visible in sports until someone asks for the stats.
+const statsUp = s => s.winner != null && (gameById(match.gameId).collection === 'world-of-sports'
+  ? gameBoard.statsToggled === match.id : gameBoard.statsToggled !== match.id);
 export function toggleMatchStats() {
-  gameBoard.boardBack = gameBoard.boardBack === match.id ? null : match.id;
+  gameBoard.statsToggled = gameBoard.statsToggled === match.id ? null : match.id;
   renderGame();
 }
 // The country flag for player i, if set on their profile (or for a Career Mode AI pro).
@@ -2687,6 +2688,9 @@ export function renderGame() {
   const tvBar = document.querySelector('.tvbar');
   tvBar.toggleAttribute('hidden', !tv);
   tvBar.innerHTML = tv ? tvHtml(game, view, simple) : '';
+  if (s.winner == null) gameBoard.statsToggled = null;
+  const sports = game.collection === 'world-of-sports';
+  const sportFinish = sports && s.winner != null && !warming;
   const summary = !arcade && statsUp(s);
   const isOnline = isOnlineMatch(match);
   const hasCameras = isOnline && hasCameraSeat(match.online, { localCameraActive: connected && cameraCount > 0 });
@@ -2735,7 +2739,8 @@ export function renderGame() {
   const prev = previousVisit(view);
   const heldOnlineDarts = onHold ? (onlineVisitDarts.length ? onlineVisitDarts.map(x => x.ev) : (prev?.darts ?? [])) : null;
   const inSlots = warming ? w.turn : held ? held.darts : onHold ? heldOnlineDarts : view.turn;
-  const shown = warming ? w.turn : held ? held.darts : onHold ? heldOnlineDarts : view.turn.length ? view.turn : view.lastVisit?.darts ?? (view.bust != null ? prev?.darts : null) ?? view.turn;
+  const finalDarts = sportFinish ? (s.turn.length ? s.turn : s.lastVisit?.darts ?? prev?.darts ?? []) : [];
+  const shown = sportFinish ? finalDarts : warming ? w.turn : held ? held.darts : onHold ? heldOnlineDarts : view.turn.length ? view.turn : view.lastVisit?.darts ?? (view.bust != null ? prev?.darts : null) ?? view.turn;
   const boardWrap = document.querySelector('.boardwrap');
   const dartCamsEl = document.querySelector('.dart-cams-stage');
   if (boardWrap) boardWrap.classList.toggle('dart-cams-on', dartCamsOn);
@@ -2911,13 +2916,17 @@ export function renderGame() {
       ${castButtonHtml()}
       <button class="ghost soundbtn ${sfxOn() ? 'on' : ''}" data-act="sfx-toggle" title="${esc(t(sfxOn() ? 'Mute sound effects' : 'Turn on sound effects'))}" aria-label="${esc(t(sfxOn() ? 'Mute sound effects' : 'Turn on sound effects'))}">${sfxIcon}</button></div>
     ${!warming && game.collection === 'world-of-sports' ? sportProgress(game.id, flash && focus?.finished && game.id === 'golf' ? focus.before : s) : ''}
+    ${sportFinish ? banner : ''}
+    ${sportFinish && !flashing && finalDarts.length ? `<div class="sport-last">
+      <span>${esc(s.players[s.throws.at(-1)?.player] ?? t('Last visit'))}</span>
+      ${finalDarts.map(d => '<b>' + esc(dartLabel(d)) + '</b>').join('')}</div>` : ''}
     ${onlineBannerHtml(s)}
     ${localEditBannerHtml()}
     ${bounceBannerHtml()}
     ${shotClockHtml(s)}
     ${flashing && tv ? `<div class="players tv-flash">${flashHtml(view, game, shown)}</div>` : ''}
     ${flashing && !tv ? '<div class="flashwrap"><div class="underflash" aria-hidden="true">' : ''}
-    ${flashing && tv ? '' : simple ? (view.winner == null ? simpleHtml(game, view, { tv, pad, inSlots, total, noteText, hintText, coClass, left }) : '')
+    ${flashing && tv ? '' : simple && !sportFinish ? (view.winner == null ? simpleHtml(game, view, { tv, pad, inSlots, total, noteText, hintText, coClass, left }) : '')
       : showTvRemain ? tvRemainHtml(game, view, hintText, coClass)
       : tv ? ''
       : !warming && view.opts.teams ? teamCards(view, curSeat)
@@ -2935,9 +2944,9 @@ export function renderGame() {
     ${flashing && !tv ? `</div><div class="players">${flashHtml(view, game, shown)}</div></div>` : ''}
     ${simple ? '' : banterHtml()}
     ${simple || tv ? '' : onlineReactionToastHtml()}
-    ${simple && !game.needsChoice?.(view) ? '' : (game.panel ? game.panel(view, isRealtimeGame(match) ? rtStatus(s) : null) : '')}
-    ${simple ? '' : visit}
-    ${!simple && game.hint && !(view.opts.teams && view.winner != null) && !showTvRemain && !inlineCardCo && !(s.players.length === 1 && game.checkoutRoute && !hintText)
+    ${sportFinish || (simple && !game.needsChoice?.(view)) ? '' : (game.panel ? game.panel(view, isRealtimeGame(match) ? rtStatus(s) : null) : '')}
+    ${simple || sportFinish ? '' : visit}
+    ${!sportFinish && !simple && game.hint && !(view.opts.teams && view.winner != null) && !showTvRemain && !inlineCardCo && !(s.players.length === 1 && game.checkoutRoute && !hintText)
       ? `<div class="hint${game.collection === 'world-of-sports' ? ' sports-hint' : ''}${coClass}${hintText.length > 32 ? ' long' : ''}">${esc(hintText)}</div>` : ''}
     ${s.winner != null && match.opts?.career ? careerResultHtml(match) : ''}${s.winner != null ? earnedLine() : ''}
     <div class="statusslot"><div class="statusslot-in">
@@ -2946,7 +2955,7 @@ export function renderGame() {
       ? `<div class="micbar bad pausedbar" role="status">${t('Camera scoring is paused for this game.')}<button data-act="cam-toggle">${t('Resume')}</button></div>` : ''}
     ${knockDarts.length ? `<div class="knock-note">${t('Camera may have moved: darts held until it reads still')}</div>` : ''}
     ${slipHtml()}
-    ${banner}
+    ${sportFinish ? '' : banner}
     ${held ? `<div class="botwait visithold"><span>${t('{who} stay up for {s}s. Score wrong? Undo it now.', {
       who: s.players.length > 1 ? t("{name}'s darts", { name: esc(s.players[held.player]) }) : t('Your darts'),
       s: `<b>${heldLeft()}</b>`,
@@ -3030,7 +3039,7 @@ export function renderGame() {
     const now = cards.map(el => el.textContent.trim());
     cards.forEach((el, i) => {
       const from = same ? seen.bigs[i] : undefined, to = now[i];
-      if (still() || from == null || from === to || !/^\d+$/.test(from) || !/^\d+$/.test(to)) return;
+      if (sportFinish || still() || from == null || from === to || !/^\d+$/.test(from) || !/^\d+$/.test(to)) return;
       const a = +from, b = +to, t0 = performance.now(), MS = 450;
       el.textContent = a;
       const step = now => {
@@ -3080,12 +3089,13 @@ export function renderGame() {
   }
   Object.assign(seen, { id: match.id, len: match.log.length, throws: s.throws.length, turn: view.turn.length, current: view.current, targetKey: targetKey || null, pulling });
   const boardState = focus?.before ?? view;
-  gameBoard.ui.showDarts(focus?.darts ?? shown, 5, botFlight && settings.flight !== false && !pad, fresh && !pad);
+  gameBoard.ui.showDarts(focus?.darts ?? shown, sportFinish ? 8 : 5, botFlight && settings.flight !== false && !pad, fresh && !pad);
   gameBoard.ui.showHighlights?.(s.winner == null ? (game.highlights?.(boardState) ?? []) : []);
-  const target = game.target?.(boardState) ?? null;
+  const target = sportFinish ? null : game.target?.(boardState) ?? null;
+  const framing = sports && !warming && !pad && !summary && (!tv || tvCamOn()) ? sportCamera(game, boardState) : null;
   const coOn = settings.checkouts !== false && settings.checkoutHighlight !== false;
   const coTarget = !target && !botUp(s) ? game.checkoutTarget?.(view, { checkouts: coOn }) ?? null : null;
-  let tvCam = tv && !pad && !summary && tvCamOn() ? withNeighbours(game.tvCamera?.(boardState) ?? (target ? cameraForBed(target) : null)) : null;
+  let tvCam = tv && !pad && !summary && tvCamOn() ? framing ?? withNeighbours(game.tvCamera?.(boardState) ?? (target ? cameraForBed(target) : null)) : null;
   const autoCamKey = tvCam ? tvCam.viewBox.map(n => Math.round(n)).join(',') : '';
   if (!tvCam || view.winner != null || arrive || ((grew || shrank) && !view.turn.length) || autoCamKey !== lastAutoCamKey) tvPanned = false;
   lastAutoCamKey = autoCamKey;
@@ -3093,7 +3103,7 @@ export function renderGame() {
     tvPeek = null;
     clearTimeout(tvPeekTimer);
   }
-  if (fresh && !focus && tvCam && view.winner == null) {
+  if (fresh && !focus && tvCam && (!sports || tvCam.mode !== 'full') && view.winner == null) {
     const lastDart = match.log.at(-1);
     const seenBox = tvPanned ? (gameBoard.ui.viewBox?.() ?? tvCam.viewBox) : (lastTvCam?.viewBox ?? tvCam.viewBox);
     const bullHit = lastDart?.seg === 25 && tvCam.mode !== 'bull';
@@ -3138,9 +3148,7 @@ export function renderGame() {
     syncTvPip(null, '');
   }
   const activeView = tvPanned && tvCam ? (gameBoard.ui.viewBox?.() ?? tvCam.viewBox) : (tvCam?.viewBox ?? null);
-  const wideTargets = (view.opts.teams && ['golf', 'bowling', 'baseball', 'english-cricket', 'snooker'].includes(game.id))
-    || (game.id === 'football-soccer' && view.opts.bullGoal && target?.seg !== 25);
-  gameBoard.ui.showTarget(target ?? coTarget, { zoom: !!target && !tvCam && !wideTargets, viewBox: activeView, glideMs: tvPeek ? 260 : tvCam?.finishing ? 520 : 340 });
+  gameBoard.ui.showTarget(target ?? coTarget, { zoom: !!target && !tvCam && !sports, viewBox: activeView ?? framing?.viewBox, glideMs: tvPeek ? 260 : tvCam?.finishing ? 520 : 340 });
   refreshStatus();
   rtc?.attachVideos?.($app);
   rtc?.syncSpeakingDom?.($app);

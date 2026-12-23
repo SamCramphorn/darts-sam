@@ -1,6 +1,7 @@
 {
   "version": "2.11",
   "unreleased": [
+    "World of Sports shows more of the board around each target and keeps the final darts visible until you choose Match stats.",
     "World of Sports gives clearer tips on where to aim and keeps bot darts in view briefly before moving to the next target.",
     "A progress strip keeps the current stage and match target visible across all ten World of Sports games.",
     "See which stones count in Curling, learn Golf strokes from an illustrated wedge and see the jack and neighbouring numbers in Pétanque.",

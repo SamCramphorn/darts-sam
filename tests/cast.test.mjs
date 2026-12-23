@@ -198,6 +198,13 @@ describe('TV receiver helpers and rendering', () => {
     receiver.applyPayload(buildTvPayload({ match: golf }));
     assert.match(parts['.cast-left'].innerHTML, /Hole-in-one!/);
     assert.match(parts['.cast-left'].innerHTML, /Hole 1 \/ 9.*Target 1/);
+    for (let hole = 2; hole <= 9; hole++) {
+      golf.log.push({ t: 'dart', seg: hole, mult: 2 }, { t: 'dart', seg: hole, mult: 2, src: 'bot' });
+    }
+    receiver.applyPayload(buildTvPayload({ match: golf }));
+    assert.equal(parts['.cast-summary-wrap'].innerHTML, '');
+    receiver.applyPayload(buildTvPayload({ match: golf, opts: { sportStats: true } }));
+    assert.match(parts['.cast-summary-wrap'].innerHTML, /Match stats/);
     receiver.destroy();
   });
 });

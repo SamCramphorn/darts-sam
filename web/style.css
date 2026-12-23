@@ -3665,6 +3665,10 @@ button.online-step:hover { border-color: var(--accent); color: var(--text); }
 /* World of Sports scorecards */
 .side:has(.sport-table) .turn.nototal { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 1fr; }
 .sport-table { overflow-x: auto; }
+.sport-last { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: clamp(17px, 2.6vmin, 26px); }
+.sport-last span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sport-last b { flex: none; }
+.sport-last b:last-child { color: var(--accent-ink, var(--gold)); }
 .sport-progress {
   flex: none; position: sticky; top: 0; z-index: 3; min-width: 0; padding: 6px 10px;
   color: var(--ink); background: var(--panel2); border-radius: var(--round);
