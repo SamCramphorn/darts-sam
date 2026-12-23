@@ -8,6 +8,7 @@
 // dynamic TV broadcast camera framing, themes, and sound effects.
 
 import { won } from './teams.js';
+import { sportProgress } from './games/sportProgress.js';
 import { compute, gameById, previousVisit } from './engine.js';
 import { R, SEGMENTS, buildBoard, dartLabel, value } from './board.js';
 import { cameraForBed, cameraForDart, dartInView } from './tv-camera.js';
@@ -358,6 +359,7 @@ export function createTvReceiver({
           <span class="cast-game-tag">· ${esc(titleText)}</span>
           <span class="cast-live-badge"><span class="cast-dot"></span>LIVE</span>
         </div>
+        ${!warming && game.collection === 'world-of-sports' ? sportProgress(game.id, s) : ''}
         ${flash ? flashPanelHtml(flash, s, game, flags, shownRaw) : `
           <div class="cast-hero${arrive ? ' arrive' : ''}${s.winner != null ? ' checkout-win' : ''}">
             ${heroHead ? `<div class="cast-hero-name">${heroHead}</div>` : ''}

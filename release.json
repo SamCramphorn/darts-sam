@@ -1,6 +1,8 @@
 {
   "version": "2.11",
   "unreleased": [
+    "A progress strip keeps the current stage and match target visible across all ten World of Sports games.",
+    "See which stones count in Curling, learn Golf strokes from an illustrated wedge and see the jack and neighbouring numbers in Pétanque.",
     "Aussie Rules partners alternate quarters by default. Sumo ends at the edge, Football adds random doubles and Best Ball counts each partner’s last dart.",
     "World of Sports opens straight to the rules for your match, with clearer scoring help and board targets.",
     "Curling, Pétanque, Baseball, English Cricket and Scotch Doubles Snooker bring local team play to all ten World of Sports games.",

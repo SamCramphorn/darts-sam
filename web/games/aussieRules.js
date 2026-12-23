@@ -224,7 +224,6 @@ export default {
 
     const banner = s.winner == null
       ? `<div class="aussie-target-banner">
-           <strong class="aussie-target-heading">${tr('{q} · Current targets', { q: tr('Quarter {n}', { n: activeQ + 1 }) })}</strong>
            <span class="aussie-target-goal">${tr('Goal {goal} · 6 points', { goal: curTarget.goal })}</span>
            <span class="aussie-target-behind">${tr('Behinds {first} & {second} · 1 point', {
              first: curTarget.behinds[0],

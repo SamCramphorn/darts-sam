@@ -2,9 +2,17 @@
 // AGPL v3: see LICENSE and NOTICE, or https://github.com/SonicSamShop/darts-sam
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { getLang, t } from '../i18n.js';
+import { wedge } from '../board.js';
+import { getLang, t, tp } from '../i18n.js';
 import { teamRule, teamName } from '../teams.js';
 import { esc } from './sports.js';
+
+function golfTurn(o) {
+  if (o.golfAttempts === 1) return '';
+  const keep = o.golfBest || o.teamMode === 'ambrose' ? t('Keep your best dart even if you miss afterwards.')
+    : t('Each new dart replaces the previous score. Stop early to keep a good shot.');
+  return t('Throw up to {n} darts per hole.', { n: o.golfAttempts ?? 3 }) + ' ' + keep;
+}
 
 // Keep the explanation independent of the current throw so it stays put while bots play.
 export function scoringGuide(id, o = {}) {
@@ -25,8 +33,7 @@ export function scoringGuide(id, o = {}) {
         + ' ' + (o.halfInning === 'darts' ? t('Switch sides after three darts, even if you hit every target.') : t('Keep batting until three misses. Each miss is an out.'));
     case 'golf': {
       const scoring = o.golfFlat ? t('Double 1 stroke, treble 2, either single 3, miss 5.') : t('Double 1 stroke, treble 2, inner single 3, outer single 4, miss 5.');
-      if (o.golfAttempts === 1) return scoring;
-      return t('Throw up to {n} darts per hole.', { n: o.golfAttempts ?? 3 }) + ' ' + scoring + ' ' + (o.golfBest || o.teamMode === 'ambrose' ? t('Keep your best dart even if you miss afterwards.') : t('Each new dart replaces the previous score. Stop early to keep a good shot.'));
+      return [golfTurn(o), scoring].filter(Boolean).join(' ');
     }
     case 'snooker':
       return (o.singleRed ? t('Hit single 1 for red, then 2–7 for yellow through black.')
@@ -49,6 +56,28 @@ export function scoringGuide(id, o = {}) {
         + t('Throw two more darts after placing the jack. Everyone else throws three. Finish the round, then the highest score of at least {n} wins. Play another round if tied.', { n: o.goalPoints ?? 13 });
     default: return '';
   }
+}
+
+// Show the five outcomes in physical order, from outside the board to the bull.
+function golfKey(opts) {
+  const rows = [
+    [t('Miss'), 5, 15],
+    [t('Double'), 1, 43],
+    [t('Outer single'), opts.golfFlat ? 3 : 4, 74],
+    [t('Treble'), 2, 105],
+    [t('Inner single'), 3, 138],
+  ];
+  const bands = [[144, 160, '#cf4647'], [98, 144, '#1b2530'], [82, 98, '#cf4647'], [14, 82, '#1b2530']];
+  const key = rows.map(([label, n]) => `<div><span>${esc(label)}</span><b>${esc(tp(n, '{n} stroke', '{n} strokes'))}</b></div>`).join('');
+  return `<div class="golf-key">
+    <svg viewBox="0 0 106 212" aria-hidden="true">
+      <g transform="translate(46 195)" stroke="#aab7bc" stroke-width="1.5">
+        ${bands.map(([a, b, fill]) => `<path d="${wedge(a, b, -15, 15)}" fill="${fill}"/>`).join('')}
+        <circle r="14" fill="#167957"/><circle r="6" fill="#cf4647"/>
+      </g>
+      ${rows.map(([, , y]) => `<path d="M46 ${y} H105" stroke="currentColor" stroke-width="1.5"/><circle cx="46" cy="${y}" r="4" fill="#ffd25d" stroke="#13232c"/>`).join('')}
+    </svg>
+    <div>${key}</div></div>`;
 }
 
 // These settings are already explained by the active scoring guide above.
@@ -74,8 +103,10 @@ export function sportRules(game, opts, players, reference) {
     const help = o.house && !explained.has(o.key) && o.help?.(value, opts);
     items.push(`<li><b>${esc(t(o.label))}${o.label.endsWith('?') ? '' : ':'} ${esc(t(label ?? String(value)))}</b>${help ? `<p>${esc(help)}</p>` : ''}</li>`);
   }
+  const guide = game.id === 'golf' ? golfTurn(opts) : scoringGuide(game.id, opts);
   return `<p><strong>${esc(t(game.blurb))}</strong></p>
-    <p>${esc(scoringGuide(game.id, opts))}</p>
+    ${guide ? `<p>${esc(guide)}</p>` : ''}
+    ${game.id === 'golf' ? golfKey(opts) : ''}
     ${items.length ? `<section class="game-rules-options"><h2>${t('Rules used in this match')}</h2><ul>${items.join('')}</ul></section>` : ''}
     <details class="rules-box"><summary>${t('Other ways to play')}</summary>
       <div class="game-rules-text">${reference}</div></details>`;

@@ -4,7 +4,7 @@
 
 // The first dart places the jack. Alternate that duty so both players get the extra dart.
 import { sideOf } from '../teams.js';
-import { SEGMENTS } from '../board.js';
+import { SEGMENTS, wedge } from '../board.js';
 import { throwAt } from '../bot.js';
 import { t } from '../i18n.js';
 import { option, toggle, recap, visitFeedback, result as scoreResult, esc } from './sports.js';
@@ -78,7 +78,20 @@ export default {
   summary: (s, i) => ({ big: s.scores[sideOf(s, i)], small: s.fanny && s.winner === i ? 'Fanny!' : t('First to') + ' ' + goal(s) }),
   panel(s) {
     if (s.fanny) return '<div class="sport-panel jack-panel"><b>Fanny!</b></div>';
-    if (!needsChoice(s)) return `<div class="sport-panel jack-panel">${esc(s.players[s.current])} +${s.gained}</div>`;
+    if (s.jack) {
+      const [left, right] = neighbours(s);
+      const beds = [left, s.jack, right].map((number, i) => {
+        const angle = (i - 1) * 18;
+        return `<g transform="rotate(${angle})">
+          <path d="${wedge(103, 169, -8.6, 8.6)}" fill="${i === 1 ? '#ffcf56' : '#b6ddf8'}"/>
+          <g transform="translate(0 -137) rotate(${-angle})" text-anchor="middle" fill="#102334">
+            <text y="-1" font-size="22">${number}</text><text y="17" font-size="15">+${i === 1 ? 2 : 1}</text>
+          </g></g>`;
+      }).join('');
+      return `<div class="sport-panel jack-target"><svg viewBox="-80 -172 160 84" aria-hidden="true">${beds}</svg>
+        <div><strong>${esc(t('Jack'))} · ${s.jack}</strong><br>${esc(s.players[s.current])} +${s.gained}</div></div>`;
+    }
+    if (!needsChoice(s)) return `<div class="sport-panel jack-panel">${esc(t('Place the jack'))}</div>`;
     const buttons = SEGMENTS.map(n =>
       `<button data-act="nominate" data-value="${n}">${n}</button>`).join('');
     return `<div class="sport-panel jack-panel">${esc(aim(s))}<div>${buttons}</div></div>`;

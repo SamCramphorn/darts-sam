@@ -326,8 +326,8 @@ select.plain { min-height: 48px; padding: 10px 36px 10px 14px; }  /* no label in
 .game-card.on b { color: var(--accent-ink, var(--accent)); }
 .game-group-heading { display: flex; align-items: baseline; gap: 12px; margin-bottom: 6px; }
 .game-group-heading .group { margin: 0; }
-.football-panel, .english-cricket-panel { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--round); }
-.football-panel span, .english-cricket-panel span { color: var(--muted); }
+.english-cricket-panel { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--round); }
+.english-cricket-panel span { color: var(--muted); }
 .baseball-panel { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--round); }
 .baseball-heading, .baseball-body { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .baseball-heading span, .baseball-status span { color: var(--muted); }
@@ -1485,7 +1485,6 @@ table.cricket tr.dead { opacity: .35; }
   margin-bottom: 6px;
   text-align: center;
 }
-.aussie-target-heading { flex-basis: 100%; }
 .aussie-target-goal::before, .aussie-target-behind::before {
   content: "";
   display: inline-block;
@@ -3666,6 +3665,25 @@ button.online-step:hover { border-color: var(--accent); color: var(--text); }
 /* World of Sports scorecards */
 .side:has(.sport-table) .turn.nototal { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 1fr; }
 .sport-table { overflow-x: auto; }
+.sport-progress {
+  flex: none; position: sticky; top: 0; z-index: 3; min-width: 0; padding: 6px 10px;
+  color: var(--ink); background: var(--panel2); border-radius: var(--round);
+  box-shadow: 0 0 0 1px var(--line); font-size: clamp(15px, 2.3vmin, 23px);
+}
+.stage-label { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.stage-label strong { flex: none; }
+.stage-label span { font-size: .9em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.final-stage strong { color: var(--accent-ink, var(--accent)); }
+.stage-track { display: flex; gap: 3px; height: 5px; margin-top: 5px; }
+.stage-track i { flex: 1; background: var(--line); border-radius: 2px; }
+.stage-track .filled { background: var(--team, var(--muted)); }
+.stage-track .now { background: var(--accent); transform: scaleY(1.5); }
+.stage-score .stage-track { margin-top: 3px; height: 4px; }
+@media (max-width: 600px), (max-height: 600px) {
+  .sport-progress { padding: 4px 7px; font-size: 15px; }
+  .stage-track { height: 4px; margin-top: 3px; }
+  .stage-score .stage-track { height: 3px; }
+}
 .sport-table table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
 .sport-table :is(td, th) { text-align: center; white-space: pre; padding: 4px; border: 1px solid var(--line); }
 .sport-table th { color: var(--muted); max-width: 9em; overflow: hidden; text-overflow: ellipsis; }
@@ -3706,6 +3724,30 @@ svg#board .b-hl-Black { stroke: #fff; }
 }
 
 /* Each player defends their own edge. The centre line stays fixed as the marker moves. */
+.curl-house, .jack-target { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.curl-house svg { width: min(34%, 142px); flex: none; }
+.curl-house > div { flex: 1; min-width: 0; max-width: 360px; }
+.curl-status { display: block; color: var(--accent-ink, var(--accent)); overflow-wrap: anywhere; }
+.curl-house [class^="side-"] > strong { display: block; border-left: 4px solid var(--team); padding-left: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 3px; }
+.curl-stones { display: flex; gap: 2px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.curl-stones > * { flex: 1; text-align: center; }
+.curl-stones b { background: var(--team); color: #0b1724; border-radius: 4px; }
+.curl-stones s { color: var(--muted); }
+.jack-target svg { width: min(52%, 200px); flex: none; font-weight: 800; }
+.jack-target div { overflow-wrap: anywhere; }
+.jack-target strong { color: var(--accent-ink, var(--accent)); }
+.golf-key { display: flex; gap: 8px; width: 100%; max-width: 340px; margin: 8px auto; padding: 8px; border-radius: var(--round); background: var(--panel2); }
+.golf-key svg { width: 90px; height: 180px; flex: none; }
+.golf-key > div { flex: 1; font-size: 14px; }
+.golf-key > div > div { display: flex; height: 26px; align-items: center; justify-content: space-between; gap: 5px; }
+.golf-key b { white-space: nowrap; color: var(--accent-ink, var(--accent)); }
+@media (max-width: 600px), (max-height: 600px) {
+  .curl-house { gap: 6px; font-size: 13px; }
+  .curl-house svg { width: min(31%, 100px); }
+  .curl-stones { font-size: 12px; }
+  .jack-target svg { max-width: 145px; }
+}
+
 .sumo-ring, .jack-panel { text-align: center; padding: 8px; font-weight: 700; }
 .sumo-ring > div:first-child { display: flex; justify-content: space-between; gap: 8px; }
 .sumo-ring span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

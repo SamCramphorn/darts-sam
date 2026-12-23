@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Check scoring, turn changes and replay across World of Sports.
+import { sportProgress } from '../web/games/sportProgress.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compute, gameById, newMatch } from '../web/engine.js';
@@ -119,6 +120,7 @@ test('new sports: seeded bot visits finish and replay identically', () => {
       m.log.push({ t: 'dart', ...game.bot(s, botLevel(7), random), src: 'bot' });
       s = compute(m);
       assert.doesNotMatch(game.panel(s), /undefined|NaN/);
+      assert.doesNotMatch(sportProgress(id, s), /undefined|NaN/);
     }
     assert.notEqual(s.winner, null);
     assert.deepEqual(compute(m), s);
@@ -300,7 +302,7 @@ test('Football team names appear in the scoreline, possession and final result',
     { teams: [1, 0, 1, 0], teamNames: ['Rovers', 'Town & City'], target: 3 });
   m.log = [dart(25), dart(20, 2), dart(20, 2), ...blank, dart(20, 2)];
   const s = compute(m);
-  assert.match(game.panel(s), /Town &#38; City/);
+  assert.match(sportProgress(game.id, compute({ ...m, log: m.log.slice(0, -1) })), /Ball with Town &#38; City/);
   assert.match(game.result(s), /Town & City wins/);
   assert.match(s.lastVisitFeedback.small, /Rovers 0 .* 3 Town & City/);
 });
@@ -561,7 +563,7 @@ test('Target guidance respects singles, the inner black, adjacent lanes and bowl
 test('Rules explain the active scoring before team options and the optional reference', () => {
   const opts = { teams: [1, 0, 1, 0], teamMode: 'ambrose', golfFlat: true, golfAttempts: 2 };
   const html = sportRules(gameById('golf'), opts, ['A', 'B', '<C>', 'D'], 'Reference');
-  assert.match(html, /fewest strokes[\s\S]*up to 2 darts[\s\S]*either single 3[\s\S]*Ambrose[\s\S]*<details[\s\S]*Reference/);
+  assert.match(html, /fewest strokes[\s\S]*up to 2 darts[\s\S]*Outer single<\/span><b>3 strokes[\s\S]*Ambrose[\s\S]*<details[\s\S]*Reference/);
   assert.match(html, /&#60;C&#62;/);
   assert.doesNotMatch(html, /last dart|outer single 4|<C>/i);
   assert.match(scoringGuide('golf'), /replaces the previous score/);
@@ -628,4 +630,59 @@ test('New Best Ball matches use finished scores while Ambrose keeps earlier good
   assert.equal(best.teamScores[1], 5);
   assert.equal(ambrose(log).teamScores[1], 2);
   assert.equal(golf(log, { golfBest: true }).scores[0], 2);
+});
+
+test('The curling house shows provisional scoring, tied rings, takeouts and undo', () => {
+  const game = gameById('curling');
+  const panel = (log, opts) => game.panel(duel('curling', log, opts));
+  const log = [dart(25), dart(25), dart(20, 3)];
+  assert.match(panel([]), /No stones in play/);
+  assert.match(panel(log), /Jack holding 3/);
+  assert.match(panel([...log, dart(5, 3)]), /Jack holding 2/);
+  assert.match(panel([...log, dart(25)]), /Tied closest/);
+  const takeout = panel([...log, dart(25)], { takeout: true });
+  assert.match(takeout, /<s>25<\/s>/);
+  assert.match(takeout, /Tied closest/);
+  assert.doesNotMatch(panel(log, { takeout: true }), /<s>/);
+  assert.match(panel([...log, dart(25, 2)]), /Sam holding 1/);
+  assert.match(panel([...log, ...blank]), /No stones in play/);
+  const full = pairs('curling', Array(12).fill(dart(25, 2)), { ends: 1 });
+  const house = game.panel(full);
+  assert.equal(house.match(/<g class="side-/g).length, 12);
+  assert.match(house, /Tied closest/);
+});
+
+test('Golf rules label every part of the wedge with the selected stroke values', () => {
+  const key = opts => sportRules(gameById('golf'), opts, null, '');
+  assert.match(key({}), /Miss<\/span><b>5 strokes.*Double<\/span><b>1 stroke.*Outer single<\/span><b>4 strokes.*Treble<\/span><b>2 strokes.*Inner single<\/span><b>3 strokes/);
+  assert.match(key({ golfFlat: true }), /Outer single<\/span><b>3 strokes/);
+  assert.doesNotMatch(key({ golfAttempts: 1 }), /Stop early/);
+});
+
+test('Pétanque draws the jack between its two physical neighbours after placement', () => {
+  const game = gameById('petanque');
+  for (const [left, jack, right] of [[11, 14, 9], [5, 20, 1], [12, 5, 20]]) {
+    const html = game.panel(duel('petanque', [dart(jack)]));
+    assert.deepEqual([...html.matchAll(/<text [^>]+>([^<]+)/g)].map(m => m[1]),
+      [String(left), '+1', String(jack), '+2', String(right), '+1']);
+  }
+  assert.match(game.panel(duel('petanque', [])), /Place the jack/);
+  assert.match(game.panel(duel('petanque', [miss], { deadJack: true })), /data-act="nominate"/);
+  assert.match(game.panel(duel('petanque', [miss])), /Jack · 20/);
+});
+
+test('Match progress follows the replayed stage, including final holes and undo', () => {
+  const holes = Array.from({ length: 8 }, (_, i) => dart(i + 1, 2));
+  assert.match(sportProgress('golf', golf(holes)), /Final hole · 9\/9.*Target 9/);
+  assert.match(sportProgress('golf', golf(holes.slice(0, -1))), /Hole 8 \/ 9/);
+  assert.match(sportProgress('bowling', bowl([...blank, miss, dart(20, 3)], { bowlFrames: 3 })), /Final frame.*Bonus roll/);
+  assert.match(sportProgress('curling', duel('curling', [dart(25), miss, miss, dart(25)], { takeout: true })), /2 stones left/);
+  assert.match(sportProgress('aussie-rules', pairs('aussie-rules', [...blank, ...blank])), /Quarter 2 \/ 4/);
+  assert.match(sportProgress('petanque', duel('petanque', [...blank, ...blank])), /Round 2.*First to 13/);
+});
+
+test('Series progress distinguishes an opening game from a decider', () => {
+  const max = Array(3).fill(dart(20, 3));
+  assert.match(sportProgress('sumo', duel('sumo', [...max, ...max], { bouts: 3, edge: 5 })), /Deciding bout.*1 – 1/);
+  assert.match(sportProgress('snooker', snooker([], { bestOf: 3, reds: 3 })), /Frame 1 · Best of 3.*3 reds left/);
 });

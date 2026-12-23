@@ -170,7 +170,7 @@ export default {
       const start = [6, 3, 1, 0][i];
       return Array.from({ length: n }, (_, j) => start + j < s.left ? '●' : '○').join(' ');
     }).join('<br>');
-    return `<div class="sport-panel bowling-rack"><span>${frame(s)} · ${aim(s)}<br>${left(s)}${s.rolls.length ? ' · ' + marks(s.rolls) : ''}</span>
+    return `<div class="sport-panel bowling-rack"><span>${aim(s)}<br>${left(s)}${s.rolls.length ? ' · ' + marks(s.rolls) : ''}</span>
       <b aria-hidden="true">${rack}</b></div>${scorecard(s, labels, rows)}`;
   },
   highlights(s) {

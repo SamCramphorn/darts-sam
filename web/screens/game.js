@@ -5,6 +5,7 @@
 // A game being played: the board and the scores (or the number pad, or the TV
 // view), every dart and Undo, the computer's throws, and quitting.
 
+import { sportProgress } from '../games/sportProgress.js';
 import { sportRules } from '../games/sportRules.js';
 import { teamName, won as playerWon } from '../teams.js';
 import { clock, compute, elapsed, gameById, previousVisit } from '../engine.js';
@@ -2895,6 +2896,7 @@ export function renderGame() {
       ${micBtn}
       ${castButtonHtml()}
       <button class="ghost soundbtn ${sfxOn() ? 'on' : ''}" data-act="sfx-toggle" title="${esc(t(sfxOn() ? 'Mute sound effects' : 'Turn on sound effects'))}" aria-label="${esc(t(sfxOn() ? 'Mute sound effects' : 'Turn on sound effects'))}">${sfxIcon}</button></div>
+    ${!warming && game.collection === 'world-of-sports' ? sportProgress(game.id, s) : ''}
     ${onlineBannerHtml(s)}
     ${localEditBannerHtml()}
     ${bounceBannerHtml()}

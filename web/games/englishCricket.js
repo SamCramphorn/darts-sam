@@ -195,8 +195,8 @@ export default {
   panel(s) {
     const bowler = 1 - s.batter;
     return `<div class="english-cricket-panel">
-      <strong>${tr('Innings {n} · {name} batting', { n: s.innings, name: esc(pairName(s, s.batter)) })}</strong>
-      <span>${tr('{n}/{limit} wickets · {name} bowling', { limit: wicketLimit(s), n: s.wickets, name: esc(pairName(s, bowler)) })}</span>
+      <strong>${tr('{name} batting', { name: esc(pairName(s, s.batter)) })}</strong>
+      <span>${tr('Bowler') + ' · ' + esc(pairName(s, bowler))}</span>
     </div>`;
   },
 

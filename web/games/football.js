@@ -10,7 +10,6 @@ import { fullViewShot, tvCameraForTarget } from '../tv-camera.js';
 import { t as tr } from '../i18n.js';
 
 const goalTarget = s => s.opts.target ?? 5;
-const esc = text => String(text).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 
 const sideOf = (s, i) => s.opts?.teams?.[i] ?? i;
 const sideName = (s, side) => s.opts?.teams ? teamName(side, s.opts) : s.players[side];
@@ -130,12 +129,6 @@ export default {
     return { big: s.goals[side], small: [s.opts?.teams ? teamName(side, s.opts) : '', s.possession === side ? tr('Possession') : ''].filter(Boolean).join(' · ') };
   },
 
-  panel(s) {
-    const ball = s.possession == null
-      ? tr('No possession')
-      : tr('Ball with {name}', { name: esc(sideName(s, s.possession)) });
-    return `<div class="football-panel${s.opts?.teams ? ' sport-panel' : ''}"><strong>${ball}${s.scoringDouble ? ` · D${s.scoringDouble}` : ''}</strong><span>${tr('First to {n} goals', { n: goalTarget(s) })}</span></div>`;
-  },
 
   result(s) {
     return tr('{name} wins with {n} goals.', { name: sideName(s, sideOf(s, s.winner)), n: s.goals[sideOf(s, s.winner)] });

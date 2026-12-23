@@ -133,7 +133,7 @@ const pt = (r, deg) => {
   const a = deg * Math.PI / 180;
   return `${(r * Math.sin(a)).toFixed(2)} ${(-r * Math.cos(a)).toFixed(2)}`;
 };
-const wedge = (r0, r1, a0, a1) =>
+export const wedge = (r0, r1, a0, a1) =>
   `M${pt(r1, a0)}A${r1} ${r1} 0 0 1 ${pt(r1, a1)}L${pt(r0, a1)}A${r0} ${r0} 0 0 0 ${pt(r0, a0)}Z`;
 
 // Heat map colours, fewest darts first: dark purple through red to pale yellow.

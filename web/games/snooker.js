@@ -154,7 +154,7 @@ export default {
       return `<button class="ball ${c} ${active ? 'lit' : ''}" data-act="nominate" data-value="${v}"
         ${colourTurn(s) && s.opts.callColour ? '' : 'disabled'}>${label}</button>`;
     });
-    return `<div class="sport-panel">${t('Reds')} · ${s.redsLeft} &nbsp; ${t('Break {n}', { n: s.breakScore })}
+    return `<div class="sport-panel">${t('Break {n}', { n: s.breakScore })}
       <div class="colour-balls">${balls.join('')}</div></div>`;
   },
   highlights(s) {

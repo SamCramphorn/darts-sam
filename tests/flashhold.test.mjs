@@ -56,7 +56,7 @@ globalThis.document = {
 const loader = `
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-const REAL = new Set(['../engine.js', '../tv-camera.js', '../voice.js', '../speech.js', '../sync.js', '../bot.js', '../banter.js', '../routine.js', '../i18n.js', '../teams.js', '../games/sportRules.js']);
+const REAL = new Set(['../engine.js', '../tv-camera.js', '../voice.js', '../speech.js', '../sync.js', '../bot.js', '../banter.js', '../routine.js', '../i18n.js', '../teams.js', '../games/sportRules.js', '../games/sportProgress.js']);
 export async function resolve(spec, ctx, next) {
   const parent = ctx.parentURL ?? '';
   if (/\\/web\\/screens\\/game\\.js$/.test(parent) && !REAL.has(spec)) {
@@ -765,6 +765,7 @@ test('World of Sports prompts are named and full selected rules are available in
   // Simulate an expanded section in the persistent host while a bot completes a visit.
   rulesHost.innerHTML += '<details open>Reading here</details>';
   for (let i = 0; i < 3; i++) game.push({ t: 'dart', seg: 20, mult: 1, src: 'bot' });
+  assert.match(sideEl.innerHTML, /Innings 1 \/ 2.*0\/10 wickets/);
   assert.match(rulesHost.innerHTML, /<details open>Reading here/);
   assert.equal(state.match.log.length, 3);
   assert.equal(game.closeGameRules({ closest: sel => sel === '.game-rules-card' ? {} : null }), false);
@@ -786,6 +787,7 @@ test('Baseball third out makes the side-change action clear before the next batt
   game.renderGame();
 
   const prompt = sideEl.innerHTML.match(/<div class="hint[^"]*"[^>]*>[\s\S]*?<\/div>/)?.[0] ?? '';
+  assert.match(sideEl.innerHTML, /Inning 1 of 9.*Top half/);
   assert.ok(prompt.includes('Third out! Switch sides: Bob bats next.'), prompt);
   assert.ok(sideEl.innerHTML.includes('Tap Change sides to continue.'));
   assert.ok(sideEl.innerHTML.includes('data-act="next"'));
@@ -806,6 +808,7 @@ test('sports phase changes use the visit flash, with sport-specific recap detail
   assert.ok(sideEl.innerHTML.includes('class="vflash sports-visit"'));
   assert.ok(sideEl.innerHTML.includes('<div class="big">Goal!</div>'));
   assert.ok(sideEl.innerHTML.includes('Alice 1 — 0 Bob'));
+  assert.match(sideEl.innerHTML, /First to 5 goals/);
 
   setupMatch(['Alice', 'Bob'], null, 'baseball', { halfInning: 'outs' });
   game.push({ t: 'dart', seg: 1, mult: 1, src: 'tap' });

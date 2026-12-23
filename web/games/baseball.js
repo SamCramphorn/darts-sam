@@ -251,7 +251,6 @@ export default {
 
   panel(s) {
     const target = inningTarget(s);
-    const inning = inningLabel(s);
     const bases = [
       ['third', 2, 'Third base'],
       ['second', 1, 'Second base'],
@@ -268,10 +267,10 @@ export default {
       ? tr('{n} darts this half-inning', { n: s.turn.length })
       : tr('{n} outs', { n: s.outs });
 
-    if (direct(s)) return `<div class="baseball-panel"><strong>${inning}</strong>
+    if (direct(s)) return `<div class="baseball-panel">
       <div class="baseball-status"><span>${count}</span><span>${scoringTip(s)}</span></div></div>`;
     return `<div class="baseball-panel">
-      <div class="baseball-heading"><strong>${inning}</strong><span>${tr('Target {n}', { n: target })}</span></div>
+      <div class="baseball-heading"><span>${tr('Target {n}', { n: target })}</span></div>
       <div class="baseball-body">
         <div class="baseball-diamond" role="img" aria-label="${tr('Baseball diamond')}">${bases}</div>
         <div class="baseball-status">
