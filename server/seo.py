@@ -185,6 +185,10 @@ def invite_page(site: str, code: str, room: dict | None) -> Response:
             "d99": "99 Darts", "bullseye": "Bullseye", "rcheckout": "Random Checkout",
             "c121": "121 Checkout", "countup": "Count Up", "random": "Random Targets",
             "free": "Free Mode", "zombies": "Zombie Siege",
+            "football-soccer": "Football (Soccer)", "english-cricket": "English Cricket",
+            "baseball": "Baseball / Dartball", "golf": "Golf", "snooker": "Snooker",
+            "bowling": "Ten-Pin Bowling", "curling": "Curling", "sumo": "Sumo / Oshidashi",
+            "petanque": "Pétanque / Bocce",
         }.get(game, "Online darts")
         opts = room["opts"]
         details = []

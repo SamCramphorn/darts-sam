@@ -1013,13 +1013,13 @@ export function fit() {
   fitTop();
   fitCam();
 }
-// The game's top bar: when the game's name or the camera chip would be cut short, the chips give up
-// their words and keep their pictures (style.css, .top.tight), so that the clock is always whole.
+// The game's top bar: when the game's name or the camera chip would be cut short, or the last button
+// would run off the edge, the chips give up their words and keep their pictures (style.css, .top.tight), so that the clock is always whole.
 function fitTop() {
   for (const top of $app.querySelectorAll('.side > .top')) {
     top.classList?.remove('tight');
     const cut = [...top.querySelectorAll?.('.title b, .conn') ?? []].some(el => el.scrollWidth > el.clientWidth);
-    if (cut) top.classList.add('tight');
+    if (cut || top.scrollWidth > top.clientWidth) top.classList.add('tight');
   }
 }
 // The camera picture in Settings: as big as the room left for it, in proportion.

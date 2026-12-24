@@ -207,7 +207,7 @@ export default {
   prompt(s) {
     const target = QUARTERS[Math.min(QUARTERS.length - 1, s.round - 1)];
     return {
-      action: s.players[s.current] + ' · ' + tr('Goal {goal} · 6 points', { goal: target.goal }),
+      action: s.players[s.current] + ' · ' + tr('Hit {goal} for a goal · 6 points', { goal: target.goal }),
       note: [s.event, tr('Behinds {first} & {second} · 1 point', { first: target.behinds[0], second: target.behinds[1] }), tr('Doubles score twice; trebles score three times.')].filter(Boolean).join(' · '),
     };
   },
