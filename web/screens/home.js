@@ -60,6 +60,7 @@ export const menu = {
   step: undefined,
   stepMoved: false,  // a step has just been opened: bring it into view
   tab: null,  // 'matches' | 'practice' | 'arcade' | 'modes' (null -> follows selected game's kind)
+  gameGroup: null,  // collection opened in the game picker
   detailsOpen: false,  // whether secondary player/match details (warm-up darts, dart sets) are expanded
   optHelp: null,  // the option whose "?" is open: its line saying what the chosen setting means shows under it
   rulesOpen: false,  // How to play (see loadRules)
@@ -98,6 +99,7 @@ export function switchHomeTab(tab) {
   const changed = setup.gameId !== next || setup.lastGame?.[curTab] !== cur.id;
   setup.lastGame = lastGame;
   setup.gameId = next;
+  menu.gameGroup = null;
   return changed;
 }
 
@@ -120,7 +122,8 @@ export function renderHome() {
   if (setup.lastGame?.[gameTab] !== game.id) setup.lastGame = { ...setup.lastGame, [gameTab]: game.id };
   for (const o of game.options) {
     const v = setup.opts[o.key];
-    if (o.choices ? !o.choices.some(c => c[0] === v) : !(Number.isInteger(v) && v >= o.min && v <= o.max)) setup.opts[o.key] = o.default;
+    if (o.allowed && !o.allowed(v, setup.opts)) setup.opts[o.key] = o.default;
+    else if (o.choices ? !o.choices.some(c => c[0] === v) : !(Number.isInteger(v) && v >= o.min && v <= o.max)) setup.opts[o.key] = o.default;
   }
   cleanSetup();
   followSuggestion();
@@ -167,8 +170,17 @@ export function renderHome() {
   ].join('');
   const gameCard = g => `<button class="game-card ${g.id === game.id ? 'on' : ''}" data-game="${g.id}">
       <b>${t(g.name)}</b><span>${t(g.blurb)}</span></button>`;
-  const matchesBody = `<h3 class="group">${t('Matches')}</h3>
-    <div class="games">${GAMES.filter(g => g.kind === 'match').map(gameCard).join('')}</div>`;
+  const sportsDescription = t('Darts games inspired by sports from around the world.');
+  const matchGames = GAMES.filter(g => g.kind === 'match');
+  const sportGames = matchGames.filter(g => g.collection === 'world-of-sports');
+  const matchesBody = menu.gameGroup === 'world-of-sports'
+    ? `<div class="game-group-heading"><button class="link" data-groupback="true">${t('‹ Back')}</button><h3 class="group">${t('World of Sports')}</h3></div>
+      <div class="games">${sportGames.map(gameCard).join('')}</div>`
+    : `<h3 class="group">${t('Matches')}</h3>
+      <div class="games">${matchGames.filter(g => !g.collection).map(gameCard).join('')}
+        <button class="game-card world-sports-card ${game.collection === 'world-of-sports' ? 'on' : ''}" data-gamegroup="world-of-sports">
+        <b>${t('World of Sports')}</b><span>${sportsDescription}</span></button>
+      </div>`;
   const trainingGames = GAMES.filter(g => g.kind === 'training');
   const favGames = trainingGames.filter(g => PRACTICE_FAVS.has(g.id));
   const otherGames = trainingGames.filter(g => !PRACTICE_FAVS.has(g.id));
@@ -179,14 +191,16 @@ export function renderHome() {
     <div class="games">${favGames.map(gameCard).join('')}</div>
     <h3 class="group">${t('All drills')}</h3>
     <div class="games">${otherGames.map(gameCard).join('')}</div>`;
+  const showGameDetails = menu.gameGroup !== 'world-of-sports' || game.collection === 'world-of-sports';
+  const gameDescription = activeTab === 'matches' && menu.gameGroup !== 'world-of-sports' && game.collection === 'world-of-sports'
+    ? sportsDescription : t(game.blurb);
   const pickBody = activeTab === 'modes'
     ? `<div class="modes-panel">
         <h3 class="group">${t('Structured modes')}</h3>
         <div class="modes-list">${tourLine()}${warmupHtml()}${careerLine()}</div>
       </div>`
     : step('game', `${activeTab === 'matches' ? matchesBody : activeTab === 'arcade' ? arcadeSection : practiceBody}
-        <p class="blurb muted small">${t(game.blurb)}</p>
-        ${howToPlay(game)}`);
+        ${showGameDetails ? `<p class="blurb muted small">${gameDescription}</p>${howToPlay(game)}` : ''}`);
   const hasDetails = settings.warmupDarts || setup.players.some(id => setsOf(id).length > 1);
   $app.innerHTML = `<div class="page">
     ${pageHead('home')}
@@ -203,11 +217,8 @@ export function renderHome() {
     <div class="pick ${menu.rulesOpen ? 'rules-on' : ''}">
       ${pickBody}
     </div>
-    ${activeTab !== 'modes' ? `<div class="setup">
-    ${game.options.length ? step('options', `${game.options.map(o => `<div class="opt"><span>${o.help ? optLabelHelp(o) : t(o.label)}</span>${o.choices ? `<div class="choices">${o.choices.map(([v, l]) =>
-      `<button class="${setup.opts[o.key] === v ? 'on' : ''}" data-opt="${o.key}" data-val="${esc(JSON.stringify(v))}"${
-        o.help ? ` title="${esc(o.help(v, { ...setup.opts, [o.key]: v }))}"` : ''}>${t(l)}</button>`).join('')}</div>`
-      : stepper(o)}</div>`).join('')}
+    ${activeTab !== 'modes' && showGameDetails ? `<div class="setup">
+    ${game.options.length ? step('options', `${setupOptions(game)}
     <button class="step-next" data-step="${after('options')[0]}">${t('Next: {step}', { step: getLang() === 'en' ? after('options')[1].toLowerCase() : after('options')[1] })}</button>`) : ''}
     ${step('players', `<div class="row player-add-row">${players.filter(p => !seats().includes(p.id)).map(p =>
       `<button class="chip" data-pick="${p.id}">${flagHtml(p.id)}${esc(p.name)}</button>`).join('')}${
@@ -231,7 +242,7 @@ export function renderHome() {
     ${start}
     </div>` : ''}
     </div>
-    ${activeTab !== 'modes' ? `<div class="startbar">${start}</div>` : ''}
+    ${activeTab !== 'modes' && showGameDetails ? `<div class="startbar">${start}</div>` : ''}
     ${pageFoot('home')}
   </div>`;
   document.querySelector('.home-body').scrollTop = scrolled;
@@ -301,6 +312,27 @@ function warmupHtml() {
     ${modeGo(t('Start'))}
   </button>`;
 }
+function setupOptions(game) {
+  const rows = options => options.map(o => `<div class="opt"><span>${o.help ? optLabelHelp(o) : t(o.label)}</span>${o.choices ? `<div class="choices">${o.choices.filter(([v]) => !o.allowed || o.allowed(v, setup.opts)).map(([v, l]) =>
+      `<button class="${setup.opts[o.key] === v ? 'on' : ''}" data-opt="${o.key}" data-val="${esc(JSON.stringify(v))}"${
+        o.help ? ` title="${esc(o.help(v, { ...setup.opts, [o.key]: v }))}"` : ''}>${t(l)}</button>`).join('')}</div>`
+      : stepper(o)}</div>`).join('');
+  if (!game.options.some(o => o.house)) return rows(game.options);
+  const options = game.options.filter(o => !o.visible || o.visible(setup.opts));
+  const house = options.filter(o => o.house);
+  const changed = house.filter(o => setup.opts[o.key] !== o.default).length;
+  const open = menu.houseGame === game.id;
+  const standard = options.every(o => setup.opts[o.key] === o.default);
+  return `<div class="sports-options">
+    <div class="sports-reset"><span role="status">${standard ? t('Default rules') : t('Custom rules')}</span>
+      <button class="chip" data-act="reset-sport">${t('Reset defaults')}</button></div>
+    <p class="muted">${standard ? esc(game.guide()) : t('Reset restores this game’s rules and keeps your players.')}</p>
+    ${rows(options.filter(o => !o.house))}
+    <button class="chip" data-act="house-rules" aria-expanded="${open}">${open ? '▾' : '▸'} ${t('House rules')}${changed ? ' (' + changed + ')' : ''}</button>
+    ${open ? '<div class="house-options">' + rows(house) + '</div>' : ''}
+  </div>`;
+}
+
 // An option's name with its "?" after it, kept on a line with the name's last word. Open, the "?" has
 // a small popover under the name saying what the chosen setting means.
 function optLabelHelp(o) {
@@ -333,6 +365,7 @@ document.addEventListener('click', e => {
 function optsBrief(game) {
   return game.options.map(o => {
     const v = setup.opts[o.key];
+    if ((o.visible && !o.visible(setup.opts)) || (o.house && v === o.default)) return null;
     if (o.brief) return o.brief(v, setup.opts);
     return `${t(o.label)}: ${o.choices ? t(o.choices.find(c => c[0] === v)[1]) : v}`;
   }).filter(Boolean).join(' · ');
@@ -461,7 +494,7 @@ function stepper(o) {
     ${mid}<button data-opt="${o.key}" data-step="${by}" aria-label="${esc(t('More'))}" ${v >= o.max ? 'disabled' : ''}>+</button></div>`;
 }
 // Only the chosen game's own options go into a match, not ones left over from another game.
-export const startOpts = () => Object.fromEntries(gameById(setup.gameId).options.map(o => [o.key, setup.opts[o.key]]));
+export const startOpts = () => Object.fromEntries(gameById(setup.gameId).options.map(o => [o.key, o.visible && !o.visible(setup.opts) ? o.default : setup.opts[o.key]]));
 function resumeSummary(m) {
   const g = gameById(m.gameId);
   const title = m.gameId === 'x01' ? `${m.opts?.start ?? 501}` : (g ? t(g.name) : m.gameId);

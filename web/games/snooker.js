@@ -1,0 +1,156 @@
+// Darts S.A.M. Copyright (C) 2026 Sam Cramphorn. Free software under the GNU
+// AGPL v3: see LICENSE and NOTICE, or https://github.com/SonicSamShop/darts-sam
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// Snooker tracks which balls are left and lets a scoring break carry on across visits.
+import { throwAt } from '../bot.js';
+import { t, tp } from '../i18n.js';
+import { option, toggle, recap, visitFeedback, esc } from './sports.js';
+
+const colours = ['Yellow', 'Green', 'Brown', 'Blue', 'Pink', 'Black'];
+const redCount = s => s.opts.reds ?? 15;
+const segment = (s, value) => s.opts.singleRed ? value : value === 7 ? 25 : value + 14;
+const ball = (s, value) => t(colours[value - 2]) + ' · ' + (segment(s, value) === 25 ? t('Bull') : segment(s, value));
+const colourTurn = s => s.on === 0;
+const needsChoice = s => colourTurn(s) && s.opts.callColour && !s.called;
+const required = s => s.on || s.called;
+const points = n => tp(n, '{n} point', '{n} points');
+
+function rack(s) {
+  s.redsLeft = redCount(s);
+  s.available = Array.from({ length: s.redsLeft }, (_, i) => i + 1);
+  s.on = 1; // 1 = red, 0 = free colour, 2–7 = ordered clearance
+  s.called = null;
+  s.scores = [0, 0];
+  s.breakScore = 0;
+}
+
+function aim(s) {
+  if (s.on === 1) return s.opts.singleRed ? t('Single 1') : t('Hit a highlighted red');
+  if (needsChoice(s)) return t('Choose a colour');
+  return required(s) ? ball(s, required(s)) : t('Hit any colour');
+}
+
+function target(s) {
+  if (s.on === 1) return { seg: s.opts.singleRed ? 1 : s.available[0], mult: 1 };
+  if (!required(s)) return null;
+  const seg = segment(s, required(s));
+  return { seg, mult: seg === 25 ? 2 : 1 };
+}
+
+function endFrame(s, p) {
+  if (s.scores[0] === s.scores[1]) {
+    s.on = 7;
+    s.passTo = 1 - p;
+    recap(s, t('Tied frame'), t('Black decides'), false, s.players[1 - p]);
+    s.breakScore = 0;
+    return;
+  }
+  const won = +(s.scores[1] > s.scores[0]);
+  s.frames[won]++;
+  const done = s.frames[won] > (s.opts.bestOf ?? 1) / 2;
+  if (done) s.winner = won;
+  const max = s.breakScore === 147;
+  const small = `${s.players[0]} ${s.scores[0]} — ${s.scores[1]} ${s.players[1]}`;
+  s.passTo = (s.frames[0] + s.frames[1]) % 2;
+  recap(s, max ? t('Maximum 147!') : t('Frame won'), small, true, s.players[s.passTo] + ' · ' + t('Next frame'));
+  if (done) s.recap.next = result(s);
+  else rack(s);
+}
+
+function result(s) {
+  const won = t('{name} wins!', { name: s.players[s.winner] });
+  return s.opts.bestOf > 1 ? won + ' · ' + t('Frames') + ' ' + s.frames.join(' — ') : won;
+}
+
+export default {
+  id: 'snooker', name: 'Snooker', collection: 'world-of-sports', kind: 'match', minPlayers: 2, maxPlayers: 2, showTotal: false,
+  blurb: 'Pot a red, then a colour. Clear yellow to black for the highest score.',
+  guide: () => t('Hit a highlighted red for one point, then a colour. Keep throwing until you miss.'),
+  options: [
+    option('reds', 'Reds', [3, 6, 10, 15], 15, 'Start with fewer reds for a quicker frame.', false),
+    option('bestOf', 'Best of', [1, 3, 5], 1, 'Win more than half the frames.', false),
+    option('singleRed', 'Red targets', [[false, 'Numbered reds'], [true, 'Single 1']], false, 'Use each red number once or repeat single 1 with colours on 2 to 7.'),
+    toggle('callColour', 'Nominate colour', 'Choose your colour before throwing at it.'),
+    { ...toggle('blackInner', 'Inner bull only', 'Only the centre bull pots black.'), visible: o => !o.singleRed },
+    toggle('shortBreak', 'Three-dart limit', 'Pass play after three darts even if every dart scores.'),
+    toggle('snookerFoul', 'Foul penalty', 'A wrong ball awards the opponent at least four points. A complete miss awards none.'),
+    toggle('potSingles', 'Singles only', 'Doubles and trebles cannot pot numbered balls.'),
+  ],
+  init(n, opts = {}) {
+    const state = { opts, frames: [0, 0], passTo: 0 };
+    rack(state);
+    return state;
+  },
+  turnStart(s) { s.visitPoints = 0; },
+  out: (s, i) => i !== s.passTo,
+  nominate(s, seg) {
+    if (colourTurn(s) && s.opts.callColour && Number.isInteger(seg) && seg >= 2 && seg <= 7) s.called = seg;
+  },
+  dart(s, d) {
+    const p = s.current;
+    const red = s.on === 1;
+    const numbered = d.mult > 0 && (!s.opts.potSingles || d.mult === 1);
+    const isRed = s.opts.singleRed ? d.seg === 1 && d.mult === 1 : numbered && s.available.includes(d.seg);
+    const value = s.opts.singleRed ? d.seg : d.seg === 25 ? 7 : d.seg - 14;
+    const isColour = value >= 2 && value <= 7 && (d.seg === 25
+      ? !s.opts.singleRed && (d.mult === 2 || (!s.opts.blackInner && d.mult === 1)) : numbered);
+    if (needsChoice(s) && d.src === 'bot') s.called = 7;
+    const pot = red ? isRed : isColour && !needsChoice(s) && (!required(s) || required(s) === value);
+    let foul = 0;
+    if (pot) {
+      const gained = red ? 1 : value;
+      s.scores[p] += gained;
+      s.breakScore += gained;
+      s.visitPoints += gained;
+      if (red) {
+        s.redsLeft--;
+        s.available = s.available.filter(n => n !== d.seg);
+        s.on = 0;
+      } else if (colourTurn(s)) s.on = s.redsLeft ? 1 : 2;
+      else if (s.on === 7) return endFrame(s, p);
+      else s.on++;
+    } else {
+      if (s.opts.snookerFoul && d.mult && (isRed || isColour)) {
+        foul = Math.max(4, required(s) || 0, isColour ? value : 1);
+        s.scores[1 - p] += foul;
+      }
+      if (colourTurn(s)) s.on = s.redsLeft ? 1 : 2;
+    }
+    s.called = null;
+    if (pot && s.turn.length < 3) return;
+    const pass = !pot || s.opts.shortBreak;
+    if (pass && colourTurn(s)) s.on = s.redsLeft ? 1 : 2;
+    s.passTo = pass ? 1 - p : p;
+    const prev = s.breakScore - s.visitPoints;
+    const award = s.breakScore >= 100 && prev < 100 ? t('Century!') : s.breakScore >= 50 && prev < 50 ? t('50 break!') : '';
+    const score = t('Break {n}', { n: s.breakScore });
+    const detail = foul ? t('Foul') + ' · ' + s.players[1 - p] + ' +' + foul : pass ? points(s.visitPoints) : score;
+    recap(s, pass ? score : points(s.visitPoints), [award, detail].filter(Boolean).join(' · '), !!award,
+      (pass ? s.players[s.passTo] : t('Continue')) + ' · ' + aim(s));
+    if (pass) s.breakScore = 0;
+  },
+  result, visitFeedback, aim, needsChoice,
+  target: s => s.on === 1 && !s.opts.singleRed ? null : target(s),
+  summary: (s, i) => ({ big: s.scores[i], small: t('Frames') + ' · ' + s.frames[i] }),
+  hint: s => s.players[s.current] + ' · ' + aim(s),
+  panel(s) {
+    if (s.winner != null) return '';
+    const balls = colours.map((c, i) => {
+      const v = i + 2, active = !required(s) || required(s) === v;
+      const label = esc(ball(s, v)) + ' (+' + v + ')';
+      return `<button class="ball ${c} ${active ? 'lit' : ''}" data-act="nominate" data-value="${v}"
+        ${colourTurn(s) && s.opts.callColour ? '' : 'disabled'}>${label}</button>`;
+    });
+    return `<div class="sport-panel">${t('Reds')} · ${s.redsLeft} &nbsp; ${t('Break {n}', { n: s.breakScore })}
+      <div class="colour-balls">${balls.join('')}</div></div>`;
+  },
+  highlights(s) {
+    if (s.on === 1) return (s.opts.singleRed ? [1] : s.available).map(seg => ({ seg, tone: 'Red' }));
+    return colours.flatMap((tone, i) => required(s) && required(s) !== i + 2 ? [] : [{ seg: segment(s, i + 2), tone }]);
+  },
+  bot(s, skill, random) {
+    const bed = target(s) ?? { seg: segment(s, 7), mult: s.opts.singleRed ? 1 : 2 };
+    return throwAt(bed, bed.seg === 25 ? skill.finish : skill.spread, random);
+  },
+};

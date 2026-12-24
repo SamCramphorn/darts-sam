@@ -21,6 +21,9 @@ function seeded(seed) {
 }
 const x01 = gameById('x01');
 const aussieRules = gameById('aussie-rules');
+const football = gameById('football-soccer');
+const englishCricket = gameById('english-cricket');
+const baseball = gameById('baseball');
 
 // Legs of 501 thrown alone by a bot, through the engine as the app plays them:
 // its three-dart average, and the darts the longest leg took.
@@ -130,6 +133,35 @@ test('Aussie Rules bot aims at the current quarter goal', () => {
     const d = aussieRules.bot(s, { spread: 0 }, () => 0.5);
     assert.deepEqual([d.seg, d.mult], [goal, 3]);
   }
+});
+
+test('Football bot aims at the bull to gain possession, then at a double to score', () => {
+  const m = newMatch('football-soccer', ['Bot', 'A'], { target: 5 });
+  let s = compute(m), d = football.bot(s, { finish: 0 }, () => 0.5);
+  assert.deepEqual([d.seg, d.mult], [25, 2]);
+
+  m.log.push({ t: 'dart', seg: 25, mult: 1 });
+  s = compute(m);
+  d = football.bot(s, { finish: 0 }, () => 0.5);
+  assert.deepEqual([d.seg, d.mult], [20, 2]);
+});
+
+test('World of Sports bots choose a target for their current role and inning', () => {
+  const skill = { spread: 0, finish: 0 };
+  const cricket = newMatch('english-cricket', ['Bot', 'A'], {});
+  let s = compute(cricket);
+  assert.deepEqual([englishCricket.bot(s, skill, () => 0.5).seg, englishCricket.bot(s, skill, () => 0.5).mult], [20, 3]);
+  cricket.log.push({ t: 'dart', seg: 0, mult: 0 }, { t: 'dart', seg: 0, mult: 0 }, { t: 'dart', seg: 0, mult: 0 });
+  s = compute(cricket);
+  assert.equal(s.current, 1);
+  assert.deepEqual([englishCricket.bot(s, skill, () => 0.5).seg, englishCricket.bot(s, skill, () => 0.5).mult], [25, 2]);
+
+  const match = newMatch('baseball', ['Bot', 'A'], {});
+  s = compute(match);
+  assert.deepEqual([baseball.bot(s, skill, () => 0.5).seg, baseball.bot(s, skill, () => 0.5).mult], [1, 3]);
+  match.log.push({ t: 'dart', seg: 1, mult: 1 }, { t: 'dart', seg: 1, mult: 1 }, { t: 'dart', seg: 1, mult: 1 });
+  s = compute(match);
+  assert.deepEqual([baseball.bot(s, skill, () => 0.5).seg, baseball.bot(s, skill, () => 0.5).mult], [1, 3]);
 });
 
 test('bots: X01 takes as much care over the single that leaves a double as over the double', () => {

@@ -42,3 +42,6 @@ export const menu = {}, roster = {}, camScreen = {}, pairing = {}, sharing = {},
 export const landing = { newcomer: false };
 export const avgAsked = new Set();
 export const tourView = { id: null, setup: null, abandoning: false, past: false, wait: null };
+
+// The test lineups fit within the normal player limit.
+export const limitLineup = ids => ids;

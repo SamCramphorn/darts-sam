@@ -168,6 +168,17 @@ test('t, tp, achievements, rulesHtml, board, games, and helpers translate into d
       assert.notEqual(t('Mount & setup tips'), 'Mount & setup tips');
       assert.notEqual(t('Hide setup tips'), 'Hide setup tips');
       assert.notEqual(t('Stable phone setup'), 'Stable phone setup');
+      assert.notEqual(t('Rules used in this match'), 'Rules used in this match');
+      assert.notEqual(t('Out {n} of 3!', { n: 1 }), 'Out 1 of 3!');
+      assert.notEqual(t('Third out! Switch sides: {name} bats next.', { name: 'Sam' }), 'Third out! Switch sides: Sam bats next.');
+      assert.notEqual(t('New half-inning: {name} batting.', { name: 'Sam' }), 'New half-inning: Sam batting.');
+      assert.notEqual(t('Change sides'), 'Change sides');
+      assert.notEqual(t('Change innings'), 'Change innings');
+      assert.notEqual(t('{name}: hit the bull to tackle {opponent} and take possession.', { name: 'Jack', opponent: 'Sam' }), 'Jack: hit the bull to tackle Sam and take possession.');
+      assert.notEqual(t('{name} batting: score more than 40 this visit.', { name: 'Jack' }), 'Jack batting: score more than 40 this visit.');
+      assert.notEqual(t('{name} bowling to {batter}: hit the bull to take wickets.', { name: 'Sam', batter: 'Jack' }), 'Sam bowling to Jack: hit the bull to take wickets.');
+      assert.notEqual(t('{name} batting · Inning {inning}: hit {target} to advance runners; the inner bull is a home run.', { name: 'Jack', inning: 1, target: 1 }), 'Jack batting · Inning 1: hit 1 to advance runners; the inner bull is a home run.');
+      assert.notEqual(t('{name} · {q}: hit {goal} for a goal or {first}/{second} for a behind.', { name: 'Jack', q: 'Quarter 1', goal: 20, first: 5, second: 1 }), 'Jack · Quarter 1: hit 20 for a goal or 5/1 for a behind.');
       assert.notEqual(tp(1, '{n} dart', '{n} darts'), '1 dart');
       assert.notEqual(tp(3, '{n} dart', '{n} darts'), '3 darts');
       assert.ok(rulesHtml('x01')?.includes('<p>'));

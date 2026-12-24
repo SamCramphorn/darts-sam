@@ -60,10 +60,11 @@ export const levelFor = average => LEVELS.find(l => l.average >= average) ?? LEV
 // aims for it. A single is its big outer half, between the treble and the
 // double; the 25 ring has no middle of its own, so that is the bull.
 const AIM = { 1: 134.5, 2: 166, 3: 103 };
-export function aimPoint({ seg, mult }) {
+export function aimPoint({ seg, mult, part }) {
   if (seg === 25) return [0, 0];
   const a = SEGMENTS.indexOf(seg) * 18 * Math.PI / 180;
-  return [AIM[mult] * Math.sin(a), AIM[mult] * Math.cos(a)];
+  const radius = mult === 1 && part === 'in' ? 75 : AIM[mult];
+  return [radius * Math.sin(a), radius * Math.cos(a)];
 }
 
 // The outside of the doubles, and how far out the app's picture of the board

@@ -29,9 +29,54 @@ function finish(s) {
   s.winner = leaders.length === 1 ? leaders[0] : -1;
 }
 
+function phaseHandoffIsCurrent(s, handoff) {
+  return s.winner != null || (s.lastVisit?.auto && s.throws.length === handoff.throwCount);
+}
+
+function quarterScore(s) {
+  return s.players.map((name, i) => tr('{name}: {points} points', { name, points: totalPoints(s, i) })).join(' · ');
+}
+
+function resultText(s) {
+  if (s.winner < 0) return tr('Match drawn.');
+  const points = totalPoints(s, s.winner);
+  return s.players.length === 1
+    ? tr('You finished on {points} points.', { points })
+    : tr('{name} wins with {points} points.', { name: s.players[s.winner], points });
+}
+
+function countText(n, one, many) {
+  return tr(n === 1 ? one : many, { n });
+}
+
+function visitResult(goals, behinds) {
+  const points = goals * 6 + behinds;
+  const breakdown = [
+    goals ? countText(goals, '{n} goal', '{n} goals') : '',
+    behinds ? countText(behinds, '{n} behind', '{n} behinds') : '',
+  ].filter(Boolean).join(' · ');
+  return {
+    text: points ? countText(points, '{n} point', '{n} points') : tr('No score'),
+    small: goals === 9 ? tr('Maximum!') + ' · ' + breakdown : breakdown,
+    ...(goals === 9 ? { celebrate: true } : {}),
+  };
+}
+
+function breakResult(s, handoff, visit) {
+  const { quarter, final } = handoff;
+  const text = final ? tr('Final siren') : quarter === 2 ? tr('Half time')
+    : quarter === 3 ? tr('Three-quarter time') : tr('Quarter time');
+  const board = s.players.length === 2
+    ? `${s.players[0]} ${totalPoints(s, 0)} — ${totalPoints(s, 1)} ${s.players[1]}` : '';
+  const small = [visit.celebrate && tr('Maximum!'), visit.text, board].filter(Boolean).join(' · ');
+  if (final) return { text, small, next: resultText(s), showOnFinish: true };
+  return { text, small, next: tr('Quarter {n} starts · {name} up', { n: quarter + 1, name: s.players[0] }) };
+}
+
 export default {
   id: 'aussie-rules',
   kind: 'match',
+  collection: 'world-of-sports',
   name: 'Aussie Rules',
   blurb: 'Four quarters with changing targets: gold is the goal (6 points), blue marks behinds (1 point). Doubles and trebles count multiple. Add several bots at different levels for a party game.',
   showTotal: false,
@@ -41,6 +86,9 @@ export default {
     return {
       qGoals: Array.from({ length: n }, () => Array(4).fill(0)),
       qBehinds: Array.from({ length: n }, () => Array(4).fill(0)),
+      phaseHandoff: null,
+      visitStart: null,
+      lastVisitFeedback: null,
       event: '',
     };
   },
@@ -48,6 +96,13 @@ export default {
   turnStart(s) {
     s.event = '';
     if (s.round > QUARTERS.length) finish(s);
+    const q = Math.min(QUARTERS.length - 1, Math.max(0, s.round - 1));
+    s.visitStart = {
+      player: s.current,
+      quarter: q,
+      goals: s.qGoals[s.current][q],
+      behinds: s.qBehinds[s.current][q],
+    };
   },
 
   dart(s, d) {
@@ -66,8 +121,23 @@ export default {
       s.event = d.mult > 1 ? tr('{n} behinds!', { n: d.mult }) : tr('Behind! 1 point');
     }
 
-    const lastTurn = s.round === QUARTERS.length && s.current === s.players.length - 1;
-    if (lastTurn && s.turn.length === 3) finish(s);
+    if (s.turn.length === 3 && s.visitStart?.player === p) {
+      const goals = s.qGoals[p][q] - s.visitStart.goals;
+      const behinds = s.qBehinds[p][q] - s.visitStart.behinds;
+      s.lastVisitFeedback = {
+        player: p,
+        ...visitResult(goals, behinds),
+        throwCount: s.throws.length,
+      };
+    }
+
+    const lastPlayerTurn = s.current === s.players.length - 1 && s.turn.length === 3;
+    if (lastPlayerTurn && s.round < QUARTERS.length) {
+      s.phaseHandoff = { quarter: s.round, throwCount: s.throws.length };
+    } else if (lastPlayerTurn && s.round === QUARTERS.length) {
+      finish(s);
+      s.phaseHandoff = { quarter: s.round, final: true, throwCount: s.throws.length };
+    }
   },
 
   summary(s, i) {
@@ -80,15 +150,23 @@ export default {
   },
 
   result(s) {
-    if (s.winner < 0) return tr('Match drawn.');
-    const points = totalPoints(s, s.winner);
-    return s.players.length === 1
-      ? tr('You finished on {points} points.', { points })
-      : tr('{name} wins with {points} points.', { name: s.players[s.winner], points });
+    return resultText(s);
   },
 
   call(s) {
-    return s.event;
+    const handoff = s.phaseHandoff;
+    if (!handoff || !phaseHandoffIsCurrent(s, handoff)) return s.event;
+    if (handoff.final) return tr('Final siren. {result}', { result: resultText(s) });
+    return tr('Quarter {n} complete. {score}', { n: handoff.quarter, score: quarterScore(s) });
+  },
+
+  visitFeedback(before, after) {
+    const summary = after.lastVisitFeedback;
+    if (after.throws.length <= before.throws.length || summary?.throwCount !== after.throws.length) return null;
+    const handoff = after.phaseHandoff?.throwCount === summary.throwCount ? after.phaseHandoff : null;
+    if (!after.lastVisit && !handoff) return null;
+    const { throwCount, ...visit } = summary;
+    return handoff ? { ...visit, ...breakResult(after, handoff, visit) } : visit;
   },
 
   highlights(s) {
@@ -109,11 +187,12 @@ export default {
   hint(s) {
     const q = Math.min(QUARTERS.length - 1, Math.max(0, s.round - 1));
     const target = QUARTERS[q];
-    const tip = tr('{q} · Goal: {goal} (6 pts) · Behinds: {b1}, {b2} (1 pt)', {
+    const tip = tr('{name} · {q}: hit {goal} for a goal or {first}/{second} for a behind.', {
+      name: s.players[s.current],
       q: tr('Quarter {n}', { n: q + 1 }),
       goal: target.goal,
-      b1: target.behinds[0],
-      b2: target.behinds[1],
+      first: target.behinds[0],
+      second: target.behinds[1],
     });
     return [s.event, tip].filter(Boolean).join(' · ');
   },

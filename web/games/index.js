@@ -17,10 +17,19 @@ import bullseye from './bullseye.js';
 import c121 from './c121.js';
 import killer from './killer.js';
 import gotcha from './gotcha.js';
+// World of Sports guide for future modules: name the player, role and next action in hints;
+// make role/period handoffs explicit, with endTurnLabel when confirmation is needed.
+// Keep full rules and option explanations in rules.html / locale __rules and available in-match.
 import aussieRules from './aussieRules.js';
+import football from './football.js';
+import englishCricket from './englishCricket.js';
+import golf from './golf.js';
+import snooker from './snooker.js';
+import bowling from './bowling.js';
+import baseball from './baseball.js';
 import random from './random.js';
 import free from './free.js';
 import zombies from './zombies.js';
 
-export const GAMES = [x01, cricket, killer, gotcha, aussieRules, clock, bobs27, shanghai, bermuda, segment, d99, bullseye, rcheckout, c121, countup, random, free, zombies];
+export const GAMES = [x01, cricket, killer, gotcha, aussieRules, football, englishCricket, baseball, golf, snooker, bowling, clock, bobs27, shanghai, bermuda, segment, d99, bullseye, rcheckout, c121, countup, random, free, zombies];
 export const LISTED_GAMES = GAMES.filter(g => g.kind !== 'arcade');

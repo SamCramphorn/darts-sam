@@ -167,6 +167,25 @@ test('menu: toggling between Matches, Practice and Modes remembers the last game
   On.menu.tab = null;
 });
 
+test('menu: World of Sports is a collection entered from the top-level picker and has a back action', () => {
+  fresh();
+  app.setup.gameId = 'aussie-rules';
+  On.menu.tab = 'matches';
+  On.menu.gameGroup = null;
+  On.renderHome();
+  assert.match(app.$app.innerHTML, /data-gamegroup="world-of-sports"/);
+  assert.doesNotMatch(app.$app.innerHTML, /data-groupback=/);
+  assert.match(app.$app.innerHTML, /<p class="blurb muted small">Darts games inspired by sports from around the world\.<\/p>/);
+  assert.doesNotMatch(app.$app.innerHTML, /Four quarters with changing targets/);
+
+  On.menu.gameGroup = 'world-of-sports';
+  On.renderHome();
+  assert.match(app.$app.innerHTML, /data-groupback="true"/);
+  assert.match(app.$app.innerHTML, /data-game="football-soccer"/);
+  assert.match(app.$app.innerHTML, /Four quarters with changing targets/);
+  On.menu.gameGroup = null;
+});
+
 test('restoring hidden bots keeps the human lineup and respects the seat limit', () => {
   const people = Array.from({ length: app.MAX_PLAYERS }, (_, i) => i + 1);
   const bots = [app.makeBotSeat(3), app.makeBotSeat(7)];
@@ -222,4 +241,23 @@ test('Arcade is a separate, gated tab and remembers its game independently of Pr
   globalThis.location.search = '';
   On.renderHome();
   assert.doesNotMatch(app.$app.innerHTML, /data-hometab="arcade"|data-game="zombies"/);
+});
+
+test('sports setup keeps reset visible and hides irrelevant house rules', () => {
+  fresh();
+  Object.assign(app.setup, { gameId: 'baseball', opts: {}, players: [1, 2] });
+  Object.assign(On.menu, { tab: 'matches', gameGroup: 'world-of-sports', houseGame: null });
+  On.renderHome();
+  assert.match(app.$app.innerHTML, /Reset defaults/);
+  assert.doesNotMatch(app.$app.innerHTML, /data-opt="tie"/);
+  On.menu.houseGame = 'baseball';
+  Object.assign(app.setup.opts, { directRuns: true, runnerOnThird: true, innings: 3, tie: 'runner' });
+  On.renderHome();
+  assert.match(app.$app.innerHTML, /data-opt="fourRunBull"/);
+  assert.doesNotMatch(app.$app.innerHTML, /data-opt="(runnerOnThird|stretch)"/);
+  assert.equal(On.startOpts().runnerOnThird, false);
+  assert.equal(On.startOpts().tie, 'extra');
+  app.setup.gameId = 'aussie-rules';
+  On.renderHome();
+  assert.doesNotMatch(app.$app.innerHTML, /data-act="reset-sport"/);
 });

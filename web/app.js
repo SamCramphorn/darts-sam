@@ -49,9 +49,9 @@ import { onlineAct, onlineKeydown, onlineView, openOnline, renderOnline, showOnl
 import { slipTapped } from './screens/earned.js';
 import {
   applyOnlineChat, applyOnlineCorrectReq, applyOnlineCorrectRes, applyOnlineError, applyOnlineEvent, applyOnlineReact, applyOnlineRematch, applyOnlineSnap, applyOnlineState,
-  askQuit, botThrow, botTimer, botUp, bustVisit, closeQuit, confirmNewGame, endHold, finishWarmup, handleVoice,
+  askQuit, botThrow, botTimer, botUp, bustVisit, closeGameRules, closeQuit, confirmNewGame, endHold, finishWarmup, handleVoice,
   isOnlineMatch, localEditing, localGameAct, micState, noScore, numPad, onBounce, onlineGameAct, onlineHolding, onlineWait, onTakeout, padCommit, padKey, padQuick,
-  pullWaiting, push, renderGame, toggleArcadeBoard, toggleMatchStats, toggleRealtime, undo, unmountArcade, viewOptions
+  openGameRules, pullWaiting, push, renderGame, toggleArcadeBoard, toggleMatchStats, toggleRealtime, undo, unmountArcade, viewOptions
 } from './screens/game.js';
 import {
   askFirst, bull, bullDart, bullRandom, bullStart, closeBull, closeFirst, dropBull, homePlay, playRemapped, renderBull, startMatch
@@ -1308,7 +1308,7 @@ function goTo(place) {
   menu.rulesOpen = false;
   const deep = screen === 'hub' || screen === 'home' || screen === 'sheet' || (screen === 'players' && statsView.drill.length > 0)
     || (screen === 'game' && place === 'cameras');  // Back from there returns to the game
-  if (place === 'home') { renderHome(); return mark(deep); }
+  if (place === 'home') { menu.gameGroup = null; renderHome(); return mark(deep); }
   if (place === 'tournament') { openTournament(); return mark(deep); }
   if (place === 'online') openOnline();
   if (place === 'players') { statsView.drill = []; renderPlayers(); }
@@ -1397,7 +1397,7 @@ $app.addEventListener('click', e => {
   const camview = e.target.closest('.camview');
   if (camview && e.target.tagName === 'IMG') return calibTap(+camview.dataset.cam, e.target, e);
   // tiles and lines can be tapped too, and so can the tournament's bracket and its matches
-  const b = e.target.closest('button, a[data-act], .cam-sheet-back[data-act], .bracket [data-act], .bracket[data-act], [data-drill], [data-sort], [data-sheet], [data-gear], [data-onboard], [data-slip]');
+  const b = e.target.closest('button, a[data-act], .cam-sheet-back[data-act], .game-rules-back[data-act], .bracket [data-act], .bracket[data-act], [data-drill], [data-sort], [data-sheet], [data-gear], [data-onboard], [data-slip]');
   if (!b) return;
   if (b.tagName === 'A') e.preventDefault();  // a link that does something on this page instead (see siteHead)
   const d = b.dataset;
@@ -1422,13 +1422,22 @@ $app.addEventListener('click', e => {
       confirmNewGame,
       startMatch,
       openSheet: (id, g) => { renderSheet(id, g); mark(true); },
-      goPlay: () => { renderHome(); mark(true); },
+      goPlay: () => { menu.gameGroup = null; renderHome(); mark(true); },
     });
   }
   if (d.act?.startsWith('online-')) return onlineAct(d.act, d);
   if (d.hometab) {
     if (switchHomeTab(d.hometab)) saveSetup();
     return keepFocus(renderHome, focusSelectorFor(b));
+  }
+  if (d.gamegroup) {
+    menu.gameGroup = d.gamegroup === 'world-of-sports' ? d.gamegroup : null;
+    menu.rulesOpen = false;
+    return renderHome();
+  }
+  if (d.groupback !== undefined) {
+    menu.gameGroup = null;
+    return renderHome();
   }
   if (d.act === 'homedetails') {
     menu.detailsOpen = !menu.detailsOpen;
@@ -1440,6 +1449,8 @@ $app.addEventListener('click', e => {
     const tab = tabOfGame(g);
     if (d.game !== 'aussie-rules') setup.players = setup.players.filter(id => !isBotSeat(id));
     setup.gameId = d.game;
+    menu.houseGame = null;
+    menu.gameGroup = g.collection ?? null;
     setup.lastGame = { ...setup.lastGame, [tab]: d.game };
     menu.tab = tab;
     menu.optHelp = null;  // the "?" that was open belonged to the last game's options
@@ -1447,6 +1458,20 @@ $app.addEventListener('click', e => {
     menu.stepMoved = true;
     saveSetup();
     return renderHome();
+  }
+  if (d.act === 'reset-sport' || d.act === 'house-rules') {
+    const game = gameById(setup.gameId);
+    if (!game.options.some(o => o.house)) return;
+    menu.optHelp = null;
+    if (d.act === 'reset-sport') {
+      for (const option of game.options) setup.opts[option.key] = option.default;
+      menu.houseGame = null;
+      saveSetup();
+    } else {
+      menu.houseGame = menu.houseGame === game.id ? null : game.id;
+    }
+    renderHome();
+    return $app.querySelector(`[data-act="${d.act}"]`)?.focus({ preventScroll: true });
   }
   if (d.act === 'rules') {
     menu.rulesOpen = menu.rulesMoved = !menu.rulesOpen;
@@ -1779,6 +1804,8 @@ $app.addEventListener('click', e => {
     }
     case 'view-open': return openViewSheet($app, viewOptions());
     case 'view-close': return void viewSheetTap($app, e.target);
+    case 'game-rules': return openGameRules();
+    case 'game-rules-close': return closeGameRules(e.target);
     case 'cam-sheet-toggle':
       $app.querySelector('.cam-sheet-back')?.remove();
       setAutoScore(!autoScoreOn());
@@ -1796,6 +1823,11 @@ $app.addEventListener('click', e => {
       return renderGame();
     case 'cast-toggle':
       cast.toggle();
+      return;
+    case 'nominate':
+      if (match?.gameId === 'snooker' && !botUp() && !onlineWait() && !pullWaiting()) {
+        return push({ t: 'nominate', seg: Number(d.value) });
+      }
       return;
     case 'miss': return localEditing() ? localGameAct('local-edit-miss') : botUp() || onlineWait() || pullWaiting() || compute(match).turnOver ? undefined : push({ t: 'dart', seg: 0, mult: 0, src: 'miss' });
     case 'warmup-skip': return finishWarmup();
@@ -1989,6 +2021,10 @@ $app.addEventListener('keydown', e => {
 });
 // Desktop keyboard shortcuts during a match (ignored when typing in a field or dialog).
 document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && closeGameRules()) {
+    e.preventDefault();
+    return;
+  }
   if (e.key === 'Escape' && closeViewSheet($app)) {
     e.preventDefault();
     return;

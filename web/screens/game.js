@@ -7,7 +7,7 @@
 
 import { clock, compute, elapsed, gameById, previousVisit } from '../engine.js';
 import { buildBoard, dartLabel, label, spoken, value } from '../board.js';
-import { t, tp } from '../i18n.js';
+import { rulesHtml, t, tp } from '../i18n.js';
 import { clipsFor, followVisit, replayDart, replayOffer, stopReplay } from '../replay.js';
 import { captureCheckout, checkoutFor } from '../sharecard.js';
 import { cameraForBed, cameraForDart, dartInView } from '../tv-camera.js';
@@ -26,7 +26,7 @@ import { renderLanding } from './landing.js';
 import { knockFlashing, knockedBanner } from './cameras.js';
 import { knockHold } from '../knockhold.js';
 import { boardAskBanner } from '../boardclaim.js';
-import { menu, renderHome } from './home.js';
+import { loadRules, menu, renderHome } from './home.js';
 import { summaryHtml } from './stats.js';
 import { onMatchQuit, onMatchUndone, onMatchWon, openTournament, quitTerms } from './tournament.js';
 import { careerResultHtml, onCareerUndone, onCareerWon, openCareer } from './career.js';
@@ -1276,12 +1276,13 @@ export function botThrow() {
 // ---------- the visit's score, large ----------
 // When a visit is over, what it scored (or Bust) takes over the players' scores for a couple of
 // seconds, large, before they come back: easy to read from the oche when the voice can't be
-// heard (a noisy pub). The player cards give way to one panel saying who threw and what it
-// scored; in the TV view, the thrower's score on the scoreboard shows it instead. Games with no
-// total (Cricket, Killer and the like) and the end of a game, which has its banner, don't.
+// heard (a noisy pub). Games without a numeric total can provide a semantic recap instead.
+// In the TV view, the thrower's score on the scoreboard shows it. End-of-game and phase banners
+// take precedence unless a game opts its recap into displaying alongside a handoff.
 // When using a camera, it can stay up until the person pulls their darts out (not for bots).
 // Both are settings (Settings > In a game), on unless switched off.
 export const FLASH_MS = 2200;
+const flashDuration = f => f.showOnFinish ? 4000 : f.next ? 3500 : f.celebrate ? 2800 : FLASH_MS;
 let flash = null;  // {id, player, text, bust, until, onPull} while it is showing
 let flashTimer = 0;
 let pullWait = null;  // {id, at, sayOnPull, preview} while darts are still in the board after a camera visit ends
@@ -1350,29 +1351,37 @@ function buildPullPreview(game, before, after, ev) {
   return preview;
 }
 function visitFlash(game, before, after) {
-  if (!flashOn() || game.showTotal === false || after.winner != null) return null;
+  if (!flashOn()) return null;
+  const feedback = game.visitFeedback?.(before, after);
+  if (after.winner != null && !feedback?.showOnFinish) return null;
   if (after.bust != null) return { player: after.bust, text: t('Bust'), bust: true };
   if (after.noOut != null) return { player: after.noOut, text: t("Can't check out"), bust: true, noOut: true };
-  if (after.lastVisit) return { player: after.lastVisit.player, text: after.lastVisit.total };
+  if (feedback) return { ...feedback, custom: true };
+  if (after.lastVisit) {
+    if (game.showTotal === false) return null;
+    return { player: after.lastVisit.player, text: after.lastVisit.total };
+  }
+  if (game.showTotal === false) return null;
   if (after.turnOver && !before.turnOver) return { player: after.current, text: after.turn.reduce((t, d) => t + value(d), 0) };
   return null;
 }
 // What player i's score on the TV scoreboard shows just now: the visit's flash, or their score as usual.
 const bigOf = (i, usual) => flash?.player === i
-  ? `<span class="flash${flash.bust ? ' bust' : ''}${flash.noOut ? ' noout' : ''}">${flash.text}</span><span class="tv-usual">${usual}</span>` : usual;
+  ? `<span class="flash${flash.bust ? ' bust' : ''}${flash.noOut ? ' noout' : ''}">${esc(String(flash.text))}</span><span class="tv-usual">${usual}</span>` : usual;
 // The panel that stands in for the player cards while the flash is on.
 const flashHtml = (s, game, darts = []) => {
   const n = typeof flash.text === 'number' ? flash.text : 0;
-  const cls = flash.bust ? `bust${flash.noOut ? ' noout' : ''}` : n >= 180 ? 'max' : n >= 100 ? 'ton' : '';
-  const base = flash.noOut ? t('Not enough darts left') : flash.bust ? t('Scores nothing')
+  const cls = flash.custom ? (flash.celebrate ? 'sports-visit max' : 'sports-visit') : flash.bust ? `bust${flash.noOut ? ' noout' : ''}` : n >= 180 ? 'max' : n >= 100 ? 'ton' : '';
+  const base = flash.custom ? flash.small : flash.noOut ? t('Not enough darts left') : flash.bust ? t('Scores nothing')
     : n >= 180 ? t('Maximum!') : n >= 140 ? t('Ton forty!') : n >= 100 ? t('Ton+!') : n === 0 ? t('No score') : t('Scored this visit');
   const fresh = game.freshTarget?.(s);
-  const sub = fresh ? `${base} · ${t('New target: {target}', { target: fresh.next })}` : base;
+  const sub = !base ? '' : flash.custom ? base : fresh ? `${base} · ${t('New target: {target}', { target: fresh.next })}` : base;
   const chips = darts.length ? `<div class="vflash-darts">${darts.map(d => `<span>${esc(dartLabel(d))}</span>`).join('')}</div>` : '';
+  const next = flash.next ? `<div class="vflash-next">${esc(flash.next)}</div>` : '';
   const pull = flash.onPull ? `<div class="vflash-pull">${t('Pull darts out to continue')}</div>` : '';
   return `<div class="vflash ${cls}" role="status">
   ${s.players.length > 1 ? `<div class="name">${playerFlag(flash.player)}${esc(s.players[flash.player])}</div>` : ''}
-  <div class="big">${flash.text}</div>${chips}<div class="small">${sub}</div>${pull}</div>`;
+  <div class="big">${esc(String(flash.text))}</div>${chips}${sub ? `<div class="small">${esc(String(sub))}</div>` : ''}${next}${pull}</div>`;
 };
 // Prominent remaining/target card for the current thrower in TV view, where player cards are along the bottom.
 const tvRemainHtml = (game, s, hintText, coClass = '') => {
@@ -1850,6 +1859,7 @@ export function push(ev) {
   }
   const before = compute(match);
   if (before.winner != null) return;
+  if (ev.t === 'dart' && ev.src !== 'bot' && gameById(match.gameId).needsChoice?.(before)) return;
   localEdit = null;
   bouncePrompt = null;
   if (isOnlineMatch(match) && !ev._remote) {
@@ -2019,7 +2029,7 @@ export function push(ev) {
   if (f) {
     const camDarts = ev.t === 'dart' && ev.src !== 'bot' && [...before.turn, ev].some(d => d.src === 'cam');
     const onPull = mineHere && camDarts && flashHoldOn() && usingCamera();
-    flash = { ...f, id: match.id, onPull, until: onPull ? null : Date.now() + Math.max(FLASH_MS, held ? held.until - Date.now() : 0) };
+    flash = { ...f, id: match.id, onPull, until: onPull ? null : Date.now() + Math.max(flashDuration(f), held ? held.until - Date.now() : 0) };
   } else if (ev.t === 'dart' || ev.t === 'visit' || ev.t === 'next' || ev.t === 'bust') {
     flash = null;  // the next visit has begun
   }
@@ -2516,13 +2526,74 @@ function dartCamsStageHtml(inSlots, roomId, visitKey) {
 }
 
 let said = [];  // each player's score as last read out
+// Keep the dialog outside .side so scoring and timers never replace the reader's DOM.
+function ruleText(game) {
+  return rulesHtml(game.id)
+    ?? (menu.rules instanceof Promise ? `<p class="muted">${t('Loading the rules…')}</p>`
+    : menu.rules?.[game.id] ?? `<p class="muted">${t('The rules couldn\'t be loaded. Try again when you are back online.')}</p>`);
+}
+function gameRulesHtml(game) {
+  const body = `<div class="game-rules-text">${ruleText(game)}</div>`;
+  const active = game.options.filter(o => !o.visible || o.visible(match.opts ?? {}));
+  const changed = o => (match.opts?.[o.key] ?? o.default) !== o.default;
+  const guide = game.guide && !active.some(changed) ? `<p>${esc(game.guide())}</p>` : '';
+  const options = active.filter(o => !o.house || changed(o)).map(o => {
+    const value = match.opts?.[o.key] ?? o.default;
+    const selected = o.zero && !value ? o.zero : o.choices?.find(([choice]) => choice === value)?.[1];
+    const help = o.help?.(value, match.opts);
+    return `<li><b>${esc(t(o.label))}: ${esc(t(selected ?? String(value)))}</b>${help ? `<p>${esc(help)}</p>` : ''}</li>`;
+  }).join('');
+  const selectedRules = options ? `<section class="game-rules-options"><h2>${t('Rules used in this match')}</h2><ul>${options}</ul></section>` : '';
+  return `<div class="modal game-rules-back" data-act="game-rules-close">
+    <section class="modal-card game-rules-card" role="dialog" aria-modal="true" aria-labelledby="gameRulesTitle">
+      <h1 id="gameRulesTitle">${t('How to play {game}', { game: esc(t(game.name)) })}</h1>
+      ${game.guide ? `<div class="game-rules-content">
+        ${guide}${selectedRules}
+        <details class="rules-box"><summary>${t('How to play {game}', { game: esc(t(game.name)) })}</summary>${body}</details>
+      </div>` : `<div class="game-rules-content rules-box">${body}</div>
+      ${selectedRules}`}
+      <div class="modal-actions"><button class="primary game-rules-dismiss" data-act="game-rules-close">${t('Close')}</button></div>
+    </section>
+  </div>`;
+}
+export function openGameRules() {
+  const host = document.querySelector('.game-rules-host');
+  if (!match || !host || host.dataset.matchId != null) return;
+  const game = gameById(match.gameId);
+  if (game.collection !== 'world-of-sports') return;
+  host.dataset.matchId = match.id;
+  if (!rulesHtml(game.id)) {
+    if (!menu.rules || (!(menu.rules instanceof Promise) && !Object.keys(menu.rules).length)) {
+      menu.rules = null;
+      loadRules();
+    }
+  }
+  host.innerHTML = gameRulesHtml(game);
+  if (menu.rules instanceof Promise) {
+    const body = host.querySelector('.game-rules-text');
+    const loaded = () => {
+      if (body?.isConnected) body.innerHTML = ruleText(game);
+    };
+    menu.rules.then(loaded, loaded);
+  }
+  $app.querySelector?.('.game-rules-dismiss')?.focus?.();
+}
+export function closeGameRules(target) {
+  const host = document.querySelector('.game-rules-host');
+  if (host?.dataset?.matchId == null) return false;
+  if (target?.closest?.('.game-rules-card') && !target.closest('.game-rules-dismiss')) return false;
+  delete host.dataset.matchId;
+  host.innerHTML = '';
+  $app.querySelector?.('[data-act="game-rules"]')?.focus?.();
+  return true;
+}
 export function renderGame() {
   if (account.locked) return renderLanding();
   menu.rulesOpen = false;  // the menu, when it is next seen, starts from its games
   if (screen !== 'game' || !document.querySelector('.game')) {
     setScreen('game');
     $app.innerHTML = `<div class="game"><div class="arcade-stage" hidden></div><div class="side"></div>
-      <div class="boardwrap"><div class="dart-cams-stage" hidden></div><div class="board-stage"><div class="tvcam-tag" hidden></div><div class="tvpip" hidden><div class="tvpip-head"><span class="dot"></span><b>${t('Camera')}</b><button class="ghost" data-act="tvpip-off" title="${esc(t('Hide camera preview'))}" aria-label="${esc(t('Hide camera preview'))}">×</button></div><img alt="${esc(t('Live camera close-up'))}"></div><svg id="board"></svg><div class="pad"></div><div class="matchstats" hidden></div></div></div><div class="tvbar"></div></div>`;
+      <div class="boardwrap"><div class="dart-cams-stage" hidden></div><div class="board-stage"><div class="tvcam-tag" hidden></div><div class="tvpip" hidden><div class="tvpip-head"><span class="dot"></span><b>${t('Camera')}</b><button class="ghost" data-act="tvpip-off" title="${esc(t('Hide camera preview'))}" aria-label="${esc(t('Hide camera preview'))}">×</button></div><img alt="${esc(t('Live camera close-up'))}"></div><svg id="board"></svg><div class="pad"></div><div class="matchstats" hidden></div></div></div><div class="tvbar"></div></div><div class="game-rules-host"></div>`;
     unmountArcade();
     const onPan = () => {
       tvPanned = true;
@@ -2546,12 +2617,14 @@ export function renderGame() {
     }, { onPan });
   }
   const game = gameById(match.gameId);
+  const rulesHost = document.querySelector('.game-rules-host');
+  if (rulesHost?.dataset?.matchId != null && rulesHost.dataset.matchId !== String(match.id)) closeGameRules();
   const s = compute(match);
   if (careerActive(match) && banter?.matchId !== match.id) setBanter('intro', careerLvl(match), match);
   loadBases();  // (once a game: what everyone held before it)
   if (s.winner != null && photoAsk && photosOn() === null) askPhotos();
   if (flash && flash.onPull && (!usingCamera() || !flashHoldOn())) {
-    flash = { ...flash, onPull: false, until: Date.now() + FLASH_MS };
+    flash = { ...flash, onPull: false, until: Date.now() + flashDuration(flash) };
   }
   if (flash && (flash.id !== match.id || (flash.until != null && Date.now() >= flash.until))) flash = null;
   if (pullWait && (pullWait.id !== match.id || pullWait.at !== match.log.length || !usingCamera())) pullWait = null;
@@ -2671,7 +2744,7 @@ export function renderGame() {
     ? localVisitDartsFor(match, prev.darts.length) : [];
   // darts a possibly moved camera saw (knockhold.js): greyed, in the empty slots after the visit's own, to count or remove
   const knockDarts = warming || held || onHold ? [] : knockHold.list(match.id ?? match.started);
-  const slots = [0, 1, 2].map(i => {
+  const slots = [0, 1, 2].slice(0, Math.max(inSlots.length, game.visitLimit?.(view) ?? 3)).map(i => {
     const k = i - inSlots.length;
     if (!inSlots[i] && k >= 0 && knockDarts[k]) {
       return `<div class="slot knock-held"><b>${dartLabel(knockDarts[k])}</b><span class="knock-btns"><button type="button" data-act="knock-accept" data-i="${k}">${t('Count')}</button><button type="button" data-act="knock-drop" data-i="${k}">${t('Remove')}</button></span></div>`;
@@ -2766,14 +2839,16 @@ export function renderGame() {
     camsOn && `<button class="ghost" data-act="report" title="${esc(t('A dart was scored wrongly: save what the cameras saw'))}">${t('Report a dart')}</button>`,
   ].filter(Boolean).join('');
   viewOptsHtml = viewOpts;
-  const tools = [...matchTools, `<button class="ghost" data-act="view-open">${t('View')}</button>`, quitTool,
+  const rulesTool = game.collection === 'world-of-sports'
+    ? `<button class="ghost" data-act="game-rules">${t('Rules')}</button>` : '';
+  const tools = [...matchTools, rulesTool, `<button class="ghost" data-act="view-open">${t('View')}</button>`, quitTool,
     offer && `<div class="replay-offer">
       <strong role="status">${t('Save this replay?')} · ${offer.total}</strong>
       <button data-act="save-replay" data-clip="${offer.key}">${t('Save')}</button>
       <button data-act="skip-replay">${t('Not now')}</button>
     </div>`,
   ].filter(Boolean).join('');
-  const left = held || onHold || view.winner != null || view.turnOver ? '' : tp(3 - view.turn.length, '{n} dart to throw', '{n} darts to throw');
+  const left = held || onHold || view.winner != null || view.turnOver ? '' : tp((game.visitLimit?.(view) ?? 3) - view.turn.length, '{n} dart to throw', '{n} darts to throw');
   const noteText = view.note === 'BUST' ? t('Bust') : view.note === 'NO_OUT' ? t("Can't check out") : view.note;
   const onHoldBust = onHold && (view.bust != null || view.noOut != null);
   // Where the sum of a visit means nothing (showTotal) there is no Total box: only one for a note or a bust.
@@ -2838,10 +2913,10 @@ export function renderGame() {
     ${flashing && !tv ? `</div><div class="players">${flashHtml(view, game, shown)}</div></div>` : ''}
     ${simple ? '' : banterHtml()}
     ${simple || tv ? '' : onlineReactionToastHtml()}
-    ${simple ? '' : (game.panel ? game.panel(view, isRealtimeGame(match) ? rtStatus(s) : null) : '')}
+    ${simple && !game.needsChoice?.(view) ? '' : (game.panel ? game.panel(view, isRealtimeGame(match) ? rtStatus(s) : null) : '')}
     ${simple ? '' : visit}
     ${!simple && game.hint && !showTvRemain && !inlineCardCo && !(s.players.length === 1 && game.checkoutRoute && !hintText)
-      ? `<div class="hint${coClass}${hintText.length > 32 ? ' long' : ''}">${esc(hintText)}</div>` : ''}
+      ? `<div class="hint${game.collection === 'world-of-sports' ? ' sports-hint' : ''}${coClass}${hintText.length > 32 ? ' long' : ''}">${esc(hintText)}</div>` : ''}
     ${s.winner != null && match.opts?.career ? careerResultHtml(match) : ''}${s.winner != null ? earnedLine() : ''}
     <div class="statusslot"><div class="statusslot-in">
     ${micBar}
@@ -2902,7 +2977,7 @@ export function renderGame() {
                   ? `<button class="primary" data-act="warmup-next">${t('Next: {name} ›', { name: esc(t(nextWarmup.short)) })}</button>`
                   : `<button class="primary" data-act="${match.opts.practice ? 'practice-again' : 'rematch'}">${t('Play again')}</button>`}`
           : pad ? '' : `<button data-act="miss" ${botUp(s) || onlineWait(match, s) || view.turnOver ? 'disabled' : ''}>${t('Miss')}</button>
-             <button class="${view.turnOver ? 'primary ready ' : ''}end" data-act="next" ${botUp(s) || onlineWait(match, s) ? 'disabled' : ''}>${t('End turn')}</button>`}
+             <button class="${view.turnOver || (game.keep && view.turn.length) ? 'primary ready ' : ''}end" data-act="next" ${botUp(s) || onlineWait(match, s) ? 'disabled' : ''}>${game.endTurnLabel?.(view) ?? t('End turn')}</button>`}
     </div>
     ${againLine}
     ${!simple && !warming && s.winner == null && !pad ? `<div class="quick-acts${game.bust ? '' : ' solo'}">
