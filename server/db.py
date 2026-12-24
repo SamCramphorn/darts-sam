@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS matches (
   started   INTEGER NOT NULL,
   finished  INTEGER,                       -- NULL while in progress / abandoned
   duration  INTEGER,                       -- ms from start to the winning dart; NULL until won
+  paused_ms INTEGER NOT NULL DEFAULT 0,    -- ms paused away from the game screen before the last throw
   winner_id INTEGER REFERENCES players(id)
 );
 CREATE TABLE IF NOT EXISTS dart_sets (     -- a player's darts, like a runner's shoes
@@ -184,6 +185,8 @@ def prepare(path: Path):
         # Databases from before games were timed: add the column, leave old games untimed.
         if "duration" not in [c["name"] for c in db.execute("PRAGMA table_info(matches)")]:
             db.execute("ALTER TABLE matches ADD COLUMN duration INTEGER")
+        if "paused_ms" not in [c["name"] for c in db.execute("PRAGMA table_info(matches)")]:
+            db.execute("ALTER TABLE matches ADD COLUMN paused_ms INTEGER NOT NULL DEFAULT 0")
         # From before darts were tracked: nobody's darts are known for the games already played.
         if "darts" not in [c["name"] for c in db.execute("PRAGMA table_info(match_players)")]:
             db.execute("ALTER TABLE match_players ADD COLUMN darts TEXT")
@@ -685,8 +688,30 @@ def get_tournament(tid: str) -> dict:
 
 # ---------- settings ----------
 def get_settings() -> dict:
+    """Every setting by key; "settings_rev" is the revision of the "settings" blob (bumped on each save)."""
     with connect() as db:
-        return {r["key"]: json.loads(r["value"]) for r in db.execute("SELECT * FROM settings")}
+        out = {r["key"]: json.loads(r["value"]) for r in db.execute("SELECT * FROM settings")}
+        out["settings_rev"] = settings_rev(db)
+        return out
+
+
+class StaleSettings(Exception):
+    """A save of the settings blob was made from a revision older than the stored one."""
+    def __init__(self, value, rev: int):
+        super().__init__("settings changed elsewhere")
+        self.value, self.rev = value, rev
+
+
+def settings_rev(db) -> int:
+    row = db.execute("SELECT value FROM settings WHERE key = 'settings_rev'").fetchone()
+    return int(json.loads(row["value"])) if row else 0
+
+
+def bump_settings_rev(db) -> int:
+    rev = settings_rev(db) + 1
+    db.execute("INSERT INTO settings (key, value) VALUES ('settings_rev', ?) "
+               "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (json.dumps(rev),))
+    return rev
 
 
 def _player_settings_changed(db, value):
@@ -706,12 +731,19 @@ def _player_settings_changed(db, value):
             db.execute("UPDATE players SET rev = rev + ?, chg = ? WHERE id = ?", (int(flag), _tick(db), int(k)))
 
 
-def set_setting(key: str, value):
+def set_setting(key: str, value, base_rev: int | None = None) -> int | None:
+    """Store a setting. For "settings": base_rev (the revision the sender last saw; None for an old client)
+    older than the stored one raises StaleSettings; the new revision is returned."""
     with connect() as db:
         if key == "settings":
+            if base_rev is not None and base_rev < settings_rev(db):
+                row = db.execute("SELECT value FROM settings WHERE key = 'settings'").fetchone()
+                raise StaleSettings(json.loads(row["value"]) if row else None, settings_rev(db))
             _player_settings_changed(db, value)
+            rev = bump_settings_rev(db)
         db.execute("INSERT INTO settings (key, value) VALUES (?, ?) "
                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, json.dumps(value)))
+        return rev if key == "settings" else None
 
 
 # ---------- matches ----------
@@ -756,6 +788,7 @@ def _put_match(db, match_id: str, m: dict, synced: bool = False) -> bool:
         return False
     old = db.execute("SELECT finished FROM matches WHERE id = ?", (match_id,)).fetchone()
     winner_id = finished = duration = None
+    paused_ms = max(0, int(m.get("paused_ms") or 0))
     if m["winner"] is not None:
         winner_id = ids[m["winner"]]
     if m["winner"] is not None or m.get("finished"):
@@ -765,13 +798,13 @@ def _put_match(db, match_id: str, m: dict, synced: bool = False) -> bool:
     if synced:
         finished = m["finished"]
     db.execute(
-        "INSERT INTO matches (id, seq, game_id, game_name, opts, log, started, finished, winner_id, duration, board, chg) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "INSERT INTO matches (id, seq, game_id, game_name, opts, log, started, finished, winner_id, duration, paused_ms, board, chg) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
         "ON CONFLICT(id) DO UPDATE SET seq = excluded.seq, opts = excluded.opts, log = excluded.log, "
-        "finished = excluded.finished, winner_id = excluded.winner_id, duration = excluded.duration, chg = excluded.chg, "
+        "finished = excluded.finished, winner_id = excluded.winner_id, duration = excluded.duration, paused_ms = excluded.paused_ms, chg = excluded.chg, "
         "board = COALESCE(matches.board, excluded.board)",  # (kept: the games may have been moved since)
         (match_id, m["seq"], m["game_id"], m["game_name"], json.dumps(m["opts"]),
-         json.dumps(m["log"]), int(m["started"]), finished, winner_id, duration,
+         json.dumps(m["log"]), int(m["started"]), finished, winner_id, duration, paused_ms,
          None if synced else _board_for(db, m.get("board")), _tick(db)))
     given = list(m.get("darts") or [])[:len(ids)]
     given += [None] * (len(ids) - len(given))
@@ -808,6 +841,14 @@ def match_seqs() -> dict[str, int]:
     """Every stored match's seq by its id: what has changed since some earlier look."""
     with connect() as db:
         return {r["id"]: r["seq"] for r in db.execute("SELECT id, seq FROM matches")}
+
+
+def standin_matches() -> set[str]:
+    """The ids of matches with a stand-in among their players (by name, as total_darts does)."""
+    with connect() as db:
+        return {r[0] for r in db.execute(
+            "SELECT DISTINCT mp.match_id FROM match_players mp JOIN players p ON p.id = mp.player_id "
+            "WHERE p.name GLOB ? OR p.standin IS NOT NULL", (STANDIN_NAME + "*~*~*",))}
 
 
 def export_match(match_id: str) -> dict | None:
@@ -919,7 +960,7 @@ HEAT_DARTS = 5000  # most recent dart positions sent for the heat map
 # How long a match (m) was played for, in ms: its time once won, and otherwise
 # (quit part-way and kept, still going, or won before games were timed) from
 # its start to the last dart thrown in it.
-PLAYED_MS = "COALESCE(m.duration, MAX(0, (SELECT MAX(ts) FROM throws WHERE match_id = m.id) - m.started), 0)"
+PLAYED_MS = "COALESCE(m.duration, MAX(0, (SELECT MAX(ts) FROM throws WHERE match_id = m.id) - m.started - COALESCE(m.paused_ms, 0)), 0)"
 
 
 _CHUNK = 500
@@ -978,9 +1019,9 @@ def _history(db, player_id: int, game_id: str | None, darts: str | None = None,
     "darts" is the set the player threw in it and "board" the board it was
     played on, so the app can put their sets, and the boards, side by side.
     """
-    names, bots = _names(db), _bots(db)
+    names, bots, standins = _names(db), _bots(db), _standins(db)
     items = _matches(db, player_id, game_id, darts, board) if loaded is None else loaded
-    return [{**_sheet(m, ids, throws, names, bots), "me": ids.index(player_id), "darts": m["my_darts"], "board": m["board"]}
+    return [{**_sheet(m, ids, throws, names, bots, standins), "me": ids.index(player_id), "darts": m["my_darts"], "board": m["board"]}
             for m, ids, throws in items]
 
 
@@ -994,7 +1035,12 @@ def _bots(db) -> dict:
     return {r["id"]: r["bot"] for r in db.execute("SELECT id, bot FROM players WHERE bot IS NOT NULL")}
 
 
-def _sheet(m, ids, throws, names, bots) -> dict:
+def _standins(db) -> set:
+    """Ids of the stand-in players (the other seat of a linked account's game)."""
+    return {r["id"] for r in db.execute("SELECT id FROM players WHERE standin IS NOT NULL")}
+
+
+def _sheet(m, ids, throws, names, bots, standins=frozenset()) -> dict:
     """One match of a history: who played, how it ended and every visit."""
     visits = []
     for v in _visits(throws):
@@ -1007,6 +1053,8 @@ def _sheet(m, ids, throws, names, bots) -> dict:
         "id": m["id"], "game": m["game_id"], "name": m["game_name"], "opts": json.loads(m["opts"]),
         "started": m["started"], "finished": m["finished"], "duration": m["duration"],
         "players": [names[i] for i in ids],
+        "ids": [None if i in standins else i for i in ids],  # a stand-in's id is never sent
+        "standin": [i in standins for i in ids],
         "bots": [bots.get(i) for i in ids],  # which were computer players: the level, or None for a person
         "winner": ids.index(m["winner_id"]) if m["winner_id"] in ids else None,
         "visits": visits,
@@ -1024,7 +1072,7 @@ def match(match_id: str) -> dict:
         ids = [r["player_id"] for r in db.execute(
             "SELECT player_id FROM match_players WHERE match_id = ? ORDER BY position", (match_id,))]
         throws = db.execute("SELECT * FROM throws WHERE match_id = ? ORDER BY id", (match_id,)).fetchall()
-        return _sheet(m, ids, throws, _names(db), _bots(db))
+        return _sheet(m, ids, throws, _names(db), _bots(db), _standins(db))
 
 
 def _cricket(db, player_id: int, dart_set: str | None = None, board: str | None = None, *, loaded=None):

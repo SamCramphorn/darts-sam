@@ -654,10 +654,14 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
         with db.at(path):
             try:
                 was = syncdata.holder_name(link["holder"])
+                before = db.get_settings().get("settings")
                 taken = syncdata.apply_changes(body.records, link["holder"], link["link_id"])
                 name = syncdata.holder_name(link["holder"])
                 if name != was:  # renamed at home: the account is called that too
                     store.rename(link["account_id"], name)
+                after = db.get_settings().get("settings")
+                if after != before:  # the holder's career may have come in: the profile's tier follows
+                    store.cache_career(link["account_id"], link["holder"], after)
             except (db.Invalid, ValueError, KeyError, TypeError) as e:  # a record of the wrong shape, too
                 raise HTTPException(400, f"Those records could not be read: {e}")
             if taken["applied"]:
@@ -920,6 +924,17 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
             raise HTTPException(429, "Too many invitations. Try again in a minute.")
         try:
             await hub.invite_friend(who, room_id, body.accountId)
+        except rooms.RoomError as e:
+            raise room_http_error(e)
+        return {"ok": True}
+
+    @app.post("/api/rooms/{room_id}/invite/decline")
+    async def room_invite_decline(request: Request, room_id: str):
+        who = signed_in(request)
+        if not room_invites.another(who["id"]):
+            raise HTTPException(429, "Too many invitations. Try again in a minute.")
+        try:
+            await hub.decline_invite(who, room_id)
         except rooms.RoomError as e:
             raise room_http_error(e)
         return {"ok": True}

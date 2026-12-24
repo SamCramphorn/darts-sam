@@ -9,15 +9,22 @@ import { compute } from '../web/engine.js';
 
 test('profile distinguishes missing measurements from genuine zeroes', () => {
   assert.deepEqual(profileMetrics(null), {
-    average: '—', completion: '—', camera: '—', record: '—', tier: null, wave: null,
+    average: '—', completion: '—', camera: '—', record: '—', pace: '—', tier: null, wave: null,
   });
   assert.deepEqual(profileMetrics({
     avg_3d: 0, matches_done: 0, matches_dnf: 2, cam_pct: 0, career_tier: 'Pub League',
     zombie_wave: 3, h2h: { won: 0, lost: 1 },
   }), {
-    average: '0.00', completion: '0%', camera: '0%', record: '0–1', tier: 'Pub League', wave: 3,
+    average: '0.00', completion: '0%', camera: '0%', record: '0–1', pace: '—', tier: 'Pub League', wave: 3,
   });
   assert.equal(profileMetrics({ matches_done: 2, matches_dnf: 1 }).completion, '67%');
+});
+
+test('profile shows turn pace and keeps null or partial figures as dashes', () => {
+  assert.equal(profileMetrics({ turn_pace_s: 17.6 }).pace, '18 s');
+  assert.equal(profileMetrics({ turn_pace_s: null }).pace, '—');
+  const part = profileMetrics({ avg_3d: null, turn_pace_s: null, zombie_wave: null, matches_done: 1 });
+  assert.deepEqual([part.average, part.pace, part.wave, part.completion], ['—', '—', null, '—']);
 });
 
 test('profile and head-to-head follow account IDs across nickname changes', async () => {

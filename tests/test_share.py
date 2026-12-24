@@ -13,7 +13,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from server import app as home, db, report, reportsync, share
+from server import app as home, db, report, reportsync, share, syncdata
 from tests.test_link import free_port, start_host
 
 
@@ -31,9 +31,31 @@ def game(seq, players, winner=None, darts=3):
                         "src": "cam" if i else "tap", "bust": False, "ts": 1_700_000_000_000 + i} for i in range(darts)]}
 
 
+def sent_by_sharer(tmp, linked):
+    """What a Sharer asks of the site for a database with a plain game and one with a stand-in."""
+    db.init(str(tmp / "sharer.db"))
+    me = db.player_named("Me")
+    with db.connect() as c:
+        other = syncdata._standin(c, "L", 1, None)
+    db.save_match("plain", game(1, [me]))
+    db.save_match("standin", game(1, [me, other]))
+    asked = []
+
+    def call(url, token, method, body=None):
+        asked.append((method, url))
+        return 200, {}
+    s = share.Sharer("http://x", "tok", tmp / "sent.json", dict, call=call, allow=lambda: not linked)
+    s.once()
+    return asked
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
+        got = [m for m, _ in sent_by_sharer(tmp, False)]
+        assert got.count("PUT") == 1, got  # the stand-in's game is never sent
+        (tmp / "sent.json").unlink()
+        assert [m for m, _ in sent_by_sharer(tmp, True)] == ["POST"], "nothing but the hello while linked"
         port = free_port()
         site = f"http://127.0.0.1:{port}"
         host_app, stop = start_host(tmp / "host", port)

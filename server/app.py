@@ -1663,7 +1663,8 @@ def start_share():
         sharer.stop()
         sharer = None
     if sharing():
-        sharer = share.Sharer(site(), config["share"].get("token"), SHARED_PATH, _hello, _share_token)
+        sharer = share.Sharer(site(), config["share"].get("token"), SHARED_PATH, _hello, _share_token,
+                              allow=lambda: not config.get("link"))
         sharer.start()
     start_uploader()
 

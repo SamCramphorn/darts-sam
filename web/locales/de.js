@@ -3247,5 +3247,8 @@ export default {
   '{name} invited you to play.': '{name} hat dich zum Spielen eingeladen.',
   'Invite {name}': '{name} einladen',
   'Invitation sent.': 'Einladung gesendet.',
+  '{name} declined your invite.': '{name} hat deine Einladung abgelehnt.',
+  'Turn pace': 'Zugtempo',
+  'Invite': 'Einladen',
   'Could not send invitation.': 'Einladung konnte nicht gesendet werden.',
 };

@@ -205,6 +205,7 @@ class RoomsHub:
         self._react_times: dict[str, float] = {}                     # account_id -> last reaction timestamp
         self._rematch_votes: dict[str, set[str]] = {}                # room_id -> set of controller account_ids
         self._account_socks: dict[str, set[object]] = {}             # account_id -> connected /ws sockets
+        self._pending_invites: set[tuple[str, str]] = set()          # (room_id, invitee account_id) sent, not yet declined
         self._presence_cache: dict[str, str] = {}                    # account_id -> last broadcast presence state
         self._chat: dict[str, deque[dict]] = {}                      # room_id -> ephemeral ring buffer of recent messages
         self._chat_times: dict[str, list[float]] = {}                # account_id -> recent room.chat timestamps
@@ -731,12 +732,27 @@ class RoomsHub:
             return True  # silent drop: never reveal block status
         if rel is None or rel["status"] != "accepted":
             raise RoomForbidden("You can only invite accepted friends.")
+        self._pending_invites.add((room["id"], target_id))
         await self._send_to_account(target_id, {
             "type": "invite",
             "roomId": room["id"],
             "code": room["code"],
             "from": {"accountId": account["id"], "nickname": account["nickname"]},
             "gameId": room["gameId"],
+        })
+        return True
+
+    async def decline_invite(self, account: dict, room_id: str) -> bool:
+        """The invitee turns an invite down: tell the room's host. Only a pending invite counts."""
+        room = self.store.room(room_id)
+        if room is None:
+            raise RoomNotFound("Room not found.")
+        if (room["id"], account["id"]) not in self._pending_invites:
+            raise RoomForbidden("No pending invitation.")
+        self._pending_invites.discard((room["id"], account["id"]))
+        await self._send_to_account(room["hostId"], {
+            "type": "invite-declined",
+            "from": {"nickname": account["nickname"]},
         })
         return True
 

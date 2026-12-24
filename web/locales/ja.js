@@ -3181,5 +3181,8 @@ export default {
   '{name} invited you to play.': '{name}さんから対戦の招待が届きました。',
   'Invite {name}': '{name}さんを招待',
   'Invitation sent.': '招待を送りました。',
+  '{name} declined your invite.': '{name}さんが招待を辞退しました。',
+  'Turn pace': 'ターンのペース',
+  'Invite': '招待',
   'Could not send invitation.': '招待を送信できませんでした。',
 };

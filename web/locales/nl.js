@@ -968,7 +968,7 @@ export default {
   'Inner bulls': 'Binnenste bulls',
   'Outer bulls': 'Buitenste bulls',
   'Games won': 'Gewonnen spellen',
-  'Checkout rate': 'Uitgooopercentage',
+  'Checkout rate': 'Uitgooipercentage',
   'Checkouts hit': 'Uitgegooid',
   'Average darts per checkout': 'Gem. pijlen per finish',
   'Highest checkout': 'Hoogste finish',
@@ -3182,5 +3182,8 @@ export default {
   '{name} invited you to play.': '{name} heeft je uitgenodigd om te spelen.',
   'Invite {name}': '{name} uitnodigen',
   'Invitation sent.': 'Uitnodiging verstuurd.',
+  '{name} declined your invite.': '{name} heeft je uitnodiging geweigerd.',
+  'Turn pace': 'Beurttempo',
+  'Invite': 'Uitnodigen',
   'Could not send invitation.': 'Kon de uitnodiging niet versturen.',
 };

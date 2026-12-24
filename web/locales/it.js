@@ -3193,5 +3193,8 @@ export default {
   '{name} invited you to play.': '{name} ti invita a giocare.',
   'Invite {name}': 'Invita {name}',
   'Invitation sent.': 'Invito inviato.',
+  '{name} declined your invite.': '{name} ha rifiutato il tuo invito.',
+  'Turn pace': 'Ritmo dei turni',
+  'Invite': 'Invita',
   'Could not send invitation.': 'Impossibile inviare l’invito.',
 };

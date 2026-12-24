@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from . import db, photos
@@ -51,6 +52,7 @@ class MoveIn(BaseModel):
 
 class Setting(BaseModel):
     value: Any
+    rev: int | None = None  # the "settings" blob's revision the sender last saw; none: an old client
 
 
 class ThrowIn(BaseModel):
@@ -78,6 +80,7 @@ class MatchIn(BaseModel):
     winner: int | None = None
     finished: bool = False  # true for finished team/co-op games that have no single winner
     duration: float | None = None  # ms from start to the winning dart
+    paused_ms: float | None = None  # ms paused away from the game screen before the last throw
     throws: list[ThrowIn]
 
 
@@ -219,12 +222,15 @@ def make_router(db_file: Callable[[Request], Path | None], reports: Callable[[],
     @router.put("/api/settings/{key}")
     def put_setting(request: Request, key: str, body: Setting):
         with db.at(db_file(request)):
-            db.set_setting(key, body.value)
+            try:
+                rev = db.set_setting(key, body.value, body.rev)
+            except db.StaleSettings as e:  # saved from before another device's or a sync's change
+                return JSONResponse({"detail": str(e), "value": e.value, "rev": e.rev}, status_code=409)
             if key == "settings" and settings_saved:
                 settings_saved(request, body.value)
         saved()
         wrote(request)
-        return {"ok": True}
+        return {"ok": True, **({"rev": rev} if rev is not None else {})}
 
     @router.put("/api/matches/{match_id}")
     def put_match(request: Request, match_id: str, body: MatchIn):

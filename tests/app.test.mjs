@@ -509,6 +509,34 @@ test('app: pageHead localizes brand aria-label and uses theme accent for BRAND_D
   assert.ok(!html.includes('stroke="#f2d16b"'));
 });
 
+test('app: leaving game screen to home pauses the match clock and returning resumes it', async () => {
+  await fresh([sam]);
+  app.setScreen('game');
+  const m = { ...newMatch('x01', ['Sam'], { start: 501, out: 'double' }), id: 'mp1', playerIds: [1], bots: [null], seq: 0, started: 1000 };
+  app.setMatch(m);
+  app.store.set('match', m);
+
+  app.setScreen('hub');
+  assert.equal(typeof m.pausedAt, 'number');
+  const firstPausedAt = m.pausedAt;
+  assert.equal(app.store.get('match', null)?.pausedAt, firstPausedAt);
+
+  // Moving between non-game screens keeps the original pausedAt
+  app.setScreen('home');
+  assert.equal(m.pausedAt, firstPausedAt);
+  app.setScreen('settings');
+  assert.equal(m.pausedAt, firstPausedAt);
+
+  // Returning to the game screen resumes and records the pause
+  m.pausedAt = Date.now() - 5000;
+  app.setScreen('game');
+  assert.equal(m.pausedAt, undefined);
+  assert.equal(m.pauses?.length, 1);
+  assert.ok(m.pauses[0][1] - m.pauses[0][0] >= 5000);
+  assert.equal(app.store.get('match', null)?.pausedAt, undefined);
+  assert.equal(app.store.get('match', null)?.pauses?.length, 1);
+});
+
 test('sports reset closes house rules and restores only the selected game', async () => {
   await fresh([sam, phil]);
   const { gameById } = await import('../web/engine.js');

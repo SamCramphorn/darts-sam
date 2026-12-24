@@ -6,7 +6,7 @@
 import { sportProgress } from '../web/games/sportProgress.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newMatch, compute, gameById, canStart, needsMore, elapsed, clock, timeSpent, previousVisit } from '../web/engine.js';
+import { newMatch, compute, gameById, canStart, needsMore, elapsed, pauseMatch, resumeMatch, pausedBefore, clock, timeSpent, previousVisit } from '../web/engine.js';
 import { checkout } from '../web/games/x01.js';
 import { scoreAt, scoreTapAt, value, label, spoken, half, heatGrid, bullUp, bullFar } from '../web/board.js';
 import { GAMES, LISTED_GAMES } from '../web/games/index.js';
@@ -199,12 +199,26 @@ test('free mode: only the visit in hand is added up, and it never ends', () => {
   assert.deepEqual(previousVisit(s).darts.map(label), ['T20', '20', '5']);
   s = play('free', ['A', 'B'], {}, [D(20, 3), D(20), D(5), D(19)]);  // each player keeps their own last visit
   assert.deepEqual(s.visit, [85, 19]); assert.equal(s.current, 1);
-  assert.deepEqual(gameById('free').summary(s, 0), { big: 85, small: 'last visit' });
-  assert.deepEqual(gameById('free').summary(s, 1), { big: 19, small: 'this visit' });
+  assert.deepEqual(gameById('free').summary(s, 0), { big: 85, small: 'last visit · avg 85.0' });
+  assert.deepEqual(gameById('free').summary(s, 1), { big: 19, small: 'this visit · avg 57.0' });
   s = play('free', ['A'], {}, Array.from({ length: 300 }, () => D(20, 3)));
   assert.equal(s.winner, null); assert.equal(s.round, 101);
   assert.deepEqual([D(20, 3), D(16, 2), D(7), D(25, 2), D(25), D(0, 0)].map(spoken),
     ['Treble 20', 'Double 16', '7', 'Bullseye', '25', 'Miss']);
+});
+
+test('free mode: the 3-dart average counts every dart, and follows undo and corrections', () => {
+  const free = gameById('free'), small = (s, i, view) => free.summary(s, i, view).small;
+  let s = play('free', ['A', 'B'], {}, []);
+  assert.equal(small(s, 0), 'avg –');
+  assert.equal(small(s, 0, { average: false }), '');
+  const log = [D(20, 3), D(20), D(0, 0), D(1), D(2), NEXT, D(5)];  // B's third dart not entered counts as a miss
+  s = play('free', ['A', 'B'], {}, log);
+  assert.equal(small(s, 0), 'this visit · avg 63.8');    // 85 from 4 darts, one miss included
+  assert.equal(small(s, 0, { average: false }), 'this visit');
+  assert.equal(small(s, 1), 'last visit · avg 3.0');     // 3 from 3 darts
+  assert.equal(small(play('free', ['A', 'B'], {}, log.slice(0, -1)), 0), 'last visit · avg 80.0');        // undo
+  assert.equal(small(play('free', ['A', 'B'], {}, [D(20, 3), D(20, 3), ...log.slice(2)]), 0), 'this visit · avg 93.8');  // dart corrected
 });
 
 test('count up ends after the last round', () => {
@@ -446,6 +460,44 @@ test('match clock: runs until the winning dart, then stops', () => {
   assert.equal(elapsed(m, compute(m), 99000), 11000);   // stopped at the winning dart
   m.log.pop();                                          // undo: running again
   assert.equal(elapsed(m, compute(m), 99000), 98000);
+});
+
+test('match clock: pauses when away from the game screen and resumes without counting paused time', () => {
+  const m = { ...newMatch('x01', ['A'], { start: 101, out: 'double' }), started: 1000, log: [] };
+  m.log.push({ ...D(20, 3), ts: 5000 });
+  assert.equal(elapsed(m, compute(m), 6000), 5000);
+
+  // Leave the game screen at t = 6000: clock freezes while paused
+  assert.equal(pauseMatch(m, 6000), true);
+  assert.equal(pauseMatch(m, 9000), false);             // already paused: keeps original pausedAt
+  assert.equal(elapsed(m, compute(m), 6000), 5000);
+  assert.equal(elapsed(m, compute(m), 106000), 5000);   // 100s away: still 5s played
+
+  // Return to the game screen at t = 106000: resumes from 5s
+  assert.equal(resumeMatch(m, 106000), true);
+  assert.equal(resumeMatch(m, 107000), false);          // already running
+  assert.equal(elapsed(m, compute(m), 106000), 5000);
+  assert.equal(elapsed(m, compute(m), 110000), 9000);   // 4s more -> 9s total
+
+  // Second pause/resume cycle
+  assert.equal(pauseMatch(m, 110000), true);
+  assert.equal(resumeMatch(m, 210000), true);
+  assert.equal(elapsed(m, compute(m), 210000), 9000);
+
+  // pausedBefore excludes pauses after a throw (e.g. quit without throwing after resume)
+  assert.equal(pausedBefore(m, 5000), 0);
+  assert.equal(pausedBefore(m, 108000), 100000);
+  assert.equal(pausedBefore(m, 215000), 200000);
+
+  // Winning dart stops the clock with all prior pauses excluded
+  m.log.push({ ...D(9), ts: 212000 }, { ...D(16, 2), ts: 215000 });
+  assert.equal(compute(m).winner, 0);
+  assert.equal(elapsed(m, compute(m), 999000), 14000);  // 5s + 4s + 5s
+  assert.equal(pauseMatch(m, 300000), false);           // won match is never paused
+
+  // Online match is never paused on leaving the screen
+  const online = { ...newMatch('x01', ['A', 'B'], { start: 501, out: 'double' }), started: 1000, online: { roomId: 'r1' } };
+  assert.equal(pauseMatch(online, 5000), false);
 });
 
 test('previous visit: the last finished visit, kept while the next one is thrown', () => {

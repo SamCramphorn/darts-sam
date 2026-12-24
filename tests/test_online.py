@@ -197,6 +197,8 @@ def test_hoststore_rooms():
         assert store.room(r_play["id"]) is None
         # online_matches never created per-account darts.db
         assert not (Path(tmp) / "accounts").exists()
+        # nor did room-end work open any account's darts.db
+        assert not list(Path(tmp).rglob("darts.db"))
 
 
 async def test_http_and_ws():
@@ -1433,6 +1435,39 @@ def test_friend_block_silent_drop_and_unblock():
     asyncio.run(run())
 
 
+def test_invite_decline_only_by_pending_invitee_and_host_hears():
+    async def run():
+        with tempfile.TemporaryDirectory() as tmp:
+            app = host.create(Path(tmp), {"google_client_id": "client-123", "dev": True}, check_google=check)
+            c_ann, ann = _signin_client(app, "tok-ann")
+            c_bob, bob = _signin_client(app, "tok-bob")
+            c_cat, cat = _signin_client(app, "tok-cat")
+            assert c_ann.post("/api/friends/request", json={"code": c_bob.get("/api/friends").json()["code"]}).status_code == 200
+            assert c_bob.post(f"/api/friends/{ann['id']}/accept").status_code == 200
+            s_ann, s_bob = Sock(), Sock()
+            await app.state.rooms.socket_joined(ann["id"], s_ann)
+            await app.state.rooms.socket_joined(bob["id"], s_bob)
+            room_id = c_ann.post("/api/rooms", json={"gameId": "x01"}).json()["id"]
+            url = f"/api/rooms/{room_id}/invite/decline"
+            # no invite yet: nothing to decline
+            assert c_bob.post(url).status_code == 403
+            assert c_ann.post(f"/api/rooms/{room_id}/invite", json={"accountId": bob["id"]}).status_code == 200
+            invite = [m for m in s_bob.sent if m.get("type") == "invite"][-1]
+            assert invite["roomId"] == room_id
+            # a bystander cannot decline someone else's invite
+            assert c_cat.post(url).status_code == 403
+            s_ann.sent.clear()
+            assert c_bob.post(url).json() == {"ok": True}
+            msgs = list(s_ann.sent)
+            assert [m for m in msgs if m["type"] == "invite-declined"] == [
+                {"type": "invite-declined", "from": {"nickname": bob["nickname"]}}]
+            # the invite is spent
+            assert c_bob.post(url).status_code == 403
+            await app.state.rooms.close()
+
+    asyncio.run(run())
+
+
 def test_friend_presence_privacy_and_transitions():
     async def run():
         with tempfile.TemporaryDirectory() as tmp:
@@ -2190,6 +2225,103 @@ def test_profiles_and_forfeit():
     asyncio.run(run())
 
 
+def test_result_counted_once_and_forfeit_dnf():
+    def seat(i, acct):
+        return {"seat": i, "controllerAccountId": acct["id"], "displayName": acct["nickname"], "isGuest": False,
+                "inputMode": "manual", "ready": True, "connected": True}
+
+    def profile(store, aid):
+        with store.connect() as c:
+            row = c.execute("SELECT * FROM account_profiles WHERE account_id=?", (aid,)).fetchone()
+            return dict(row) if row else None
+
+    def snapshot(store):
+        with store.connect() as c:
+            return ([tuple(r) for r in c.execute("SELECT * FROM account_profiles ORDER BY account_id")],
+                    [tuple(r) for r in c.execute("SELECT * FROM online_wins ORDER BY winner,loser")])
+
+    with tempfile.TemporaryDirectory() as tmp:
+        store = hoststore.Store(Path(tmp))
+        ann = store.create_account("g-1", "Ann", False)
+        bob = store.create_account("g-2", "Bob", False)
+        seats = [seat(0, ann), seat(1, bob)]
+
+        # finished twice: counted once
+        r = store.create_room(ann["id"], "x01", {"start": 501}, seats)
+        store.update_room(r["id"], seats=seats)
+        store.update_room(r["id"], status="finished", winner_seat=0, code=None)
+        first = snapshot(store)
+        assert profile(store, ann["id"])["matches_done"] == 1 and first[1] == [(ann["id"], bob["id"], 1)]
+        store.update_room(r["id"], status="finished", winner_seat=0, code=None)
+        assert snapshot(store) == first
+
+        # even with the status guard out of the way, the marker holds
+        with store.connect() as c:
+            c.execute("UPDATE online_matches SET status='playing' WHERE id=?", (r["id"],))
+        store.update_room(r["id"], status="finished", winner_seat=0, code=None)
+        assert snapshot(store) == first
+
+        # a synced copy of the same match leaves the host's reputation tables alone
+        from tests import test_accountsync as acs
+        with acs.pair() as (home, acct):
+            records = acs.changes(acct)["records"]
+            acs.take(home, records)
+        assert snapshot(store) == first
+
+        # forfeit: quitter gets a dnf only, the stayer is handled as before
+        r2 = store.create_room(ann["id"], "x01", {"start": 501}, seats)
+        store.update_room(r2["id"], status="abandoned", winner_seat=0, code=None, quitter=bob["id"])
+        store.update_room(r2["id"], status="abandoned", winner_seat=0, code=None, quitter=bob["id"])
+        pb, pa = profile(store, bob["id"]), profile(store, ann["id"])
+        assert pb["matches_dnf"] == 1 and pb["matches_done"] == 1  # done from the finished room only
+        assert pa["matches_done"] == 2 and pa["matches_dnf"] == 0
+        for p in (pa, pb):
+            assert p["avg_3d"] is None and p["turn_pace_s"] is None and p["zombie_wave"] is None
+        assert not list(Path(tmp).rglob("darts.db"))
+
+
+def test_abandoned_rooms_reach_both_players():
+    """Void before Leg 1, forfeit after it: each player is handed the room once, with the log kept."""
+    def seat(i, acct):
+        return {"seat": i, "controllerAccountId": acct["id"], "displayName": acct["nickname"], "isGuest": False,
+                "inputMode": "manual", "ready": True, "connected": True}
+
+    def profile(store, aid):
+        with store.connect() as c:
+            row = c.execute("SELECT * FROM account_profiles WHERE account_id=?", (aid,)).fetchone()
+            return dict(row) if row else {"matches_done": 0, "matches_dnf": 0}  # (no row: untouched)
+
+    def wins(store):
+        with store.connect() as c:
+            return [tuple(r) for r in c.execute("SELECT * FROM online_wins ORDER BY winner,loser")]
+
+    log = [{"t": "dart", "seg": 20, "mult": 1, "ts": 1000}, {"t": "dart", "seg": 5, "mult": 1, "ts": 1001}]
+    with tempfile.TemporaryDirectory() as tmp:
+        store = hoststore.Store(Path(tmp))
+        ann = store.create_account("g-1", "Ann", False)
+        bob = store.create_account("g-2", "Bob", False)
+        seats = [seat(0, ann), seat(1, bob)]
+
+        def end(winner):
+            r = store.create_room(ann["id"], "x01", {"start": 501}, seats)
+            store.update_room(r["id"], seats=seats, log=log, seq=1)
+            store.update_room(r["id"], status="abandoned", winner_seat=winner, code=None, quitter=bob["id"])
+            for who in (ann, bob):
+                got = [x for x in store.pending_rooms_for(who["id"]) if x["id"] == r["id"]]
+                assert len(got) == 1 and got[0]["status"] == "abandoned" and got[0]["winnerSeat"] == winner
+                assert got[0]["log"] == log
+                store.ack_room(r["id"], who["id"])
+                assert not [x for x in store.pending_rooms_for(who["id"]) if x["id"] == r["id"]]
+
+        end(None)  # before Leg 1 ended: void, only the quitter is marked
+        assert profile(store, bob["id"])["matches_dnf"] == 1 and profile(store, bob["id"])["matches_done"] == 0
+        assert profile(store, ann["id"])["matches_dnf"] == 0 and profile(store, ann["id"])["matches_done"] == 0
+        assert wins(store) == []
+        end(0)  # after it: the stayer wins
+        assert profile(store, ann["id"])["matches_done"] == 1 and wins(store) == [(ann["id"], bob["id"], 1)]
+        assert profile(store, bob["id"])["matches_dnf"] == 2
+
+
 def test_profile_career_tier():
     with tempfile.TemporaryDirectory() as tmp:
         app = host.create(Path(tmp), {"google_client_id": "client-123", "dev": True}, check_google=check)
@@ -2212,6 +2344,8 @@ def test_profile_career_tier():
 
 
 def main():
+    test_result_counted_once_and_forfeit_dnf()
+    test_abandoned_rooms_reach_both_players()
     test_profile_career_tier()
     test_profiles_and_forfeit()
     test_validate_ev()

@@ -31,13 +31,16 @@
 //                            (see tournament.js), each saved whole with a seq that goes up
 //   tournamentsq [id]        tournaments changed here, to send
 //   dirty     {setup?, settings?}   settings changed here since they were last sent
+//   settingsRev  the revision of the server's settings blob this device last took in or sent on (the server
+//                refuses a save from an older one, 409); settingsChanged [[key] | [key, sub]] what was changed here
+//                in the blob since it was last sent, to put on the server's copy again if it was refused
 //   pending   {matchId: {seq, m: match} | {seq, quit: true}}  matches to send
 //   recent    finished games as the server last listed them
 import { winners } from './teams.js';
-import { gameById, compute, elapsed } from './engine.js';
+import { gameById, compute, elapsed, pausedBefore } from './engine.js';
 import { mergeCareers, numbered, unnumbered } from './career.js';
 import { remapIds } from './tournament.js';
-import { roomToMatch } from './online.js';
+import { roomToMatch, onlineEnd } from './online.js';
 
 export const cleanName = name => String(name).trim().split(/\s+/).join(' ');
 
@@ -101,6 +104,7 @@ const refused = e => e.status >= 400 && e.status < 500;
 // What the server stores for a match: the log, plus one record per dart for stats.
 export function matchBody(m) {
   const s = compute(m);
+  const lastTs = s.throws.at(-1)?.ts;
   return {
     seq: m.seq, game_id: m.gameId, game_name: gameById(m.gameId).name, opts: m.opts,
     log: m.log, started: m.started, players: m.playerIds, darts: m.darts ?? null, board: m.board ?? null,
@@ -108,6 +112,7 @@ export function matchBody(m) {
     finished: s.winner != null,
     throws: s.throws,
     duration: s.winner != null ? elapsed(m, s) : null,  // how long the game took, once it is won
+    paused_ms: lastTs != null ? pausedBefore(m, lastTs) : 0,
   };
 }
 
@@ -305,7 +310,23 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
     moveGames(id, null, until, null);
   }
 
+  const plain = v => v && typeof v === 'object' && !Array.isArray(v);
+  // What differs between two settings blobs: [key] or, inside a map such as flags, [key, entry].
+  function changedPaths(was, now) {
+    const a = plain(was) ? was : {}, b = plain(now) ? now : {}, out = [];
+    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+      if (JSON.stringify(a[k]) === JSON.stringify(b[k])) continue;
+      if (plain(a[k]) && plain(b[k])) {
+        for (const e of new Set([...Object.keys(a[k]), ...Object.keys(b[k])])) {
+          if (JSON.stringify(a[k][e]) !== JSON.stringify(b[k][e])) out.push([k, e]);
+        }
+      } else out.push([k]);
+    }
+    return out;
+  }
+  const addPaths = (list, more) => [...list, ...more.filter(m => !list.some(l => JSON.stringify(l) === JSON.stringify(m)))];
   function saveSetting(key, value) {
+    if (key === 'settings') set('settingsChanged', addPaths(get('settingsChanged', []), changedPaths(get('settings', null), value)));
     set(key, value);
     set('dirty', { ...get('dirty', {}), [key]: true });
   }
@@ -513,22 +534,48 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
         set('dirty', dirty);
       };
       flag(false);  // a change made while this is being sent sets it again
+      const mine = key === 'settings' ? get('settingsChanged', []) : [];
+      if (key === 'settings') set('settingsChanged', []);
       try {
         // Careers are not ours to overwrite whole: another device may have played on since this one
         // last heard (career.js, mergeCareers). The rest of the settings are this device's, as sent.
-        if (key === 'settings') {
-          let theirs = null;
-          try { theirs = (await api('/settings'))?.settings ?? null; } catch (e) { if (!refused(e)) throw e; }
-          const local = get(key, null);
-          if (theirs && local) {
-            const merged = mergeCareers(local, theirs);
-            for (const k of Object.keys(merged)) if (!Object.keys(merged[k]).length && !(k in local)) delete merged[k];
-            set(key, { ...local, ...merged });
+        const send = async () => {
+          if (key === 'settings') {
+            let theirs = null;
+            try { theirs = (await api('/settings'))?.settings ?? null; } catch (e) { if (!refused(e)) throw e; }
+            const local = get(key, null);
+            if (theirs && local) {
+              const merged = mergeCareers(local, theirs);
+              for (const k of Object.keys(merged)) if (!Object.keys(merged[k]).length && !(k in local)) delete merged[k];
+              set(key, { ...local, ...merged });
+            }
           }
+          const rev = key === 'settings' ? get('settingsRev', null) : null;
+          const sent = await api(`/settings/${key}`, 'PUT', { value: key === 'settings' ? sendable(get(key, null)) : get(key, null), ...(rev != null ? { rev } : {}) });
+          if (key === 'settings' && sent?.rev != null) set('settingsRev', sent.rev);
+        };
+        try { await send(); } catch (e) {
+          if (key !== 'settings' || e.status !== 409) throw e;
+          // Saved from before another device's change (or a sync's): take the server's copy and put only
+          // what was changed here on it, then send once more.
+          const now = await api('/settings');
+          const blob = plain(now?.settings) ? { ...now.settings } : {}, local = get(key, null) ?? {};
+          for (const [k, sub] of addPaths(mine, get('settingsChanged', []))) {
+            if (sub === undefined) { if (k in local) blob[k] = local[k]; else delete blob[k]; continue; }
+            const map = plain(blob[k]) ? { ...blob[k] } : {};
+            if (plain(local[k]) && sub in local[k]) map[sub] = local[k][sub]; else delete map[sub];
+            blob[k] = map;
+          }
+          set(key, blob);
+          set('settingsRev', now?.settings_rev ?? null);
+          await send();
         }
-        await api(`/settings/${key}`, 'PUT', { value: key === 'settings' ? sendable(get(key, null)) : get(key, null) });
       } catch (e) {
-        if (!refused(e)) { flag(true); throw e; }
+        if (!refused(e) || (key === 'settings' && e.status === 409)) {
+          if (key === 'settings') set('settingsChanged', addPaths(mine, get('settingsChanged', [])));
+          flag(true);
+          if (!refused(e)) throw e;
+        }
       }
     }
   }
@@ -596,6 +643,7 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
     const dirty = get('dirty', {});
     for (const key of ['settings', 'setup']) if (saved[key] && !dirty[key]) {
       set(key, key === 'settings' ? withUnsent(saved[key], get(key, null)) : saved[key]);
+      if (key === 'settings') set('settingsRev', saved.settings_rev ?? null);
     }
     set('recent', games);
     return cupsChanged;
@@ -669,7 +717,11 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
           isGuest: !!s.isGuest,
         })),
       };
+      const end = onlineEnd(room);
+      if (end) m.opts.onlineEnd = { how: end.how };
       const body = matchBody(m);
+      if (end?.how === 'forfeit') { body.winner = end.winner; body.finished = true; }
+      else if (end) body.winner = null;
       try {
         await api(`/matches/${encodeURIComponent(room.id)}`, 'PUT', body);
         persisted++;

@@ -443,3 +443,15 @@ test('matchSummary and statsCsv compute accurate Aussie Rules scores, defend aga
   };
   assert.ok(statsCsv([negScore]).includes(',-5,No,3,typed,'));
 });
+
+test('headToHead keys rivals by id, skips stand-ins, counts household players', () => {
+  const mk = (id, ids, names, started, standin = [false, false]) => ({ id, game: 'aussie-rules', opts: {}, players: names, ids, standin, me: 0, winner: 0, started, finished: started + 1, visits: [] });
+  const renamed = headToHead([mk('a', ['me', 'p1'], ['Sam', 'Jo'], 1), mk('b', ['me', 'p1'], ['Sam', 'Joanne'], 5)]);
+  assert.equal(renamed.length, 1);
+  assert.deepEqual([renamed[0].played, renamed[0].opponent, renamed[0].opponentId], [2, 'Joanne', 'p1']);
+  const standins = headToHead([mk('c', ['me', null], ['Sam', 'Opponent'], 1, [false, true]), mk('d', ['me', null], ['Sam', 'Opponent'], 2, [false, true])]);
+  assert.equal(standins.length, 0);
+  const house = headToHead([mk('e', ['me', 'p2'], ['Sam', 'Dave'], 1)]);
+  assert.equal(house.length, 1);
+  assert.equal(house[0].key, 'p2');
+});

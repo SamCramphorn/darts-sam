@@ -1,12 +1,6 @@
 {
-  "version": "2.11",
-  "unreleased": [
-    "World of Sports is a new set of ten darts games inspired by real sports: Football, English Cricket, Baseball, Golf, Snooker, Ten-Pin Bowling, Curling, Sumo and Pétanque join Aussie Rules.",
-    "Play any World of Sports game one against one or in local teams of two, with bots to fill empty places.",
-    "Each World of Sports game shows the score, how far the match has gone and what to aim at next in one panel, with its rules a tap away.",
-    "World of Sports games have shorter matches and optional house rules, with a Reset defaults button that keeps your players.",
-    "Aussie Rules has moved into World of Sports, with clearer prompts and a summary at each break."
-  ],
+  "version": "2.12",
+  "unreleased": [],
   "notes": {
     "1.0": [
       "First release."
@@ -294,6 +288,19 @@
       "Dark Blue theme has clearer inactive cards, visible button borders, consistent solo checkout boxes and compact 3+ player and portrait phone layouts.",
       "Paired devices now receive live bounce-out prompts and camera health/recalibration banners, board deletion syncs cleanly, and cancelling a Share card no longer downloads an unwanted PNG.",
       "Replaying a saved problem report (python -m server.replay) now finds each dart the way the live tracker did, so a detection change can be checked against the reports."
+    ],
+    "2.12": [
+      "World of Sports is a new set of ten darts games inspired by real sports: Football, English Cricket, Baseball, Golf, Snooker, Ten-Pin Bowling, Curling, Sumo and Pétanque join Aussie Rules.",
+      "Play any World of Sports game one against one or in local teams of two, with bots to fill empty places.",
+      "Each World of Sports game shows the score, how far the match has gone and what to aim at next in one panel, with its rules a tap away.",
+      "World of Sports games have shorter matches and optional house rules, with a Reset defaults button that keeps your players.",
+      "Aussie Rules has moved into World of Sports, with clearer prompts and a summary at each break.",
+      "Free Mode now shows each player's 3-dart average, which you can show or hide under View.",
+      "A game's clock now stops while you are away from the game screen, so a break spent elsewhere in the app no longer counts towards its time.",
+      "A setting you change on one device is no longer undone by an older copy saved on another device.",
+      "Head-to-head in Stats now follows each player even after a name change, and no longer lumps every unnamed online opponent into one rival called \"Opponent\".",
+      "A home computer linked to your account no longer also shares its games anonymously, so the same game is not counted twice.",
+      "Fixed a spelling mistake in the Dutch word for checkout percentage."
     ]
   }
 }

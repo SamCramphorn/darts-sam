@@ -347,11 +347,11 @@ test('Stats screen renders Aussie Rules tiles, X01 start-score filter pills, and
   assert.match(appEl.innerHTML, /<b>120\.0<\/b><span>3-dart average<\/span>/);
 
   // H2H row is a tappable button with rival drill and W-D-L display (2-1-0)
-  assert.match(appEl.innerHTML, /<button type="button" class="h2h-row tap"[^>]*data-drill="\{&quot;v&quot;:&quot;rival&quot;,&quot;opponent&quot;:&quot;Alex&quot;\}"/);
+  assert.match(appEl.innerHTML, /<button type="button" class="h2h-row tap"[^>]*data-drill="\{&quot;v&quot;:&quot;rival&quot;,&quot;key&quot;:&quot;n:Alex&quot;,&quot;opponent&quot;:&quot;Alex&quot;\}"/);
   assert.match(appEl.innerHTML, /W–D–L<\/small> <b class="w">2<\/b>–<b class="d">1<\/b>–<b class="l">0<\/b>/);
 
   // Opening rival drill shows matches against Alex including Draw winner cell
-  statsView.drill = [{ v: 'rival', opponent: 'Alex' }];
+  statsView.drill = [{ v: 'rival', key: 'n:Alex', opponent: 'Alex' }];
   drawPlayers();
   assert.match(appEl.innerHTML, /vs Alex \(3\)/);
   assert.match(appEl.innerHTML, /<td[^>]*>Draw<\/td>/);

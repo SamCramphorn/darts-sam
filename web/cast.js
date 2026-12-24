@@ -102,6 +102,7 @@ export function buildTvPayload({ match, flags = [], theme = 'chalk', lang = 'en'
       simple: !!opts.simple,
       visitFlash: opts.visitFlash !== false,
       sfx: opts.sfx !== false,
+      freeAvg: opts.freeAvg !== false,
     },
     updated: Date.now(),
   };

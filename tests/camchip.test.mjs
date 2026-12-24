@@ -62,8 +62,8 @@ test('no camera dart or takeout reaches the match while on Cameras', () => {
 
 test('Back to game returns to the game\'s history entry, or redraws it, and changes nothing else', () => {
   const camScreen = {}, match = { id: 'm', log: [{ t: 'dart' }] };
-  const go = new Function('camScreen', 'match', 'at', `let screen = at, depth = 2; const document = {}, boardClaim = null, speech = null, sfx = null, voice = null, unmountArcade = null, counted = () => {}, wakeCameras = () => {}, syncBoardClaim = () => {};
-    ${between('export const setScreen', '// The cameras rest').replace('export const', 'const')}; return v => setScreen(v);`);
+  const go = new Function('camScreen', 'match', 'at', `let screen = at, depth = 2; const document = {}, boardClaim = null, speech = null, sfx = null, voice = null, unmountArcade = null, syncMatchClock = () => {}, counted = () => {}, wakeCameras = () => {}, syncBoardClaim = () => {};
+    ${between('export const setScreen', 'function syncMatchClock').replace('export const', 'const')}; return v => setScreen(v);`);
   go(camScreen, match, 'game')('cameras');
   assert.deepEqual(camScreen.fromGame, { depth: 2 });
   go(camScreen, match, 'cameras')('accuracy');

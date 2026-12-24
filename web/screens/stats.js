@@ -10,7 +10,7 @@ import { GAMES, LISTED_GAMES } from '../games/index.js';
 import { guestWall } from './guest.js';
 import { clock, gameById, timeSpent } from '../engine.js';
 import { buildBoard, label } from '../board.js';
-import { ENOUGH, X01_TILES, boardsSideBySide, dartTable, doubleForm, headToHead, isFinished, matchSummary, setsSideBySide, statsCsv, visitsOf, visitsWith, x01Brackets, x01Legs, x01Stats, x01Tile, x01Trend, x01Daily } from '../stats.js';
+import { ENOUGH, X01_TILES, boardsSideBySide, dartTable, doubleForm, headToHead, isFinished, matchSummary, rivalKey, setsSideBySide, statsCsv, visitsOf, visitsWith, x01Brackets, x01Legs, x01Stats, x01Tile, x01Trend, x01Daily } from '../stats.js';
 import { boardName } from '../boards.js';
 import { renderLanding } from './landing.js';
 import { achTab, achievementView, achievementsPane } from './achievements.js';
@@ -267,7 +267,7 @@ function h2hHtml(matches) {
     const rec = r.draws > 0
       ? `<small class="muted">${t('W–D–L')}</small> <b class="w">${r.won}</b>–<b class="d">${r.draws}</b>–<b class="l">${r.lost}</b>`
       : `<small class="muted">${t('Won–lost')}</small> <b class="w">${r.won}</b>–<b class="l">${r.lost}</b>`;
-    return `<button type="button" class="h2h-row tap" style="display:block;width:100%;text-align:left;font-weight:400;text-transform:none;letter-spacing:normal" ${opens({ v: 'rival', opponent: r.opponent })}>
+    return `<button type="button" class="h2h-row tap" style="display:block;width:100%;text-align:left;font-weight:400;text-transform:none;letter-spacing:normal" ${opens({ v: 'rival', key: r.key, opponent: r.opponent })}>
       <div class="h2h-top"><b>${t('vs {name}', { name: esc(r.opponent) })}</b><span class="h2h-rec">${rec}</span></div>
       <div class="h2h-bar"><i style="width:${r.winPct.toFixed(1)}%"></i></div>
       <div class="h2h-meta"><span>${tp(r.played, '{n} match', '{n} matches')} · ${t('{pct}% won', { pct: r.winPct.toFixed(0) })}</span>${avg}${co}</div>
@@ -531,7 +531,7 @@ function drillView(st, top) {
     'throws', visitsWith(d.mine, top.seg));
   if (top.v === 'matches') return some(t('{name} games', { name: esc(t(top.name)) }), 'matches', d.matches.filter(m => m.name === top.name && isFinished(m)));
   if (top.v === 'rival') return some(t('vs {name}', { name: esc(top.opponent) }), 'rival',
-    d.matches.filter(m => m.players?.length === 2 && isFinished(m) && !gameById(m.game)?.coop && m.players[1 - (m.me ?? 0)] === top.opponent));
+    d.matches.filter(m => m.players?.length === 2 && isFinished(m) && !gameById(m.game)?.coop && !m.standin?.[1 - (m.me ?? 0)] && rivalKey(m) === top.key));
   if (top.v === 'achievement') return achievementView(top.id, d);
   const m = top.v === 'match' && d.matches.find(m => m.id === top.id);
   return m ? { title: matchTitle(m), html: () => matchHtml(m, top) } : null;

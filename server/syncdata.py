@@ -179,6 +179,7 @@ def _set_entry(settings: dict, part: str, pid: int, value):
 def _put_settings(c, settings: dict):
     c.execute("INSERT INTO settings (key, value) VALUES ('settings', ?) "
               "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (json.dumps(settings),))
+    db.bump_settings_rev(c)  # a browser holding the rev from before this is refused (409) on its next save
 
 
 def _canon(value) -> str:
@@ -249,6 +250,7 @@ def _match_record(c, m, hidden: set) -> dict:
         "kind": "match", "id": m["id"], "seq": m["seq"], "board": m["board"], "board_rev": m["board_rev"], "game_id": m["game_id"], "game_name": m["game_name"],
         "opts": {k: v for k, v in json.loads(m["opts"]).items() if k not in PRIVATE_OPTS},
         "log": json.loads(m["log"]), "started": m["started"], "finished": m["finished"], "duration": m["duration"],
+        "paused_ms": m["paused_ms"],
         "winner": ids.index(m["winner_id"]) if m["winner_id"] in ids else None,
         "seats": seats, "_seated": seated,  # (_seated is taken off again by changes_since)
         "throws": [{"seat": ids.index(t["player_id"]), "round": t["round"], "seg": t["seg"], "mult": t["mult"],
@@ -524,6 +526,7 @@ def _apply_match_part(c, r: dict, holder_id: int, link_id: str) -> bool:
         opts.update({k: v for k, v in json.loads(row["opts"]).items() if k in PRIVATE_OPTS})
     return db._put_match(c, r["id"], {
         **{k: r[k] for k in ("seq", "game_id", "game_name", "log", "started", "winner", "finished", "duration")},
+        "paused_ms": r.get("paused_ms", 0),
         "opts": opts, "players": ids, "darts": darts,
         "throws": [{**t, "player": t["seat"]} for t in r["throws"]],
     }, synced=True)

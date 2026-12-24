@@ -118,6 +118,29 @@ def account_sync():
         assert all(isinstance(p["id"], str) and set(p) - {"own"} == {"id", "name", "bot", "archived"} for p in listed)
         assert listed[0]["id"] == holder_uid and listed[0].get("own") is True and "own" not in listed[1]  # the account's own player is marked
 
+        # the settings blob has a revision: a save from before another's change is refused, and what the other set stays
+        def put_settings(value, rev=None):
+            return ann.put("/api/settings/settings", json={"value": value, **({} if rev is None else {"rev": rev})})
+
+        seen = ann.get("/api/settings").json()["settings_rev"]
+        r = put_settings({"voice": True}, seen)
+        assert r.status_code == 200 and r.json()["rev"] == seen + 1, r.text
+        assert put_settings({"voice": True, "flags": {"9": "GB"}}, seen + 1).status_code == 200  # another device's flag
+        r = put_settings({"voice": False}, seen + 1)  # saved from before that
+        assert r.status_code == 409 and r.json()["value"]["flags"] == {"9": "GB"} and r.json()["rev"] == seen + 2, r.text
+        assert ann.get("/api/settings").json()["settings"] == {"voice": True, "flags": {"9": "GB"}}  # the flag is kept
+        assert put_settings({"voice": True, "flags": {"9": "GB"}}).status_code == 200  # an old client sends no rev
+        after_old = ann.get("/api/settings").json()["settings_rev"]
+
+        # a career coming in from home updates the profile's tier, and refuses a browser from before it
+        profile = f"/api/profiles/{acc['id']}"
+        assert ann.get(profile).json()["career_tier"] is None
+        mine = {"kind": "player", "id": holder_uid, "holder": True, "name": "Annie", "name_rev": 0, "created": 1,
+                "rev": 50, "archived": False, "bot": None, "flag": None,
+                "career": {"tier": 3, "saved": 5}, "career_reset": None}
+        assert sync(bearer, records=[mine]).json()["applied"] == 1
+        assert ann.get(profile).json()["career_tier"] == "Pro Tour"
+        assert put_settings({"voice": False}, after_old).status_code == 409
         assert ann.delete("/api/helper").json() == {"ok": True}  # "Disconnect cameras" on the site
         assert nobody.get("/api/helper/players", headers=bearer).status_code == 401
         assert sync(bearer).status_code == 401

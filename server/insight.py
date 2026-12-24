@@ -82,12 +82,15 @@ def _scan_numbers(db_file: Path) -> dict:
             }
         by_game = {r["game_id"]: r["n"] for r in
                    c.execute("SELECT game_id, COUNT(*) AS n FROM matches GROUP BY game_id ORDER BY n DESC")}
+        # a stand-in's throws were thrown elsewhere (the same rule as db.total_darts)
+        own = "player_id NOT IN (SELECT id FROM players WHERE name GLOB ?)"
+        standin = db.STANDIN_NAME + "*~*~*"
         darts, kept = c.execute(
-            "SELECT COUNT(*), COALESCE(SUM(src = 'cam'), 0) FROM throws"
+            f"SELECT COUNT(*), COALESCE(SUM(src = 'cam'), 0) FROM throws WHERE {own}", (standin,)
         ).fetchone()
         by_hand = c.execute(
-            """SELECT COUNT(*) FROM throws WHERE src IN ('tap', 'miss')
-               AND match_id IN (SELECT DISTINCT match_id FROM throws WHERE src = 'cam')"""
+            f"""SELECT COUNT(*) FROM throws WHERE src IN ('tap', 'miss') AND {own}
+               AND match_id IN (SELECT DISTINCT match_id FROM throws WHERE src = 'cam')""", (standin,)
         ).fetchone()[0] if kept else 0
         comparing = c.execute("""
             SELECT COUNT(*) FROM (SELECT player_id FROM (

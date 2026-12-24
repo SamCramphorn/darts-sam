@@ -275,7 +275,31 @@ function lobbyRtcHtml(room, groups) {
   </div>`;
 }
 
-export function showOnlineInvite({ name, code }) {
+// Create a private room from the wizard's current game and options.
+async function createWizardRoom() {
+  const game = syncOnlineOpts(onlineView.gameId);
+  const opts = {};
+  for (const opt of game.options) opts[opt.key] = onlineView.opts[opt.key] ?? opt.default;
+  if (Number(onlineView.opts.shotTimer) > 0) opts.shotTimer = Number(onlineView.opts.shotTimer);
+  if (game.id === 'zombies') {
+    opts.pace = 'turn';
+    opts.rules = 1;
+  }
+  await online.createRoom({
+    gameId: game.id,
+    opts,
+    displayName: myDisplayName(),
+    inputMode: currentInputMode(),
+  });
+}
+
+export function showInviteDeclined({ name }) {
+  onlineView.inviteStatus = t('{name} declined your invite.', { name });
+  onlineView.inviteRoom = online.room?.id ?? null;
+  if (screen === 'online') renderOnline();
+}
+
+export function showOnlineInvite({ name, code, roomId }) {
   const viewer = account.account?.id;
   const available = () => viewer && viewer === account.account?.id && !match && !onlineView.busy
     && ['online', 'home', 'hub'].includes(screen) && (screen === 'online' || onlineEnabled());
@@ -290,7 +314,10 @@ export function showOnlineInvite({ name, code }) {
     <div class="row"><button class="primary" type="button">${t('Accept')}</button>
     <button type="button">${t('Decline')}</button></div>`;
   const [accept, decline] = prompt.querySelectorAll('button');
-  decline.onclick = () => prompt.remove();
+  decline.onclick = () => {
+    prompt.remove();
+    if (roomId) online.declineInvite(roomId).catch(() => {});
+  };
   accept.onclick = () => {
     prompt.remove();
     if (!available() || online.room?.status === 'lobby') return;
@@ -537,6 +564,7 @@ function profileHtml(view) {
     [t('Completion'), stats.completion],
     [t('Camera scoring'), stats.camera],
   ];
+  rows.push([t('Turn pace'), stats.pace]);
   if (stats.tier) rows.push([t('Career'), t(stats.tier)]);
   if (stats.wave != null) rows.push([t('Best wave'), stats.wave]);
   return `<div class="tiles" style="flex-basis:100%" aria-live="polite">${rows.map(([label, value]) =>
@@ -587,6 +615,7 @@ function friendsHtml() {
           <span class="online-presence-label ${dotCls}">${esc(presenceText(st))}</span>
         </span>
         <span class="online-friend-acts">
+          ${st === 'online' || st === 'in_lobby' ? `<button class="primary" data-act="online-friend-invite" data-id="${esc(f.accountId)}" ${busy}>${t('Invite')}</button>` : ''}
           <button class="ghost" data-act="online-friend-profile" aria-expanded="${expanded}" data-id="${esc(f.accountId)}" ${busy}>${t('Profile')}</button>
           <button class="ghost" data-act="online-friend-remove" data-id="${esc(f.accountId)}" ${busy}>${t('Remove')}</button>
           <button class="ghost danger" data-act="online-friend-block" data-id="${esc(f.accountId)}" ${busy}>${t('Block')}</button>
@@ -788,26 +817,13 @@ export async function onlineAct(act, dataset = {}) {
   }
   if (act === 'online-create') {
     if (onlineView.busy) return;
-    const game = syncOnlineOpts(onlineView.gameId);
-    const opts = {};
-    for (const opt of game.options) opts[opt.key] = onlineView.opts[opt.key] ?? opt.default;
-    if (Number(onlineView.opts.shotTimer) > 0) opts.shotTimer = Number(onlineView.opts.shotTimer);
-    if (game.id === 'zombies') {
-      opts.pace = 'turn';
-      opts.rules = 1;
-    }
     onlineView.busy = true;
     onlineView.error = '';
     onlineView.notice = '';
     online.clearNotice();
     renderOnline();
     try {
-      await online.createRoom({
-        gameId: game.id,
-        opts,
-        displayName: myDisplayName(),
-        inputMode: currentInputMode(),
-      });
+      await createWizardRoom();
       onlineView.activeRoom = null;
       onlineView.joinCode = null;
       onlineView.codeInput = '';
@@ -949,6 +965,29 @@ export async function onlineAct(act, dataset = {}) {
       onlineView.inviteRoom = roomId;
       onlineView.busy = false;
       if (screen === 'online') renderOnline();
+    }
+    return;
+  }
+  if (act === 'online-friend-invite') {
+    if (onlineView.busy || !dataset.id) return;
+    syncLiveInputs();
+    onlineView.busy = true;
+    onlineView.error = '';
+    let roomId = online.room?.status === 'lobby' ? online.room.id : null;
+    try {
+      if (!roomId) {
+        await createWizardRoom();
+        roomId = online.room?.id;
+      }
+      onlineView.inviteStatus = roomId && await online.inviteFriend(dataset.id)
+        ? t('Invitation sent.') : t('Could not send invitation.');
+    } catch (e) {
+      onlineView.inviteStatus = roomId ? t('Could not send invitation.') : '';
+      onlineView.error = roomId ? '' : (e?.message || t('Could not create room.'));
+    } finally {
+      onlineView.inviteRoom = roomId ?? null;
+      onlineView.busy = false;
+      if (screen === 'online') { renderOnline(); mark(); }
     }
     return;
   }

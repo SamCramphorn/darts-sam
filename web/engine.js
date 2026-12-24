@@ -84,11 +84,39 @@ export function newMatch(gameId, players, opts) {
   return { gameId, players, opts, log: [], started: Date.now() };
 }
 
+// Total ms the match was paused before `end` (completed pauses plus any pause still open).
+export function pausedBefore(match, end) {
+  let total = 0;
+  if (match.pauses) {
+    for (const [from, to] of match.pauses) {
+      if (end > from) total += Math.max(0, Math.min(end, to) - from);
+    }
+  }
+  if (match.pausedAt != null && end > match.pausedAt) total += end - match.pausedAt;
+  return total;
+}
+
+// Freeze the match clock when leaving the game screen without quitting.
+export function pauseMatch(match, now = Date.now()) {
+  if (!match || match.online || match.pausedAt != null || compute(match).winner != null) return false;
+  match.pausedAt = now;
+  return true;
+}
+
+// Unfreeze the match clock on returning to the game screen, recording the pause interval.
+export function resumeMatch(match, now = Date.now()) {
+  if (!match || match.pausedAt == null) return false;
+  if (now > match.pausedAt) (match.pauses ??= []).push([match.pausedAt, now]);
+  delete match.pausedAt;
+  return true;
+}
+
 // How long the match has been going, in ms. Once it is won the clock stops at
-// the winning dart, so undoing that dart sets it running again.
+// the winning dart, so undoing that dart sets it running again. Time spent away
+// from the game screen (paused) is left out.
 export function elapsed(match, s = compute(match), now = Date.now()) {
   const end = s.winner != null ? match.log.at(-1)?.ts ?? now : now;
-  return Math.max(0, end - match.started);
+  return Math.max(0, end - match.started - pausedBefore(match, end));
 }
 
 // 65000 -> "1:05", 3723000 -> "1:02:03"
