@@ -204,6 +204,13 @@ export default {
     return throwAt({ seg: QUARTERS[q].goal, mult: 3 }, skill.spread, random);
   },
 
+  prompt(s) {
+    const target = QUARTERS[Math.min(QUARTERS.length - 1, s.round - 1)];
+    return {
+      action: s.players[s.current] + ' · ' + tr('Goal {goal} · 6 points', { goal: target.goal }),
+      note: [s.event, tr('Behinds {first} & {second} · 1 point', { first: target.behinds[0], second: target.behinds[1] }), tr('Doubles score twice; trebles score three times.')].filter(Boolean).join(' · '),
+    };
+  },
   hint(s) {
     const q = Math.min(QUARTERS.length - 1, Math.max(0, s.round - 1));
     const target = QUARTERS[q];
@@ -218,19 +225,6 @@ export default {
   panel(s) {
     const p = s.current;
     const activeQ = Math.min(QUARTERS.length - 1, Math.max(0, s.round - 1));
-    const curTarget = QUARTERS[activeQ];
-
-    const banner = s.winner == null
-      ? `<div class="aussie-target-banner">
-           <span class="aussie-target-goal">${tr('Goal {goal} · 6 points', { goal: curTarget.goal })}</span>
-           <span class="aussie-target-behind">${tr('Behinds {first} & {second} · 1 point', {
-             first: curTarget.behinds[0],
-             second: curTarget.behinds[1],
-           })}</span>
-           <small class="aussie-target-multiplier">${tr('Doubles score twice; trebles score three times.')}</small>
-         </div>`
-      : '';
-
     const head = s.players.map((name, i) =>
       `<th class="${i === p ? 'cur' : ''}">${esc(name)}</th>`
     ).join('');
@@ -255,10 +249,10 @@ export default {
       <tr><th>${tr('Quarter')}</th>${head}</tr>
       ${rows}
     </table>`;
-    if (!s.teamScores) return banner + table;
+    if (!s.teamScores) return table;
     const next = s.winner == null && (s.round < 4 || p < 3)
       ? tr('Up next') + ' · ' + esc(s.players[(p + 1) % 4]) : '';
-    return `<div class="sport-panel aussie-pairs">${banner}${next ? '<small>' + next + '</small>' : ''}<details class="quarter-scores">
+    return `<div class="sport-panel aussie-pairs">${next ? '<small>' + next + '</small>' : ''}<details class="quarter-scores">
       <summary>${tr('Quarter scores')}</summary>${table}</details></div>`;
   },
 

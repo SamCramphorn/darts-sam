@@ -123,6 +123,7 @@ export function renderHome() {
   const game = gameById(setup.gameId);
   const gameTab = tabOfGame(game);
   if (setup.lastGame?.[gameTab] !== game.id) setup.lastGame = { ...setup.lastGame, [gameTab]: game.id };
+  if (game.id === 'sumo' && setup.opts.quickBout && setup.opts.boutRounds == null) setup.opts.boutRounds = -1;
   if (game.id === 'football-soccer' && !setup.opts.goalMode && setup.opts.goalDouble) setup.opts.goalMode = 'fixed';
   for (const o of game.options) {
     const v = setup.opts[o.key];

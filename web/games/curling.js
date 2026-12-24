@@ -25,10 +25,37 @@ function standing(stones) {
   return { win, counting, points: counting.length, empty: !best[0] && !best[1] };
 }
 
+// A blank end is two zeroes. An empty cell means that end is still to come.
+export function endCard(s) {
+  const ends = Array.from({ length: s.opts.ends ?? 8 }, (_, i) => i + 1);
+  const rows = s.scores.map((total, side) => {
+    const cells = ends.map(n => {
+      const points = s.endScores[n - 1]?.[side];
+      const current = n === s.end && s.winner == null;
+      return `<td class="${current ? 'current ' : ''}${points ? 'scored' : ''}">${points ?? ''}</td>`;
+    });
+    const active = !s.reviewing && s.winner == null && sideOf(s, s.current) === side;
+    return `<tr class="side-${side}"><th scope="row">${active ? '▶ ' : ''}${esc(sideName(s, side))}</th>${cells.join('')}<td class="sum">${total}</td></tr>`;
+  });
+  return `<div class="sport-table curl-card"><table>
+    <thead><tr><th>${t('Ends')}</th>${ends.map(n =>
+      `<th scope="col"${n === s.end && s.winner == null ? ' class="current"' : ''}>${n}</th>`).join('')}<th>${t('Total')}</th></tr></thead>
+    <tbody>${rows.join('')}</tbody></table></div>`;
+}
+
+function panel(s) {
+  const last = s.players[(s.lead + s.players.length - 1) % s.players.length];
+  const hammer = s.opts.hammer && s.winner == null ? t('Hammer · {name} throws last', { name: last }) : '';
+  const next = s.reviewing ? t('{name} to throw', { name: s.players[s.current] }) : '';
+  const order = [next, hammer].filter(Boolean).map(esc).join(' · ');
+  return house(s) + (order ? `<div class="curl-order">${order}</div>` : '');
+}
+
 function house(s) {
   const { win, counting, points, empty } = standing(s.stones);
-  const status = points ? t(s.winner == null ? '{name} holding {n}' : '{name} +{n}', { name: sideName(s, win), n: points })
-    : empty ? t('No stones in play') : t('Tied closest · no points');
+  const complete = s.reviewing || s.winner != null;
+  const status = points ? t(!complete ? '{name} holding {n}' : '{name} +{n}', { name: sideName(s, win), n: points })
+    : (complete ? t('Blank end') + ' · ' : '') + (empty ? t('No stones in play') : t('Tied closest · no points'));
   const rings = ['#225782', '#e6edf2', '#b7434e', '#f7fafb'].map((fill, i) =>
     `<circle r="${94 - 20 * i}" fill="${fill}"/>`).join('');
   // Equal ranks share a radius. Six stones fit in each side’s semicircle,
@@ -45,7 +72,7 @@ function house(s) {
       const radius = 24 + 20 * (4 - rank);
       const counts = counting.includes(stone);
       marks.push(`<g class="side-${side}" transform="translate(${(radius * Math.cos(angle)).toFixed(2)} ${(radius * Math.sin(angle)).toFixed(2)})">
-        <circle r="6" fill="var(--team)" stroke="#12202a" stroke-width="2"/>
+        <circle r="6" opacity="${complete && points && !counts ? .45 : 1}" fill="var(--team)" stroke="#12202a" stroke-width="2"/>
         ${counts ? '<circle r="8" fill="none" stroke="white" stroke-width="2"/>' : ''}
       </g>`);
       const label = stoneLabel(rank, seg);
@@ -56,7 +83,7 @@ function house(s) {
   });
   return `<div class="sport-panel curl-house">
     <svg viewBox="-96 -96 192 192" aria-hidden="true">${rings}<circle r="4" fill="#344759"/>${marks.join('')}</svg>
-    <div><strong class="curl-status" role="status">${esc(status)}</strong>${rows.join('')}</div>
+    <div><strong class="curl-status" role="status">${esc(status)}</strong>${complete && points ? `<small>${t('Only the outlined stones score.')}</small>` : ''}${rows.join('')}</div>
   </div>`;
 }
 
@@ -73,7 +100,7 @@ export default {
   ],
   init(n, opts = {}) {
     const scores = [0, 0];
-    return { end: 1, lead: 0, stones: [[], []], scores,
+    return { end: 1, lead: 0, endScores: [], stones: [[], []], scores,
       ...(opts.teams && { teamScores: scores, contributions: Array(n).fill(0) }) };
   },
   turnStart(s) {
@@ -100,6 +127,9 @@ export default {
       for (const stone of counting) s.contributions[stone.player]++;
     }
     s.scores[win] += points;
+    s.endScores.push(win === 0 ? [points, 0] : [0, points]);
+    // turnStart replaces the rows, so the finished house survives the change of lead.
+    s.lastHouse = s.stones;
     const title = points ? t('{name} +{n}', { name: sideName(s, win), n: points }) : t('Blank end');
     if (s.end === (s.opts.ends ?? 8)) finish(s);
     else {
@@ -111,7 +141,11 @@ export default {
   },
   result, visitFeedback, aim, hint: s => s.players[s.current] + ' · ' + t('Hit the bull'),
   summary: (s, i) => ({ big: s.scores[sideOf(s, i)], small: i === s.lead ? t('First') : t('Last') }),
-  panel: house,
+  reviewEnd(s) {
+    if (!s.lastHouse || s.winner != null || !s.lastVisit || s.stones.some(row => row.length)) return null;
+    return { ...s, end: s.end - 1, stones: s.lastHouse, reviewing: true };
+  },
+  panel,
   highlights: () => [{ seg: 25, tone: 'goal' }],
   bot(s, skill, random) { return throwAt({ seg: 25, mult: 2 }, skill.finish, random); },
 };

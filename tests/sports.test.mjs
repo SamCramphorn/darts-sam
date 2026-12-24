@@ -120,8 +120,7 @@ test('new sports: seeded bot visits finish and replay identically', () => {
     while (s.winner == null && m.log.length < 500) {
       m.log.push({ t: 'dart', ...game.bot(s, botLevel(7), random), src: 'bot' });
       s = compute(m);
-      assert.doesNotMatch(game.panel(s), /undefined|NaN/);
-      assert.doesNotMatch(sportProgress(id, s), /undefined|NaN/);
+      assert.doesNotMatch(sportProgress(id, s) + (game.panel?.(s) ?? ''), /undefined|NaN/);
     }
     assert.notEqual(s.winner, null);
     assert.deepEqual(compute(m), s);
@@ -407,7 +406,7 @@ test('Doubles bots finish and replay team sports and scoring formats', () => {
     while (s.winner == null && m.log.length < 500) {
       m.log.push({ t: 'dart', ...game.bot(s, botLevel(s.current % 2 ? 4 : 8), random), src: 'bot' });
       s = compute(m);
-      assert.doesNotMatch(game.panel(s), /undefined|NaN/);
+      assert.doesNotMatch(sportProgress(id, s) + (game.panel?.(s) ?? ''), /undefined|NaN/);
     }
     assert.notEqual(s.winner, null, id);
     assert.deepEqual(compute(JSON.parse(JSON.stringify(m))).teamScores, s.teamScores);
@@ -727,4 +726,90 @@ test('Sports keep open choices wide and leave the treble ring around the bull', 
     assert.ok(cam.viewBox[2] >= 254 && cam.viewBox[2] < 452);
     assert.ok(pointInView(0, 0, cam.viewBox));
   }
+});
+
+test('Curling records zeroes, keeps the resolved house and rebuilds after undo', () => {
+  const game = gameById('curling');
+  const opts = { ends: 4, hammer: true, takeout: true };
+  const log = [dart(9), miss, miss, dart(9), dart(9, 3), miss];
+  const s = duel('curling', log, opts);
+  const review = game.reviewEnd(s);
+  assert.deepEqual(s.endScores, [[0, 2]]);
+  assert.equal(review.end, 1);
+  assert.match(game.panel(review), /<s>S9<\/s>/);
+  assert.match(game.panel(review), /Sam \+2/);
+  assert.match(game.panel(review), /Hammer · Jack throws last/);
+  const card = sportProgress('curling', review);
+  assert.match(card, /class="current scored">2/);
+  assert.doesNotMatch(card, /stage-track/);
+  assert.doesNotMatch(game.panel(review), /curl-card/);
+  assert.deepEqual(duel('curling', log.slice(0, -1), opts).endScores, []);
+  assert.equal(game.reviewEnd(duel('curling', [...log, miss], opts)), null);
+  const blanked = duel('curling', [...log, ...blank, ...blank], opts);
+  assert.deepEqual(blanked.endScores, [[0, 2], [0, 0]]);
+  assert.match(game.panel(game.reviewEnd(blanked)), /Blank end · No stones in play/);
+  const team = pairs('curling', [dart(25, 2), ...Array(11).fill(miss)], { ends: 1 });
+  assert.deepEqual(team.endScores, [[0, 1]]);
+  assert.equal(game.reviewEnd(team), null);
+  assert.match(sportProgress('curling', team), /Gold.*class="scored">1/);
+});
+
+test('Sumo limits regulation to equal visits and keeps old unlimited matches intact', () => {
+  const one = [dart(20), miss, miss];
+  for (const n of [4, 8, 12]) {
+    const log = [...Array((n - 1) * 6).fill(miss), ...one];
+    const opts = n === 8 ? {} : { boutRounds: n };
+    const before = duel('sumo', log, opts);
+    assert.equal(before.winner, null);
+    assert.equal(before.rounds.length, n);
+    assert.match(sportProgress('sumo', before), /Final round[\s\S]*sumo-card[\s\S]*sumo-ring/);
+    const after = duel('sumo', [...log, ...blank], opts);
+    assert.equal(after.winner, 0);
+    assert.deepEqual(after.rounds.at(-1), [1, 0]);
+    assert.equal(after.balance, 1);
+    assert.match(after.outcome, /Ahead on steps/);
+  }
+  const log = [...Array(60).fill(miss), ...one, ...blank];
+  assert.equal(duel('sumo', log, { boutRounds: 0 }).winner, null);
+  assert.equal(compute({ gameId: 'sumo', players: ['A', 'B'], opts: { reachEdge: true }, log }).winner, null);
+  assert.equal(duel('sumo', Array(3).fill(dart(20, 3)), { edge: 5 }).winner, 0);
+});
+
+test('Sumo decider counts qualifying points only, then uses earlier points or a draw', () => {
+  const opts = { boutRounds: 4, contested: 19, slapDown: true };
+  const tied = Array(24).fill(dart(19));
+  const a = [...tied, dart(19), miss, miss];
+  const s = duel('sumo', a, opts);
+  assert.deepEqual(s.decider, [19, null]);
+  assert.equal(s.balance, 0);
+  assert.equal(s.winner, null);
+  assert.match(sportProgress('sumo', s), /sport-action.*19[\s\S]*Highest points/);
+  assert.equal(duel('sumo', [...a, dart(20, 3), miss, miss], opts).winner, 0);
+  assert.equal(duel('sumo', [...a, dart(19, 2), miss, miss], opts).winner, 1);
+  assert.equal(duel('sumo', [...a, dart(19), miss, miss], opts).winner, -1);
+  const tieBreak = [dart(18), ...tied.slice(1), ...blank, ...blank];
+  const win = duel('sumo', tieBreak, { boutRounds: 4 });
+  assert.equal(win.winner, 1);
+  assert.match(win.outcome, /Total points/);
+  assert.equal(duel('sumo', tieBreak.slice(0, -1), { boutRounds: 4 }).winner, null);
+});
+
+test('Sumo draws consume scheduled bouts and review preserves the last position', () => {
+  const game = gameById('sumo');
+  const opts = { boutRounds: 4, bouts: 3 };
+  const drawn = Array(30).fill(miss);
+  const win = [dart(20), ...Array(23).fill(miss)];
+  const state = duel('sumo', win, opts);
+  const review = game.reviewEnd(state);
+  assert.equal(review.balance, 1);
+  assert.equal(state.balance, 0);
+  assert.equal(review.rounds.length, 4);
+  assert.deepEqual(state.rounds, []);
+  assert.equal(state.current, 1);
+  assert.equal(game.reviewEnd(duel('sumo', [...win, miss], opts)), null);
+  assert.equal(duel('sumo', [...drawn, ...drawn, ...drawn], opts).winner, -1);
+  assert.equal(duel('sumo', [...win, ...drawn, ...drawn], opts).winner, 0);
+  const team = pairs('sumo', [...drawn, ...win, ...drawn], opts);
+  assert.deepEqual(team.scores, [1, 0]);
+  assert.equal(team.opts.teams[team.winner], 0);
 });

@@ -94,7 +94,7 @@ export default {
     if (!needsChoice(s)) return `<div class="sport-panel jack-panel">${esc(t('Place the jack'))}</div>`;
     const buttons = SEGMENTS.map(n =>
       `<button data-act="nominate" data-value="${n}">${n}</button>`).join('');
-    return `<div class="sport-panel jack-panel">${esc(aim(s))}<div>${buttons}</div></div>`;
+    return `<div class="sport-panel jack-panel"><div>${buttons}</div></div>`;
   },
   highlights: s => !s.jack ? [] : [{ seg: s.jack, tone: 'goal' }, ...neighbours(s).map(seg => ({ seg, tone: 'hint' }))],
   bot(s, skill, random) {

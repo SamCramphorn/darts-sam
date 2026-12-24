@@ -52,7 +52,7 @@ import {
   applyOnlineChat, applyOnlineCorrectReq, applyOnlineCorrectRes, applyOnlineError, applyOnlineEvent, applyOnlineReact, applyOnlineRematch, applyOnlineSnap, applyOnlineState,
   askQuit, botThrow, botTimer, botUp, bustVisit, closeGameRules, closeQuit, confirmNewGame, endHold, finishWarmup, handleVoice,
   isOnlineMatch, localEditing, localGameAct, micState, noScore, numPad, onBounce, onlineGameAct, onlineHolding, onlineWait, onTakeout, padCommit, padKey, padQuick,
-  gameBoard, openGameRules, pullWaiting, push, renderGame, toggleArcadeBoard, toggleMatchStats, toggleRealtime, undo, unmountArcade, viewOptions
+  gameBoard, startNextEnd, openGameRules, pullWaiting, push, renderGame, toggleArcadeBoard, toggleMatchStats, toggleRealtime, undo, unmountArcade, viewOptions
 } from './screens/game.js';
 import {
   askFirst, bull, bullDart, bullRandom, bullStart, closeBull, closeFirst, dropBull, homePlay, playRemapped, renderBull, startMatch
@@ -265,6 +265,7 @@ export function tvPayload(m = match) {
       checkoutHighlight: settings.checkoutHighlight !== false,
       flight: settings.flight !== false,
       tvCam: settings.tvCam !== false,
+      endReviewed: !!m && gameBoard.reviewedEvent === m.log?.at(-1),
       sportStats: !!m && gameBoard.statsToggled === m.id,
       simple: settings.simple === true,
       visitFlash: settings.visitFlash !== false,
@@ -1954,6 +1955,7 @@ $app.addEventListener('click', e => {
     case 'holdgo': return isOnlineMatch(match) && onlineHolding(match) ? online.sendHandoff() : endHold();
     case 'rt-toggle': return toggleRealtime();
     case 'arcade-board': return toggleArcadeBoard();
+    case 'next-end': return startNextEnd();
     case 'botgo': return botUp() ? (clearTimeout(botTimer), onTakeout({ render: false }), botThrow()) : undefined;
     case 'next':
       if (onlineWait()) return;
@@ -2226,6 +2228,10 @@ document.addEventListener('keydown', e => {
   if (k === 'b' && s.winner == null && !wait) {
     e.preventDefault();
     return bustVisit();
+  }
+  if (e.key === ' ' && document.querySelector('[data-act="next-end"]')) {
+    e.preventDefault();
+    return startNextEnd();
   }
   if (e.key === ' ' && !pad && s.winner == null && !wait) {
     e.preventDefault();

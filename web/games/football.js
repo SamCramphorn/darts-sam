@@ -143,6 +143,9 @@ export default {
     return visit;
   },
 
+  prompt(s) {
+    return { action: s.players[s.current] + ' · ' + this.aim(s) };
+  },
   hint(s) {
     const name = s.players[s.current];
     if (s.possession === sideOf(s, s.current) ? s.scoringDouble || s.opts?.bullGoal : ['inner', 'pair'].includes(s.opts?.gainBall))

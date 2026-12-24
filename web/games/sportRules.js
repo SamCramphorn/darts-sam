@@ -47,10 +47,17 @@ export function scoringGuide(id, o = {}) {
     case 'curling':
       return t('Each round is called an end. Everyone throws three darts per end.') + ' ' + t('Closest first — inner bull, outer bull, inner single, treble. Other darts are out.') + ' '
         + t('Score one point for each stone closer than the other side’s best. A tie for closest scores nothing. Most points after {n} rounds wins.', { n: o.ends ?? 8 });
-    case 'sumo':
+    case 'sumo': {
+      const rounds = o.boutRounds ?? 8;
+      const length = rounds === -1 ? t('After one minute, finish the round. The side ahead wins.')
+        : t('Each side throws three darts per round. After {n} rounds the side ahead wins.', { n: rounds });
+      const tie = t('If level, throw three darts each for points only. If still tied, compare points from the earlier rounds. An exact tie counts as a drawn bout.');
       return (o.contested ? t('Only hits on {n} count.', { n: o.contested }) + ' ' : '')
         + t(o.reachEdge === false ? 'Every {step} points in three darts pushes one step. Pass {edge} to win. Landing exactly on {edge} is safe.'
-          : 'Every {step} points in three darts pushes one step. Reach {edge} steps from the centre to win.', { step: o.step ?? 20, edge: o.edge ?? 10 });
+          : 'Every {step} points in three darts pushes one step. Reach {edge} steps from the centre to win.', { step: o.step ?? 20, edge: o.edge ?? 10 })
+        + (o.legacyTimed ? ' ' + t('After a minute, finish both visits. Play another pair if tied.')
+          : rounds ? ' ' + length + ' ' + tie : '');
+    }
     case 'petanque':
       return (o.deadJack ? '' : t('If the jack misses or hits the bull, aim for 20.') + ' ')
         + t('Throw two more darts after placing the jack. Everyone else throws three. Finish the round, then the highest score of at least {n} wins. Play another round if tied.', { n: o.goalPoints ?? 13 });
@@ -86,7 +93,8 @@ const explained = new Set(['golfBest', 'golfFlat', 'golfAttempts', 'allRuns', 'e
 
 export function sportRules(game, opts, players, reference) {
   // Older saved matches predate the new rotation and edge defaults.
-  if (players && game.id === 'sumo' && opts.reachEdge == null) opts = { ...opts, reachEdge: false };
+  if (players && game.id === 'sumo') opts = { ...opts, reachEdge: opts.reachEdge ?? false,
+    boutRounds: opts.boutRounds ?? (opts.quickBout ? -1 : 0), legacyTimed: opts.boutRounds == null && opts.quickBout };
   if (players && game.id === 'aussie-rules' && !opts.teamMode) opts = { ...opts, teamMode: 'everyone' };
   const items = [];
   if (opts.teams) {

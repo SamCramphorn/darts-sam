@@ -205,6 +205,13 @@ describe('TV receiver helpers and rendering', () => {
     assert.equal(parts['.cast-summary-wrap'].innerHTML, '');
     receiver.applyPayload(buildTvPayload({ match: golf, opts: { sportStats: true } }));
     assert.match(parts['.cast-summary-wrap'].innerHTML, /Match stats/);
+    const curling = { id: 'ice', gameId: 'curling', players: ['Jack', 'Jill'], opts: { ends: 8 },
+      log: Array(6).fill({ t: 'dart', seg: 0, mult: 0 }) };
+    receiver.applyPayload(buildTvPayload({ match: curling }));
+    assert.match(parts['.cast-left'].innerHTML, /End 1 \/ 8.*End complete/);
+    assert.match(parts['.cast-left'].innerHTML, /Blank end/);
+    receiver.applyPayload(buildTvPayload({ match: curling, opts: { endReviewed: true } }));
+    assert.match(parts['.cast-left'].innerHTML, /End 2 \/ 8.*6 stones left/);
     receiver.destroy();
   });
 });

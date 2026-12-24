@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { t, tp } from '../i18n.js';
+import { boutCard, boutPosition } from './sumo.js';
+import { endCard } from './curling.js';
 import { sideName } from '../teams.js';
 import { esc } from './sports.js';
 
@@ -51,12 +53,12 @@ function stage(id, s) {
     }
     case 'curling': {
       const left = 3 * s.players.length - s.stones[0].length - s.stones[1].length;
-      return { n: s.end, total: o.ends ?? 8, title: t('End {n}', { n: s.end }), final: t('Final end'),
-        detail: tp(left, '{n} stone left', '{n} stones left') };
+      return { card: endCard(s), n: s.end, total: o.ends ?? 8, title: t('End {n}', { n: s.end }), final: t('Final end'),
+        detail: s.reviewing ? t('End complete') : tp(left, '{n} stone left', '{n} stones left') };
     }
     case 'sumo': {
       const bout = s.legsEnded + 1;
-      return { n: bout, total: o.bouts ?? 1, title: t('Bout {n}', { n: bout }), series: true,
+      return { card: boutCard(s), position: boutPosition(s), n: bout, total: o.bouts ?? 1, title: t('Bout {n}', { n: bout }), series: true,
         final: t('Deciding bout'), detail: s.scores.join(' – ') };
     }
     case 'petanque':
@@ -70,7 +72,16 @@ function track(total, filled, current = 0) {
     `<i class="${i < filled ? 'filled' : i + 1 === current ? 'now' : ''}"></i>`).join('')}</div>`;
 }
 
-export function sportProgress(id, s) {
+// Keep the prompt in the same place across sports. Games can separate a short
+// throwing instruction from context without parsing translated text or names.
+function instruction(game, s) {
+  if (!game || s.winner != null || s.reviewing) return '';
+  const { action, note } = game.prompt?.(s) ?? { action: game.hint?.(s) };
+  if (!action) return '';
+  return `<div class="sport-action">${esc(action)}</div>${note ? `<div class="sport-note">${esc(note)}</div>` : ''}`;
+}
+
+export function sportProgress(id, s, { game, players = '', simple = false, flashing = false } = {}) {
   const info = stage(id, s);
   if (!info) return '';
   const { n, total, title, final, detail, scores, goal, series, numbered } = info;
@@ -79,10 +90,15 @@ export function sportProgress(id, s) {
   const label = last ? final + ' · ' + n + '/' + total
     : numbered || scores || total === 1 ? title
     : series ? title + ' · ' + t('Best of {n}', { n: total }) : title + ' / ' + total;
-  const bars = scores ? scores.map((points, side) =>
+  const progress = info.card ?? (scores ? scores.map((points, side) =>
     `<div class="stage-score side-${side}" aria-label="${esc(sideName(s, side))} ${points}">${track(goal, points)}</div>`).join('')
-    : total > 1 ? track(total, done ? n : n - 1, n) : '';
+    : total > 1 && !['golf', 'bowling', 'aussie-rules'].includes(id) ? track(total, done ? n : n - 1, n) : '');
+  const show = !flashing || s.reviewing;
+  const placingJack = id === 'petanque' && !s.jack && s.chooser == null && !s.fanny;
+  const panel = show && !placingJack && (!simple || game?.needsChoice?.(s) || s.reviewing)
+    && (!done || ['curling', 'golf', 'bowling'].includes(id) || s.fanny)
+    ? game?.panel?.(s) ?? '' : '';
   return `<div class="sport-progress${last ? ' final-stage' : ''}">
-    <div class="stage-label"><strong>${esc(label)}</strong><span>${esc(done ? t('Match over') : detail)}</span></div>
-    ${bars}</div>`;
+    <div class="stage-label"><strong>${esc(label)}</strong>${info.position ? `<b>${info.position}</b>` : ''}<span>${esc(done ? t('Match over') : detail)}</span></div>
+    ${progress}${players}${panel}${show ? instruction(game, s) : ''}</div>`;
 }

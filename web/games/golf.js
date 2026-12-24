@@ -74,6 +74,9 @@ function keep(s) {
   recap(s, shot(n), strokes(n) + ' · ' + relative(s, p), n === 1);
 }
 
+const advice = s => ambrose(s.opts) || s.opts.golfBest
+  ? t('Try again safely. Your best dart counts.') : t('Keep it or risk another dart');
+
 export default {
   id: 'golf', name: 'Golf', kind: 'match', collection: 'world-of-sports', showTotal: false, seeded: true,
   blurb: 'Finish in the fewest strokes. Aim for the hole number. A double is a hole-in-one.',
@@ -117,16 +120,20 @@ export default {
     : { big: s.scores[i], small: relative(s, i) },
   panel(s) {
     const offset = s.round > 9 ? 9 : 0;
-    return scorecard(s, s.course.slice(offset, offset + 9), (s.teamCards ?? s.cards).map(row => row.slice(offset)));
+    return scorecard(s, s.course.slice(offset, offset + 9), (s.teamCards ?? s.cards).map(row => row.slice(offset)), offset);
   },
   aim: s => t('Hole {hole} · Aim at {n}', { hole: s.round, n: target(s) }),
+  prompt(s) {
+    if (!s.shot && !(ambrose(s.opts) && retained(s))) return { action: this.hint(s) };
+    const n = best(s);
+    return { action: s.players[s.current] + ' · ' + advice(s), note: shot(n) + ' · ' + strokes(n) };
+  },
   hint(s) {
     const team = ambrose(s.opts);
     const name = s.players[s.current];
     if (!s.shot && !(team && retained(s))) return name + ' · ' + t('Double {n} for a hole-in-one', { n: target(s) });
     const n = best(s);
-    const advice = team || s.opts.golfBest ? t('Try again safely. Your best dart counts.') : t('Keep it or risk another dart');
-    return [name, team && sideName(s, sideOf(s, s.current)), shot(n), strokes(n), advice].filter(Boolean).join(' · ');
+    return [name, team && sideName(s, sideOf(s, s.current)), shot(n), strokes(n), advice(s)].filter(Boolean).join(' · ');
   },
   highlights: s => [{ seg: target(s), tone: 'goal' }],
   target: s => ({ seg: target(s), mult: 2 }),

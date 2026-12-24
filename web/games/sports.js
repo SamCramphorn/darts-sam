@@ -53,9 +53,10 @@ export function visitFeedback(before, after) {
   return after.winner != null || after.lastVisit ? after.recap : null;
 }
 
-export function scorecard(s, headings, rows) {
+export function scorecard(s, headings, rows, offset = 0) {
+  const current = s.winner == null ? s.round - offset - 1 : -1;
   const shared = s.opts.teams && rows.length === 2;
   const active = shared ? sideOf(s, s.current) : s.current;
-  return `<div class="sport-table"><table><thead><tr><th></th>${headings.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead>
-    <tbody>${rows.map((row, i) => `<tr class="${i === active ? 'active' : ''}"><th>${esc(shared ? sideName(s, i) : s.players[i])}</th>${headings.map((_, j) => `<td>${esc(row[j] ?? '–')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  return `<div class="sport-table"><table><thead><tr><th></th>${headings.map((h, i) => `<th${i === current ? ' aria-current="step"' : ''}>${esc(h)}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map((row, i) => `<tr class="${i === active && s.winner == null ? 'active' : ''}"><th>${esc(shared ? sideName(s, i) : s.players[i])}</th>${headings.map((_, j) => `<td>${esc(row[j] ?? '–')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 }

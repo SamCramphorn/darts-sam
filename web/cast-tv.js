@@ -269,6 +269,7 @@ export function createTvReceiver({
     const s = compute(match);
     const warming = !!match.warmup;
     const w = warming ? match.warmup : null;
+    const review = !warming && !opts.endReviewed && game.reviewEnd?.(s);
     const same = seen.id === match.id;
     const logLen = match.log?.length ?? 0;
     const grew = same && logLen > seen.len;
@@ -287,7 +288,7 @@ export function createTvReceiver({
       const nextFlash = recap || visitFlashFrom(game, prevState, s, opts.visitFlash !== false);
       flash = null;
       clearTimeout(flashTimer);
-      if (nextFlash) {
+      if (nextFlash && !review) {
         const until = focus?.finished ? focus.until : Date.now() + FLASH_MS;
         flash = { ...nextFlash, id: match.id, until };
         flashTimer = setTimeout(() => { flash = null; render(); }, until - Date.now());
@@ -303,7 +304,7 @@ export function createTvReceiver({
     const shownRaw = warming && w ? w.turn
       : s.turn.length ? s.turn
       : s.lastVisit?.darts ?? (s.bust != null || (game.collection === 'world-of-sports' && s.winner != null) ? prev?.darts : null) ?? s.turn;
-    const shown = withBoardCoords(shownRaw);
+    const shown = opts.endReviewed ? [] : withBoardCoords(shownRaw);
     const total = inSlots.reduce((acc, d) => acc + value(d), 0);
     const left = s.winner != null || s.turnOver ? '' : tp(3 - s.turn.length, '{n} dart to throw', '{n} darts to throw');
     const noteText = s.note === 'BUST' ? t('Bust') : s.note === 'NO_OUT' ? t("Can't check out") : s.note;
@@ -342,7 +343,7 @@ export function createTvReceiver({
       banner = `<div class="cast-banner">${tp(Math.max(0, w.darts - (w.thrown[w.current] ?? 0)), 'Warm-up · {name} · {n} dart left', 'Warm-up · {name} · {n} darts left', { name: esc(s.players[w.current]) })}</div>`;
     } else if (s.winner != null) {
       banner = `<div class="cast-banner win">${esc(s.capWin ? t('Max darts hit — {name} wins!', { name: s.players[s.winner] }) : game.result?.(s) ?? t('{name} wins!', { name: s.players[s.winner] }))}</div>`;
-    } else if (s.legWon) {
+    } else if (s.legWon && game.id !== 'sumo') {
       banner = `<div class="cast-banner win">${t('{unit} to {name}!', { unit: t(s.legWon.set ? 'Set' : 'Leg'), name: esc(s.players[s.legWon.player]) })}</div>`;
     } else if (s.bust != null) {
       banner = `<div class="cast-banner bust">${t('Bust!')}</div>`;
@@ -351,7 +352,8 @@ export function createTvReceiver({
     }
 
     const titleText = game.tvTitle?.(s) ?? t(game.name);
-    const panelHtml = !warming && !flash && game.panel ? `<div class="cast-panel">${game.panel(s, null)}</div>` : '';
+    const sportCard = !warming && game.collection === 'world-of-sports';
+    const panelHtml = !sportCard && !warming && !flash && game.panel ? `<div class="cast-panel">${game.panel(review || s, null)}</div>` : '';
 
     const visitHtml = `<div class="cast-visit">
       <div class="cast-visit-head"><span>${s.players.length > 1 && s.winner == null ? t("{name}'s visit", { name: esc(s.players[curIdx]) }) : t('This visit')}</span><span>${esc(left)}</span></div>
@@ -367,8 +369,8 @@ export function createTvReceiver({
           <span class="cast-game-tag">· ${esc(titleText)}</span>
           <span class="cast-live-badge"><span class="cast-dot"></span>LIVE</span>
         </div>
-        ${!warming && game.collection === 'world-of-sports' ? sportProgress(game.id, flash && focus?.finished && game.id === 'golf' ? focus.before : s) : ''}
-        ${flash ? flashPanelHtml(flash, s, game, flags, shownRaw) : `
+        ${sportCard ? sportProgress(game.id, review || (flash && focus?.finished && game.id === 'golf' ? focus.before : s), { game, flashing: !!flash }) : ''}
+        ${review ? panelHtml : flash ? flashPanelHtml(flash, s, game, flags, shownRaw) : sportCard ? (s.winner == null ? visitHtml : '') : `
           <div class="cast-hero${arrive ? ' arrive' : ''}${s.winner != null ? ' checkout-win' : ''}">
             ${heroHead ? `<div class="cast-hero-name">${heroHead}</div>` : ''}
             <div class="cast-hero-main">
@@ -410,7 +412,7 @@ export function createTvReceiver({
     if (boardUi && !summary) {
       const fly = opts.flight !== false;
       const boardState = focus?.before ?? s;
-      boardUi.showDarts(focus ? withBoardCoords(focus.darts) : shown, won ? 8 : 5.5, fly, fresh);
+      boardUi.showDarts(focus && !opts.endReviewed ? withBoardCoords(focus.darts) : shown, won ? 8 : 5.5, fly, fresh);
       boardUi.showHighlights?.(won ? [] : game.highlights?.(boardState) ?? []);
 
       const target = won ? null : game.target?.(boardState) ?? null;

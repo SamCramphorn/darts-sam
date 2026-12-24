@@ -157,15 +157,19 @@ export default {
     const pending = bonuses(s) && row && row.length <= 2 && row.reduce((a, b) => a + b, 0) === 10;
     return { big: pending ? s.scores[i] + '…' : s.scores[i], small: row ? marks(row) : frame(s) };
   },
-  hint(s) {
+  prompt(s) {
     const name = s.players[s.current];
-    if (choosing(s)) return name + ' · ' + aim(s);
+    if (choosing(s)) return { action: name + ' · ' + aim(s) };
     const bed = target(s);
     const tip = blocked(s) ? t('No scoring hit fits the pins left')
       : bed.mult === 3 ? t('Treble {n}', { n: bed.seg })
       : bed.mult === 2 ? t('Double {n}', { n: bed.seg })
       : t(bed.part === 'in' ? 'Inner single' : 'Outer single') + ' ' + bed.seg;
-    return [name, s.foul && t('Foul'), tip, left(s)].filter(Boolean).join(' · ');
+    return { action: [name, s.foul && t('Foul'), tip].filter(Boolean).join(' · '), note: left(s) };
+  },
+  hint(s) {
+    const { action, note } = this.prompt(s);
+    return [action, note].filter(Boolean).join(' · ');
   },
   panel(s) {
     const labels = s.lanes.map((_, i) => i + 1);
@@ -173,12 +177,12 @@ export default {
       const sums = totals(cards, frames(s), bonuses(s));
       return cards.map((row, i) => marks(row) + '\n' + (sums[i] ?? '…'));
     });
-    if (s.winner != null) return scorecard(s, labels, rows);
+    if (s.winner != null || choosing(s)) return scorecard(s, labels, rows);
     const rack = [4, 3, 2, 1].map((n, i) => {
       const start = [6, 3, 1, 0][i];
       return Array.from({ length: n }, (_, j) => start + j < s.left ? '●' : '○').join(' ');
     }).join('<br>');
-    return `<div class="sport-panel bowling-rack"><span>${aim(s)}<br>${left(s)}${s.rolls.length ? ' · ' + marks(s.rolls) : ''}</span>
+    return `<div class="sport-panel bowling-rack"><span>${aim(s)}${s.rolls.length ? ' · ' + marks(s.rolls) : ''}</span>
       <b aria-hidden="true">${rack}</b></div>${scorecard(s, labels, rows)}`;
   },
   highlights(s) {

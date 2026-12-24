@@ -268,7 +268,7 @@ export default {
       : tr('{n} outs', { n: s.outs });
 
     if (direct(s)) return `<div class="baseball-panel">
-      <div class="baseball-status"><span>${count}</span><span>${scoringTip(s)}</span></div></div>`;
+      <div class="baseball-status"><span>${count}</span></div></div>`;
     return `<div class="baseball-panel">
       <div class="baseball-heading"><span>${tr('Target {n}', { n: target })}</span></div>
       <div class="baseball-body">
@@ -302,6 +302,10 @@ export default {
     return { ...visit, next: tr('Ballgame over') + ' · ' + resultText(after), showOnFinish: true };
   },
 
+  prompt(s) {
+    if (s.pendingHalfInning) return { action: this.hint(s) };
+    return { action: s.players[s.current] + ' · ' + this.aim(s), note: s.event };
+  },
   hint(s) {
     if (s.pendingHalfInning) {
       return s.winner != null

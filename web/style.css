@@ -1104,11 +1104,6 @@ svg.heat .b-num { fill: #d9dce3; }
 .lastvisit b { color: var(--text); font-family: var(--display); font-size: 32px; font-weight: 700; line-height: 1; }
 .lastvisit b.warn { color: var(--warn); }
 .hint { min-height: 26px; color: var(--accent-ink, var(--gold)); font-size: 18px; text-align: center; }
-.game .side > .hint.sports-hint:not(.checkout-on) {
-  box-sizing: border-box; min-height: 48px; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--gold) 36%, transparent);
-  border-radius: var(--round); background: color-mix(in srgb, var(--gold) 12%, transparent);
-  font-size: clamp(21px, 2.4vh, 24px); font-weight: 700; line-height: 1.25;
-}
 /* a finish is on: the same line, a little larger on a soft gold ground */
 .game .side .checkout-on {
   align-self: stretch; padding: 6px 10px; text-align: center; font-weight: 800;
@@ -1475,28 +1470,6 @@ table.cricket td:first-child { font-weight: 700; text-align: left; }
 table.cricket .mark { color: var(--accent-ink, var(--accent)); line-height: 0; }
 table.cricket .mark svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
 table.cricket tr.dead { opacity: .35; }
-.aussie-target-banner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 4px 14px;
-  padding: 6px 8px;
-  margin-bottom: 6px;
-  text-align: center;
-}
-.aussie-target-goal::before, .aussie-target-behind::before {
-  content: "";
-  display: inline-block;
-  width: .72em;
-  height: .72em;
-  margin-right: .4em;
-  border: 1px solid currentColor;
-  border-radius: 50%;
-}
-.aussie-target-goal::before { background: #facc15; }
-.aussie-target-behind::before { background: #38bdf8; }
-.aussie-target-multiplier { flex-basis: 100%; color: var(--muted); }
 
 /* ---------- board ---------- */
 .b-surround { fill: var(--b-surround); stroke: var(--b-num); stroke-width: 2; }  /* the ring round the outside */
@@ -3574,10 +3547,6 @@ button.online-step:hover { border-color: var(--accent); color: var(--text); }
     display: grid; align-content: safe center; padding-top: 0; padding-bottom: 0; line-height: 1.1;
   }
   #app .game .side > .hint:not(:empty) { font-size: 16px; }
-  #app .game .side > .hint.sports-hint:not(.checkout-on) {
-    height: 56px; min-height: 56px; padding: 4px 8px; line-height: 1.15;
-  }
-  #app .game .side > .hint.sports-hint:not(.checkout-on):not(:empty) { font-size: 18px; }
   #app .game .side > .hint.checkout-on { font-size: 22px; }
   #app .game .side > .hint.long:not(.checkout-on) { overflow-y: auto; }
   #app .game .visit .lastvisit { padding-top: 4px; }
@@ -3670,14 +3639,13 @@ button.online-step:hover { border-color: var(--accent); color: var(--text); }
 .sport-last b { flex: none; }
 .sport-last b:last-child { color: var(--accent-ink, var(--gold)); }
 .sport-progress {
-  flex: none; position: sticky; top: 0; z-index: 3; min-width: 0; padding: 6px 10px;
+  flex: none; min-width: 0; padding: 6px 10px;
   color: var(--ink); background: var(--panel2); border-radius: var(--round);
   box-shadow: 0 0 0 1px var(--line); font-size: clamp(15px, 2.3vmin, 23px);
 }
 .stage-label { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .stage-label strong { flex: none; }
 .stage-label span { font-size: .9em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.final-stage strong { color: var(--accent-ink, var(--accent)); }
 .stage-track { display: flex; gap: 3px; height: 5px; margin-top: 5px; }
 .stage-track i { flex: 1; background: var(--line); border-radius: 2px; }
 .stage-track .filled { background: var(--team, var(--muted)); }
@@ -3712,26 +3680,42 @@ svg#board :is(.b-hl-Red,.b-hl-Yellow,.b-hl-Green,.b-hl-Brown,.b-hl-Blue,.b-hl-Pi
 svg#board .b-hl-Black { stroke: #fff; }
 
 @media (orientation: portrait) and (max-width: 600px), (orientation: landscape) and (max-height: 600px) {
-  #app .side:has(.sport-table, .sport-panel, .team-member) .pcard .big { font-size: 34px; }
-  #app .side:has(.sport-table, .sport-panel, .team-member) .pcard { padding: 3px 6px; }
+  #app .side:has(.sport-progress, .sport-table, .sport-panel, .team-member) .pcard .big { font-size: 34px; }
+  #app .side:has(.sport-progress, .sport-table, .sport-panel, .team-member) .pcard { padding: 3px 6px; }
   #app .sport-table :is(td, th) { padding: 2px; font-size: 12px; }
-  #app .side:has(.sport-table, .sport-panel, .team-member) .visit { padding: 4px; gap: 3px; }
-  #app .side:has(.sport-table, .sport-panel, .team-member) .lastvisit { display: none; }
-  #app .side:has(.sport-table, .sport-panel, .team-member) .slot { min-height: 44px; padding: 2px; font-size: 18px; }
-  #app .side:has(.sport-table, .sport-panel, .team-member) .actions button { min-height: 44px; font-size: 15px; }
-  #app .side:has(.sport-table, .sport-panel, .team-member) .actions { position: sticky; bottom: 0; z-index: 2; background: var(--panel); }
+  #app .side:has(.sport-progress, .sport-table, .sport-panel, .team-member) .visit { padding: 4px; gap: 3px; }
+  #app .side:has(.sport-progress, .sport-table, .sport-panel, .team-member) .lastvisit { display: none; }
+  #app .side:has(.sport-progress, .sport-table, .sport-panel, .team-member) .slot { min-height: 44px; padding: 2px; font-size: 18px; }
+  #app .side:has(.sport-progress, .sport-table, .sport-panel, .team-member) .actions button { min-height: 44px; font-size: 15px; }
+  #app .side:has(.sport-progress, .sport-table, .sport-panel, .team-member) .actions { position: sticky; bottom: 0; z-index: 2; background: var(--panel); }
   #app .sport-panel { padding: 4px 6px; }
-  #app .side:has(.team-member) .baseball-panel { padding: 4px 6px; font-size: 14px; }
-  #app .side:has(.team-member) .baseball-body { margin-top: 0; }
-  #app .side:has(.team-member) .baseball-diamond { flex-basis: 84px; height: 84px; transform: scale(.8); }
+  #app .side:has(.sport-progress) .baseball-panel { padding: 4px 6px; font-size: 14px; }
+  #app .side:has(.sport-progress) .baseball-body { margin-top: 0; }
+  #app .side:has(.sport-progress) .baseball-diamond { flex-basis: 84px; height: 84px; transform: scale(.8); }
   #app .bowling-rack { font-size: 13px; }
 }
 
-/* Each player defends their own edge. The centre line stays fixed as the marker moves. */
+/* Scorecards identify each side even without a separate player row. */
+:is(.curl-card, .sumo-card) { margin-top: 4px; }
+.sport-progress:has(.curl-card, .sumo-card) > .players:has(> .sport-score):not(:has(.team-member)) { display: none; }
+@media (max-width: 600px), (max-height: 650px) {
+  /* The action already names the thrower. */
+  .game .side:has(.sport-progress) > .visit .visit-head { display: none; }
+}
+:is(.curl-card, .sumo-card) table { font-size: clamp(14px, 2vmin, 23px); }
+:is(.curl-card, .sumo-card) tbody th { text-align: left; border-left: 4px solid var(--team); color: var(--ink); }
+:is(.curl-card, .sumo-card) td { color: var(--muted); }
+:is(.curl-card, .sumo-card) .current { background: var(--panel); box-shadow: inset 0 -2px var(--gold); color: var(--accent-ink, var(--gold)); }
+:is(.curl-card, .sumo-card) .sum { color: var(--ink); font-weight: 800; }
+.curl-order { text-align: center; font-size: clamp(14px, 2vmin, 21px); }
+@media (max-width: 600px) {
+  :is(.curl-card, .sumo-card) tbody th { max-width: 6em; }
+  :is(.curl-card, .sumo-card) :is(td, th) { padding: 3px 2px; }
+}
 .curl-house, .jack-target { display: flex; align-items: center; justify-content: center; gap: 12px; }
 .curl-house svg { width: min(34%, 142px); flex: none; }
 .curl-house > div { flex: 1; min-width: 0; max-width: 360px; }
-.curl-status { display: block; color: var(--accent-ink, var(--accent)); overflow-wrap: anywhere; }
+.curl-status { display: block; color: var(--ink); overflow-wrap: anywhere; }
 .curl-house [class^="side-"] > strong { display: block; border-left: 4px solid var(--team); padding-left: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 3px; }
 .curl-stones { display: flex; gap: 2px; font-size: 14px; font-variant-numeric: tabular-nums; }
 .curl-stones > * { flex: 1; text-align: center; }
@@ -3753,9 +3737,42 @@ svg#board .b-hl-Black { stroke: #fff; }
 }
 
 .sumo-ring, .jack-panel { text-align: center; padding: 8px; font-weight: 700; }
-.sumo-ring > div:first-child { display: flex; justify-content: space-between; gap: 8px; }
+.game.tv .side:has(.sport-progress) .lastvisit { display: none; }
+.game.tv .side:has(.sport-progress) .statusslot { height: auto; }
+.game.tv .side:has(.sport-progress) .statusslot-in { position: static; }
+.sumo-ring { padding: 6px 0 0; }
+.sport-progress .stage-label { flex-wrap: wrap; row-gap: 2px; }
+.sport-progress .stage-label strong { color: var(--ink); }
+:is(.curl-card, .sumo-card) .scored { background: color-mix(in srgb, var(--team) 25%, var(--panel2)); color: var(--ink); font-weight: 600; }
+.sport-action { text-align: center; font-weight: 750; margin-top: 5px; color: var(--accent-ink, var(--accent)); font-size: 1.28em; overflow-wrap: anywhere; }
+/* In simple view a nomination grid must not squeeze the large score over the prompt. */
+.game.simple .side:has(.sport-progress [data-act="nominate"]) .simple-board { flex: none; }
+.game.simple .side:has(.sport-progress [data-act="nominate"]) .simple-rem {
+  flex-direction: row; flex-wrap: wrap; gap: 4px 12px; border: 0; padding: 2px;
+}
+.game.simple .side:has(.sport-progress [data-act="nominate"]) .simple-rem .big { font-size: 1.6em; }
+.sport-note { text-align: center; color: var(--muted); font-size: .9em; overflow-wrap: anywhere; }
+.sport-progress :is(.sport-panel, .english-cricket-panel, .baseball-panel) { border: 0; padding: 5px 0; }
+.sport-progress .players { margin: 5px 0; grid-template-columns: repeat(auto-fit, minmax(min(125px, 46%), 1fr)); gap: 5px; }
+.sport-progress .sport-score {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 4px;
+  min-width: 0; border: none; border-radius: 0; background: transparent; opacity: 1; padding: 2px 5px;
+}
+.sport-progress .sport-score.cur { box-shadow: inset 3px 0 var(--accent); }
+.sport-progress .sport-score .name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 1em; color: var(--ink); font-weight: bold; }
+.sport-score .big { font-weight: 800; font-size: 1.35em; grid-column: 2; grid-row: 1; }
+.sport-progress .sport-score :is(.small, .team-member) { color: var(--muted); grid-column: 1 / -1; min-height: 0; font-size: .85em; }
+.sport-progress :is(.sport-table, table.cricket) { margin-top: 5px; }
+.sport-progress table.cricket :is(th, td) { padding: 3px; font-size: .9em; }
+.sport-table th[aria-current="step"] { color: var(--ink); box-shadow: inset 0 -2px var(--accent); }
+.sport-progress .sport-table .active { color: var(--ink); }
+.sport-progress .sport-table .active th { box-shadow: inset 3px 0 var(--accent); }
+.sumo-ring small { display: block; color: var(--muted); font-weight: 500; }
+.sumo-sides { display: flex; justify-content: space-between; gap: 8px; margin-top: 5px; }
+.sumo-sides strong { font-size: 1.08em; min-width: 0; overflow-wrap: anywhere; }
+.sumo-card .slip { color: var(--ink); font-weight: bold; text-decoration: underline; }
 .sumo-ring span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sumo-track { margin: 12px; height: 12px; border-radius: 8px; background: var(--line); position: relative; }
+.sumo-track { margin: 8px 12px; height: 12px; border-radius: 8px; background: var(--line); position: relative; }
 .sumo-track::before { content: ''; position: absolute; left: 50%; inset-block: -4px; border-left: 2px solid currentColor; }
 .sumo-track i { position: absolute; top: 50%; transform: translate(-50%, -50%); width: 20px; height: 20px; border-radius: 50%; background: var(--accent); border: 2px solid currentColor; }
 .jack-panel div { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-top: 6px; }
@@ -3778,7 +3795,7 @@ svg#board .b-hl-Black { stroke: #fff; }
 .team-box .team-title::placeholder { color: var(--ink); opacity: 1; }
 .side-0 { --team: #3499ec; }
 .side-1 { --team: #e8b32e; }
-.pcard:is(.side-0, .side-1) .name::before { content: ''; display: inline-block; width: .7em; height: .7em; background: var(--team); border-radius: 50%; margin-right: 5px; }
+:is(.sport-score, .pcard):is(.side-0, .side-1) .name::before { content: ''; display: inline-block; width: .7em; height: .7em; background: var(--team); border-radius: 50%; margin-right: 5px; }
 .team-member { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 15px; }
 .team-member.up { font-weight: 800; color: var(--accent-ink, var(--accent)); }
 
@@ -3792,8 +3809,6 @@ svg#board .b-hl-Black { stroke: #fff; }
 .quarter-scores { overflow-x: auto; }
 .quarter-scores summary { cursor: pointer; text-align: center; font-weight: bold; padding: 6px; }
 @media (max-width: 600px), (max-height: 600px) {
-  .aussie-pairs .aussie-target-banner { padding: 0; margin: 0; font-size: 14px; }
-  .aussie-pairs .aussie-target-multiplier { display: none; }
   .quarter-scores table { font-size: 13px; }
   #app .side:has(.team-member) .actions button { padding: 4px; }
 }

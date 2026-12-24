@@ -159,7 +159,10 @@ export function syncOnlineGameOpts(gameId, currentOpts = {}, { arcadeOn = false 
   // A room cannot pass control to the opponent to choose a jack mid-visit.
   if (game.id === 'petanque') opts.deadJack = false;
   // A timed bout needs a single clock shared by both players.
-  if (game.id === 'sumo') opts.quickBout = false;
+  if (game.id === 'sumo') {
+    opts.quickBout = false;
+    if (opts.boutRounds === -1) opts.boutRounds = 8;
+  }
   const st = Number(opts.shotTimer);
   opts.shotTimer = SHOT_TIMER_CHOICES.includes(st) ? st : 0;
   if (game.id === 'zombies') {
@@ -176,7 +179,10 @@ export function onlineOptionsForGame(game, opts = {}) {
   for (const opt of game.options) {
     if (game.id === 'football-soccer' && opt.visible && !opt.visible(opts)) continue;
     if (game.id === 'petanque' && opt.key === 'deadJack') continue;
-    if (game.id === 'sumo' && opt.key === 'quickBout') continue;
+    if (game.id === 'sumo' && opt.key === 'boutRounds') {
+      out.push({ opt: { ...opt, choices: opt.choices.filter(([n]) => n !== -1) }, locked: false });
+      continue;
+    }
     if (game.id === 'bullseye') {
       const mode = opts?.mode ?? 'darts';
       if (mode === 'darts' && opt.key === 'target') continue;
@@ -310,6 +316,8 @@ export function roomToMatch(room, myAccountId = null) {
       opts.seed = [...String(room.id)].reduce((n, c) => (31 * n + c.charCodeAt(0)) >>> 0, 0);
     }
   }
+  // Existing rooms were created without a round limit.
+  if (gameId === 'sumo' && opts.boutRounds == null) opts.boutRounds = 0;
   if (game?.options) {
     for (const o of game.options) {
       if (opts[o.key] == null) opts[o.key] = o.default;

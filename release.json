@@ -1,6 +1,9 @@
 {
   "version": "2.11",
   "unreleased": [
+    "World of Sports brings scores, game progress and the next throw together in one panel.",
+    "Sumo now lasts eight rounds per bout by default, with a step scorecard and one deciding round if level.",
+    "Curling shows the score for every end and keeps the stones in view so you can see which ones scored.",
     "World of Sports shows more of the board around each target and keeps the final darts visible until you choose Match stats.",
     "World of Sports gives clearer tips on where to aim and keeps bot darts in view briefly before moving to the next target.",
     "A progress strip keeps the current stage and match target visible across all ten World of Sports games.",
