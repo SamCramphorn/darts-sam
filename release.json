@@ -1,28 +1,11 @@
 {
   "version": "2.11",
   "unreleased": [
-    "World of Sports brings scores, game progress and the next throw together in one panel.",
-    "Sumo now lasts eight rounds per bout by default, with a step scorecard and one deciding round if level.",
-    "Curling shows the score for every end and keeps the stones in view so you can see which ones scored.",
-    "World of Sports shows more of the board around each target and keeps the final darts visible until you choose Match stats.",
-    "World of Sports gives clearer tips on where to aim and keeps bot darts in view briefly before moving to the next target.",
-    "A progress strip keeps the current stage and match target visible across all ten World of Sports games.",
-    "See which stones count in Curling, learn Golf strokes from an illustrated wedge and see the jack and neighbouring numbers in Pétanque.",
-    "Aussie Rules partners alternate quarters by default. Sumo ends at the edge, Football adds random doubles and Best Ball counts each partner’s last dart.",
-    "World of Sports opens straight to the rules for your match, with clearer scoring help and board targets.",
-    "Curling, Pétanque, Baseball, English Cricket and Scotch Doubles Snooker bring local team play to all ten World of Sports games.",
-    "Drag players between teams or tap two positions to move or swap them in World of Sports doubles.",
-    "Golf doubles adds Ambrose. Keep the best dart from either partner and optionally require two contributions each per nine holes.",
-    "Play local doubles in Sumo, Aussie Rules, Golf and Ten-Pin Bowling with friends or bots.",
-    "Play Football in local teams of two, share possession and goals, and fill empty places with bots.",
-    "Play Curling, Sumo and Pétanque in World of Sports with a friend or a bot.",
-    "You can keep reading the rules while a bot plays without losing your place.",
-    "Golf, Snooker and Ten-Pin Bowling join World of Sports with bots, scorecards and optional house rules.",
-    "World of Sports summaries highlight the result of each turn, celebrate special scores and show who plays next at a change of sides.",
-    "Football, English Cricket and Baseball have optional house rules and a Reset defaults button that keeps your players.",
-    "World of Sports adds shorter matches: 3 goals in Football, 3 or 5 wickets in English Cricket and 3, 5 or 7 innings in Baseball. Baseball can start each half-inning with a runner on third, end in a draw or start extra innings with a runner on second.",
-    "Football (Soccer) joins World of Sports: win possession at the bull, score on doubles, and choose a 5- or 10-goal match.",
-    "English Cricket and Baseball / Dartball join World of Sports, with selectable local rules and a baseball diamond scoreboard."
+    "World of Sports is a new set of ten darts games inspired by real sports: Football, English Cricket, Baseball, Golf, Snooker, Ten-Pin Bowling, Curling, Sumo and Pétanque join Aussie Rules.",
+    "Play any World of Sports game one against one or in local teams of two, with bots to fill empty places.",
+    "Each World of Sports game shows the score, how far the match has gone and what to aim at next in one panel, with its rules a tap away.",
+    "World of Sports games have shorter matches and optional house rules, with a Reset defaults button that keeps your players.",
+    "Aussie Rules has moved into World of Sports, with clearer prompts and a summary at each break."
   ],
   "notes": {
     "1.0": [

@@ -158,6 +158,8 @@ export function syncOnlineGameOpts(gameId, currentOpts = {}, { arcadeOn = false 
   }
   // A room cannot pass control to the opponent to choose a jack mid-visit.
   if (game.id === 'petanque') opts.deadJack = false;
+  // The room server only passes on throws, so a colour can't be named before one.
+  if (game.id === 'snooker') opts.callColour = false;
   // A timed bout needs a single clock shared by both players.
   if (game.id === 'sumo') {
     opts.quickBout = false;
@@ -179,6 +181,7 @@ export function onlineOptionsForGame(game, opts = {}) {
   for (const opt of game.options) {
     if (game.id === 'football-soccer' && opt.visible && !opt.visible(opts)) continue;
     if (game.id === 'petanque' && opt.key === 'deadJack') continue;
+    if (game.id === 'snooker' && opt.key === 'callColour') continue;
     if (game.id === 'sumo' && opt.key === 'boutRounds') {
       out.push({ opt: { ...opt, choices: opt.choices.filter(([n]) => n !== -1) }, locked: false });
       continue;
@@ -316,6 +319,8 @@ export function roomToMatch(room, myAccountId = null) {
       opts.seed = [...String(room.id)].reduce((n, c) => (31 * n + c.charCodeAt(0)) >>> 0, 0);
     }
   }
+  // A room made while this could still be switched on would wait for a colour nobody can name.
+  if (gameId === 'snooker') opts.callColour = false;
   // Existing rooms were created without a round limit.
   if (gameId === 'sumo' && opts.boutRounds == null) opts.boutRounds = 0;
   if (game?.options) {

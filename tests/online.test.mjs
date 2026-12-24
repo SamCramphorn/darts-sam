@@ -1073,6 +1073,12 @@ test('ONL-09: onlineOptionsForGame filters mode-specific options accurately', ()
   assert.ok(!onlineOptionsForGame(gameById('sumo')).some(({ opt }) => opt.key === 'quickBout'));
   assert.equal(syncOnlineGameOpts('petanque', { deadJack: true }).opts.deadJack, false);
   assert.ok(!onlineOptionsForGame(gameById('petanque')).some(({ opt }) => opt.key === 'deadJack'));
+  // Snooker can't wait for a named colour online: not offered, switched off, and off in rooms already made.
+  assert.ok(!onlineOptionsForGame(gameById('snooker')).some(({ opt }) => opt.key === 'callColour'));
+  assert.equal(syncOnlineGameOpts('snooker', { callColour: true }).opts.callColour, false);
+  const room = roomToMatch({ id: 'r', gameId: 'snooker', opts: { callColour: true }, log: [{ t: 'dart', seg: 1, mult: 1 }],
+    seats: [{ displayName: 'Ann' }, { displayName: 'Ben' }] });
+  assert.ok(!gameById('snooker').needsChoice(compute(room)), 'the next dart can be thrown');
   const x01 = onlineOptionsForGame(gameById('x01'), {});
   assert.deepEqual(x01.map(e => e.opt.key), ['start', 'legs', 'sets', 'in', 'out', 'maxDarts']);
   assert.equal(x01.every(e => e.locked === false), true);

@@ -494,7 +494,7 @@ export default {
   'Quarter': 'Kwart',
   '{q} · Goal: {goal} (6 pts) · Behinds: {b1}, {b2} (1 pt)': '{q} · Goal: {goal} (6 punten) · Behinds: {b1}, {b2} (1 punt)',
   '{q} · Current targets': '{q} · Huidige doelen',
-  'Goal {goal} · 6 points': 'Goal {goal} · 6 punten',
+  'Hit {goal} for a goal · 6 points': 'Raak {goal} voor een goal · 6 punten',
   'Behinds {first} & {second} · 1 point': 'Behinds {first} & {second} · 1 punt',
   'Doubles score twice; trebles score three times.': 'Doubles tellen dubbel, triples tellen drie keer.',
   'Three goals! 18 points': 'Drie goals! 18 punten',

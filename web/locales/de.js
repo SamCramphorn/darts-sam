@@ -494,7 +494,7 @@ export default {
   'Quarter': 'Viertel',
   '{q} · Goal: {goal} (6 pts) · Behinds: {b1}, {b2} (1 pt)': '{q} · Tor: {goal} (6 Pkt.) · Behinds: {b1}, {b2} (1 Pkt.)',
   '{q} · Current targets': '{q} · Aktuelle Ziele',
-  'Goal {goal} · 6 points': 'Tor {goal} · 6 Punkte',
+  'Hit {goal} for a goal · 6 points': 'Triff {goal} für ein Tor · 6 Punkte',
   'Behinds {first} & {second} · 1 point': 'Behinds {first} & {second} · 1 Punkt',
   'Doubles score twice; trebles score three times.': 'Doppel zählen doppelt, Triple dreifach.',
   'Three goals! 18 points': 'Drei Tore! 18 Punkte',
