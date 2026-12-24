@@ -881,8 +881,17 @@ def recent_matches(limit: int = 20) -> list[dict]:
             names = [_shown_name(p["name"], p["standin"]) for p in db.execute(
                 "SELECT p.name, p.standin FROM match_players mp JOIN players p ON p.id = mp.player_id "
                 "WHERE mp.match_id = ? ORDER BY mp.position", (r["id"],))]
+            winner = _shown_name(r["winner"], r["winner_standin"])
+            if r["winner_id"] is not None and len(names) == 4:
+                opts = json.loads(r["opts"])
+                teams = opts.get("teams") if isinstance(opts, dict) else None
+                if isinstance(teams, list) and len(teams) == len(names) == 4:
+                    seat = db.execute("SELECT position FROM match_players WHERE match_id = ? AND player_id = ?",
+                                      (r["id"], r["winner_id"])).fetchone()
+                    if seat and seat[0] in range(4):
+                        winner = " & ".join(n for i, n in enumerate(names) if teams[i] == teams[seat[0]])
             out.append({"id": r["id"], "game": r["game_name"], "when": r["finished"],
-                        "players": names, "winner": _shown_name(r["winner"], r["winner_standin"]),
+                        "players": names, "winner": winner,
                         "duration": r["duration"]})
         return out
 
@@ -1554,6 +1563,21 @@ GAME_STATS = {
 }
 
 
+# The saved winner is one seat. In doubles their partner shares the win.
+# Team numbers in opts follow the saved throwing order, even after a bull-off.
+_WIN_COUNT = """
+    COALESCE(SUM(
+        (SELECT COUNT(*) FROM match_players o WHERE o.match_id = m.id) > 1 AND
+        (m.winner_id = mp.player_id OR
+         (json_type(m.opts, '$.teams') = 'array' AND json_array_length(m.opts, '$.teams') = 4 AND EXISTS (
+             SELECT 1 FROM match_players w WHERE w.match_id = m.id AND w.player_id = m.winner_id
+             AND json_extract(m.opts, '$.teams[' || w.position || ']') =
+                 json_extract(m.opts, '$.teams[' || mp.position || ']')
+         )))
+    ), 0) AS won
+"""
+
+
 def _gear(db, player_id: int, game_id: str | None, board: str | None = None) -> list[dict]:
     """How much each of the player's sets of darts has been used (in one game
     type, or in all; on one board, or on all), the way a running app counts the
@@ -1564,7 +1588,7 @@ def _gear(db, player_id: int, game_id: str | None, board: str | None = None) -> 
     args = (player_id, *([game_id] if game_id else []), *([board] if board else []))
     used = {r["id"]: dict(r) for r in db.execute(
         "SELECT mp.darts AS id, COUNT(*) AS games, "
-        "COALESCE(SUM(m.winner_id = mp.player_id AND (SELECT COUNT(*) FROM match_players o WHERE o.match_id = m.id) > 1), 0) AS won, "
+        f"{_WIN_COUNT}, "
         "MIN(m.started) AS first, MAX(COALESCE(m.finished, m.started)) AS last "
         "FROM match_players mp JOIN matches m ON m.id = mp.match_id "
         "WHERE mp.player_id = ?" + game + " GROUP BY mp.darts", args)}
@@ -1592,7 +1616,7 @@ def _board_use(db, player_id: int, game_id: str | None, darts: str | None) -> li
     args = (player_id, *([game_id] if game_id else []), *([darts] if darts else []))
     used = {r["id"]: dict(r) for r in db.execute(
         "SELECT m.board AS id, COUNT(*) AS games, "
-        "COALESCE(SUM(m.winner_id = mp.player_id AND (SELECT COUNT(*) FROM match_players o WHERE o.match_id = m.id) > 1), 0) AS won, "
+        f"{_WIN_COUNT}, "
         "MIN(m.started) AS first, MAX(COALESCE(m.finished, m.started)) AS last "
         "FROM match_players mp JOIN matches m ON m.id = mp.match_id "
         "WHERE mp.player_id = ?" + where + " GROUP BY m.board", args)}
@@ -1647,8 +1671,7 @@ def stats(player_id: int, game_id: str | None = None, darts: str | None = None, 
             "WHERE player_id = ? AND COALESCE(src, '') <> 'visit'" + scope, args).fetchone()
         games = db.execute(
             "SELECT m.game_name AS game, COUNT(*) AS played, "
-            "COALESCE(SUM(m.winner_id = mp.player_id AND "
-            "    (SELECT COUNT(*) FROM match_players o WHERE o.match_id = m.id) > 1), 0) AS won, "
+            f"{_WIN_COUNT}, "
             # Time per game type; games from before the timer have no duration and are left out.
             "CAST(AVG(m.duration) AS INTEGER) AS avg_ms, MIN(m.duration) AS best_ms, "
             f"SUM({PLAYED_MS}) AS total_ms "

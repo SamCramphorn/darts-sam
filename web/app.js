@@ -2,6 +2,7 @@
 // AGPL v3: see LICENSE and NOTICE, or https://github.com/SamCramphorn/darts-sam
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { teamSlots, setTeamSlots, teamSetup, multiBots, supportsTeams, teamModes } from './teams.js';
 import { GAMES } from './games/index.js';
 import { gameById, compute } from './engine.js';
 import { createSync } from './sync.js';
@@ -51,7 +52,7 @@ import {
   applyOnlineChat, applyOnlineCorrectReq, applyOnlineCorrectRes, applyOnlineError, applyOnlineEvent, applyOnlineReact, applyOnlineRematch, applyOnlineSnap, applyOnlineState,
   askQuit, botThrow, botTimer, botUp, bustVisit, closeGameRules, closeQuit, confirmNewGame, endHold, finishWarmup, handleVoice,
   isOnlineMatch, localEditing, localGameAct, micState, noScore, numPad, onBounce, onlineGameAct, onlineHolding, onlineWait, onTakeout, padCommit, padKey, padQuick,
-  openGameRules, pullWaiting, push, renderGame, toggleArcadeBoard, toggleMatchStats, toggleRealtime, undo, unmountArcade, viewOptions
+  gameBoard, startNextEnd, openGameRules, pullWaiting, push, renderGame, toggleArcadeBoard, toggleMatchStats, toggleRealtime, undo, unmountArcade, viewOptions
 } from './screens/game.js';
 import {
   askFirst, bull, bullDart, bullRandom, bullStart, closeBull, closeFirst, dropBull, homePlay, playRemapped, renderBull, startMatch
@@ -264,6 +265,8 @@ export function tvPayload(m = match) {
       checkoutHighlight: settings.checkoutHighlight !== false,
       flight: settings.flight !== false,
       tvCam: settings.tvCam !== false,
+      endReviewed: !!m && gameBoard.reviewedEvent === m.log?.at(-1),
+      sportStats: !!m && gameBoard.statsToggled === m.id,
       simple: settings.simple === true,
       visitFlash: settings.visitFlash !== false,
       sfx: settings.sfx !== false,
@@ -332,7 +335,7 @@ export function stepBotSeat(id, delta) {
   return next;
 }
 export const seats = () => (setup.players ?? []).filter(id =>
-  id === BOT ? botsPlay() : isBotSeat(id) ? setup.gameId === 'aussie-rules' : true);
+  id === BOT ? botsPlay() : isBotSeat(id) ? multiBots(setup) : true);
 export const nameOf = id => id === BOT ? `Bot ${botAt().level}` : (players.find(p => p.id === id) ?? bots.find(p => p.id === id))?.name ?? '?';
 // Whether the computer throws for this seat: BOT on the menu, or a level's own player (a tournament's bots).
 export const isBotId = id => id === BOT || isBotSeat(id) || bots.some(b => b.id === id);
@@ -1392,6 +1395,75 @@ export function keepFocus(renderFn, selector = focusSelectorFor(document.activeE
   return res;
 }
 
+export function addToLineup(id) {
+  if (!teamSetup(setup)) {
+    delete setup.teamPositions;
+    setup.players.push(id);
+    return;
+  }
+  const slots = teamSlots(setup);
+  const at = menu.teamSlot != null && slots[menu.teamSlot] == null ? menu.teamSlot : slots.indexOf(null);
+  if (at >= 0) {
+    slots[at] = id;
+    setTeamSlots(setup, slots);
+  }
+  menu.teamSlot = null;
+}
+
+function arrangeTeam(from, to) {
+  const slots = teamSlots(setup);
+  if (from === to) menu.teamSlot = null;
+  else if (from == null || (slots[from] == null && slots[to] == null)) menu.teamSlot = to;
+  else {
+    [slots[from], slots[to]] = [slots[to], slots[from]];
+    setTeamSlots(setup, slots);
+    menu.teamSlot = null;
+    saveSetup();
+  }
+  keepFocus(renderHome, `[data-team-slot="${to}"]`);
+}
+
+// Pointer capture keeps touch and mouse drags on the same path. Short taps
+// and keyboard activation go through the regular click handler below.
+$app.addEventListener('pointerdown', e => {
+  const grip = e.target.closest('.team-grip');
+  if (!grip || !e.isPrimary || e.button !== 0) return;
+  grip.setPointerCapture(e.pointerId);
+  let ghost, target;
+  const move = ev => {
+    if (ev.pointerId !== e.pointerId) return;
+    if (!ghost) {
+      if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 7) return;
+      ghost = document.createElement('div');
+      ghost.className = 'seat-ghost';
+      ghost.textContent = grip.querySelector('b').textContent;
+      document.body.appendChild(ghost);
+    }
+    ghost.style.transform = `translate(${ev.clientX + 8}px, ${ev.clientY + 8}px)`;
+    target?.classList.remove('drop-here');
+    target = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.team-slot');
+    target?.classList.add('drop-here');
+  };
+  const end = ev => {
+    if (ev.pointerId !== e.pointerId) return;
+    grip.removeEventListener('pointermove', move);
+    grip.removeEventListener('pointerup', end);
+    grip.removeEventListener('lostpointercapture', end);
+    if (!ghost) return;
+    ghost.remove();
+    target?.classList.remove('drop-here');
+    if (ev.type !== 'pointerup') return;
+    // Suppress the click following a drag released outside a slot.
+    const stop = click => click.stopPropagation();
+    grip.addEventListener('click', stop, { once: true });
+    setTimeout(() => grip.removeEventListener('click', stop), 0);
+    if (target) arrangeTeam(+grip.dataset.teamSlot, +target.dataset.position);
+  };
+  grip.addEventListener('pointermove', move);
+  grip.addEventListener('pointerup', end);
+  grip.addEventListener('lostpointercapture', end);
+});
+
 // ---------- events ----------
 $app.addEventListener('click', e => {
   const camview = e.target.closest('.camview');
@@ -1447,7 +1519,8 @@ $app.addEventListener('click', e => {
     // chosen: on to the next step, or to the players when nobody is down to play
     const g = gameById(d.game);
     const tab = tabOfGame(g);
-    if (d.game !== 'aussie-rules') setup.players = setup.players.filter(id => !isBotSeat(id));
+    menu.teamSlot = null;
+    if (!multiBots({ ...setup, gameId: d.game })) setup.players = setup.players.filter(id => !isBotSeat(id));
     setup.gameId = d.game;
     menu.houseGame = null;
     menu.gameGroup = g.collection ?? null;
@@ -1461,10 +1534,12 @@ $app.addEventListener('click', e => {
   }
   if (d.act === 'reset-sport' || d.act === 'house-rules') {
     const game = gameById(setup.gameId);
-    if (!game.options.some(o => o.house)) return;
+    if (!game.options.some(o => o.house) && !(game.id === 'aussie-rules' && teamSetup(setup))) return;
     menu.optHelp = null;
     if (d.act === 'reset-sport') {
       for (const option of game.options) setup.opts[option.key] = option.default;
+      if (game.id === 'golf') setup.balancedAmbrose = false;
+      if (teamSetup(setup) && setup.teamModes) delete setup.teamModes[game.id];
       menu.houseGame = null;
       saveSetup();
     } else {
@@ -1488,9 +1563,46 @@ $app.addEventListener('click', e => {
     if (changed && changed !== d.botseatlevel) { saveSetup(); renderHome(); }
     return;
   }
+  if (d.ambroseBalance != null && teamSetup(setup) && setup.gameId === 'golf' && setup.teamModes?.golf === 'ambrose') {
+    setup.balancedAmbrose = d.ambroseBalance === 'true';
+    saveSetup();
+    return renderHome();
+  }
+  if (d.teamMode && teamSetup(setup) && teamModes(setup.gameId).some(([v]) => v === d.teamMode)) {
+    setup.teamModes = { ...setup.teamModes, [setup.gameId]: d.teamMode };
+    saveSetup();
+    return renderHome();
+  }
+  if (d.format && supportsTeams(setup.gameId)) {
+    menu.teamSlot = null;
+    if (d.format !== 'teams' || !setup.doubles) delete setup.teamPositions;
+    setup.doubles = d.format === 'teams';
+    if (!setup.doubles && !multiBots(setup)) {
+      const bot = setup.players.find(isBotSeat);
+      setup.players = setup.players.filter(id => !isBotSeat(id));
+      if (bot && setup.players.length === 1) setup.players.push(BOT);
+    }
+    saveSetup();
+    return renderHome();
+  }
+  if (teamSetup(setup) && d.teamSlot != null) return arrangeTeam(menu.teamSlot, +d.teamSlot);
+  if (teamSetup(setup) && d.act === 'fill-team') {
+    if (seats().length && seats().length < 4) {
+      while (setup.players.length < 4) addToLineup(makeBotSeat(botAt().level));
+      saveSetup();
+    }
+    return renderHome();
+  }
+  if (teamSetup(setup) && setup.players.length === 4 && d.act === 'shuffle-teams') {
+    menu.teamSlot = null;
+    const i = 2 + Math.floor(Math.random() * 2);
+    [setup.players[1], setup.players[i]] = [setup.players[i], setup.players[1]];
+    saveSetup();
+    return renderHome();
+  }
   if (d.act === 'addbot') {
-    if (setup.gameId === 'aussie-rules' && seats().length < MAX_PLAYERS) {
-      setup.players.push(makeBotSeat(botAt().level));
+    if (multiBots(setup) && seats().length < (teamSetup(setup) ? 4 : MAX_PLAYERS)) {
+      addToLineup(makeBotSeat(botAt().level));
       saveSetup();
       renderHome();
     }
@@ -1509,8 +1621,15 @@ $app.addEventListener('click', e => {
   if (d.onboard !== undefined) { statsView.board = d.onboard || null; statsView.drill = []; statsView.tab = 'stats'; renderPlayers(); return mark(); }
   if (d.pick) {
     const id = isBotSeat(d.pick) ? d.pick : +d.pick, at = setup.players.indexOf(id);
-    if (at >= 0) setup.players.splice(at, 1);
-    else if (seats().length < MAX_PLAYERS) setup.players.push(id);
+    if (at >= 0 && at < 4 && teamSetup(setup) && setup.players.length <= 4) {
+      const slots = teamSlots(setup);
+      slots[slots.indexOf(id)] = null;
+      setTeamSlots(setup, slots);
+      menu.teamSlot = null;
+    } else if (at >= 0) {
+      delete setup.teamPositions;
+      setup.players.splice(at, 1);
+    } else if (seats().length < (teamSetup(setup) ? 4 : MAX_PLAYERS)) addToLineup(id);
     saveSetup();
     renderHome();
     // the Bot level row is drawn just under the chips: on a tablet the menu scrolls, so bring it into view
@@ -1825,7 +1944,7 @@ $app.addEventListener('click', e => {
       cast.toggle();
       return;
     case 'nominate':
-      if (match?.gameId === 'snooker' && !botUp() && !onlineWait() && !pullWaiting()) {
+      if (match && gameById(match.gameId)?.nominate && !botUp() && !onlineWait() && !pullWaiting()) {
         return push({ t: 'nominate', seg: Number(d.value) });
       }
       return;
@@ -1836,6 +1955,7 @@ $app.addEventListener('click', e => {
     case 'holdgo': return isOnlineMatch(match) && onlineHolding(match) ? online.sendHandoff() : endHold();
     case 'rt-toggle': return toggleRealtime();
     case 'arcade-board': return toggleArcadeBoard();
+    case 'next-end': return startNextEnd();
     case 'botgo': return botUp() ? (clearTimeout(botTimer), onTakeout({ render: false }), botThrow()) : undefined;
     case 'next':
       if (onlineWait()) return;
@@ -1845,7 +1965,9 @@ $app.addEventListener('click', e => {
         onTakeout({ render: false });
         return push({ t: 'next' });
       }
-      if (compute(match).lastVisit?.auto || botUp()) return;  // the third dart already moved play on, or the computer is up
+      if (botUp()) return;
+      if (gameById(match.gameId).canKeep?.(compute(match))) return push({ t: 'next', force: true });
+      if (compute(match).lastVisit?.auto) return;  // the third dart already moved play on
       return push({ t: 'next' });
     case 'reset': return resetDetection();
     case 'refreshcams': return refreshCameras();
@@ -1903,6 +2025,13 @@ $app.addEventListener('click', e => {
 });
 // The stats screen's drop-downs: whose stats, for which game, and with which darts.
 $app.addEventListener('change', e => {
+  if (teamSetup(setup) && ['0', '1'].includes(e.target.dataset?.teamName)) {
+    const names = [...(setup.teamNames ?? ['', ''])];
+    names[Number(e.target.dataset.teamName)] = e.target.value.trim().slice(0, 16);
+    setup.teamNames = names;
+    saveSetup();
+    return;
+  }
   if (e.target.dataset?.optnum) {
     const key = e.target.dataset.optnum;
     const o = gameById(setup.gameId).options.find(x => x.key === key);
@@ -2100,6 +2229,10 @@ document.addEventListener('keydown', e => {
     e.preventDefault();
     return bustVisit();
   }
+  if (e.key === ' ' && document.querySelector('[data-act="next-end"]')) {
+    e.preventDefault();
+    return startNextEnd();
+  }
   if (e.key === ' ' && !pad && s.winner == null && !wait) {
     e.preventDefault();
     if (pullWaiting()) {
@@ -2107,6 +2240,7 @@ document.addEventListener('keydown', e => {
       onTakeout({ render: false });
       return push({ t: 'next' });
     }
+    if (gameById(match.gameId).canKeep?.(s)) return push({ t: 'next', force: true });
     if (!s.lastVisit?.auto) return push({ t: 'next' });
   }
   if (k === 't' && s.players.length <= 2) {

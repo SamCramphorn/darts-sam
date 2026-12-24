@@ -52,6 +52,7 @@ export const botSeatName = id => {
   const seat = botSeatInfo(id);
   return seat ? `Bot ${seat.number} (L${seat.level})` : null;
 };
+export const addToLineup = id => setup.players.push(id);
 export const makeBotSeat = level => `bot-seat:${++setup.botSeatSeq}:${level}`;
 export const isBotId = id => id === BOT || isBotSeat(id) || bots.some(b => b.id === id);
 export const levelOf = id => botSeatInfo(id)?.level ?? (id === BOT ? botAt().level : bots.find(b => b.id === id)?.bot ?? null);

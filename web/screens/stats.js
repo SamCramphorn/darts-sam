@@ -5,6 +5,7 @@
 // The Stats screen: one player's stats, a tab at a time, any figure opened up to
 // what it was counted from, and one game's scoresheet.
 
+import { winners } from '../teams.js';
 import { GAMES, LISTED_GAMES } from '../games/index.js';
 import { guestWall } from './guest.js';
 import { clock, gameById, timeSpent } from '../engine.js';
@@ -381,7 +382,7 @@ const LISTS = {
     ['when', 'When', m => when(m.finished ?? m.started), m => m.finished ?? m.started],
     ['players', 'Players', m => m.players.map(esc).join(', ')],
     ['winner', 'Winner', m => m.players.length > 1
-      ? (m.winner != null ? `<b>${esc(m.players[m.winner])}</b>` : (isFinished(m) && !gameById(m.game)?.coop ? t('Draw') : '–'))
+      ? (m.winner != null ? `<b>${esc(winners(m))}</b>` : (isFinished(m) && !gameById(m.game)?.coop ? t('Draw') : '–'))
       : '–'],
     ['darts', 'Your darts', myDarts, myDarts],
     ['time', 'Time', m => m.duration != null ? clock(m.duration) : '–', m => m.duration ?? -1],
@@ -389,7 +390,7 @@ const LISTS = {
   rival: { open: m => ({ v: 'match', id: m.id }), cols: [
     ['when', 'When', m => when(m.finished ?? m.started), m => m.finished ?? m.started],
     ['game', 'Game', m => matchTitle(m)],
-    ['winner', 'Winner', m => m.winner != null ? `<b>${esc(m.players[m.winner])}</b>` : (isFinished(m) && !gameById(m.game)?.coop ? t('Draw') : '–')],
+    ['winner', 'Winner', m => m.winner != null ? `<b>${esc(winners(m))}</b>` : (isFinished(m) && !gameById(m.game)?.coop ? t('Draw') : '–')],
     ['darts', 'Your darts', myDarts, myDarts],
     ['time', 'Time', m => m.duration != null ? clock(m.duration) : '–', m => m.duration ?? -1],
   ] },
@@ -474,7 +475,7 @@ function matchHtml(m, top) {
   const legs = m.game === 'x01' ? x01Legs(m) : null, game = gameById(m.game), wide = legs ? 2 : 1;
   const facts = [when(m.started), ...(legs ? [t(m.opts.out === 'straight' ? 'straight out' : 'double out')] : []),
     !isFinished(m) ? t('not finished')
-      : m.winner != null && m.players.length > 1 ? t('{name} won', { name: esc(m.players[m.winner]) })
+      : m.winner != null && m.players.length > 1 ? t('{name} won', { name: esc(winners(m)) })
       : m.winner == null && m.players.length > 1 && !game?.coop ? t('Draw')
       : t('finished'),
     ...(m.duration != null ? [clock(m.duration)] : []),

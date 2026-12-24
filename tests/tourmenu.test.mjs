@@ -23,6 +23,7 @@ const app = await import('./tourscreen/app.mjs');
 const { text } = await import('./tourscreen/page.mjs');
 const { makeDraw } = await import('../web/tournament.js');
 const { newMatch, compute } = await import('../web/engine.js');
+const { LANGUAGES, getLang, setLang } = await import('../web/i18n.js');
 const { data, store, loadPlayers } = app;
 
 const sam = { id: 1, name: 'Sam' }, phil = { id: 2, name: 'Phil' }, mum = { id: 3, name: 'Mum' }, dad = { id: 4, name: 'Dad' };
@@ -167,6 +168,25 @@ test('menu: toggling between Matches, Practice and Modes remembers the last game
   On.menu.tab = null;
 });
 
+test('World of Sports cards follow the displayed names in each language', t => {
+  fresh();
+  const before = getLang();
+  t.after(() => {
+    setLang(before, { persist: false });
+    On.menu.gameGroup = null;
+  });
+  app.setup.gameId = 'golf';
+  Object.assign(On.menu, { tab: 'matches', gameGroup: 'world-of-sports' });
+  for (const { id, locale } of LANGUAGES) {
+    setLang(id, { persist: false });
+    On.renderHome();
+    const names = Array.from(app.$app.innerHTML.matchAll(/data-game="[^"]+">\s*<b>([^<]+)<\/b>/g), m => m[1]);
+    assert.equal(names.length, 10, id);
+    assert.deepEqual(names, [...names].sort(new Intl.Collator(locale).compare), id);
+    assert.match(app.$app.innerHTML, /game-card on" data-game="golf"/);
+  }
+});
+
 test('menu: World of Sports is a collection entered from the top-level picker and has a back action', () => {
   fresh();
   app.setup.gameId = 'aussie-rules';
@@ -176,13 +196,13 @@ test('menu: World of Sports is a collection entered from the top-level picker an
   assert.match(app.$app.innerHTML, /data-gamegroup="world-of-sports"/);
   assert.doesNotMatch(app.$app.innerHTML, /data-groupback=/);
   assert.match(app.$app.innerHTML, /<p class="blurb muted small">Darts games inspired by sports from around the world\.<\/p>/);
-  assert.doesNotMatch(app.$app.innerHTML, /Four quarters with changing targets/);
+  assert.doesNotMatch(app.$app.innerHTML, /Score the most points over four quarters/);
 
   On.menu.gameGroup = 'world-of-sports';
   On.renderHome();
   assert.match(app.$app.innerHTML, /data-groupback="true"/);
   assert.match(app.$app.innerHTML, /data-game="football-soccer"/);
-  assert.match(app.$app.innerHTML, /Four quarters with changing targets/);
+  assert.match(app.$app.innerHTML, /Score the most points over four quarters/);
   On.menu.gameGroup = null;
 });
 
@@ -260,4 +280,24 @@ test('sports setup keeps reset visible and hides irrelevant house rules', () => 
   app.setup.gameId = 'aussie-rules';
   On.renderHome();
   assert.doesNotMatch(app.$app.innerHTML, /data-act="reset-sport"/);
+});
+
+test('Sports setup keeps individual golf settings separate and shows only relevant Football targets', () => {
+  fresh();
+  Object.assign(app.setup, { gameId: 'golf', doubles: true, players: [1, 2], opts: { golfBest: true }, teamModes: {} });
+  Object.assign(On.menu, { tab: 'matches', gameGroup: 'world-of-sports', houseGame: 'golf' });
+  On.renderHome();
+  assert.doesNotMatch(app.$app.innerHTML, /data-opt="golfBest"/);
+  assert.equal(On.startOpts().golfBest, false);
+  app.setup.doubles = false;
+  On.renderHome();
+  assert.equal(On.startOpts().golfBest, true);
+  app.setup.gameId = On.menu.houseGame = 'football-soccer';
+  app.setup.opts = { goalDouble: 7 };
+  On.renderHome();
+  assert.equal(On.startOpts().goalMode, 'fixed');
+  assert.match(app.$app.innerHTML, /data-opt="goalDouble"/);
+  app.setup.opts.goalMode = 'random';
+  On.renderHome();
+  assert.doesNotMatch(app.$app.innerHTML, /data-opt="goalDouble"/);
 });

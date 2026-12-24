@@ -107,7 +107,7 @@ export function drawOverlay() {
       ? `<span class="obs-total">${esc(s.visitTotal ?? 0)}</span>` : ''}</div>`;
   const rows = players.map((p, i) => {
     const cur = s.winner == null && i === s.current;
-    const win = s.winner === i;
+    const win = s.winner === i || (s.winner != null && s.teams?.[i] != null && s.teams[i] === s.teams[s.winner]);
     const flag = flagHtmlFor(p.flag);
     const legs = p.legs != null ? `<span class="obs-legs">${p.sets != null ? `${p.sets}·` : ''}${p.legs}</span>` : '';
     const meta = [p.avg ? t('{avg} avg', { avg: p.avg }) : '', p.small ?? ''].filter(Boolean).join(' · ');

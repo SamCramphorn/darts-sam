@@ -191,6 +191,27 @@ describe('TV receiver helpers and rendering', () => {
     assert.ok(parts['.cast-left'].innerHTML.includes('T20'), 'shows thrown dart slots');
     assert.ok(parts['.cast-tvbar'].innerHTML.includes('Sam') && parts['.cast-tvbar'].innerHTML.includes('Alex'));
     assert.ok(parts['.cast-tvbar'].innerHTML.includes('381'));
+    const golf = { id: 'golfBot', gameId: 'golf', players: ['Sam', 'Bot'], opts: { holes: 9 },
+      log: [{ t: 'dart', seg: 1, mult: 2 }] };
+    receiver.applyPayload(buildTvPayload({ match: golf }));
+    golf.log.push({ t: 'dart', seg: 1, mult: 2, src: 'bot' });
+    receiver.applyPayload(buildTvPayload({ match: golf }));
+    assert.match(parts['.cast-left'].innerHTML, /Hole-in-one!/);
+    assert.match(parts['.cast-left'].innerHTML, /Hole 1 \/ 9.*Target 1/);
+    for (let hole = 2; hole <= 9; hole++) {
+      golf.log.push({ t: 'dart', seg: hole, mult: 2 }, { t: 'dart', seg: hole, mult: 2, src: 'bot' });
+    }
+    receiver.applyPayload(buildTvPayload({ match: golf }));
+    assert.equal(parts['.cast-summary-wrap'].innerHTML, '');
+    receiver.applyPayload(buildTvPayload({ match: golf, opts: { sportStats: true } }));
+    assert.match(parts['.cast-summary-wrap'].innerHTML, /Match stats/);
+    const curling = { id: 'ice', gameId: 'curling', players: ['Jack', 'Jill'], opts: { ends: 8 },
+      log: Array(6).fill({ t: 'dart', seg: 0, mult: 0 }) };
+    receiver.applyPayload(buildTvPayload({ match: curling }));
+    assert.match(parts['.cast-left'].innerHTML, /End 1 \/ 8.*End complete/);
+    assert.match(parts['.cast-left'].innerHTML, /Blank end/);
+    receiver.applyPayload(buildTvPayload({ match: curling, opts: { endReviewed: true } }));
+    assert.match(parts['.cast-left'].innerHTML, /End 2 \/ 8.*6 stones left/);
     receiver.destroy();
   });
 });

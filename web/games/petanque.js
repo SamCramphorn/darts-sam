@@ -1,0 +1,104 @@
+// Darts S.A.M. Copyright (C) 2026 Sam Cramphorn. Free software under the GNU
+// AGPL v3: see LICENSE and NOTICE, or https://github.com/SonicSamShop/darts-sam
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// The first dart places the jack. Alternate that duty so both players get the extra dart.
+import { sideOf } from '../teams.js';
+import { SEGMENTS, wedge } from '../board.js';
+import { throwAt } from '../bot.js';
+import { t } from '../i18n.js';
+import { option, toggle, recap, visitFeedback, result as scoreResult, esc } from './sports.js';
+
+const goal = s => s.opts.goalPoints ?? 13;
+const neighbours = s => {
+  const i = SEGMENTS.indexOf(s.jack);
+  return [SEGMENTS[(i + 19) % 20], SEGMENTS[(i + 1) % 20]];
+};
+const needsChoice = s => s.chooser != null;
+const aim = s => needsChoice(s) ? t('{name}, choose the jack', { name: s.players[s.chooser] })
+  : s.jack ? t('Jack') + ' ' + s.jack + ' (+2) · ' + neighbours(s).join(' / ') + ' (+1)' : t('Place the jack');
+const result = s => scoreResult(s) + (s.fanny ? ' · Fanny!' : '');
+
+export default {
+  id: 'petanque', name: 'Pétanque / Bocce', kind: 'match', collection: 'world-of-sports',
+  minPlayers: 2, maxPlayers: 2, showTotal: false,
+  blurb: 'Hit the target number for two points or either neighbour for one. The first dart sets the target, called the jack.',
+  options: [
+    option('goalPoints', 'First to', [7, 13], 13, 'A tie at the target means another round.', false),
+    toggle('deadJack', 'Dead jack', 'Normally a miss sets the jack to 20. Turn this on to let your opponent choose the number instead.'),
+    toggle('fanny', 'Fanny badge', 'Show a Fanny badge for a 13–0 win.'),
+  ],
+  init(n, opts = {}) {
+    const scores = [0, 0];
+    return { scores, jack: null, lead: 0, chooser: null,
+      ...(opts.teams && { teamScores: scores, contributions: Array(n).fill(0) }) };
+  },
+  turnStart(s) {
+    // One visit each is a round, whoever places the jack.
+    s.round = Math.floor(s.throws.length / (3 * s.players.length)) + 1;
+    if (s.current === s.lead) s.jack = null;
+    s.gained = 0;
+  },
+  needsChoice,
+  nominate(s, seg) {
+    if (needsChoice(s) && SEGMENTS.includes(seg)) {
+      s.jack = seg;
+      s.chooser = null;
+    }
+  },
+  dart(s, d) {
+    const p = s.current, next = (p + 1) % s.players.length;
+    if (p === s.lead && s.turn.length === 1) {
+      if (d.mult && SEGMENTS.includes(d.seg)) s.jack = d.seg;
+      else if (!d.mult && s.opts.deadJack && !d.skipped) s.chooser = next;
+      else s.jack = 20;
+      return;
+    }
+    const points = !d.mult ? 0 : d.seg === s.jack ? 2 : neighbours(s).includes(d.seg) ? 1 : 0;
+    s.gained += points;
+    s.scores[sideOf(s, p)] += points;
+    if (s.opts.teams) s.contributions[p] += points;
+    if (s.turn.length < 3) return;
+    if (next === s.lead) {
+      const high = Math.max(...s.scores);
+      if (high >= goal(s) && s.scores[0] !== s.scores[1]) {
+        const side = s.scores.indexOf(high);
+        s.winner = s.opts.teams ? s.opts.teams.indexOf(side) : side;
+        s.fanny = !!s.opts.fanny && goal(s) === 13 && high === 13 && s.scores[1 - side] === 0;
+      } else {
+        s.lead = (s.lead + 1) % s.players.length;
+        s.nextThrower = s.lead;
+      }
+    }
+    recap(s, '+' + s.gained, t('Jack') + ' ' + s.jack + ' · ' + s.scores.join(' – '), s.gained >= 4,
+      t('{name} to throw', { name: s.players[s.nextThrower ?? next] }));
+    if (s.winner != null) s.recap.next = result(s);
+  },
+  result, visitFeedback, aim, hint: s => needsChoice(s) ? aim(s) : s.players[s.current] + ' · ' + (s.jack ? aim(s) : t('Hit any number to set the jack')),
+  summary: (s, i) => ({ big: s.scores[sideOf(s, i)], small: s.fanny && s.winner === i ? 'Fanny!' : t('First to') + ' ' + goal(s) }),
+  panel(s) {
+    if (s.fanny) return '<div class="sport-panel jack-panel"><b>Fanny!</b></div>';
+    if (s.jack) {
+      const [left, right] = neighbours(s);
+      const beds = [left, s.jack, right].map((number, i) => {
+        const angle = (i - 1) * 18;
+        return `<g transform="rotate(${angle})">
+          <path d="${wedge(103, 169, -8.6, 8.6)}" fill="${i === 1 ? '#ffcf56' : '#b6ddf8'}"/>
+          <g transform="translate(0 -137) rotate(${-angle})" text-anchor="middle" fill="#102334">
+            <text y="-1" font-size="22">${number}</text><text y="17" font-size="15">+${i === 1 ? 2 : 1}</text>
+          </g></g>`;
+      }).join('');
+      return `<div class="sport-panel jack-target"><svg viewBox="-80 -172 160 84" aria-hidden="true">${beds}</svg>
+        <div><strong>${esc(t('Jack'))} · ${s.jack}</strong><br>${esc(s.players[s.current])} +${s.gained}</div></div>`;
+    }
+    if (!needsChoice(s)) return `<div class="sport-panel jack-panel">${esc(t('Place the jack'))}</div>`;
+    const buttons = SEGMENTS.map(n =>
+      `<button data-act="nominate" data-value="${n}">${n}</button>`).join('');
+    return `<div class="sport-panel jack-panel"><div>${buttons}</div></div>`;
+  },
+  highlights: s => !s.jack ? [] : [{ seg: s.jack, tone: 'goal' }, ...neighbours(s).map(seg => ({ seg, tone: 'hint' }))],
+  bot(s, skill, random) {
+    if (needsChoice(s)) return { t: 'nominate', seg: 20 };
+    return throwAt({ seg: s.jack || 20, mult: 1 }, skill.spread, random);
+  },
+};

@@ -148,12 +148,20 @@ export function syncOnlineGameOpts(gameId, currentOpts = {}, { arcadeOn = false 
   if (id === 'zombies' && !arcadeOn) id = 'x01';
   const game = gameById(id) ?? gameById('x01');
   const opts = { ...(currentOpts ?? {}) };
+  if (game.id === 'football-soccer' && !opts.goalMode && opts.goalDouble) opts.goalMode = 'fixed';
   for (const o of game.options ?? []) {
     const v = opts[o.key];
     const valid = o.choices
       ? o.choices.some(c => c[0] === v)
       : (Number.isInteger(v) && v >= o.min && v <= o.max);
     if (!valid) opts[o.key] = o.default;
+  }
+  // A room cannot pass control to the opponent to choose a jack mid-visit.
+  if (game.id === 'petanque') opts.deadJack = false;
+  // A timed bout needs a single clock shared by both players.
+  if (game.id === 'sumo') {
+    opts.quickBout = false;
+    if (opts.boutRounds === -1) opts.boutRounds = 8;
   }
   const st = Number(opts.shotTimer);
   opts.shotTimer = SHOT_TIMER_CHOICES.includes(st) ? st : 0;
@@ -169,6 +177,12 @@ export function onlineOptionsForGame(game, opts = {}) {
   if (!game || !Array.isArray(game.options) || !game.options.length) return [];
   const out = [];
   for (const opt of game.options) {
+    if (game.id === 'football-soccer' && opt.visible && !opt.visible(opts)) continue;
+    if (game.id === 'petanque' && opt.key === 'deadJack') continue;
+    if (game.id === 'sumo' && opt.key === 'boutRounds') {
+      out.push({ opt: { ...opt, choices: opt.choices.filter(([n]) => n !== -1) }, locked: false });
+      continue;
+    }
     if (game.id === 'bullseye') {
       const mode = opts?.mode ?? 'darts';
       if (mode === 'darts' && opt.key === 'target') continue;
@@ -295,6 +309,15 @@ export function roomToMatch(room, myAccountId = null) {
   const gameId = room?.gameId || 'x01';
   const game = gameById(gameId);
   const opts = { ...(room?.opts ?? {}) };
+  if (gameId === 'football-soccer') {
+    if (!opts.goalMode && opts.goalDouble) opts.goalMode = 'fixed';
+    // Both clients must draw the same doubles, including after a reconnect.
+    if (opts.seed == null && ['random', 'changing'].includes(opts.goalMode)) {
+      opts.seed = [...String(room.id)].reduce((n, c) => (31 * n + c.charCodeAt(0)) >>> 0, 0);
+    }
+  }
+  // Existing rooms were created without a round limit.
+  if (gameId === 'sumo' && opts.boutRounds == null) opts.boutRounds = 0;
   if (game?.options) {
     for (const o of game.options) {
       if (opts[o.key] == null) opts[o.key] = o.default;

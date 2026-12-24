@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // node --test tests/
+import { sportProgress } from '../web/games/sportProgress.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newMatch, compute, gameById, canStart, needsMore, elapsed, clock, timeSpent, previousVisit } from '../web/engine.js';
@@ -782,8 +783,8 @@ test('closest to the bull: what each card shows', () => {
 
 test('games are grouped into matches, training, and arcade', () => {
   const ids = (list, k) => list.filter(g => g.kind === k).map(g => g.id);
-  assert.deepEqual(ids(LISTED_GAMES, 'match'), ['x01', 'cricket', 'killer', 'gotcha', 'aussie-rules', 'football-soccer', 'english-cricket', 'baseball', 'golf', 'snooker', 'bowling']);
-  assert.deepEqual(GAMES.filter(g => g.collection === 'world-of-sports').map(g => g.id), ['aussie-rules', 'football-soccer', 'english-cricket', 'baseball', 'golf', 'snooker', 'bowling']);
+  assert.deepEqual(ids(LISTED_GAMES, 'match'), ['x01', 'cricket', 'killer', 'gotcha', 'aussie-rules', 'football-soccer', 'english-cricket', 'baseball', 'golf', 'snooker', 'bowling', 'curling', 'sumo', 'petanque']);
+  assert.deepEqual(GAMES.filter(g => g.collection === 'world-of-sports').map(g => g.id), ['aussie-rules', 'football-soccer', 'english-cricket', 'baseball', 'golf', 'snooker', 'bowling', 'curling', 'sumo', 'petanque']);
   assert.deepEqual(ids(LISTED_GAMES, 'training'), ['clock', 'bobs27', 'shanghai', 'bermuda', 'segment', 'd99', 'bullseye', 'rcheckout', 'c121', 'countup', 'random', 'free']);
   assert.ok(GAMES.every(g => g.kind === 'match' || g.kind === 'training' || g.kind === 'arcade'));
 });
@@ -1011,7 +1012,7 @@ test('Baseball: base running, three-out half innings, fixed-dart option and extr
   assert.deepEqual(s.runs, [3, 0]);
   assert.deepEqual(s.bases, [false, false, false]);
   assert.equal(s.current, 0, 'the batter keeps batting over multiple visits');
-  assert.deepEqual(game.highlights(s), [{ seg: 1, tone: 'goal' }]);
+  assert.deepEqual(game.highlights(s), [{ seg: 1, tone: 'goal' }, { seg: 25, mult: 2, tone: 'hint' }]);
 
   const beforeThirdOut = play('baseball', ['A', 'B'], {}, [D(1), D(0, 0), D(0, 0)]);
   s = play('baseball', ['A', 'B'], {}, [D(1), D(0, 0), D(0, 0), D(0, 0)]);
@@ -1072,7 +1073,7 @@ test('Baseball: base running, three-out half innings, fixed-dart option and extr
   s = play('baseball', ['A', 'B'], {}, [...Array.from({ length: 54 }, () => D(0, 0)), NEXT]);
   assert.equal(s.inning, 10);
   assert.equal(s.winner, null);
-  assert.deepEqual(game.highlights(s), [{ seg: 1, tone: 'goal' }]);
+  assert.deepEqual(game.highlights(s), [{ seg: 1, tone: 'goal' }, { seg: 25, mult: 2, tone: 'hint' }]);
   const winningHalfLog = [
     ...Array.from({ length: 54 }, () => D(0, 0)),
     D(1, 3), D(1), D(0, 0), ...miss3, ...miss3, NEXT,
@@ -1103,11 +1104,11 @@ test('World of Sports hints name the player, role and next action', () => {
 
   const baseball = gameById('baseball');
   const baseballState = { ...baseball.init(2), players: ['Jack', 'Sam'], current: 0 };
-  assert.equal(baseball.hint(baseballState), 'Jack batting · Inning 1: hit 1 to advance runners; the inner bull is a home run.');
+  assert.equal(baseball.hint(baseballState), 'Jack · Hit 1 to advance runners. Inner bull for a home run.');
 
   const aussie = gameById('aussie-rules');
   const aussieState = { ...aussie.init(2), players: ['Jack', 'Sam'], current: 0, round: 1 };
-  assert.equal(aussie.hint(aussieState), 'Jack · Quarter 1: hit 20 for a goal or 5/1 for a behind.');
+  assert.equal(aussie.hint(aussieState), 'Jack · Hit 20 for a goal or 5/1 for a behind.');
 });
 
 const miss3 = [D(0, 0), D(0, 0), D(0, 0)];
@@ -1616,7 +1617,7 @@ test('short baseball allows a draw or gives both sides a runner in extras', () =
   assert.equal(start('draw', misses).winner, -1);
   assert.deepEqual(start('extra', misses).bases, [false, false, false]);
   const top = start('runner', misses);
-  assert.match(game.panel(top), /Extra inning 4/);
+  assert.match(sportProgress('baseball', top), /Extra inning 4/);
   assert.deepEqual(top.bases, [false, true, false]);
   const hit = [...misses, D(4, 2), D(0, 0), D(0, 0)];
   const bottom = start('runner', hit);
@@ -1663,7 +1664,7 @@ test('English Cricket house rules handle wides, wickets and four innings', () =>
   assert.deepEqual(dismiss.runs, [4, 0]);
   const wide = game({ wides: true }, [D(1), D(1), D(1), { ...D(5), x: 120, y: 0 }, D(8, 2), D(20)]);
   assert.deepEqual(wide.runs, [13, 0]);
-  assert.match(gameById('english-cricket').panel(game({ wickets: 11 }, [])), /0\/11/);
+  assert.match(sportProgress('english-cricket', game({ wickets: 11 }, [])), /0\/11/);
 });
 
 test('Baseball direct scoring, seventh inning and three-dart bull tiebreaks', () => {

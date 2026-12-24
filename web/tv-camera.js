@@ -194,3 +194,23 @@ export function cameraForDart(d, { tightness = 'broadcast' } = {}) {
     neighbors: [],
   };
 }
+
+// From the oche, keep neighbouring numbers and the centre in view. An open
+// choice (any double, any colour or the whole board) has no preferred wedge.
+export function sportCamera(game, s) {
+  if (s.winner != null) return fullViewShot();
+  if (game.id === 'aussie-rules') return game.tvCamera(s);
+  const segment = game.id === 'petanque' ? s.jack : game.id === 'sumo' ? s.opts.contested : null;
+  const bed = game.target?.(s) ?? (game.id === 'curling' ? { seg: 25, mult: 2 } : null);
+  if (!bed && !segment) return fullViewShot();
+  if (game.id === 'football-soccer' && s.opts.bullGoal && bed.seg !== 25) return fullViewShot();
+  const cam = cameraForBed(bed ?? { seg: segment, mult: 1 });
+  if (segment) cam.camTag = t('Target {n}', { n: segment });
+  if (cam.mode === 'bull') {
+    cam.viewBox = squareBox(0, 0, 272);
+  } else {
+    const [x, y] = polarToSvg(96, SEGMENTS.indexOf(cam.target.seg) * 18);
+    cam.viewBox = squareBox(x, y, 276);
+  }
+  return cam;
+}

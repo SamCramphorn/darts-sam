@@ -3,11 +3,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Ten-pin bowling keeps each player’s rolls together so later rolls can score strikes and spares.
+import { sideOf, sideName, teamTotals } from '../teams.js';
 import { half, SEGMENTS } from '../board.js';
 import { throwAt } from '../bot.js';
 import { t, tp } from '../i18n.js';
 import { option, toggle, shuffled, finish, result, recap, scorecard, visitFeedback } from './sports.js';
 
+const baker = opts => opts.teams && opts.teamMode !== 'combined';
+const cardOf = (s, i) => baker(s.opts) ? sideOf(s, i) : i;
 const frames = s => s.opts.bowlFrames ?? 10;
 const bonuses = s => !s.opts.noBonus;
 const pins = n => tp(n, '{n} pin', '{n} pins');
@@ -15,6 +18,7 @@ const left = s => tp(s.left, '{n} pin left', '{n} pins left');
 const frame = s => t('Frame {n}', { n: Math.min(s.round, frames(s)) });
 const lane = s => s.lane ?? s.lanes[s.round - 1];
 const choosing = s => s.opts.laneMode === 'dart' && s.lane == null;
+const blocked = s => s.left < 3 && !s.opts.capPins;
 const target = s => {
   if (s.left === 10 || s.opts.capPins) return { seg: lane(s), mult: 3 };
   if (s.left === (s.opts.easyPins ? 6 : 9)) return { seg: lane(s), mult: 2 };
@@ -58,8 +62,7 @@ function marks(row) {
 
 export default {
   id: 'bowling', name: 'Ten-Pin Bowling', kind: 'match', collection: 'world-of-sports', showTotal: false, seeded: true,
-  blurb: 'Knock down ten pins in two darts. A treble on your lane is a strike.',
-  guide: () => t('Outer single 3, inner 7, double 9, treble 10. Too many pins scores zero for that dart.'),
+  blurb: 'Knock down ten pins in two scoring darts. Clear all ten on the first for a strike or the second for a spare.',
   options: [
     option('bowlFrames', 'Frames', [3, 5, 10], 10, 'Play three, five or ten frames.', false),
     option('laneMode', 'Lane selection', [['fixed', 'Fixed'], ['dart', 'First dart'], ['random', 'Random']], 'fixed',
@@ -68,7 +71,7 @@ export default {
       help: () => t('Use this number for a fixed lane or if the selection dart misses.') },
     toggle('easyPins', 'Beginner pins', 'Outer single 3, inner 4, double 6, treble 10.'),
     toggle('capPins', 'Cap pinfall', 'Excess hits knock down the remaining pins instead of scoring zero.'),
-    option('noBonus', 'Strike and spare bonuses', [[false, 'On'], [true, 'Off']], false, 'Strikes add your next two rolls and spares add one.'),
+    option('noBonus', 'Strike and spare bonuses', [[false, 'On'], [true, 'Off']], false, 'With bonuses on, a strike adds your next two rolls and a spare adds one. Turn bonuses off to count pins only.'),
     { ...toggle('newLane', 'Change lane each frame', 'Move to the next number or draw another random lane.'), visible: o => o.laneMode !== 'dart' },
     toggle('neighbours', 'Adjacent lanes', 'The two neighbouring numbers also count.'),
   ],
@@ -78,10 +81,11 @@ export default {
       const step = opts.newLane ? i : 0;
       return opts.laneMode === 'random' ? order[step] : ((opts.bowlLane ?? 20) - 1 + step) % 20 + 1;
     });
-    return { lanes, scores: Array(n).fill(0), cards: Array.from({ length: n }, () => []) };
+    if (baker(opts)) n = 2;
+    return { lanes, ...(opts.teams && { teamScores: [0, 0], contributions: Array(4).fill(0) }), scores: Array(n).fill(0), cards: Array.from({ length: n }, () => []) };
   },
   turnStart(s) {
-    s.round = s.cards[s.current].length + 1;
+    s.round = s.cards[cardOf(s, s.current)].length + 1;
     // A lane-selection dart plus two rolls fills the tray. Keep the rack for the fill ball.
     if (s.extraRoll) {
       s.extraRoll = false;
@@ -97,7 +101,7 @@ export default {
       s.lane = d.mult && d.seg >= 1 && d.seg <= 20 ? d.seg : lane(s);
       return;
     }
-    const p = s.current, row = s.rolls;
+    const p = cardOf(s, s.current), row = s.rolls;
     const hit = pinfall(s, d);
     s.foul = hit > s.left && !s.opts.capPins;
     const down = s.foul ? 0 : Math.min(hit, s.left);
@@ -119,7 +123,18 @@ export default {
     cards.push(row);
     const cumulative = totals(cards, frames(s), bonuses(s));
     s.scores[p] = cumulative.filter(v => v != null).at(-1) ?? 0;
-    if (last && p === s.players.length - 1) finish(s);
+    if (s.opts.teams) {
+      s.teamScores = baker(s.opts) ? s.scores : teamTotals(s, s.scores);
+      if (baker(s.opts)) {
+        // Credit bonuses to the bowler of the original frame when they resolve.
+        const first = s.opts.teams.indexOf(p);
+        s.contributions[first] = s.contributions[first + 2] = 0;
+        cumulative.forEach((score, i) => {
+          if (score != null) s.contributions[first + 2 * (i % 2)] += score - (cumulative[i - 1] ?? 0);
+        });
+      } else s.contributions = s.scores;
+    }
+    if (last && s.cards.every(card => card.length === frames(s))) finish(s);
     const streak = strike && cards.at(-2)?.[0] === 10;
     const total = row.reduce((a, b) => a + b, 0);
     const text = s.scores[p] === 300 ? t('Perfect game!') : streak && cards.at(-3)?.[0] === 10 ? t('Turkey!')
@@ -131,18 +146,30 @@ export default {
   },
   out: (s, i) => !!s.extraRoll && i !== s.current,
   aim, result, visitFeedback,
-  target: s => choosing(s) ? null : target(s),
+  target: s => choosing(s) || blocked(s) ? null : target(s),
   visitLimit(s) {
     if (s.rolls.length >= 2) return Math.min(3, s.turn.length + 1);
     return (s.rolls[0] === 10 || s.opts.laneMode === 'dart') ? 3 : 2;
   },
   summary(s, i) {
-    const row = s.cards[i].at(-1);
+    const row = s.cards[cardOf(s, i)].at(-1);
+    if (s.opts.teams) return { big: s.teamScores[sideOf(s, i)], small: sideName(s, sideOf(s, i)) };
     const pending = bonuses(s) && row && row.length <= 2 && row.reduce((a, b) => a + b, 0) === 10;
     return { big: pending ? s.scores[i] + '…' : s.scores[i], small: row ? marks(row) : frame(s) };
   },
+  prompt(s) {
+    const name = s.players[s.current];
+    if (choosing(s)) return { action: name + ' · ' + aim(s) };
+    const bed = target(s);
+    const tip = blocked(s) ? t('No scoring hit fits the pins left')
+      : bed.mult === 3 ? t('Treble {n}', { n: bed.seg })
+      : bed.mult === 2 ? t('Double {n}', { n: bed.seg })
+      : t(bed.part === 'in' ? 'Inner single' : 'Outer single') + ' ' + bed.seg;
+    return { action: [name, s.foul && t('Foul'), tip].filter(Boolean).join(' · '), note: left(s) };
+  },
   hint(s) {
-    return [s.players[s.current], aim(s), s.foul && t('Foul'), (s.rolls[0] === 10 || s.rolls.length >= 2) && t('Bonus roll'), !choosing(s) && left(s)].filter(Boolean).join(' · ');
+    const { action, note } = this.prompt(s);
+    return [action, note].filter(Boolean).join(' · ');
   },
   panel(s) {
     const labels = s.lanes.map((_, i) => i + 1);
@@ -150,15 +177,23 @@ export default {
       const sums = totals(cards, frames(s), bonuses(s));
       return cards.map((row, i) => marks(row) + '\n' + (sums[i] ?? '…'));
     });
-    if (s.winner != null) return scorecard(s, labels, rows);
+    if (s.winner != null || choosing(s)) return scorecard(s, labels, rows);
     const rack = [4, 3, 2, 1].map((n, i) => {
       const start = [6, 3, 1, 0][i];
       return Array.from({ length: n }, (_, j) => start + j < s.left ? '●' : '○').join(' ');
     }).join('<br>');
-    return `<div class="sport-panel bowling-rack"><span>${frame(s)} · ${aim(s)}<br>${left(s)}${s.rolls.length ? ' · ' + marks(s.rolls) : ''}</span>
+    return `<div class="sport-panel bowling-rack"><span>${aim(s)}${s.rolls.length ? ' · ' + marks(s.rolls) : ''}</span>
       <b aria-hidden="true">${rack}</b></div>${scorecard(s, labels, rows)}`;
   },
-  highlights: s => choosing(s) ? [] : [{ seg: lane(s), tone: 'goal' }],
+  highlights(s) {
+    if (choosing(s) || blocked(s)) return [];
+    const marks = [{ seg: lane(s), tone: 'goal' }];
+    if (s.opts.neighbours) {
+      const i = SEGMENTS.indexOf(lane(s));
+      for (const offset of [19, 1]) marks.push({ seg: SEGMENTS[(i + offset) % 20], tone: 'hint' });
+    }
+    return marks;
+  },
   bot(s, skill, random) {
     const bed = choosing(s) ? { seg: lane(s), mult: 1 } : target(s);
     return throwAt(bed, skill.spread, random);

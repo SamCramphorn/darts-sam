@@ -25,8 +25,10 @@
 //   id, name, blurb, options[]
 //   init(playerCount, opts)   -> game-specific state fields
 //   dart(state, dart)         -> mutate state for one dart. Set visitComplete for an early automatic advance.
+//                             nextThrower overrides the usual order for one visit.
+//                             chooser names the seat picking a target before play resumes.
 //   keep?(state)              -> bank a partial visit when the player presses End turn
-//   nominate?(state, seg)     -> select a Snooker colour without throwing a dart
+//   nominate?(state, seg)     -> select a colour or jack without throwing a dart
 //   visit?(state, total, n)   -> optional: mutate state for a typed visit total
 //   visitDarts?(state, total) -> optional: null if total isn't a finish, else
 //                                the dart counts it could have taken ([] = can't)
@@ -117,6 +119,8 @@ export function previousVisit(s) {
 // Who throws after the current player. Games where players drop out (Killer)
 // say who with out(), and those are passed over.
 export function nextPlayer(game, s) {
+  // A change of lead can give the last thrower the first visit of the next end.
+  if (s.nextThrower != null) return s.nextThrower;
   const n = s.players.length;
   let i = s.current;
   for (let k = 0; k < n; k++) {
@@ -138,6 +142,7 @@ function advance(game, s) {
     const next = nextPlayer(game, s);
     if (next <= s.current) s.round++;  // back round to the top of the order
     s.current = next;
+    if (s.nextThrower != null) s.nextThrower = null;
   }
   s.turn = [];
   s.turnOver = false;
@@ -220,6 +225,7 @@ export function compute(match) {
       game.nominate?.(s, ev.seg);
       continue;
     }
+    if (s.chooser != null) continue;
     if (ev.t === 'tick') {
       game.tick?.(s, ev.dt);
       continue;
@@ -227,7 +233,7 @@ export function compute(match) {
     if (ev.t === 'next') {
       if (movedOn && !ev.force) continue;  // the third dart already moved play on
       // Golf can bank an actual throw without inventing misses.
-      if (game.keep && s.turn.length) {
+      if (game.keep && (s.turn.length || game.canKeep?.(s))) {
         const player = s.current, darts = s.turn;
         game.keep(s);
         if (s.winner == null) advance(game, s);
@@ -238,7 +244,7 @@ export function compute(match) {
       // is still three darts and scores nothing for the ones left out.
       let moved = false;
       while (!moved && !s.turnOver && s.winner == null && s.turn.length < 3) {
-        moved = throwDart(game, s, { t: 'dart', seg: 0, mult: 0, src: 'miss', ts: ev.ts });
+        moved = throwDart(game, s, { t: 'dart', seg: 0, mult: 0, src: 'miss', ts: ev.ts, skipped: true });
       }
       if (!moved && s.winner == null) advance(game, s);
       if (s.lastVisit) s.lastVisit.auto = false;  // asked for: another 'next' skips a player

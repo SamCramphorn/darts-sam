@@ -52,8 +52,8 @@ globalThis.matchMedia = () => ({ matches: false });
 const loader = `
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-const REAL_HUB = new Set(['../practice.js', '../engine.js', '../bot.js', '../stats.js', '../routine.js', '../i18n.js']);
-const REAL_STATS = new Set(['../games/index.js', '../engine.js', '../board.js', '../stats.js', '../boards.js', '../i18n.js']);
+const REAL_HUB = new Set(['../practice.js', '../engine.js', '../bot.js', '../stats.js', '../routine.js', '../i18n.js', '../teams.js']);
+const REAL_STATS = new Set(['../games/index.js', '../engine.js', '../board.js', '../stats.js', '../boards.js', '../i18n.js', '../teams.js']);
 export async function resolve(spec, ctx, next) {
   const parent = ctx.parentURL ?? '';
   if (/\\/web\\/screens\\/hub\\.js$/.test(parent) && !REAL_HUB.has(spec)) {
@@ -382,4 +382,14 @@ test('Stats screen renders Aussie Rules tiles, X01 start-score filter pills, and
   statsView.x01Start = 301;
   await renderPlayers(2);
   assert.equal(statsView.x01Start, null);
+});
+
+test('Doubles history lists both opponents and credits the partner of the scorer', () => {
+  const m = { id: 'pairs', game: 'football-soccer', opts: { teams: [1, 0, 1, 0] },
+    players: ['Jo', 'Lee', 'Pat', 'Kim'], me: 2, winner: 0, started: 1, finished: 2, visits: [] };
+  const summary = summarizeHubStats([m]);
+  assert.equal(summary.wins, 1);
+  assert.equal(summary.recent[0].opp, 'Lee & Kim');
+  assert.equal(summary.recent[0].res, 'W');
+  assert.equal(summarizeHubStats([{ ...m, me: 3 }]).recent[0].res, 'L');
 });

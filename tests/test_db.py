@@ -586,6 +586,18 @@ def main():
                     "ORDER BY ts DESC, id DESC LIMIT ?", (p1["id"], db.HEAT_DARTS)))
                 assert "throws_player_ts" in plan_ts, f"expected throws_player_ts index, got: {plan_ts}"
                 assert "TEMP B-TREE" not in plan_ts.upper(), f"unexpected temp b-tree sort: {plan_ts}"
+    with tempfile.TemporaryDirectory() as tmp:
+        db.init(Path(tmp) / "doubles.db")
+        ids = [db.add_player(name)["id"] for name in ("Jo", "Lee", "Pat", "Kim")]
+        db.save_match("football", match(1, ids, [throw(i, 1, 20, 2) for i in range(4)], winner=2,
+                                        game="football-soccer", opts={"teams": [1, 0, 1, 0]}))
+        assert [db.stats(pid)["games"][0]["won"] for pid in ids] == [1, 0, 1, 0]
+        assert [db.stats(pid)["darts"] for pid in ids] == [1, 1, 1, 1]
+        assert db.recent_matches()[0]["winner"] == "Jo & Pat"
+        for game in ("sumo", "golf", "bowling", "aussie-rules"):
+            db.save_match(game, match(1, ids, [throw(i, 1, 20, 1) for i in range(4)], winner=1,
+                                      game=game, opts={"teams": [1, 0, 1, 0]}))
+            assert [db.stats(pid, game)["games"][0]["won"] for pid in ids] == [0, 1, 0, 1]
     print("OK")
 
 

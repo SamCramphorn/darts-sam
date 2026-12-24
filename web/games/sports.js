@@ -2,8 +2,9 @@
 // AGPL v3: see LICENSE and NOTICE, or https://github.com/SonicSamShop/darts-sam
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Golf, Snooker and Bowling share setup choices, scorecards and end-of-visit messages.
+// World of Sports games share setup choices, scorecards and end-of-visit messages.
 import { t } from '../i18n.js';
+import { sideName, sideOf, finishTeams } from '../teams.js';
 import { rng } from '../board.js';
 
 export const esc = text => String(text).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
@@ -24,18 +25,25 @@ export function shuffled(n, seed) {
 }
 
 export function finish(s, low = false) {
+  if (s.teamScores) return finishTeams(s, low);
   const best = low ? Math.min(...s.scores) : Math.max(...s.scores);
   s.winner = s.scores.indexOf(best) === s.scores.lastIndexOf(best) ? s.scores.indexOf(best) : -1;
 }
 
 export function result(s) {
   if (s.winner < 0) return t('Match drawn.');
+  if (s.teamScores) {
+    const side = sideOf(s, s.winner);
+    return t('{name} wins!', { name: sideName(s, side) }) + ' · ' + s.teamScores[side];
+  }
   if (s.players.length === 1) return t('Final score') + ' · ' + s.scores[0];
   return t('{name} wins!', { name: s.players[s.winner] }) + ' · ' + s.scores[s.winner];
 }
 
 // Keep the recap tied to this particular visit, including a voluntary early stop.
 export function recap(s, text, small, celebrate = false, next = '') {
+  if (s.opts.teams && !next && s.winner == null)
+    next = t('{name} to throw', { name: s.players[(s.current + 1) % s.players.length] });
   s.visitComplete = true;
   s.recap = { player: s.current, text, small, celebrate,
     ...(s.winner != null ? { next: result(s), showOnFinish: true } : next ? { next } : {}) };
@@ -45,7 +53,10 @@ export function visitFeedback(before, after) {
   return after.winner != null || after.lastVisit ? after.recap : null;
 }
 
-export function scorecard(s, headings, rows) {
-  return `<div class="sport-table"><table><thead><tr><th></th>${headings.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead>
-    <tbody>${rows.map((row, i) => `<tr class="${i === s.current ? 'active' : ''}"><th>${esc(s.players[i])}</th>${headings.map((_, j) => `<td>${esc(row[j] ?? '–')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+export function scorecard(s, headings, rows, offset = 0) {
+  const current = s.winner == null ? s.round - offset - 1 : -1;
+  const shared = s.opts.teams && rows.length === 2;
+  const active = shared ? sideOf(s, s.current) : s.current;
+  return `<div class="sport-table"><table><thead><tr><th></th>${headings.map((h, i) => `<th${i === current ? ' aria-current="step"' : ''}>${esc(h)}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map((row, i) => `<tr class="${i === active && s.winner == null ? 'active' : ''}"><th>${esc(shared ? sideName(s, i) : s.players[i])}</th>${headings.map((_, j) => `<td>${esc(row[j] ?? '–')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 }

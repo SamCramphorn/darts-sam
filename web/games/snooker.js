@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Snooker tracks which balls are left and lets a scoring break carry on across visits.
+import { pairState, pairName, syncPairScores } from '../teams.js';
 import { throwAt } from '../bot.js';
 import { t, tp } from '../i18n.js';
 import { option, toggle, recap, visitFeedback, esc } from './sports.js';
@@ -22,6 +23,8 @@ function rack(s) {
   s.on = 1; // 1 = red, 0 = free colour, 2–7 = ordered clearance
   s.called = null;
   s.scores = [0, 0];
+  syncPairScores(s, s.scores);
+  s.breakDarts = 0;
   s.breakScore = 0;
 }
 
@@ -42,8 +45,9 @@ function endFrame(s, p) {
   if (s.scores[0] === s.scores[1]) {
     s.on = 7;
     s.passTo = 1 - p;
-    recap(s, t('Tied frame'), t('Black decides'), false, s.players[1 - p]);
+    recap(s, t('Tied frame'), t('Black decides'), false, s.players[s.rotation?.[1 - p] ?? (1 - p)]);
     s.breakScore = 0;
+    s.breakDarts = 0;
     return;
   }
   const won = +(s.scores[1] > s.scores[0]);
@@ -51,44 +55,47 @@ function endFrame(s, p) {
   const done = s.frames[won] > (s.opts.bestOf ?? 1) / 2;
   if (done) s.winner = won;
   const max = s.breakScore === 147;
-  const small = `${s.players[0]} ${s.scores[0]} — ${s.scores[1]} ${s.players[1]}`;
+  const small = `${pairName(s, 0)} ${s.scores[0]} — ${s.scores[1]} ${pairName(s, 1)}`;
   s.passTo = (s.frames[0] + s.frames[1]) % 2;
-  recap(s, max ? t('Maximum 147!') : t('Frame won'), small, true, s.players[s.passTo] + ' · ' + t('Next frame'));
+  recap(s, max ? t('Maximum 147!') : t('Frame won'), small, true, s.players[s.rotation?.[s.passTo] ?? s.passTo] + ' · ' + t('Next frame'));
   if (done) s.recap.next = result(s);
   else rack(s);
 }
 
 function result(s) {
-  const won = t('{name} wins!', { name: s.players[s.winner] });
+  const won = t('{name} wins!', { name: pairName(s, s.winner) });
   return s.opts.bestOf > 1 ? won + ' · ' + t('Frames') + ' ' + s.frames.join(' — ') : won;
 }
 
 export default {
   id: 'snooker', name: 'Snooker', collection: 'world-of-sports', kind: 'match', minPlayers: 2, maxPlayers: 2, showTotal: false,
-  blurb: 'Pot a red, then a colour. Clear yellow to black for the highest score.',
-  guide: () => t('Hit a highlighted red for one point, then a colour. Keep throwing until you miss.'),
+  blurb: 'Score the most points by hitting a red, then a colour. After a miss, the next turn starts on red while any remain.',
   options: [
     option('reds', 'Reds', [3, 6, 10, 15], 15, 'Start with fewer reds for a quicker frame.', false),
     option('bestOf', 'Best of', [1, 3, 5], 1, 'Win more than half the frames.', false),
     option('singleRed', 'Red targets', [[false, 'Numbered reds'], [true, 'Single 1']], false, 'Use each red number once or repeat single 1 with colours on 2 to 7.'),
-    toggle('callColour', 'Nominate colour', 'Choose your colour before throwing at it.'),
+    toggle('callColour', 'Nominate colour', 'Choose a colour before throwing. Only that colour can score on your next dart.'),
     { ...toggle('blackInner', 'Inner bull only', 'Only the centre bull pots black.'), visible: o => !o.singleRed },
     toggle('shortBreak', 'Three-dart limit', 'Pass play after three darts even if every dart scores.'),
     toggle('snookerFoul', 'Foul penalty', 'A wrong ball awards the opponent at least four points. A complete miss awards none.'),
     toggle('potSingles', 'Singles only', 'Doubles and trebles cannot pot numbered balls.'),
   ],
   init(n, opts = {}) {
-    const state = { opts, frames: [0, 0], passTo: 0 };
+    const state = { opts, ...pairState(opts), frames: [0, 0], passTo: 0 };
     rack(state);
     return state;
   },
-  turnStart(s) { s.visitPoints = 0; },
-  out: (s, i) => i !== s.passTo,
+  turnStart(s) {
+    if (s.rotation) s.rotation[s.current % 2] = (s.current + 2) % 4;
+    s.visitPoints = 0;
+  },
+  out: (s, i) => i !== (s.rotation?.[s.passTo] ?? s.passTo),
   nominate(s, seg) {
     if (colourTurn(s) && s.opts.callColour && Number.isInteger(seg) && seg >= 2 && seg <= 7) s.called = seg;
   },
   dart(s, d) {
-    const p = s.current;
+    const p = s.current % 2;
+    s.breakDarts++;
     const red = s.on === 1;
     const numbered = d.mult > 0 && (!s.opts.potSingles || d.mult === 1);
     const isRed = s.opts.singleRed ? d.seg === 1 && d.mult === 1 : numbered && s.available.includes(d.seg);
@@ -101,6 +108,8 @@ export default {
     if (pot) {
       const gained = red ? 1 : value;
       s.scores[p] += gained;
+      if (s.rotation) s.contributions[s.current] += gained;
+      syncPairScores(s, s.scores);
       s.breakScore += gained;
       s.visitPoints += gained;
       if (red) {
@@ -114,25 +123,28 @@ export default {
       if (s.opts.snookerFoul && d.mult && (isRed || isColour)) {
         foul = Math.max(4, required(s) || 0, isColour ? value : 1);
         s.scores[1 - p] += foul;
+        syncPairScores(s, s.scores);
       }
       if (colourTurn(s)) s.on = s.redsLeft ? 1 : 2;
     }
     s.called = null;
-    if (pot && s.turn.length < 3) return;
-    const pass = !pot || s.opts.shortBreak;
+    if (!s.rotation && pot && s.turn.length < 3) return;
+    const pass = !pot || (s.opts.shortBreak && s.breakDarts === 3);
+    if (s.breakDarts === 3 || pass) s.breakDarts = 0;
     if (pass && colourTurn(s)) s.on = s.redsLeft ? 1 : 2;
     s.passTo = pass ? 1 - p : p;
     const prev = s.breakScore - s.visitPoints;
     const award = s.breakScore >= 100 && prev < 100 ? t('Century!') : s.breakScore >= 50 && prev < 50 ? t('50 break!') : '';
     const score = t('Break {n}', { n: s.breakScore });
-    const detail = foul ? t('Foul') + ' · ' + s.players[1 - p] + ' +' + foul : pass ? points(s.visitPoints) : score;
+    const detail = foul ? t('Foul') + ' · ' + pairName(s, 1 - p) + ' +' + foul : pass ? points(s.visitPoints) : score;
     recap(s, pass ? score : points(s.visitPoints), [award, detail].filter(Boolean).join(' · '), !!award,
-      (pass ? s.players[s.passTo] : t('Continue')) + ' · ' + aim(s));
+      (pass || s.rotation ? s.players[s.rotation?.[s.passTo] ?? s.passTo] : t('Continue')) + ' · ' + aim(s));
     if (pass) s.breakScore = 0;
   },
+  visitLimit: s => s.rotation ? 1 : 3,
   result, visitFeedback, aim, needsChoice,
   target: s => s.on === 1 && !s.opts.singleRed ? null : target(s),
-  summary: (s, i) => ({ big: s.scores[i], small: t('Frames') + ' · ' + s.frames[i] }),
+  summary: (s, i) => ({ big: s.scores[i % 2], small: t('Frames') + ' · ' + s.frames[i % 2] }),
   hint: s => s.players[s.current] + ' · ' + aim(s),
   panel(s) {
     if (s.winner != null) return '';
@@ -142,12 +154,17 @@ export default {
       return `<button class="ball ${c} ${active ? 'lit' : ''}" data-act="nominate" data-value="${v}"
         ${colourTurn(s) && s.opts.callColour ? '' : 'disabled'}>${label}</button>`;
     });
-    return `<div class="sport-panel">${t('Reds')} · ${s.redsLeft} &nbsp; ${t('Break {n}', { n: s.breakScore })}
+    return `<div class="sport-panel">${t('Break {n}', { n: s.breakScore })}
       <div class="colour-balls">${balls.join('')}</div></div>`;
   },
   highlights(s) {
-    if (s.on === 1) return (s.opts.singleRed ? [1] : s.available).map(seg => ({ seg, tone: 'Red' }));
-    return colours.flatMap((tone, i) => required(s) && required(s) !== i + 2 ? [] : [{ seg: segment(s, i + 2), tone }]);
+    if (s.on === 1) return (s.opts.singleRed ? [1] : s.available).map(seg => ({ seg, tone: 'Red', ...(s.opts.singleRed || s.opts.potSingles ? { mult: 1 } : {}) }));
+    return colours.flatMap((tone, i) => {
+      if (required(s) && required(s) !== i + 2) return [];
+      const seg = segment(s, i + 2);
+      const mult = seg === 25 ? (s.opts.blackInner ? 2 : 0) : (s.opts.potSingles ? 1 : 0);
+      return [{ seg, tone, ...(mult ? { mult } : {}) }];
+    });
   },
   bot(s, skill, random) {
     const bed = target(s) ?? { seg: segment(s, 7), mult: s.opts.singleRed ? 1 : 2 };

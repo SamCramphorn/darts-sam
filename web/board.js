@@ -133,7 +133,7 @@ const pt = (r, deg) => {
   const a = deg * Math.PI / 180;
   return `${(r * Math.sin(a)).toFixed(2)} ${(-r * Math.cos(a)).toFixed(2)}`;
 };
-const wedge = (r0, r1, a0, a1) =>
+export const wedge = (r0, r1, a0, a1) =>
   `M${pt(r1, a0)}A${r1} ${r1} 0 0 1 ${pt(r1, a1)}L${pt(r0, a1)}A${r0} ${r0} 0 0 0 ${pt(r0, a0)}Z`;
 
 // Heat map colours, fewest darts first: dark purple through red to pale yellow.
@@ -468,12 +468,16 @@ export function buildBoard(svg, onHit, { onPan } = {}) {  // leave onHit out for
     },
     // Multi-target segment highlights for arcade modes (kept separate from showTarget's aimAt).
     showHighlights(list = []) {
-      const key = list.map(h => `${h.seg}:${h.tone}`).join(',');
+      const key = list.map(h => `${h.seg}:${h.mult ?? 0}:${h.tone}`).join(',');
       if (key === hlKey) return;
       hlKey = key;
       if (!list.length) { highlights.replaceChildren(); return; }
       const nodes = [];
       for (const h of list) {
+        if (h.mult) {
+          for (const d of bed(h)) nodes.push(el('path', { d, class: `b-hl b-hl-${h.tone}`, 'fill-rule': 'evenodd' }));
+          continue;
+        }
         if (h.seg === 25) {
           nodes.push(el('path', { d: disc(R.outer), class: `b-hl b-hl-${h.tone}` }));
           continue;

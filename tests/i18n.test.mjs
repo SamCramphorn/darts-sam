@@ -2,6 +2,7 @@
 // AGPL v3: see LICENSE and NOTICE, or https://github.com/SonicSamShop/darts-sam
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { sportProgress } from '../web/games/sportProgress.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -217,7 +218,7 @@ test('t, tp, achievements, rulesHtml, board, games, and helpers translate into d
   }
 });
 
-test('Aussie Rules translates the quarter in the hint and target banner', () => {
+test('Aussie Rules translates the throw hint and keeps the quarter in the progress strip', () => {
   const game = gameById('aussie-rules');
   const state = { ...game.init(1), players: ['Sam'], current: 0, round: 3 };
   const previous = getLang();
@@ -226,8 +227,9 @@ test('Aussie Rules translates the quarter in the hint and target banner', () => 
       setLang(lang, { persist: false });
       const quarter = t('Quarter {n}', { n: 3 });
       assert.notEqual(quarter, 'Quarter 3');
-      assert.ok(game.hint(state).includes(quarter));
-      assert.ok(game.panel(state).includes(quarter));
+      assert.ok(!game.hint(state).includes(quarter));
+      assert.ok(!game.hint(state).includes('for a goal'));
+      assert.ok(sportProgress('aussie-rules', state).includes(quarter));
     }
   } finally {
     setLang(previous, { persist: false });
