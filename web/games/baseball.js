@@ -36,7 +36,7 @@ function resultText(s) {
 function handoffCall(handoff) {
   if (handoff.final) return tr('Ballgame over.');
   if (handoff.limited) return tr('Visit limit reached');
-  if (handoff.thirdOutOnThirdDart) return tr('Strike three! Side retired.');
+  if (handoff.thirdOutOnThirdDart) return tr('Third out! Side retired.');
   if (handoff.threeUpThreeDown) return tr('Three up, three down. Side retired.');
   if (handoff.runs && handoff.runnersLeft) {
     return tr('{runs} runs in; {left} left stranded. Side retired.', { runs: handoff.runs, left: handoff.runnersLeft });
@@ -259,10 +259,15 @@ export default {
   },
 
   summary(s, i) {
-    return { big: s.runs[i % 2], small: i % 2 === s.batting ? tr('Batting') : '' };
+    return { big: s.runs[i % 2], small: !s.pendingHalfInning && s.winner == null && i % 2 === s.batting ? tr('Batting') : '' };
   },
 
   panel(s) {
+    if (s.pendingHalfInning) {
+      const side = s.handoff.half === 'top' ? 0 : 1;
+      return '<div class="baseball-panel">' + tr('{name} batting', { name: esc(pairName(s, side)) })
+        + ' · ' + tr('{n} outs', { n: s.outs }) + '</div>';
+    }
     const target = inningTarget(s);
     const bases = [
       ['third', 2, 'Third base'],

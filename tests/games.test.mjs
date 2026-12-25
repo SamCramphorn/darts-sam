@@ -1118,7 +1118,7 @@ test('Baseball: base running, three-out half innings, fixed-dart option and extr
   });
 
   s = play('baseball', ['A', 'B'], {}, miss3);
-  assert.equal(game.call(s), 'Strike three! Side retired.');
+  assert.equal(game.call(s), 'Third out! Side retired.');
   const beforeThreeUp = play('baseball', ['A', 'B'], {}, miss3.slice(0, 2));
   assert.deepEqual(game.visitFeedback(beforeThreeUp, s), {
     player: 0,

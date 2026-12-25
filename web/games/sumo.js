@@ -28,7 +28,7 @@ const limit = s => s.opts.boutRounds ?? 0;
 const freshBout = () => ({ balance: 0, total: 0, visits: 0, deadline: null,
   rounds: [], regulation: [0, 0], decider: null, outcome: '' });
 const complete = s => s.reviewing || s.winner != null;
-const roundNumber = s => complete(s) || s.decider ? s.rounds.length : Math.floor(s.visits / 2) + 1;
+const roundNumber = s => complete(s) || s.recapping || s.decider ? s.rounds.length : Math.floor(s.visits / 2) + 1;
 
 function closeBout(s, p, next, difference, reason) {
   const win = difference === 0 ? -1 : difference > 0 ? 0 : 1;
@@ -61,7 +61,7 @@ export function boutCard(s) {
   const headings = Array.from({ length: count - first + 1 }, (_, i) => i + first);
   const current = i => i === n && !s.decider && !complete(s);
   const rows = s.scores.map((_, side) => {
-    const active = !complete(s) && sideOf(s, s.current) === side;
+    const active = !complete(s) && !s.recapping && sideOf(s, s.current) === side;
     const cells = headings.map(i => {
       const steps = s.rounds[i - 1]?.[side];
       return `<td class="${current(i) ? 'current ' : ''}${steps < 0 ? 'slip' : steps ? 'scored' : ''}">${steps ?? ''}</td>`;
@@ -86,17 +86,17 @@ function ring(s) {
   const score = points ? `${t('Points')} · ${points.join(' — ')}` : s.balance === 0 ? t('Level score')
     : t('{name} leads by {n}', { name: label(s.balance > 0 ? 0 : 1), n: Math.abs(s.balance) });
   const sideLabel = i => label(i) + (points || complete(s) ? '' : `<small>${stepsLeft(s, i)}</small>`);
-  const steps = s.turn.length ? movement(s) : 0;
+  const steps = s.turn.length === 3 ? movement(s) : Math.floor(s.total / step(s));
   const detail = points ? (points[0] === points[1] && complete(s)
     ? t('Total points') + ' · ' + s.regulation.join(' — ') : '')
-    : complete(s) ? '' : [t('This visit'), tp(s.total, '{n} point', '{n} points'), tp(steps, '{n} step', '{n} steps')].join(' · ');
+    : complete(s) || !s.turn.length ? '' : [t('This visit'), tp(s.total, '{n} point', '{n} points'), tp(steps, '{n} step', '{n} steps')].join(' · ');
   const action = complete(s) ? s.outcome : s.players[s.current] + ' · ' + target(s);
   return `<div class="sumo-ring">
     <div class="sumo-sides"><span>${sideLabel(0)}</span><strong>${score}</strong><span>${sideLabel(1)}</span></div>
     ${points ? '' : `<div class="sumo-track"><i style="left:${pct}%"></i></div>`}
     ${detail ? `<small>${detail}</small>` : ''}
-    <div class="sport-action">${esc(action)}</div>
-    ${complete(s) ? '' : `<small>${esc(explanation(s))}</small>`}
+    ${s.recapping ? '' : '<div class="sport-action">' + esc(action) + '</div>'}
+    ${complete(s) || s.recapping ? '' : `<small>${esc(explanation(s))}</small>`}
     ${s.reviewing ? `<small>${esc(t('{name} to throw', { name: s.players[s.current] }))}</small>` : ''}
   </div>`;
 }

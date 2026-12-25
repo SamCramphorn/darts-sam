@@ -47,6 +47,11 @@ function batterWickets(opts, d) {
   return opts.batterBullOut === 'both' ? d.mult : opts.batterBullOut && d.mult === 2 ? 1 : 0;
 }
 
+function battingPoints(s) {
+  return s.turn.reduce((sum, dart) => sum + (batterWickets(s.opts, dart) ? 0 : value(dart)), 0);
+}
+const earnedRuns = (s, points) => Math.max(0, points - (s.opts.allRuns ? 0 : 40));
+
 function resultWinner(s) {
   return s.runs[0] === s.runs[1] ? -1 : s.runs[0] > s.runs[1] ? 0 : 1;
 }
@@ -59,8 +64,7 @@ function resultText(s, winner = s.winner) {
 }
 
 function inningsHandoffIsCurrent(s, handoff) {
-  return s.pendingInnings || s.winner != null
-    || (s.lastVisit?.auto && s.throws?.length === handoff.throwCount);
+  return s.throws.length === handoff.throwCount && (s.pendingInnings || s.winner != null || s.lastVisit?.auto);
 }
 
 function countText(n, one, many) {
@@ -219,9 +223,8 @@ export default {
 
     let points = 0;
     if (batting) {
-      points = s.turn.reduce((sum, dart) =>
-        sum + (batterWickets(s.opts, dart) ? 0 : value(dart)), 0);
-      const scored = Math.max(0, points - (s.opts.allRuns ? 0 : 40));
+      points = battingPoints(s);
+      const scored = earnedRuns(s, points);
       // Runs are banked once, at visit end or on the exact dart that wins the chase.
       if (s.turn.length < 3 && s.wickets < wicketLimit(s)
           && !(chasing(s) && s.runs[s.batter] + scored > s.runs[1 - s.batter])) return;
@@ -269,7 +272,10 @@ export default {
     const bowler = 1 - s.batter;
     const name = pairName(s, s.batter);
     const score = inningsRuns(s) + '/' + s.wickets;
-    const needed = s.runs[bowler] - s.runs[s.batter] + 1;
+    const batting = !s.pendingInnings && s.winner == null && s.current % 2 === s.batter && s.turn.length > 0;
+    const pending = batting ? earnedRuns(s, battingPoints(s)) : 0;
+    const preview = pending ? '+' + countText(pending, '{n} run', '{n} runs') + ' · ' + tr('This visit') : '';
+    const needed = s.runs[bowler] - s.runs[s.batter] - pending + 1;
     const overs = s.opts.playLimit - Math.ceil(s.inningsVisits / 2);
     const chase = chasing(s) && !s.pendingInnings && s.winner == null
       ? tr(needed === 1 ? '{name} needs one run to win' : '{name} needs {n} runs to win', { name, n: needed })
@@ -277,7 +283,7 @@ export default {
     return `<div class="english-cricket-panel">
       <strong>${tr('{name} batting', { name: esc(name) })} · ${score}</strong>
       <span>${tr('Bowler') + ' · ' + esc(pairName(s, bowler))}</span>
-    </div>${chase ? `<div class="cricket-chase">${esc(chase)}</div>` : ''}`;
+    </div>${preview ? '<div class="sport-note">' + esc(preview) + '</div>' : ''}${chase ? `<div class="cricket-chase">${esc(chase)}</div>` : ''}`;
   },
 
   result(s) {
@@ -328,6 +334,12 @@ export default {
         : tr('{n} wickets! Confirm to finish the match.', { n: wicketLimit(s) });
     }
     const name = s.players[s.current];
+    if (s.current % 2 === s.batter && !s.opts?.allRuns && s.turn?.length) {
+      const points = battingPoints(s);
+      return name + ' · ' + (points < 40
+        ? tr('{n} more points for the first run', { n: 41 - points })
+        : tr('Every extra point adds a run'));
+    }
     if (s.current % 2 === s.batter && s.opts?.allRuns) return name + ' · ' + tr('Score high') + ' · ' + tr('All runs');
     return s.current % 2 === s.batter
       ? tr('{name} batting: score more than 40 this visit.', { name })
@@ -341,6 +353,8 @@ export default {
 
   aim(s) {
     if (s.current % 2 === s.batter && s.opts?.allRuns) return tr('All runs');
+    if (s.current % 2 === s.batter && s.turn?.length && battingPoints(s) >= 40)
+      return tr('Every extra point adds a run');
     return s.current % 2 === s.batter ? tr('Score over 40 this visit') : tr('Bull for wickets');
   },
 

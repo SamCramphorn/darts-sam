@@ -204,6 +204,11 @@ export default {
     return throwAt({ seg: QUARTERS[q].goal, mult: 3 }, skill.spread, random);
   },
 
+  aim(s) {
+    const q = QUARTERS[Math.min(QUARTERS.length - 1, s.round - 1)];
+    return tr('Hit {goal} for a goal · 6 points', { goal: q.goal });
+  },
+
   prompt(s) {
     const target = QUARTERS[Math.min(QUARTERS.length - 1, s.round - 1)];
     return {
@@ -232,6 +237,7 @@ export default {
     const rows = QUARTERS.map((qInfo, qIdx) => {
       const isCur = qIdx === activeQ && s.winner == null;
       const cells = s.players.map((_, pIdx) => {
+        if (qIdx > activeQ) return '<td></td>';
         if (alternating(s) && Math.floor(pIdx / 2) !== qIdx % 2) return '<td>–</td>';
         const goals = s.qGoals[pIdx][qIdx];
         const behinds = s.qBehinds[pIdx][qIdx];

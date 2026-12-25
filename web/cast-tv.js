@@ -9,7 +9,7 @@
 
 import { won } from './teams.js';
 import { botFocus } from './games/botFocus.js';
-import { sportProgress, sportRecapState } from './games/sportProgress.js';
+import { sportProgress, sportOutcome } from './games/sportProgress.js';
 import { compute, gameById, previousVisit } from './engine.js';
 import { R, SEGMENTS, buildBoard, dartLabel, value } from './board.js';
 import { sportCamera, cameraForBed, cameraForDart, dartInView } from './tv-camera.js';
@@ -285,15 +285,14 @@ export function createTvReceiver({
       if (focus) focusTimer = setTimeout(() => { focus = null; render(); }, focus.until - Date.now());
     }
     if (grew && !warming) {
-      const recap = game.collection === 'world-of-sports' && prevState && opts.visitFlash !== false
-        && game.visitFeedback?.(prevState, s);
+      const recap = prevState && opts.visitFlash !== false && sportOutcome(game, prevState, s)?.flash;
       const nextFlash = recap || visitFlashFrom(game, prevState, s, opts.visitFlash !== false);
       flash = null;
       clearTimeout(flashTimer);
       if (nextFlash && !review) {
-        const duration = recap?.showOnFinish ? 4000 : recap?.next ? 3500 : recap?.celebrate ? 2800 : FLASH_MS;
+        const duration = recap?.duration ?? FLASH_MS;
         const until = focus?.finished ? focus.until : Date.now() + duration;
-        flash = { ...nextFlash, id: match.id, until, board: recap ? prevState : null, stage: recap ? sportRecapState(game.id, prevState, s) : null };
+        flash = { ...nextFlash, id: match.id, until };
         flashTimer = setTimeout(() => { flash = null; render(); }, until - Date.now());
       }
       playEffects(game, prevState, s, fresh ? lastEv : null);

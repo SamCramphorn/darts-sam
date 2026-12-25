@@ -6,7 +6,7 @@
 // view), every dart and Undo, the computer's throws, and quitting.
 
 import { botFocus } from '../games/botFocus.js';
-import { sportProgress, sportRecapState } from '../games/sportProgress.js';
+import { sportProgress, sportOutcome } from '../games/sportProgress.js';
 import { sportRules } from '../games/sportRules.js';
 import { teamName, won as playerWon } from '../teams.js';
 import { clock, compute, elapsed, gameById, previousVisit } from '../engine.js';
@@ -1309,7 +1309,7 @@ export function botThrow() {
 // When using a camera, it can stay up until the person pulls their darts out (not for bots).
 // Both are settings (Settings > In a game), on unless switched off.
 export const FLASH_MS = 2200;
-const flashDuration = f => f.showOnFinish ? 4000 : f.next ? 3500 : f.celebrate ? 2800 : FLASH_MS;
+const flashDuration = f => f.duration ?? FLASH_MS;
 let flash = null;  // {id, player, text, bust, until, onPull} while it is showing
 let flashTimer = 0;
 let pullWait = null;  // {id, at, sayOnPull, preview} while darts are still in the board after a camera visit ends
@@ -1380,15 +1380,14 @@ function buildPullPreview(game, before, after, ev) {
   if (extra) Object.assign(preview, extra);
   return preview;
 }
-function visitFlash(game, before, after) {
+function visitFlash(game, before, after, outcome) {
   if (!flashOn()) return null;
+  if (outcome) return outcome.flash && { ...outcome.flash, custom: true };
   const feedback = game.visitFeedback?.(before, after);
   if (after.winner != null && !feedback?.showOnFinish) return null;
   if (after.bust != null) return { player: after.bust, text: t('Bust'), bust: true };
   if (after.noOut != null) return { player: after.noOut, text: t("Can't check out"), bust: true, noOut: true };
-  if (feedback) return { ...feedback, custom: true,
-    board: game.collection === 'world-of-sports' ? before : null,
-    stage: game.collection === 'world-of-sports' ? sportRecapState(game.id, before, after) : null };
+  if (feedback) return { ...feedback, custom: true, board: null, stage: null };
   if (after.lastVisit) {
     if (game.showTotal === false) return null;
     return { player: after.lastVisit.player, text: after.lastVisit.total };
@@ -1960,6 +1959,7 @@ export function push(ev) {
   // settings. Games with no total to call (Cricket, Killer and the like) call
   // every dart regardless: there the dart is the score.
   const game = gameById(match.gameId);
+  const outcome = sportOutcome(game, before, after);
   const mineHere = !isOnlineMatch(match) || isMyOnlineTurn(match, before);
   const camEnded = mineHere && ev.t === 'dart' && ev.src === 'cam' && after.winner == null && (after.turnOver || !after.turn.length) && usingCamera();
   const deferSay = camEnded && !botUp(after);
@@ -1971,7 +1971,8 @@ export function push(ev) {
     ? t('Check Out {n}', { n: after.lastVisit ? after.lastVisit.total : after.turn.reduce((t, d) => t + value(d), 0) })
     : '';
   let rest = [];
-  if (after.winner != null) {
+  if (outcome?.finish) rest = [outcome.finish];
+  else if (after.winner != null) {
     const result = game.result?.(after);  // practice games have a result, not a winner
     rest = [c121Out, after.capWin
       ? t('Max darts hit. {name} wins', { name: after.players[after.winner] })
@@ -1994,7 +1995,8 @@ export function push(ev) {
     rest = [c121Out || (game.showTotal === false ? '' : sum === 0 ? t('No score') : sum)];
   } else rest = [sayRequire];
   // What the dart did, in games that have something to say about it (Killer).
-  const call = ev.t === 'dart' ? game.call?.(after) ?? '' : '';
+  const call = ev.t === 'dart' && !outcome?.finish && !(after.pendingInnings && after.inningsHandoff?.final)
+    ? game.call?.(after) ?? '' : '';
   // With two or more playing, whoever is up is called by name as their visit
   // begins. "You require" above already names them; a new leg announces who throws first.
   const legStart = after.legWon && game.id !== 'sumo' ? starterCall(after.players, after.current, { leg: true, set: after.legWon.set }) : '';
@@ -2066,7 +2068,7 @@ export function push(ev) {
   // Virtual darts cannot bounce. Human visits retain their normal input guard.
   if (after.winner != null || focus?.finished) clearTurnWait();
   else if (!isOnlineMatch(match) && match.players.length >= 2 && began && !botUp(after)) startTurnWait();
-  const f = endReview(after) ? null : visitFlash(game, before, after);
+  const f = endReview(after) ? null : visitFlash(game, before, after, outcome);
   if (f) {
     const camDarts = ev.t === 'dart' && ev.src !== 'bot' && [...before.turn, ev].some(d => d.src === 'cam');
     const onPull = mineHere && camDarts && flashHoldOn() && usingCamera();
@@ -3054,8 +3056,8 @@ export function renderGame() {
                   ? `<button class="primary" data-act="warmup-next">${t('Next: {name} ›', { name: esc(t(nextWarmup.short)) })}</button>`
                   : `<button class="primary" data-act="${match.opts.practice ? 'practice-again' : 'rematch'}">${t('Play again')}</button>`}`
           : review ? `<button class="primary" data-act="next-end">${game.nextLabel?.(s) ?? t('Start end {n}', { n: s.end })}</button>`
-          : pad ? '' : `<button data-act="miss" ${botUp(s) || onlineWait(match, s) || view.turnOver ? 'disabled' : ''}>${t('Miss')}</button>
-             <button class="${view.turnOver || (game.keep && (view.turn.length || game.canKeep?.(view))) ? 'primary ready ' : ''}end" data-act="next" ${botUp(s) || onlineWait(match, s) ? 'disabled' : ''}>${game.endTurnLabel?.(view) ?? t('End turn')}</button>`}
+          : pad ? '' : `<button data-act="miss" ${botUp(s) || onlineWait(match, s) || s.chooser != null || view.turnOver ? 'disabled' : ''}>${t('Miss')}</button>
+             <button class="${view.turnOver || (game.keep && (view.turn.length || game.canKeep?.(view))) ? 'primary ready ' : ''}end" data-act="next" ${botUp(s) || onlineWait(match, s) || s.chooser != null ? 'disabled' : ''}>${game.endTurnLabel?.(view) ?? t('End turn')}</button>`}
     </div>
     ${againLine}
     ${!review && !simple && !warming && s.winner == null && !pad ? `<div class="quick-acts${game.bust ? '' : ' solo'}">

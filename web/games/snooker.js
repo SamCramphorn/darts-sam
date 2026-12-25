@@ -53,6 +53,7 @@ function endFrame(s, p, limited = false) {
     s.breakDarts = 0;
     return;
   }
+  s.frameLimited = limited;
   const won = +(s.scores[1] > s.scores[0]);
   if (!tied) s.frames[won]++;
   s.framesPlayed++;
@@ -170,10 +171,12 @@ export default {
     const balls = colours.map((c, i) => {
       const v = i + 2, active = !required(s) || required(s) === v;
       const label = esc(ball(s, v)) + ' (+' + v + ')';
-      return `<button class="ball ${c} ${active ? 'lit' : ''}" data-act="nominate" data-value="${v}"
-        ${colourTurn(s) && s.opts.callColour ? '' : 'disabled'}>${label}</button>`;
+      if (!colourTurn(s) || !s.opts.callColour) return `<span class="ball ${c} ${active ? 'lit' : ''}">${label}</span>`;
+      return `<button class="ball ${c} ${active ? 'lit' : ''}" data-act="nominate" data-value="${v}">${label}</button>`;
     });
+    const reds = s.on === 1 && !s.opts.singleRed ? t('Reds') + ' · ' + s.available.join(', ') : '';
     return `<div class="sport-panel">${t('Break {n}', { n: s.breakScore })}
+      ${reds ? '<div class="sport-note">' + esc(reds) + '</div>' : ''}
       <div class="colour-balls">${balls.join('')}</div></div>`;
   },
   highlights(s) {

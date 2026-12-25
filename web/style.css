@@ -3747,6 +3747,22 @@ svg#board .b-hl-Black { stroke: #fff; }
 .sport-progress .stage-label { flex-wrap: wrap; row-gap: 2px; }
 .sport-progress .stage-label strong { color: var(--ink); }
 :is(.curl-card, .sumo-card) .scored { background: color-mix(in srgb, var(--team) 25%, var(--panel2)); color: var(--ink); font-weight: 600; }
+.sport-recent { text-align: center; font-size: .88em; color: var(--muted); margin-top: 4px; overflow-wrap: anywhere; }
+.game.simple .sport-progress :is(.baseball-heading, .baseball-diamond) { display: none; }
+.game.simple .sport-progress .baseball-status { display: flex; flex-wrap: wrap; gap: 4px 10px; justify-content: center; }
+.game.simple .sport-progress .baseball-status strong { display: none; }
+@media (max-width: 600px), (max-height: 650px) {
+  .sport-progress { display: flex; flex-direction: column; }
+  .sport-progress > .sport-action { order: -1; margin: 0 0 4px; }
+  .sport-progress:has(.jack-panel [data-act="nominate"]) > :is(.players, .stage-score) { display: none; }
+  #app .side:has(.sport-progress [data-act="nominate"]) .actions { position: static; margin-top: 0; }
+  #app .side:has(.jack-panel [data-act="nominate"]) .actions { position: sticky; }
+  .game .side:has(.jack-panel [data-act="nominate"]) > .visit { display: none; }
+  #app .game .side:has(.curl-house) > .visit { padding-block: 0; }
+  .sport-progress .curl-house svg { max-width: 78px; }
+  .sport-progress:has(.curl-house) .players:has(.team-member) { display: none; }
+  .sport-progress:has(.curl-house) .curl-card { order: 1; }
+}
 .sport-action { text-align: center; font-weight: 750; margin-top: 5px; color: var(--accent-ink, var(--accent)); font-size: 1.28em; overflow-wrap: anywhere; }
 /* In simple view a nomination grid must not squeeze the large score over the prompt. */
 .game.simple .side:has(.sport-progress [data-act="nominate"]) .simple-board { flex: none; }

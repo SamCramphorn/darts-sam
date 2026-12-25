@@ -1440,3 +1440,33 @@ test('Voice accepts multiple warm-up darts but never carries the transcript into
   assert.deepEqual(warmup.log.map(e => e.dart.seg), [20, 19]);
   assert.equal(m.log.length, 0);
 });
+test('A winning Cricket chase is called once, without an obsolete handoff', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  appStub.__setCam(false, 0);
+  state.autoScore = false;
+  const m = setupMatch(['Alice', 'Bob'], null, 'english-cricket', { cricketFormat: 'quick' });
+  m.log = Array(30).fill({ t: 'dart', seg: 0, mult: 0 });
+  game.push({ t: 'dart', seg: 1, mult: 1, src: 'tap' });
+  assert.equal(compute(m).winner, 1);
+  assert.equal(state.said.join(' ').match(/Bob wins/g)?.length, 1);
+  assert.doesNotMatch(state.said.join(' '), /bats next/);
+});
+
+test('Football explains a draw at the cap once with or without flashes', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  appStub.__setCam(false, 0);
+  state.autoScore = false;
+  for (const visitFlash of [false, true]) {
+    state.settings.visitFlash = visitFlash;
+    const m = setupMatch(['Alice', 'Bob'], null, 'football-soccer', { playLimit: 12 });
+    const miss = { t: 'dart', seg: 0, mult: 0 };
+    m.log = Array(71).fill(miss);
+    game.push(miss);
+    assert.equal(sideEl.innerHTML.match(/12 rounds complete/g)?.length, 1);
+    assert.match(state.said.join(' '), /12 rounds complete · Match drawn/);
+    t.mock.timers.tick(5000);
+    game.renderGame();
+    assert.equal(sideEl.innerHTML.match(/12 rounds complete/g)?.length, 1);
+  }
+  delete state.settings.visitFlash;
+});

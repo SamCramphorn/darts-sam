@@ -4,7 +4,7 @@
 
 // Check scoring, turn changes and replay across World of Sports.
 import { FULL_VIEW, sportCamera, pointInView } from '../web/tv-camera.js';
-import { sportProgress, sportRecapState } from '../web/games/sportProgress.js';
+import { sportProgress, sportRecapState, sportOutcome } from '../web/games/sportProgress.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compute, gameById, newMatch, previousVisit, selectSetupGame } from '../web/engine.js';
@@ -1056,4 +1056,67 @@ test('Bowling keeps the same frame but splits the fill ball into a new visit', (
   assert.deepEqual(matchSheet(m).visits.slice(-2).map(v => [v[1], v[4].length]), [[3, 3], [3, 1]]);
   m.log.pop();
   assert.equal(previousVisit(compute(m)).darts.length, 3);
+});
+
+test('Cricket previews the chase without banking runs and clears the old innings call', () => {
+  const game = gameById('english-cricket');
+  const play = log => duel(game.id, log, { cricketFormat: 'quick' });
+  const start = [...Array(3).fill(dart(20)), ...Array(27).fill(miss)];
+  const s = play([...start, dart(20, 3)]);
+  assert.deepEqual(s.runs, [60, 0]);
+  assert.match(game.panel(s), /\+60 runs.*This visit.*Sam needs one run to win/s);
+  assert.match(game.panel(play(start)), /Sam needs 61 runs/);
+  const won = play([...start, dart(20, 3), dart(1)]);
+  assert.doesNotMatch(game.call(won), /bats next/);
+  assert.match(sportOutcome(game, s, won).finish, /Sam wins with 61 runs/);
+  assert.match(game.hint(duel(game.id, [dart(20), dart(20)])), /Every extra point/);
+  assert.match(game.hint(duel(game.id, [dart(20)])), /21 more points/);
+  const out = duel(game.id, [dart(25, 2)], { batterBullOut: true });
+  assert.doesNotMatch(game.panel(out), /\+10 runs/);
+});
+
+test('Completed visits explain capped finishes on the board, in the flash and to the caller', () => {
+  for (const [id, darts, reason] of [
+    ['football-soccer', 72, '12 rounds complete'], ['petanque', 72, '12 rounds complete'],
+    ['english-cricket', 240, '20 overs complete'], ['baseball', 66, 'Two extra innings complete'],
+    ['snooker', 72, '36 turns each'],
+  ]) {
+    const game = gameById(id);
+    const before = duel(id, Array(darts - 1).fill(miss));
+    const after = duel(id, Array(darts).fill(miss));
+    const outcome = sportOutcome(game, before, after);
+    assert.ok(outcome.finish.includes(reason), id);
+    assert.ok(outcome.flash.small.includes(reason), id);
+    assert.ok(sportProgress(id, after, { game }).includes(reason), id);
+  }
+});
+
+test('Baseball, Sumo and Snooker keep instructions tied to the correct visit', () => {
+  const game = gameById('baseball');
+  const log = [dart(1), miss, miss];
+  const simple = sportProgress(game.id, duel(game.id, log), { game, simple: true });
+  assert.match(simple, /2 outs[\s\S]*Runners on First/);
+  const pending = sportProgress(game.id, duel(game.id, [...log, miss]), { game });
+  assert.match(pending, /Jack batting · 3 outs/);
+  assert.doesNotMatch(pending, /Sam batting/);
+  assert.match(pending, /Sam bats next/);
+  const first = duel('sumo', [miss], { slapDown: true });
+  assert.doesNotMatch(sportProgress('sumo', first), /-2 steps/);
+  const snooker = gameById('snooker');
+  assert.doesNotMatch(snooker.panel(duel('snooker', [dart(1)])), /<button/);
+  assert.match(snooker.panel(duel('snooker', [dart(1)], { callColour: true })), /data-act="nominate"/);
+});
+
+test('All ten sports retain a visit line without an animation and clear it on the next throw', () => {
+  for (const id of ['aussie-rules', 'golf', 'baseball', 'english-cricket', 'sumo', 'bowling',
+    'petanque', 'snooker', 'football-soccer', 'curling']) {
+    const game = gameById(id);
+    const log = id === 'snooker' ? [miss] : id === 'bowling' ? [miss, miss] :
+      id === 'baseball' ? [dart(1), miss, miss] : blank;
+    const s = duel(id, log);
+    const outcome = sportOutcome(game, duel(id, log.slice(0, -1)), s);
+    assert.equal(outcome.flash.player, 0, id);
+    assert.match(sportProgress(id, s, { game }), /Last visit · Jack/, id);
+    assert.doesNotMatch(sportProgress(id, duel(id, [...log, dart(1)]), { game }), /Last visit · Jack/, id);
+  }
 });

@@ -212,6 +212,13 @@ describe('TV receiver helpers and rendering', () => {
     footy.log.push({ t: 'dart', seg: 20, mult: 1 });
     receiver.applyPayload(buildTvPayload({ match: footy }));
     assert.match(parts['.cast-left'].innerHTML, /Quarter 1 \/ 4[\s\S]*Quarter time[\s\S]*Quarter 2 starts/);
+    const sumo = { id: 'bout', gameId: 'sumo', players: ['Jess', 'Sofia'], opts: { boutRounds: 8 },
+      log: Array(5).fill({ t: 'dart', seg: 20, mult: 1 }) };
+    receiver.applyPayload(buildTvPayload({ match: sumo }));
+    sumo.log.push({ t: 'dart', seg: 20, mult: 1 });
+    receiver.applyPayload(buildTvPayload({ match: sumo }));
+    assert.match(parts['.cast-left'].innerHTML, /Round 1 \/ 8[\s\S]*60 · Steps \+3/);
+    assert.doesNotMatch(parts['.cast-left'].innerHTML, /This visit · 0 points/);
     const curling = { id: 'ice', gameId: 'curling', players: ['Jack', 'Jill'], opts: { ends: 8 },
       log: Array(6).fill({ t: 'dart', seg: 0, mult: 0 }) };
     receiver.applyPayload(buildTvPayload({ match: curling }));
