@@ -7,7 +7,7 @@ import { sideOf } from '../teams.js';
 import { SEGMENTS, wedge } from '../board.js';
 import { throwAt } from '../bot.js';
 import { t } from '../i18n.js';
-import { option, toggle, recap, visitFeedback, result as scoreResult, esc } from './sports.js';
+import { initPlayLimit, option, toggle, recap, visitFeedback, result as scoreResult, esc } from './sports.js';
 
 const goal = s => s.opts.goalPoints ?? 13;
 const neighbours = s => {
@@ -27,7 +27,10 @@ export default {
     option('goalPoints', 'First to', [7, 13], 13, 'A tie at the target means another round.', false),
     toggle('deadJack', 'Dead jack', 'Normally a miss sets the jack to 20. Turn this on to let your opponent choose the number instead.'),
     toggle('fanny', 'Fanny badge', 'Show a Fanny badge for a 13–0 win.'),
+    option('playLimit', 'Round limit', [12, 20, [0, 'Unlimited']], 12,
+      'Everyone finishes the round. At the limit the highest score wins, even below the target. A tie is a draw.'),
   ],
+  initOpts: initPlayLimit,
   init(n, opts = {}) {
     const scores = [0, 0];
     return { scores, jack: null, lead: 0, chooser: null,
@@ -61,7 +64,9 @@ export default {
     if (s.turn.length < 3) return;
     if (next === s.lead) {
       const high = Math.max(...s.scores);
-      if (high >= goal(s) && s.scores[0] !== s.scores[1]) {
+      const tied = s.scores[0] === s.scores[1];
+      if (s.round === s.opts.playLimit && tied) s.winner = -1;
+      else if (!tied && (high >= goal(s) || s.round === s.opts.playLimit)) {
         const side = s.scores.indexOf(high);
         s.winner = s.opts.teams ? s.opts.teams.indexOf(side) : side;
         s.fanny = !!s.opts.fanny && goal(s) === 13 && high === 13 && s.scores[1 - side] === 0;
@@ -70,7 +75,7 @@ export default {
         s.nextThrower = s.lead;
       }
     }
-    recap(s, '+' + s.gained, t('Jack') + ' ' + s.jack + ' · ' + s.scores.join(' – '), s.gained >= 4,
+    recap(s, s.gained ? '+' + s.gained : t('No score'), t('Jack') + ' ' + s.jack + ' · ' + s.scores.join(' – '), s.gained >= 4,
       t('{name} to throw', { name: s.players[s.nextThrower ?? next] }));
     if (s.winner != null) s.recap.next = result(s);
   },

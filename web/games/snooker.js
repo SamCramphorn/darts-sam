@@ -6,7 +6,7 @@
 import { pairState, pairName, syncPairScores } from '../teams.js';
 import { throwAt } from '../bot.js';
 import { t, tp } from '../i18n.js';
-import { option, toggle, recap, visitFeedback, esc } from './sports.js';
+import { initPlayLimit, option, toggle, recap, visitFeedback, esc } from './sports.js';
 
 const colours = ['Yellow', 'Green', 'Brown', 'Blue', 'Pink', 'Black'];
 const redCount = s => s.opts.reds ?? 15;
@@ -18,6 +18,7 @@ const required = s => s.on || s.called;
 const points = n => tp(n, '{n} point', '{n} points');
 
 function rack(s) {
+  s.frameTurns = 0;
   s.redsLeft = redCount(s);
   s.available = Array.from({ length: s.redsLeft }, (_, i) => i + 1);
   s.on = 1; // 1 = red, 0 = free colour, 2–7 = ordered clearance
@@ -41,9 +42,11 @@ function target(s) {
   return { seg, mult: seg === 25 ? 2 : 1 };
 }
 
-function endFrame(s, p) {
-  if (s.scores[0] === s.scores[1]) {
+function endFrame(s, p, limited = false) {
+  const tied = s.scores[0] === s.scores[1];
+  if (tied && !limited) {
     s.on = 7;
+    s.frameTurns++;
     s.passTo = 1 - p;
     recap(s, t('Tied frame'), t('Black decides'), false, s.players[s.rotation?.[1 - p] ?? (1 - p)]);
     s.breakScore = 0;
@@ -51,18 +54,24 @@ function endFrame(s, p) {
     return;
   }
   const won = +(s.scores[1] > s.scores[0]);
-  s.frames[won]++;
-  const done = s.frames[won] > (s.opts.bestOf ?? 1) / 2;
-  if (done) s.winner = won;
+  if (!tied) s.frames[won]++;
+  s.framesPlayed++;
+  const remaining = (s.opts.bestOf ?? 1) - s.framesPlayed;
+  const lead = s.frames[0] - s.frames[1];
+  const done = remaining <= 0 || Math.abs(lead) > remaining;
+  if (done) s.winner = lead === 0 ? -1 : lead > 0 ? 0 : 1;
   const max = s.breakScore === 147;
   const small = `${pairName(s, 0)} ${s.scores[0]} — ${s.scores[1]} ${pairName(s, 1)}`;
-  s.passTo = (s.frames[0] + s.frames[1]) % 2;
-  recap(s, max ? t('Maximum 147!') : t('Frame won'), small, true, s.players[s.rotation?.[s.passTo] ?? s.passTo] + ' · ' + t('Next frame'));
+  s.passTo = s.framesPlayed % 2;
+  const title = tied ? t('Frame drawn') : limited && !done ? t('{name} wins!', { name: pairName(s, won) })
+    : max ? t('Maximum 147!') : t('Frame won');
+  recap(s, title, small, !tied, s.players[s.rotation?.[s.passTo] ?? s.passTo] + ' · ' + t('Next frame'));
   if (done) s.recap.next = result(s);
   else rack(s);
 }
 
 function result(s) {
+  if (s.winner < 0) return t('Match drawn.');
   const won = t('{name} wins!', { name: pairName(s, s.winner) });
   return s.opts.bestOf > 1 ? won + ' · ' + t('Frames') + ' ' + s.frames.join(' — ') : won;
 }
@@ -79,9 +88,12 @@ export default {
     toggle('shortBreak', 'Three-dart limit', 'Pass play after three darts even if every dart scores.'),
     toggle('snookerFoul', 'Foul penalty', 'A wrong ball awards the opponent at least four points. A complete miss awards none.'),
     toggle('potSingles', 'Singles only', 'Doubles and trebles cannot pot numbered balls.'),
+    option('playLimit', 'Turns per side per frame', [12, 24, 36, [0, 'Unlimited']], 36,
+      'A turn includes the whole scoring break. After equal turns at the limit, the higher score wins. Tied frames count as draws.'),
   ],
+  initOpts: initPlayLimit,
   init(n, opts = {}) {
-    const state = { opts, ...pairState(opts), frames: [0, 0], passTo: 0 };
+    const state = { opts, ...pairState(opts), frames: [0, 0], framesPlayed: 0, passTo: 0 };
     rack(state);
     return state;
   },
@@ -117,7 +129,7 @@ export default {
         s.available = s.available.filter(n => n !== d.seg);
         s.on = 0;
       } else if (colourTurn(s)) s.on = s.redsLeft ? 1 : 2;
-      else if (s.on === 7) return endFrame(s, p);
+      else if (s.on === 7) return endFrame(s, p, s.frameTurns + 1 === 2 * s.opts.playLimit);
       else s.on++;
     } else {
       if (s.opts.snookerFoul && d.mult && (isRed || isColour)) {
@@ -130,14 +142,21 @@ export default {
     s.called = null;
     if (!s.rotation && pot && s.turn.length < 3) return;
     const pass = !pot || (s.opts.shortBreak && s.breakDarts === 3);
+    // A continuing break may span multiple three-dart visits or rotate partners.
+    if (pass) {
+      s.frameTurns++;
+      if (s.frameTurns === 2 * s.opts.playLimit) return endFrame(s, p, true);
+    }
     if (s.breakDarts === 3 || pass) s.breakDarts = 0;
     if (pass && colourTurn(s)) s.on = s.redsLeft ? 1 : 2;
     s.passTo = pass ? 1 - p : p;
     const prev = s.breakScore - s.visitPoints;
     const award = s.breakScore >= 100 && prev < 100 ? t('Century!') : s.breakScore >= 50 && prev < 50 ? t('50 break!') : '';
     const score = t('Break {n}', { n: s.breakScore });
-    const detail = foul ? t('Foul') + ' · ' + pairName(s, 1 - p) + ' +' + foul : pass ? points(s.visitPoints) : score;
-    recap(s, pass ? score : points(s.visitPoints), [award, detail].filter(Boolean).join(' · '), !!award,
+    const title = !s.breakScore ? (foul ? t('Foul') : t('Miss')) : pass ? score : points(s.visitPoints);
+    const detail = foul ? [s.breakScore && t('Foul'), pairName(s, 1 - p) + ' +' + foul].filter(Boolean).join(' · ')
+      : !s.breakScore || !prev ? '' : pass ? points(s.visitPoints) : score;
+    recap(s, title, [award, detail].filter(Boolean).join(' · '), !!award,
       (pass || s.rotation ? s.players[s.rotation?.[s.passTo] ?? s.passTo] : t('Continue')) + ' · ' + aim(s));
     if (pass) s.breakScore = 0;
   },

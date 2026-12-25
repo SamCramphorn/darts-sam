@@ -765,7 +765,7 @@ test('World of Sports prompts are named and full selected rules are available in
   // Simulate an expanded section in the persistent host while a bot completes a visit.
   rulesHost.innerHTML += '<details open>Reading here</details>';
   for (let i = 0; i < 3; i++) game.push({ t: 'dart', seg: 20, mult: 1, src: 'bot' });
-  assert.match(sideEl.innerHTML, /Innings 1 \/ 2.*0\/10 wickets/);
+  assert.match(sideEl.innerHTML, /Innings 1 \/ 2.*Over 1 \/ 20.*10 wickets left/);
   assert.match(rulesHost.innerHTML, /<details open>Reading here/);
   assert.equal(state.match.log.length, 3);
   assert.equal(game.closeGameRules({ closest: sel => sel === '.game-rules-card' ? {} : null }), false);
@@ -828,6 +828,8 @@ test('sports phase changes use the visit flash, with sport-specific recap detail
     { seg: 20, mult: 1 }, { seg: 5, mult: 1 }, { seg: 0, mult: 0 },
   ]) game.push({ t: 'dart', ...dart, src: 'bot' });
   assert.ok(sideEl.innerHTML.includes('<div class="big">Quarter time</div>'));
+  assert.match(sideEl.innerHTML, /Quarter 1 \/ 4/);
+  assert.doesNotMatch(sideEl.innerHTML, /Quarter 2 \/ 4/);
   assert.ok(sideEl.innerHTML.includes('7 points · Alice 0 — 7 Bob'));
   assert.ok(!sideEl.innerHTML.includes('sports-handoff'));
 
@@ -1236,6 +1238,8 @@ test('Golf keeps a bot landing and recap together until 2.5s, including an early
     assert.equal(highlights[0].seg, 1);
     assert.equal(marks.at(-1).seg, 1);
     assert.match(sideEl.innerHTML, /Hole 1 \/ 9.*Target 1/);
+    assert.ok(sideEl.innerHTML.includes(`Bot</th><td>${early ? 2 : 1}</td>`));
+    assert.match(sideEl.innerHTML, /Alice · Hole 2 · Aim at 2/);
     assert.ok(hasFlash());
     t.mock.timers.tick(1);
     assert.equal(target.seg, 2);

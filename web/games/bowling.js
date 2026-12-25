@@ -145,7 +145,17 @@ export default {
     recap(s, text, small, strike || spare);
   },
   out: (s, i) => !!s.extraRoll && i !== s.current,
-  aim, result, visitFeedback,
+  aim, result,
+  visitFeedback(before, after) {
+    const feedback = visitFeedback(before, after);
+    if (!feedback || after.winner != null) return feedback;
+    const name = after.players[after.current];
+    // With a lane selection dart, a bonus roll can start a fresh visit in the same frame.
+    const next = after.rolls.length ? name + ' · ' + t('Continue') + ' · ' + aim(after)
+      : before.round !== after.round ? name + ' · ' + frame(after) + ' · ' + aim(after)
+      : t('{name} to throw', { name });
+    return { ...feedback, next };
+  },
   target: s => choosing(s) || blocked(s) ? null : target(s),
   visitLimit(s) {
     if (s.rolls.length >= 2) return Math.min(3, s.turn.length + 1);
@@ -173,11 +183,15 @@ export default {
   },
   panel(s) {
     const labels = s.lanes.map((_, i) => i + 1);
-    const rows = s.cards.map(cards => {
+    const rows = s.cards.map((cards, player) => {
       const sums = totals(cards, frames(s), bonuses(s));
-      return cards.map((row, i) => marks(row) + '\n' + (sums[i] ?? '…'));
+      const row = cards.map((rolls, i) => marks(rolls) + '\n' + (sums[i] ?? '…'));
+      // The last frame is not banked until the bonus roll. Keep its marks visible.
+      if (player === cardOf(s, s.current) && row.length < s.round && s.rolls.length)
+        row.push(marks(s.rolls) + '\n…');
+      return row;
     });
-    if (s.winner != null || choosing(s)) return scorecard(s, labels, rows);
+    if (s.recapping || s.winner != null || choosing(s)) return scorecard(s, labels, rows);
     const rack = [4, 3, 2, 1].map((n, i) => {
       const start = [6, 3, 1, 0][i];
       return Array.from({ length: n }, (_, j) => start + j < s.left ? '●' : '○').join(' ');

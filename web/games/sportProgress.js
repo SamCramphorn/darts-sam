@@ -8,6 +8,27 @@ import { endCard } from './curling.js';
 import { sideName } from '../teams.js';
 import { esc } from './sports.js';
 
+// During the recap keep the stage that the darts belonged to. Keep updated
+// goal/point totals, and never present the next target as the one just hit.
+export function sportRecapState(id, before, after) {
+  if (!before || after.winner != null) return after;
+  switch (id) {
+    case 'football-soccer': return { ...after, throws: before.throws, scoringDouble: before.scoringDouble };
+    case 'petanque': return { ...after, round: before.round };
+    case 'english-cricket': return { ...before, wickets: after.inningsHandoff?.throwCount === after.throws.length
+      ? after.inningsHandoff.wickets : after.wickets };
+    case 'snooker': return before.framesPlayed !== after.framesPlayed ? before : { ...after, frameTurns: before.frameTurns };
+    case 'baseball':
+    case 'aussie-rules': return before;
+    case 'bowling':
+      return { ...before, cards: after.cards, rolls: after.rolls, recapping: true };
+    case 'golf':
+      // Show the score just recorded on the correct page, including the ninth hole.
+      return { ...before, cards: after.cards, teamCards: after.teamCards, recapping: true };
+    default: return after;
+  }
+}
+
 // Read the same replayed state as the scoreboard. Never advance a separate UI counter.
 function stage(id, s) {
   const o = s.opts, n = s.round, done = s.winner != null;
@@ -21,8 +42,11 @@ function stage(id, s) {
         detail: s.possession == null ? t('No possession') : t('Ball with {name}', { name: sideName(s, s.possession) }) };
     case 'english-cricket': {
       const limit = o.wickets ?? 10;
-      return { n: s.innings, total: o.batTwice ? 4 : 2, title: t('Innings {n}', { n: s.innings }),
-        detail: t('{n}/{limit} wickets', { n: s.wickets, limit }) };
+      const over = Math.min(o.playLimit, Math.floor(s.inningsVisits / 2) + 1);
+      const position = o.cricketFormat && o.playLimit && !done ? esc(t('Over {n}', { n: over })) + ' / ' + o.playLimit : '';
+      return { n: s.innings, total: o.batTwice ? 4 : 2, position, title: t('Innings {n}', { n: s.innings }),
+        detail: o.cricketFormat ? tp(limit - s.wickets, '{n} wicket left', '{n} wickets left')
+          : t('{n}/{limit} wickets', { n: s.wickets, limit }) };
     }
     case 'baseball': {
       // On the third out the engine prepares the next half before confirmation.
@@ -30,7 +54,10 @@ function stage(id, s) {
       const inning = pending ? s.handoff.inning : s.inning;
       const top = pending ? s.handoff.half === 'top' : s.batting === 0;
       const total = o.innings ?? 9;
-      return { n: inning, total, title: inning > total ? t('Extra inning {n}', { n: inning })
+      const extra = t('Extra inning {n}', { n: inning }) + (o.playLimit ? ' / ' + (total + 2) : '');
+      const visit = !pending && o.playLimit && o.halfInning !== 'darts' && !(o.tie === 'bull' && inning > total);
+      return { n: inning, total, position: visit ? esc(t('Visit {n}', { n: s.halfVisits + 1 })) + ' / ' + o.playLimit : '',
+        title: inning > total ? extra
         : t('Inning {n} of {total}', { n: inning, total }), numbered: true,
         detail: top ? t('Top half') : t('Bottom half') };
     }
@@ -38,7 +65,7 @@ function stage(id, s) {
       return { n, total: s.course.length, title: t('Hole {n}', { n }), final: t('Final hole'),
         detail: t('Target {n}', { n: s.course[n - 1] }) };
     case 'snooker': {
-      const total = o.bestOf ?? 1, frame = s.frames[0] + s.frames[1] + (done ? 0 : 1);
+      const total = o.bestOf ?? 1, frame = s.framesPlayed + (done ? 0 : 1);
       const remaining = s.redsLeft ? tp(s.redsLeft, '{n} red left', '{n} reds left')
         : s.on === 0 ? t('Last colour attempt') : t('Clear the colours');
       return { n: frame, total, title: t('Frame {n}', { n: frame }), series: true,
@@ -90,15 +117,26 @@ export function sportProgress(id, s, { game, players = '', simple = false, flash
   const label = last ? final + ' · ' + n + '/' + total
     : numbered || scores || total === 1 ? title
     : series ? title + ' · ' + t('Best of {n}', { n: total }) : title + ' / ' + total;
+  const count = s.opts?.playLimit;
+  let position = info.position;
+  if (count && !done && !position) {
+    const round = id === 'football-soccer' ? Math.floor(s.throws.length / 6) + 1
+      : id === 'english-cricket' ? Math.floor(s.inningsVisits / 2) + 1
+      : id === 'snooker' ? Math.floor(s.frameTurns / 2) + 1
+      : id === 'petanque' ? s.round : null;
+    if (round != null) position = round === count ? esc(t('Final round')) + ' · ' + count + '/' + count
+      : esc(t('Round {n}', { n: round })) + ' / ' + count;
+  }
   const progress = info.card ?? (scores ? scores.map((points, side) =>
     `<div class="stage-score side-${side}" aria-label="${esc(sideName(s, side))} ${points}">${track(goal, points)}</div>`).join('')
     : total > 1 && !['golf', 'bowling', 'aussie-rules'].includes(id) ? track(total, done ? n : n - 1, n) : '');
   const show = !flashing || s.reviewing;
   const placingJack = id === 'petanque' && !s.jack && s.chooser == null && !s.fanny;
-  const panel = show && !placingJack && (!simple || game?.needsChoice?.(s) || s.reviewing)
-    && (!done || ['curling', 'golf', 'bowling'].includes(id) || s.fanny)
+  const showCard = id === 'golf' || id === 'bowling';
+  const panel = (show || showCard) && !placingJack && (!simple || game?.needsChoice?.(s) || s.reviewing)
+    && (!done || showCard || id === 'curling' || s.fanny)
     ? game?.panel?.(s) ?? '' : '';
   return `<div class="sport-progress${last ? ' final-stage' : ''}">
-    <div class="stage-label"><strong>${esc(label)}</strong>${info.position ? `<b>${info.position}</b>` : ''}<span>${esc(done ? t('Match over') : detail)}</span></div>
+    <div class="stage-label"><strong>${id === 'petanque' && position ? position : esc(label)}</strong>${position && id !== 'petanque' ? `<b>${position}</b>` : ''}<span>${esc(done ? t('Match over') : detail)}</span></div>
     ${progress}${players}${panel}${show ? instruction(game, s) : ''}</div>`;
 }

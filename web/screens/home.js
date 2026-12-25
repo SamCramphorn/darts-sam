@@ -125,6 +125,7 @@ export function renderHome() {
   if (setup.lastGame?.[gameTab] !== game.id) setup.lastGame = { ...setup.lastGame, [gameTab]: game.id };
   if (game.id === 'sumo' && setup.opts.quickBout && setup.opts.boutRounds == null) setup.opts.boutRounds = -1;
   if (game.id === 'football-soccer' && !setup.opts.goalMode && setup.opts.goalDouble) setup.opts.goalMode = 'fixed';
+  game.restorePreset?.(setup.opts);
   for (const o of game.options) {
     const v = setup.opts[o.key];
     if (o.allowed && !o.allowed(v, setup.opts)) setup.opts[o.key] = o.default;
@@ -340,17 +341,19 @@ function setupOptions(game) {
   if (!game.options.some(o => o.house)) return rows(game.options);
   const options = game.options.filter(visibleOption);
   const house = options.filter(o => o.house);
-  const changed = house.filter(o => setup.opts[o.key] !== o.default).length;
+  const preset = game.houseDefaults?.(setup.opts);
+  const changed = house.filter(o => setup.opts[o.key] !== (preset?.[o.key] ?? o.default)).length;
   const open = menu.houseGame === game.id;
   const mode = teamSetup(setup) && setup.teamModes?.[game.id];
   const standard = (!mode || mode === teamModes(game.id)[0]?.[0]) && options.every(o => setup.opts[o.key] === o.default);
+  const guide = game.setupGuide?.(setup.opts) ?? scoringGuide(game.id, { ...startOpts(), teamMode: mode });
   return `<div class="sports-options">
     <div class="sports-reset"><span role="status">${standard ? t('Default rules') : t('Custom rules')}</span>
       <button class="chip" data-act="reset-sport">${t('Reset defaults')}</button></div>
-    <p class="muted">${esc(scoringGuide(game.id, { ...startOpts(), teamMode: mode }))}</p>
+    <p class="muted">${esc(guide)}</p>
     ${rows(options.filter(o => !o.house))}
-    <button class="chip" data-act="house-rules" aria-expanded="${open}">${open ? '▾' : '▸'} ${t('House rules')}${changed ? ' (' + changed + ')' : ''}</button>
-    ${open ? '<div class="house-options">' + rows(house) + '</div>' : ''}
+    ${house.length ? `<button class="chip" data-act="house-rules" aria-expanded="${open}">${open ? '▾' : '▸'} ${t('House rules')}${changed ? ' (' + changed + ')' : ''}</button>` : ''}
+    ${house.length && open ? '<div class="house-options">' + rows(house) + '</div>' : ''}
   </div>`;
 }
 

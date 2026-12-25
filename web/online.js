@@ -148,6 +148,7 @@ export function syncOnlineGameOpts(gameId, currentOpts = {}, { arcadeOn = false 
   if (id === 'zombies' && !arcadeOn) id = 'x01';
   const game = gameById(id) ?? gameById('x01');
   const opts = { ...(currentOpts ?? {}) };
+  game.restorePreset?.(opts);
   if (game.id === 'football-soccer' && !opts.goalMode && opts.goalDouble) opts.goalMode = 'fixed';
   for (const o of game.options ?? []) {
     const v = opts[o.key];
@@ -179,7 +180,7 @@ export function onlineOptionsForGame(game, opts = {}) {
   if (!game || !Array.isArray(game.options) || !game.options.length) return [];
   const out = [];
   for (const opt of game.options) {
-    if (game.id === 'football-soccer' && opt.visible && !opt.visible(opts)) continue;
+    if (['football-soccer', 'english-cricket'].includes(game.id) && opt.visible && !opt.visible(opts)) continue;
     if (game.id === 'petanque' && opt.key === 'deadJack') continue;
     if (game.id === 'snooker' && opt.key === 'callColour') continue;
     if (game.id === 'sumo' && opt.key === 'boutRounds') {
@@ -333,12 +334,17 @@ export function roomToMatch(room, myAccountId = null) {
   if (gameId === 'snooker') opts.callColour = false;
   // Existing rooms were created without a round limit.
   if (gameId === 'sumo' && opts.boutRounds == null) opts.boutRounds = 0;
+  game?.restorePreset?.(opts);
   if (game?.options) {
     for (const o of game.options) {
-      if (opts[o.key] == null) opts[o.key] = o.default;
+      if (['cricketFormat', 'cricketOvers'].includes(o.key) && !opts.cricketFormat) continue;
+      if (opts[o.key] == null) opts[o.key] = o.key === 'playLimit' ? 0 : o.default;
     }
   }
-  if (game?.initOpts) {
+  if (gameId === 'english-cricket') {
+    // Rebuild the engine limit from the room’s selected overs.
+    if (opts.cricketFormat) Object.assign(opts, game.initOpts(opts));
+  } else if (game?.initOpts) {
     const extra = game.initOpts(opts) || {};
     for (const [k, v] of Object.entries(extra)) {
       if (opts[k] == null) opts[k] = v;
