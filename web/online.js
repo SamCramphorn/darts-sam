@@ -159,6 +159,8 @@ export function syncOnlineGameOpts(gameId, currentOpts = {}, { arcadeOn = false 
   }
   // A room cannot pass control to the opponent to choose a jack mid-visit.
   if (game.id === 'petanque') opts.deadJack = false;
+  // The room server only passes on throws, so a colour can't be named before one.
+  if (game.id === 'snooker') opts.callColour = false;
   // A timed bout needs a single clock shared by both players.
   if (game.id === 'sumo') {
     opts.quickBout = false;
@@ -180,6 +182,7 @@ export function onlineOptionsForGame(game, opts = {}) {
   for (const opt of game.options) {
     if (['football-soccer', 'english-cricket'].includes(game.id) && opt.visible && !opt.visible(opts)) continue;
     if (game.id === 'petanque' && opt.key === 'deadJack') continue;
+    if (game.id === 'snooker' && opt.key === 'callColour') continue;
     if (game.id === 'sumo' && opt.key === 'boutRounds') {
       out.push({ opt: { ...opt, choices: opt.choices.filter(([n]) => n !== -1) }, locked: false });
       continue;
@@ -210,6 +213,7 @@ export function profileMetrics(profile) {
     average: Number.isFinite(p.avg_3d) ? p.avg_3d.toFixed(2) : '—',
     completion: total ? Math.round(100 * p.matches_done / total) + '%' : '—',
     camera: Number.isFinite(p.cam_pct) ? Math.round(p.cam_pct) + '%' : '—',
+    pace: Number.isFinite(p.turn_pace_s) ? Math.round(p.turn_pace_s) + ' s' : '—',
     tier: typeof p.career_tier === 'string' ? p.career_tier : null,
     wave: count(p.zombie_wave) ? p.zombie_wave : null,
     record: count(p.h2h?.won) && count(p.h2h?.lost) ? `${p.h2h.won}–${p.h2h.lost}` : '—',
@@ -304,6 +308,15 @@ export function groupSeatsByBoard(seats = []) {
   return groups;
 }
 
+// How an abandoned room ended, for the saved copy of it: a forfeit (the stayer won, as an index into
+// room.seats), a void (nobody won), or null when the room did not end by abandonment.
+export function onlineEnd(room) {
+  if (room?.status !== 'abandoned') return null;
+  const seats = Array.isArray(room.seats) ? room.seats : [];
+  const winner = seats.findIndex(s => s?.seat === room.winnerSeat);
+  return room.winnerSeat != null && winner >= 0 ? { how: 'forfeit', winner } : { how: 'void' };
+}
+
 // Convert a server/rooms.py room snapshot into an engine.js-compatible match.
 export function roomToMatch(room, myAccountId = null) {
   const seats = Array.isArray(room?.seats) ? room.seats : [];
@@ -317,6 +330,8 @@ export function roomToMatch(room, myAccountId = null) {
       opts.seed = [...String(room.id)].reduce((n, c) => (31 * n + c.charCodeAt(0)) >>> 0, 0);
     }
   }
+  // A room made while this could still be switched on would wait for a colour nobody can name.
+  if (gameId === 'snooker') opts.callColour = false;
   // Existing rooms were created without a round limit.
   if (gameId === 'sumo' && opts.boutRounds == null) opts.boutRounds = 0;
   game?.restorePreset?.(opts);
@@ -715,7 +730,7 @@ export function qrSvg(text, { label = 'QR code' } = {}) {
 // ---------- stateful online room client ----------
 const SUB_STATUSES = new Set(['lobby', 'playing', 'confirming', 'finished']);
 
-export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onRoom, onEvent, onError, onCorrectReq, onCorrectRes, onReact, onChat, onRematch, onPresence, onFriends, onInvite, onRtcState, onRtcSignal, onSnap } = {}) {
+export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onRoom, onEvent, onError, onCorrectReq, onCorrectRes, onReact, onChat, onRematch, onPresence, onFriends, onInvite, onInviteDeclined, onRtcState, onRtcSignal, onSnap } = {}) {
   let room = null;
   let friends = null;
   let inFlight = false;
@@ -1220,6 +1235,12 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
     return true;
   }
 
+  async function declineInvite(roomId) {
+    if (!roomId) return false;
+    await api(`/rooms/${encodeURIComponent(roomId)}/invite/decline`, 'POST');
+    return true;
+  }
+
   async function loadProfile(accountId) {
     const profile = await api(`/profiles/${encodeURIComponent(accountId)}`, 'GET');
     if (profile?.account_id !== accountId) throw new Error('Profile unavailable');
@@ -1289,8 +1310,12 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
     if (msg.type === 'invite') {
       const code = normalizeCode(msg.code);
       if (code && msg.from?.nickname && (!room || !['lobby', 'playing', 'confirming'].includes(room.status))) {
-        onInvite?.({ code, name: msg.from.nickname });
+        onInvite?.({ code, name: msg.from.nickname, roomId: msg.roomId });
       }
+      return true;
+    }
+    if (msg.type === 'invite-declined') {
+      if (msg.from?.nickname) onInviteDeclined?.({ name: msg.from.nickname });
       return true;
     }
     if (msg.type === 'presence') {
@@ -1567,6 +1592,7 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
     sendRtcIce,
     uploadDartSnap,
     inviteFriend,
+    declineInvite,
     loadProfile,
     loadFriends,
     rotateFriendCode,

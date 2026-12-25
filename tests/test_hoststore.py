@@ -6,7 +6,7 @@
 import tempfile
 from pathlib import Path
 
-from server import db, hoststore
+from server import db, hoststore, syncdata
 
 
 def main():
@@ -202,6 +202,38 @@ def main():
         assert [f["nickname"] for f in s.feedback()] == ["Bob"]
         assert not (Path(tmp) / "reports" / a["id"]).exists() and folder.exists()
         assert s.account_by_sub("g-2") is not None and fb.exists()
+
+        # tally: one online match in two accounts is one game; a stand-in's darts are not counted
+        def throws(*who):
+            return [{"player": i, "round": 1, "seg": 20, "mult": 1, "src": "tap"} for i in who]
+        game = {"seq": 1, "game_id": "x01", "game_name": "X01", "opts": {}, "log": [], "started": 1, "winner": None, "duration": None}
+        a, b = s.create_account("g-3", "Cy", admin=False), s.create_account("g-4", "Di", admin=False)
+        for acc in (a["id"], b["id"]):
+            with db.at(s.account_db(acc)):
+                me = db.player_named("Me")
+                with db.connect() as c:
+                    them = syncdata._standin(c, "L", 1, None)
+                db.save_match("online1", {**game, "players": [me, them], "throws": throws(0, 1)})
+        with db.at(s.account_db(a["id"])):
+            db.save_match("solo", {**game, "players": [db.player_named("Me")], "throws": throws(0)})
+        t = s.tally()
+        assert t["games"] == 2 and t["darts"] == 3, t
+
+        # a home game that came by the share path (an install's store), then by account sync, counts once
+        c1, c2 = s.create_account("g-5", "Ed", admin=False), s.create_account("g-6", "Flo", admin=False)
+        before = s.tally()
+        with db.at(s.account_db(c1["id"])):  # as PUT /api/install/matches/{id} stores it
+            db.save_match("home1", {**game, "players": [db.player_named("Player 1"), db.player_named("Player 2")], "throws": throws(0, 1)})
+        with db.at(s.account_db(c2["id"])):  # as POST /api/helper/sync stores it
+            holder = db.player_named("Me")
+            with db.connect() as c:
+                uid = c.execute("SELECT uid FROM players WHERE id = ?", (holder,)).fetchone()[0]
+            rec = {**game, "kind": "match", "id": "home1", "finished": 9, "seats": [{"player": uid, "darts": None}, {"standin": 1}],
+                   "throws": [{"seat": i, "round": 1, "seg": 20, "mult": 1, "x": None, "y": None, "src": "tap", "bust": False, "ts": i}
+                              for i in (0, 1)]}
+            assert syncdata.apply_changes([rec], holder, "link2")["applied"] == 1
+        t = s.tally()
+        assert t["games"] - before["games"] == 1, (before, t)  # (its darts: the share copy holds both players' 2, the synced one the holder's 1)
     print("OK")
 
 

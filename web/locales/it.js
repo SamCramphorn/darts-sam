@@ -494,7 +494,7 @@ export default {
   'Quarter': 'Quarto',
   '{q} · Goal: {goal} (6 pts) · Behinds: {b1}, {b2} (1 pt)': '{q} · Goal: {goal} (6 punti) · Behind: {b1}, {b2} (1 punto)',
   '{q} · Current targets': '{q} · Bersagli attuali',
-  'Goal {goal} · 6 points': 'Goal {goal} · 6 punti',
+  'Hit {goal} for a goal · 6 points': 'Colpisci {goal} per un gol · 6 punti',
   'Behinds {first} & {second} · 1 point': 'Behind {first} e {second} · 1 punto',
   'Doubles score twice; trebles score three times.': 'I doppi valgono doppio, i tripli valgono tre volte.',
   'Three goals! 18 points': 'Tre goal! 18 punti',
@@ -3227,5 +3227,8 @@ export default {
   '{name} invited you to play.': '{name} ti invita a giocare.',
   'Invite {name}': 'Invita {name}',
   'Invitation sent.': 'Invito inviato.',
+  '{name} declined your invite.': '{name} ha rifiutato il tuo invito.',
+  'Turn pace': 'Ritmo dei turni',
+  'Invite': 'Invita',
   'Could not send invitation.': 'Impossibile inviare l’invito.',
 };

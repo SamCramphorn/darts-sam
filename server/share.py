@@ -68,9 +68,10 @@ class Sharer:
     on_token(token) is told the token the site gave, or None when the site no
     longer knows the one we had (a new one is asked for next time round)."""
 
-    def __init__(self, host: str, token: str | None, sent_file: Path, hello, on_token=lambda token: None, call=call):
+    def __init__(self, host: str, token: str | None, sent_file: Path, hello, on_token=lambda token: None, call=call, allow=lambda: True):
         self.host, self.token, self.sent_file = host.rstrip("/"), token, sent_file
         self.hello, self.on_token, self.call = hello, on_token, call
+        self.allow = allow  # False while a home server is linked: its games reach the site by account sync
         self._said = None
         self._stop = threading.Event()
 
@@ -109,7 +110,9 @@ class Sharer:
         sent = _read(self.sent_file)
         before = dict(sent)
         try:
-            now = db.match_seqs()
+            now = db.match_seqs() if self.allow() else {}  # a linked server sends none, and takes back what it had sent
+            if now:
+                now = {i: q for i, q in now.items() if i not in db.standin_matches()}
             for match_id, seq in now.items():
                 if sent.get(match_id) == seq:
                     continue

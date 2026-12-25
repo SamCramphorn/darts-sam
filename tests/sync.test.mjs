@@ -80,8 +80,15 @@ function rig(more = {}) {
       if (!(srv.tournaments.get(key)?.seq >= body.seq)) srv.tournaments.set(key, { id: key, ...body });
       return { ok: true };
     }
-    if (path === '/settings') return srv.settings;
-    if (path.startsWith('/settings/')) { srv.settings[path.split('/')[2]] = body.value; return { ok: true }; }
+    if (path === '/settings') return srv.rev == null ? srv.settings : { ...srv.settings, settings_rev: srv.rev };
+    if (path.startsWith('/settings/')) {
+      // (with srv.rev set, the server numbers the settings blob and refuses a save from before the latest, as data_api.py does)
+      if (srv.rev != null && path === '/settings/settings') {
+        if (body.rev != null && body.rev < srv.rev) refuse(409, 'settings changed elsewhere');
+        srv.settings.settings = body.value; srv.rev++; return { ok: true, rev: srv.rev };
+      }
+      srv.settings[path.split('/')[2]] = body.value; return { ok: true };
+    }
     if (path.startsWith('/matches?')) return [...srv.matches].filter(([, m]) => m.winner != null || m.finished)
       .map(([id, m]) => ({ id, game: m.game_name, when: 5, players: [], winner: m.winner != null ? 'x' : null, duration: m.duration }));
     if (path.startsWith('/matches/')) {
@@ -208,6 +215,24 @@ test('the server going away half-way loses nothing and sends nothing twice', asy
   srv.calls.length = 0;
   await data.sync();
   assert.deepEqual(srv.calls, []);  // nothing left to send
+});
+
+test('a settings save from before another device\'s change is refused, and only the key changed here is put on the new copy', async () => {
+  const { store, srv, data } = rig();
+  srv.rev = 1;
+  srv.settings = { settings: { voice: true, flags: { 1: 'GB' } } };
+  srv.up = true;
+  await data.sync(true);  // this device has revision 1
+  srv.settings.settings = { voice: true, flags: { 1: 'GB', 2: 'FR' } };  // another device sets a flag: revision 2
+  srv.rev = 2;
+  data.saveSetting('settings', { voice: false, flags: { 1: 'GB' } });  // here: voice off, from the copy before that
+  await data.sync(true);
+  assert.deepEqual(srv.settings.settings, { voice: false, flags: { 1: 'GB', 2: 'FR' } });  // the flag is kept
+  assert.deepEqual(store.get('settings'), { voice: false, flags: { 1: 'GB', 2: 'FR' } });
+  assert.equal(srv.rev, 3);
+  assert.equal(store.get('settingsRev'), 3);
+  assert.deepEqual(srv.calls.filter(c => c === 'PUT /settings/settings').length, 2);  // refused once, then sent
+  assert.deepEqual(store.get('dirty', {}), {});
 });
 
 test('settings changed here are not overwritten by the server before they are sent', async () => {

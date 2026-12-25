@@ -69,7 +69,7 @@ def main():
         # settings
         db.set_setting("settings", {"voice": False})
         db.set_setting("settings", {"voice": True})
-        assert db.get_settings() == {"settings": {"voice": True}}
+        assert db.get_settings() == {"settings": {"voice": True}, "settings_rev": 2}  # (revised on each save)
 
         # a 101 leg: Sam 60, Alexa busts, Sam finishes 41 with 9, D16
         t1 = [throw(0, 1, 20, 3, x=0, y=103)]
@@ -125,6 +125,14 @@ def main():
         assert db.stats(sam["id"], "clock")["played_ms"] == 180000 + 999
         assert db.stats(alex["id"])["played_ms"] == 1999
         assert db.delete_match("t2")
+
+        # an unfinished game that was paused subtracts paused_ms from played_ms
+        assert db.save_match("t3", {
+            **match(1, [sam["id"]], [{**throw(0, 1, 20, 1), "ts": 1000}, {**throw(0, 1, 20, 1), "ts": 600001}], game="clock"),
+            "started": 1, "paused_ms": 595000,
+        })
+        assert db.stats(sam["id"], "clock")["played_ms"] == 180000 + 5000
+        assert db.delete_match("t3")
 
         # a solo game is "played" but never counts as a win
         assert db.save_match("m3", match(1, [sam["id"]], [throw(0, 1, 5, 1)], winner=0, game="countup"))

@@ -424,13 +424,21 @@ export function x01Brackets(s) {
   return rows.map(r => ({ ...r, width: r.count / peak * 100 }));
 }
 
+// A rival is told apart by player id (a rename keeps it), by name when a record has no id.
+export function rivalKey(m) {
+  const them = 1 - (m.me ?? 0);
+  return m.ids?.[them] ?? 'n:' + m.players[them];
+}
+
 // Head-to-head rivalry records across finished 2-player matches, most-played rivals first.
 export function headToHead(matches) {
   const map = new Map();
   for (const m of matches ?? []) {
     if (m.players?.length !== 2 || !isFinished(m) || gameById(m.game)?.coop) continue;
     const me = m.me ?? 0, them = 1 - me, opp = m.players[them];
-    const r = map.get(opp) ?? { opponent: opp, played: 0, won: 0, draws: 0, lost: 0, myPts: 0, myDarts: 0, oppPts: 0, oppDarts: 0, bestCo: 0 };
+    if (m.standin?.[them]) continue;  // a stand-in is nobody to keep a record against
+    const key = rivalKey(m);
+    const r = map.get(key) ?? { key, opponentId: m.ids?.[them] ?? null, opponent: opp, last: -Infinity, played: 0, won: 0, draws: 0, lost: 0, myPts: 0, myDarts: 0, oppPts: 0, oppDarts: 0, bestCo: 0 };
     r.played++;
     if (m.winner == null) r.draws++;
     else if (won(m, me)) r.won++;
@@ -444,10 +452,13 @@ export function headToHead(matches) {
         if (l.sides[me].checkout) r.bestCo = Math.max(r.bestCo, l.sides[me].checkout);
       }
     }
-    map.set(opp, r);
+    if ((m.started ?? 0) >= r.last) { r.opponent = opp; r.last = m.started ?? 0; }  // the most recent name
+    map.set(key, r);
   }
   return [...map.values()]
     .map(r => ({
+      key: r.key,
+      opponentId: r.opponentId,
       opponent: r.opponent,
       played: r.played,
       won: r.won,

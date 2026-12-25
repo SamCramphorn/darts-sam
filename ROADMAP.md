@@ -108,7 +108,7 @@ When an autonomous agent picks up work from this roadmap:
 - **Autonomy:** `safe`
 
 ### `SOC-02` — Cached `account_profiles`, Objective Reputation & DNF/Forfeit Rules
-- **Status:** `[~]`
+- **Status:** `[x]`
 - **Goal & Player Value:** Replace DartCounter's toxic 1-star ratings with non-gameable objective trust metrics (3DA, completion %, camera-verified %, turn pace) and fair DNF protection when an opponent quits mid-match.
 - **Scope & Key Files:** `server/hoststore.py` (`account_profiles`), `server/host.py` (lazy profile refresh on `PUT /api/matches/{id}`, `POST /api/rooms/{id}/forfeit`, `GET /api/profiles/{id}`), `server/rooms.py` (pre-Leg-1 void vs. post-Leg-1 forfeit accounting), `tests/test_online.py`.
 - **Acceptance Criteria:**
@@ -118,7 +118,7 @@ When an autonomous agent picks up work from this roadmap:
 - **Autonomy:** `safe`
 
 ### `SOC-03` — Profile Cards, Online H2H & 1-Tap Friend Invites in `#/online`
-- **Status:** `[~]`
+- **Status:** `[x]`
 - **Goal & Player Value:** Give players instant social context before throwing—1-tap friend invites with live toast accept/decline, compact profile cards (3DA, completion %, cam %, Career tier, Zombie wave), and local H2H drilldown keyed by `accountId`.
 - **Scope & Key Files:** `web/screens/online.js` (1-tap invite chips, profile drawer), `web/online.js` (live invite toast banner), `web/stats.js` (`headToHead()` stable `accountId` matching), `web/screens/stats.js`, `tests/online.test.mjs`.
 - **Acceptance Criteria:**
@@ -428,6 +428,18 @@ When an autonomous agent picks up work from this roadmap:
 - **Scope & Key Files:** Meta App `4525356034402935` → Live; `fetch_apps` on VM; GA custom dimensions (`game`, `players`, `computer`, `scoring`, `outcome`); optional `cast_app_id` in live `host.json`; cleanup `.claude/worktrees/agent-a5c9006b03cb4aa54`.
 - **Acceptance Criteria:**
   - Sam verifies each live service item and clears `phase-ends/current/INBOX.md`.
+- **Dependencies:** None
+- **Autonomy:** `needs-sam`
+
+---
+
+## Play Pro
+
+### `PRO-01` — Play Pro: Play Against Famous Pro Matches Dart for Dart
+- **Status:** `[ ]`
+- **Goal & Player Value:** Pick a famous match (e.g. Taylor v van Barneveld, 2007 PDC World Final) and play it against a pro who throws the same darts they threw that day.
+- **Scope:** results and match data for the top 16 players in the world over the past 20 or so years of PDC play; a match picker; an opponent that replays the recorded darts.
+- **Research first (not yet checked):** which matches have dart-by-dart or visit-by-visit records, and from what source; whether that data, player names and likenesses may be used in a free app. Full dart-by-dart records are expected to be missing for many matches, especially older ones. Decide then what to do for those (visit totals only, hand transcription from footage, or leave the match out). Never present invented darts as the real ones (rule L3).
 - **Dependencies:** None
 - **Autonomy:** `needs-sam`
 

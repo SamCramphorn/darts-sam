@@ -494,7 +494,7 @@ export default {
   'Quarter': 'クォーター',
   '{q} · Goal: {goal} (6 pts) · Behinds: {b1}, {b2} (1 pt)': '{q} · ゴール: {goal} (6点) · ビハインド: {b1}, {b2} (各1点)',
   '{q} · Current targets': '{q} · 現在の目標',
-  'Goal {goal} · 6 points': 'ゴール {goal} · 6点',
+  'Hit {goal} for a goal · 6 points': '{goal}でゴール · 6点',
   'Behinds {first} & {second} · 1 point': 'ビハインド {first} と {second} · 各1点',
   'Doubles score twice; trebles score three times.': 'ダブルは2倍、トリプルは3倍です。',
   'Three goals! 18 points': '3ゴール! 18点',
@@ -3215,5 +3215,8 @@ export default {
   '{name} invited you to play.': '{name}さんから対戦の招待が届きました。',
   'Invite {name}': '{name}さんを招待',
   'Invitation sent.': '招待を送りました。',
+  '{name} declined your invite.': '{name}さんが招待を辞退しました。',
+  'Turn pace': 'ターンのペース',
+  'Invite': '招待',
   'Could not send invitation.': '招待を送信できませんでした。',
 };

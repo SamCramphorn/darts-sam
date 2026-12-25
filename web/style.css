@@ -998,6 +998,7 @@ svg.heat .b-num { fill: #d9dce3; }
 .pcard .name { font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pcard .big { font-family: var(--display); font-size: 54px; font-weight: 800; line-height: .98; font-variant-numeric: tabular-nums; }
 .pcard .small { font-size: 14px; color: var(--muted); min-height: 20px; }
+.pcard .small.twoline { min-height: 2lh; }  /* Free Mode's visit and average wrap on a narrow card: keep both lines, so the buttons stay put */
 /* A visit just over: what it scored takes over the players' scores for a moment (renderGame in screens/game.js). */
 .vflash { grid-column: 1 / -1; text-align: center; padding: 8px 14px; border: 2px solid var(--accent); border-radius: var(--round);
   background: color-mix(in srgb, var(--accent) 14%, var(--panel)); animation: vflash-in .26s cubic-bezier(.2, 1.4, .4, 1); }

@@ -6,7 +6,7 @@
 import tempfile
 from pathlib import Path
 
-from server import db, insight
+from server import db, insight, syncdata
 
 DAY = 24 * 3600 * 1000
 
@@ -58,6 +58,15 @@ def main():
             db.save_match("timed", {**m(12 * DAY, [throw(1, 20, 1, "tap")], winner=0), "duration": 90000})
             db.save_match("quit", m(0, [throw(1, 20, 1, "tap"), throw(4, 20, 1, "tap")]))
         assert insight.numbers(f, corrected=1)["played_ms"] == 90000 + 4000
+        # a stand-in's throws were thrown elsewhere: in no number here
+        before = insight.numbers(f, corrected=1)
+        with db.at(f):
+            with db.connect() as c:
+                sid = syncdata._standin(c, "L", 1, None)
+            db.save_match("so", {**m(13 * DAY, [{**throw(1, 20, 3, "cam"), "player": 1}, {**throw(1, 5, 1, "tap"), "player": 1}]),
+                                 "players": [pid, sid]})
+        after = insight.numbers(f, corrected=1)
+        assert (after["darts"], after["kept"]) == (before["darts"], before["kept"]) and after["games"] == before["games"] + 1
         with db.at(f):
             db.delete_match("quit")
             db.save_match("timed", {**m(12 * DAY, [throw(1, 20, 1, "tap")]), "seq": 2})

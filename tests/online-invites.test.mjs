@@ -13,10 +13,10 @@ test('friends can exchange an invite without automatically joining or leaving a 
     api: async (...args) => { calls.push(args); return { room }; },
     onInvite: invite => prompts.push(invite),
   });
-  const invite = { type: 'invite', code: room.code, from: { nickname: 'Friend' } };
+  const invite = { type: 'invite', roomId: room.id, code: room.code, from: { nickname: 'Friend' } };
   client.onWsMessage({ ...invite, code: 'bad' });
   client.onWsMessage(invite);
-  assert.deepEqual(prompts, [{ code: room.code, name: 'Friend' }]);
+  assert.deepEqual(prompts, [{ code: room.code, name: 'Friend', roomId: 'test1' }]);
   assert.equal(await client.inviteFriend('alice'), false);
   assert.equal(calls.length, 0);
   await client.joinRoom({ code: prompts[0].code });
@@ -24,4 +24,29 @@ test('friends can exchange an invite without automatically joining or leaving a 
   assert.equal(prompts.length, 1);
   assert.equal(await client.inviteFriend('alice'), true);
   assert.deepEqual(calls.at(-1), ['/rooms/test1/invite', 'POST', { accountId: 'alice' }]);
+});
+
+test('declining posts to the room and the host hears who declined', async () => {
+  const calls = [], declined = [];
+  const client = createOnlineClient({
+    api: async (...args) => { calls.push(args); return { ok: true }; },
+    onInviteDeclined: d => declined.push(d),
+  });
+  assert.equal(await client.declineInvite(''), false);
+  assert.equal(calls.length, 0);
+  assert.equal(await client.declineInvite('r/1'), true);
+  assert.deepEqual(calls[0], ['/rooms/r%2F1/invite/decline', 'POST']);
+  client.onWsMessage({ type: 'invite-declined', from: { nickname: 'Bob' } });
+  client.onWsMessage({ type: 'invite-declined', from: {} });
+  assert.deepEqual(declined, [{ name: 'Bob' }]);
+});
+
+test('accepting an invite joins the room by its code', async () => {
+  const calls = [];
+  const room = { id: 'r1', status: 'lobby', code: 'ABC234', seats: [] };
+  const client = createOnlineClient({ api: async (...args) => { calls.push(args); return { room }; } });
+  await client.joinRoom({ code: 'ABC234' });
+  assert.equal(calls[0][1], 'POST');
+  assert.match(calls[0][0], /^\/rooms/);
+  assert.equal(client.room.id, 'r1');
 });

@@ -1319,6 +1319,9 @@ export const flashHoldOn = () => settings.flashHold !== false;
 let viewOptsHtml = '';
 export const viewOptions = () => viewOptsHtml;
 export const simpleOn = () => settings.simple === true;
+const freeAvgOn = () => settings.freeAvg !== false;
+// What summary() is told about how this viewer wants it (only Free Mode listens).
+const summaryView = () => ({ average: freeAvgOn() });
 const usingCamera = () => autoScoreOn() && (boardScoring() || phone.scoring());
 export const pullWaiting = () => !!pullWait && pullWait.id === match?.id && pullWait.at === match?.log.length && usingCamera();
 export function onTakeout({ render = true } = {}) {
@@ -1414,7 +1417,7 @@ const flashHtml = (s, game, darts = []) => {
 };
 // Prominent remaining/target card for the current thrower in TV view, where player cards are along the bottom.
 const tvRemainHtml = (game, s, hintText, coClass = '') => {
-  const sum = game.summary(s, s.current);
+  const sum = game.summary(s, s.current, summaryView());
   const head = [
     s.players.length > 1 ? `${playerFlag(s.current)}${esc(s.players[s.current])}` : '',
     game.left ? t('Remaining') : (s.players.length > 1 ? '' : esc(t(game.name))),
@@ -1436,7 +1439,7 @@ const tvRemainHtml = (game, s, hintText, coClass = '') => {
 };
 // Simple mode: shows only what is remaining, potential checkout, and the score on this visit.
 const simpleHtml = (game, s, { tv, pad, inSlots, total, noteText, hintText, coClass, left }) => {
-  const sum = game.summary(s, s.current);
+  const sum = game.summary(s, s.current, summaryView());
   const head = [
     s.players.length > 1 ? `${playerFlag(s.current)}${esc(s.players[s.current])}` : '',
     game.left ? t('Remaining') : (s.players.length > 1 ? '' : esc(t(game.name))),
@@ -1855,6 +1858,8 @@ export function finishWarmup() {
   if (!match || !match.warmup) return;
   match.warmup = null;
   match.started = Date.now();
+  delete match.pauses;
+  delete match.pausedAt;
   rt.id = null;
   store.set('match', match);
   const opening = compute(match), aim = gameById(match.gameId).aim?.(opening);
@@ -2496,7 +2501,7 @@ function tvHtml(game, s, simple = false) {
   const title = game.tvTitle?.(s) ?? t(game.name);
   return `<table class="tv"><thead><tr><th class="title">${esc(title)}</th><th>${t('Score')}</th>${simple ? '' : `<td class="gap"></td><th>${t('Progress')}</th>`}</tr></thead>
     ${s.players.map((p, i) => {
-      const v = game.summary(s, i);
+      const v = game.summary(s, i, summaryView());
       return `<tr class="${!disputed && s.winner != null && s.winner >= 0 && playerWon(s, i) ? 'win' : s.winner == null && i === curSeat ? 'cur' : ''}">
         <td class="name">${playerFlag(i)}${esc(p)}${onlineSeatBadge(i)}</td><td class="score">${bigOf(i, v.big)}</td>
         ${simple ? '' : `<td class="gap"></td><td class="avg">${esc(v.small ?? '')}</td>`}</tr>`;
@@ -2878,6 +2883,7 @@ export function renderGame() {
   // the view options live in one "View" sheet: each says what it does, with its state after it
   const viewOpts = [
     `<button class="ghost" data-act="simple" aria-pressed="${simple}">${onOff(t('Simple scoreboard'), simple)}</button>`,
+    game.id === 'free' && `<button class="ghost" data-act="free-avg" aria-pressed="${freeAvgOn()}">${onOff(t('3-dart average'), freeAvgOn())}</button>`,
     canTv(game, s) && `<button class="ghost" data-act="tv" aria-pressed="${tv}">${onOff(t('TV view'), tv)}</button>`,
     tv && !pad && !summary && (game.tvCamera || game.target) && `<button class="ghost" data-act="tvcam" aria-pressed="${tvCamOn()}">${onOff(t('TV camera zoom'), tvCamOn())}</button>`,
     !simple && isOnline && !arcade && `<button class="ghost${dartCamsOn ? ' on' : ''}" data-act="online-dart-cams" aria-pressed="${dartCamsOn}">${onOff(t('Dart cams'), dartCamsOn)}</button>`,
@@ -2941,13 +2947,13 @@ export function renderGame() {
       : `<div class="players">${s.players.map((p, i) => {
       const v = warming
         ? { big: w.thrown[i] >= w.darts ? t('Ready') : w.darts - w.thrown[i], small: w.thrown[i] >= w.darts ? t('warm-up done') : t('warm-up darts left') }
-        : game.summary(view, i);
+        : game.summary(view, i, summaryView());
       const cur = warming ? i === w.current : view.winner == null && i === curSeat;
       const big = inlineCardCo && cur
         ? `<div class="score-row"><div class="big">${v.big}</div><div class="pcard-co${coClass}">${esc(hintText)}</div></div>`
         : `<div class="big">${v.big}</div>`;
       return `<div class="${cardClass} ${!warming && !onlineDisputed && view.winner != null && view.winner >= 0 && view.winner === i ? 'win' : cur ? 'cur' : ''}${v.out ? ' out' : ''}${warming ? '' : moved(i)}">
-        <div class="name">${playerFlag(i)}${esc(p)}${playingWith(i)}${onlineSeatBadge(i)}</div>${cur && !warming ? onlineTurnPill(view) : ''}${big}${showMeta ? `<div class="small">${v.small}</div>` : ''}</div>`;
+        <div class="name">${playerFlag(i)}${esc(p)}${playingWith(i)}${onlineSeatBadge(i)}</div>${cur && !warming ? onlineTurnPill(view) : ''}${big}${showMeta ? `<div class="small${game.id === 'free' && freeAvgOn() ? ' twoline' : ''}">${v.small}</div>` : ''}</div>`;
     }).join('')}</div>`;
   const quartersOpen = same && document.querySelector('.quarter-scores')?.open;
   document.querySelector('.side').innerHTML = `
@@ -3203,7 +3209,7 @@ export function buildLiveSnapshot(game, s, { flash: fl = null, tvCam = null, war
   const visitTotal = game.showTotal === false ? null : inSlots.reduce((t, d) => t + value(d), 0);
   const players = s.players.map((p, i) => {
     const tvRow = game.tv?.(s, i);
-    const sum = game.summary(s, i);
+    const sum = game.summary(s, i, summaryView());
     return {
       name: p,
       flag: (match?.opts?.career?.proCountry ?? match?.opts?.career?.proFlag) && i === 1

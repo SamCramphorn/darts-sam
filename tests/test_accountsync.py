@@ -246,6 +246,8 @@ def first_sync():
             assert len(after["boards"]) == boards_before + 1 and {**after, "boards": 0} == {**dave_before, "boards": 0}
             assert db.total_darts() == total_before + 3  # the holder's darts of the online game only
             assert db.match("m-online")["players"] == ["Sam", "Opponent"]
+            sheet = db.match("m-online")  # the stand-in seat is marked, and its id never sent
+            assert sheet["standin"] == [False, True] and sheet["ids"][1] is None and sheet["ids"][0]
         with db.at(acct.path):
             assert db.match("m-sd")["players"] == ["Sam", "Dave (2)"]
             assert db.match("m-online")["players"] == ["Sam", "Dave"]
@@ -697,6 +699,30 @@ def online_seat_keeps_local_occupant():
         assert clocks(home, acct) == before
 
 
+def abandoned_online_games():
+    """An online game that ended by a quit, as pullOnlinePending saves it (forfeit: the stayer wins, finished,
+    only the darts thrown; void: no winner), arrives at home with the opponent as "Opponent"."""
+    with pair() as (home, acct):
+        seats = [{"displayName": "Me"}, {"displayName": "Dave"}]
+        darts = [{"player": 0, "round": 1, "seg": 20, "mult": 1, "x": None, "y": None, "src": "tap", "bust": False, "ts": 1000},
+                 {"player": 1, "round": 1, "seg": 5, "mult": 1, "x": None, "y": None, "src": "tap", "bust": False, "ts": 1001}]
+        with db.at(acct.path):
+            for room, how, winner in (("m-forfeit", "forfeit", 1), ("m-void", "void", None)):
+                m = match([acct.holder, acct.dave], winner=winner, opts={
+                    "start": 501, "onlineSeats": seats, "onlineEnd": {"how": how}})
+                m["throws"], m["duration"] = darts, None
+                if winner is not None:
+                    m["finished"] = True
+                db.save_match(room, m)
+        both_ways(home, acct)
+        with db.at(home.path):
+            assert db.match("m-forfeit")["players"] == db.match("m-void")["players"] == ["Sam", "Opponent"]
+        for room, winner in (("m-forfeit", 1), ("m-void", None)):
+            assert rows(home, "SELECT COUNT(*) FROM throws WHERE match_id = ?", room) == [(len(darts),)]
+            k = "SELECT mp.position FROM matches m JOIN match_players mp ON mp.match_id = m.id AND mp.player_id = m.winner_id WHERE m.id = ?"
+            assert rows(home, k, room) == ([] if winner is None else [(winner,)])
+
+
 def names(home, acct) -> tuple:
     """Each side's holder: (name shown there, name as synced)."""
     out = []
@@ -978,7 +1004,7 @@ def main():
     for case in (first_sync, same_batch_twice, what_is_sent, bots_keep_their_level, relink_same_account,
                  disconnect_then_relink, two_daves_apart, confirmed_pair_before_first_sync, confirmed_pair_after_first_sync,
                  offline_spell, deleted_match, in_pieces, standin_names_cannot_be_typed, legacy_database,
-                 online_seat_keeps_local_occupant, renames_travel, archive_and_back, dart_sets_travel, name_clash,
+                 online_seat_keeps_local_occupant, abandoned_online_games, renames_travel, archive_and_back, dart_sets_travel, name_clash,
                  flags_travel, careers_travel, boards_travel, tournaments_travel, pair_moves_settings_and_cups):
         case()
         print(f"  {getattr(case, '__name__', 'case')}: ok")

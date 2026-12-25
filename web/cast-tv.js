@@ -73,7 +73,7 @@ function flagSpan(flags, i) {
   return flagHtmlFor(flags?.[i]);
 }
 
-function tvTableHtml(game, s, flags, simple) {
+function tvTableHtml(game, s, flags, simple, view) {
   if (game.tv) {
     const rows = s.players.map((p, i) => ({ p, i, ...game.tv(s, i) }));
     const sets = rows[0].sets != null;
@@ -88,7 +88,7 @@ function tvTableHtml(game, s, flags, simple) {
   const title = game.tvTitle?.(s) ?? t(game.name);
   return `<table class="tv"><thead><tr><th class="title">${esc(title)}</th><th>${t('Score')}</th>${simple ? '' : `<td class="gap"></td><th>${t('Progress')}</th>`}</tr></thead>
     ${s.players.map((p, i) => {
-      const v = game.summary(s, i);
+      const v = game.summary(s, i, view);
       return `<tr class="${s.winner != null && s.winner >= 0 && won(s, i) ? 'win' : s.winner == null && i === s.current ? 'cur' : ''}">
         <td class="name">${flagSpan(flags, i)}${esc(p)}</td><td class="score">${esc(v.big)}</td>
         ${simple ? '' : `<td class="gap"></td><td class="avg">${esc(v.small ?? '')}</td>`}</tr>`;
@@ -333,7 +333,7 @@ export function createTvReceiver({
     const curIdx = warming && w ? w.current : s.current;
     const curSum = warming && w
       ? { big: Math.max(0, w.darts - (w.thrown[w.current] ?? 0)), small: t('Warm-up') }
-      : game.summary(s, curIdx);
+      : game.summary(s, curIdx, { average: opts.freeAvg !== false });
     const heroHead = [
       s.players.length > 1 ? `${flagSpan(flags, curIdx)}${esc(s.players[curIdx])}` : (flagSpan(flags, 0) + esc(s.players[0] || '')),
       game.left && !warming ? t('Remaining') : '',
@@ -397,7 +397,7 @@ export function createTvReceiver({
 
     // Bottom broadcast scoreboard bar
     const tvBar = root.querySelector('.cast-tvbar');
-    if (tvBar) tvBar.innerHTML = tvTableHtml(game, s, flags, !!opts.simple);
+    if (tvBar) tvBar.innerHTML = tvTableHtml(game, s, flags, !!opts.simple, { average: opts.freeAvg !== false });
 
     // Right side: animated zooming SVG dartboard (or match summary on win)
     const sports = game.collection === 'world-of-sports';

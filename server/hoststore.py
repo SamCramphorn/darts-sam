@@ -154,7 +154,8 @@ CREATE TABLE IF NOT EXISTS online_matches (
   winner_seat          INTEGER,              -- NULL if void/coop/in-progress
   synced_accounts_json TEXT NOT NULL DEFAULT '[]',
   created              INTEGER NOT NULL,
-  updated              INTEGER NOT NULL
+  updated              INTEGER NOT NULL,
+  recorded             INTEGER NOT NULL DEFAULT 0  -- 1 once account_profiles/online_wins counted this room
 );
 CREATE INDEX IF NOT EXISTS online_matches_status ON online_matches(status, updated);
 CREATE INDEX IF NOT EXISTS online_matches_host ON online_matches(host_id, status);
@@ -269,6 +270,8 @@ class Store:
             c.executescript(SCHEMA)
             if "holder" not in [r["name"] for r in c.execute("PRAGMA table_info(helpers)")]:
                 c.execute("ALTER TABLE helpers ADD COLUMN holder INTEGER")
+            if "recorded" not in [r["name"] for r in c.execute("PRAGMA table_info(online_matches)")]:
+                c.execute("ALTER TABLE online_matches ADD COLUMN recorded INTEGER NOT NULL DEFAULT 0")
 
     @contextmanager
     def connect(self):
@@ -337,19 +340,20 @@ class Store:
     def tally(self) -> dict:
         """What everyone here has played between them: darts thrown, games begun and accounts made.
         Three totals and nothing about anyone: the welcome page shows them. Guests' games count too."""
-        darts = games = 0
+        darts = 0
+        games: set = set()  # an online match sits in both players' accounts under one id
         for path in (self.folder / "accounts").glob("*/darts.db"):
             try:
                 with db.at(path):
                     darts += db.total_darts()
                     with db.connect() as c:
-                        games += c.execute("SELECT COUNT(*) FROM matches").fetchone()[0]
+                        games.update(r[0] for r in c.execute("SELECT id FROM matches"))
             except sqlite3.Error:
                 continue  # an account being deleted as it is counted
         with self.connect() as c:
             users = c.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]
             guests, thrown = c.execute("SELECT COUNT(*), COALESCE(SUM(darts), 0) FROM guest_games").fetchone()
-        return {"darts": darts + thrown, "games": games + guests, "users": users}
+        return {"darts": darts + thrown, "games": len(games) + guests, "users": users}
 
     def add_guest_game(self, game: str, legs: int, darts: int):
         with self.connect() as c:
@@ -873,6 +877,9 @@ class Store:
 
     @staticmethod
     def _record_result(c, room, quitter):
+        # A room is counted once: the marker is checked and set in the caller's transaction.
+        if c.execute("UPDATE online_matches SET recorded=1 WHERE id=? AND recorded=0", (room["id"],)).rowcount == 0:
+            return
         seats = room["seats"]
         controllers = {s["controllerAccountId"] for s in seats}
         if len(controllers) < 2:

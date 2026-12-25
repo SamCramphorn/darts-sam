@@ -4,7 +4,7 @@
 
 import { teamSlots, setTeamSlots, teamSetup, multiBots, supportsTeams, teamModes } from './teams.js';
 import { GAMES } from './games/index.js';
-import { gameById, compute } from './engine.js';
+import { gameById, compute, pauseMatch, resumeMatch } from './engine.js';
 import { createSync } from './sync.js';
 import { createUpdater } from './update.js';
 import { request } from './api.js';
@@ -46,7 +46,7 @@ import { avgAsked, careerEnabled, followSuggestion, limitLineup, loadAverages, l
 import { closeHubSheet, hubAct, hubResetCache, renderHub } from './screens/hub.js';
 import { createOnlineClient, parseOnlineHash } from './online.js';
 import { createRtcManager } from './rtc.js';
-import { onlineAct, onlineKeydown, onlineView, openOnline, renderOnline, showOnlineInvite } from './screens/online.js';
+import { onlineAct, onlineKeydown, onlineView, openOnline, renderOnline, showInviteDeclined, showOnlineInvite } from './screens/online.js';
 import { slipTapped } from './screens/earned.js';
 import {
   applyOnlineChat, applyOnlineCorrectReq, applyOnlineCorrectRes, applyOnlineError, applyOnlineEvent, applyOnlineReact, applyOnlineRematch, applyOnlineSnap, applyOnlineState,
@@ -174,10 +174,15 @@ export const setScreen = v => {
   }
   if (v !== 'game') boardClaim?.clearTaken();
   if (v !== 'game') { speech?.stop?.(); sfx?.ambienceStop?.(); voice?.stopBanter?.(); unmountArcade?.(); }
+  syncMatchClock();
   counted();
   wakeCameras();
   syncBoardClaim();
 };  // for screens/*.js: each sets its own
+function syncMatchClock() {
+  if (!match) return;
+  if (screen === 'game' ? resumeMatch(match) : pauseMatch(match)) store.set('match', match);
+}
 // The cameras rest after a while unused (standby, on the Cameras screen). A game,
 // or the Cameras screen, keeps them awake, and wakes them if they are resting.
 let woke = 0;
@@ -270,6 +275,7 @@ export function tvPayload(m = match) {
       simple: settings.simple === true,
       visitFlash: settings.visitFlash !== false,
       sfx: settings.sfx !== false,
+      freeAvg: settings.freeAvg !== false,
     },
   });
 }
@@ -687,6 +693,7 @@ export const online = createOnlineClient({
   onRematch: msg => applyOnlineRematch(msg),
   onPresence: () => { if (screen === 'online') renderOnline(); },
   onInvite: showOnlineInvite,
+  onInviteDeclined: showInviteDeclined,
   onFriends: () => { if (screen === 'online') renderOnline(); },
   onRtcState: msg => { if (rtcReady) rtc.handlePeerState(msg); },
   onRtcSignal: msg => { if (rtcReady) rtc.handleSignal(msg); },
@@ -821,7 +828,7 @@ function connect() {
       return;
     }
     if (ev.type === 'live') return onLiveSnapshot(ev.state);
-    if (ev.type === 'pong' || ev.type === 'invite' || ev.type === 'presence' || ev.type?.startsWith('room.')) return online.onWsMessage(ev);
+    if (ev.type === 'pong' || ev.type === 'invite' || ev.type === 'invite-declined' || ev.type === 'presence' || ev.type?.startsWith('room.')) return online.onWsMessage(ev);
     onBoardEvent(ev);
   };
 }
@@ -1013,13 +1020,13 @@ export function fit() {
   fitTop();
   fitCam();
 }
-// The game's top bar: when the game's name or the camera chip would be cut short, the chips give up
-// their words and keep their pictures (style.css, .top.tight), so that the clock is always whole.
+// The game's top bar: when the game's name or the camera chip would be cut short, or the last button
+// would run off the edge, the chips give up their words and keep their pictures (style.css, .top.tight), so that the clock is always whole.
 function fitTop() {
   for (const top of $app.querySelectorAll('.side > .top')) {
     top.classList?.remove('tight');
     const cut = [...top.querySelectorAll?.('.title b, .conn') ?? []].some(el => el.scrollWidth > el.clientWidth);
-    if (cut) top.classList.add('tight');
+    if (cut || top.scrollWidth > top.clientWidth) top.classList.add('tight');
   }
 }
 // The camera picture in Settings: as big as the room left for it, in proportion.
@@ -1894,6 +1901,7 @@ $app.addEventListener('click', e => {
       return renderGame();
     }
     case 'simple': settings.simple = settings.simple !== true; saveSettings(); return renderGame();
+    case 'free-avg': settings.freeAvg = settings.freeAvg === false; saveSettings(); return renderGame();
     case 'tvcam': settings.tvCam = settings.tvCam === false; saveSettings(); return renderGame();
     case 'tvpip-off': settings.tvPip = false; saveSettings(); return renderGame();
     case 'board-takeover': boardClaim.takeOver(); return renderGame();
