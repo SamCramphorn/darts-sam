@@ -995,11 +995,13 @@ def _matches(db, player_id: int, game_id: str | None, darts: str | None = None, 
     return [(m, seats[m["id"]], throws_by_match[m["id"]]) for m in rows]
 
 
-def _visits(throws) -> list:
+def _visits(throws, *, bowling=False) -> list:
     """Split throws (in order) into visits: one player's darts in one round."""
     out = []
     for t in throws:
-        if out and out[-1][0]["player_id"] == t["player_id"] and out[-1][0]["round"] == t["round"]:
+        # A lane dart and two rolls fill the tray. The last bonus roll starts a new visit.
+        if (out and (not bowling or len(out[-1]) < 3)
+                and out[-1][0]["player_id"] == t["player_id"] and out[-1][0]["round"] == t["round"]):
             out[-1].append(t)
         else:
             out.append([t])
@@ -1043,7 +1045,7 @@ def _standins(db) -> set:
 def _sheet(m, ids, throws, names, bots, standins=frozenset()) -> dict:
     """One match of a history: who played, how it ended and every visit."""
     visits = []
-    for v in _visits(throws):
+    for v in _visits(throws, bowling=m["game_id"] == "bowling"):
         head = [ids.index(v[0]["player_id"]), v[0]["round"], v[-1]["ts"], int(any(t["bust"] for t in v))]
         if v[0]["src"] == "visit":
             visits.append(head + [None, v[0]["seg"], len(v)])

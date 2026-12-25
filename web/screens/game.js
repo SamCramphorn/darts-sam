@@ -1893,6 +1893,7 @@ export function push(ev) {
   }
   const before = compute(match);
   if (before.winner != null || (before.chooser != null && ev.t !== 'nominate')) return;
+  if (ev.t === 'dart' && !ev._remote && (before.pendingHalfInning || before.pendingInnings)) return;
   if (ev.t === 'dart' && ev.src !== 'bot' && gameById(match.gameId).needsChoice?.(before)) return;
   localEdit = null;
   bouncePrompt = null;
@@ -2375,11 +2376,20 @@ export function handleVoice(alts) {
   }
   if (parsed.kind === 'darts' && !pad) {
     const entered = [];
+    const warmup = warmupActive(match) ? match.warmup : null;
+    const log = warmup?.log ?? match.log;
     for (const d of parsed.darts) {
       const cur = compute(match);
-      if (cur.winner != null || botUp(cur) || onlineWait(match, cur)) break;
+      // A transcript belongs to one physical visit, even when the same player goes again.
+      if (cur.winner != null || cur.turnOver || cur.current !== s.current ||
+          cur.visitStarts.length !== s.visitStarts.length || cur.chooser != null ||
+          game.needsChoice?.(cur) || botUp(cur) || onlineWait(match, cur) || turnWaiting()) break;
+      const count = log.length;
       push({ t: 'dart', ...d, src: 'voice' });
+      // Online play waits for the server echo. Never acknowledge an unrecorded dart.
+      if (log.length === count) break;
       entered.push(dartLabel(d));
+      if (warmup && (warmup.done || !warmup.turn.length)) break;
     }
     if (entered.length) showMicToast(`"${heard}" → ${entered.join(' ')}`);
   }
@@ -3244,7 +3254,7 @@ export function buildLiveSnapshot(game, s, { flash: fl = null, tvCam = null, war
 function updateBoutClock() {
   const timer = document.querySelector('time[data-bout-end]');
   if (timer?.dataset.boutEnd) {
-    const left = Number(timer.dataset.boutEnd) - Date.now();
+    const left = Number(timer.dataset.boutEnd) - (match?.pausedAt ?? Date.now());
     timer.textContent = left > 0 ? clock(Math.ceil(left / 1000) * 1000) : t('Finish the round');
   }
 }

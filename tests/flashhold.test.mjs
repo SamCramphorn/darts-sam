@@ -48,7 +48,7 @@ globalThis.requestAnimationFrame = () => 0;
 globalThis.setInterval = () => 0;
 globalThis.document = {
   addEventListener: () => {},
-  querySelector: sel => (sel === '.game' ? gameEl : sel === '.side' ? sideEl : sel === '.game-rules-host' ? rulesHost : sel === '.tvbar' ? tvBarEl : sel === '.tvcam-tag' ? camTagEl : fakeEl()),
+  querySelector: sel => (sel === '.quitask, .firstask' ? null : sel === '.game' ? gameEl : sel === '.side' ? sideEl : sel === '.game-rules-host' ? rulesHost : sel === '.tvbar' ? tvBarEl : sel === '.tvcam-tag' ? camTagEl : fakeEl()),
   querySelectorAll: () => [],
   getElementById: () => fakeEl(),
 };
@@ -1395,4 +1395,48 @@ test('World of Sports keeps the current instruction inside one card in player an
   } finally {
     state.settings.view = previous;
   }
+});
+
+test('Baseball bot changes sides without throwing the human’s first dart', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  appStub.__setCam(false, 0);
+  state.autoScore = false;
+  const m = setupMatch(['Bot', 'Alice'], [5, null], 'baseball', {});
+  const miss = { t: 'dart', seg: 0, mult: 0, src: 'bot' };
+  m.log = [{ ...miss, seg: 1, mult: 1 }, miss, miss, miss];
+  assert.equal(compute(m).pendingHalfInning, true);
+  game.botThrow();
+  assert.equal(m.log.at(-1).t, 'next');
+  assert.equal(compute(m).current, 1);
+  assert.equal(compute(m).throws.length, 4);
+});
+
+test('Voice batches stop at an early out, a same-player visit and a choice', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  appStub.__setCam(false, 0);
+  state.autoScore = false;
+  const m = setupMatch(['Alice', 'Bob'], null, 'baseball', {});
+  const miss = { t: 'dart', seg: 0, mult: 0 };
+  m.log = [{ ...miss, seg: 1, mult: 1 }, miss, miss];
+  game.handleVoice(['miss double twenty']);
+  assert.equal(m.log.length, 4);
+  assert.equal(compute(m).pendingHalfInning, true);
+  game.push({ ...miss, src: 'cam' });
+  assert.equal(m.log.length, 4);
+  const g = setupMatch(['Alice'], null, 'golf', {});
+  game.handleVoice(['double one treble two']);
+  assert.equal(g.log.length, 1);
+  const sn = setupMatch(['Alice', 'Bob'], null, 'snooker', { callColour: true });
+  game.handleVoice(['one seven']);
+  assert.equal(sn.log.length, 1);
+});
+
+test('Voice accepts multiple warm-up darts but never carries the transcript into play', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  const m = setupMatch(['Alice']);
+  const warmup = { darts: 3, thrown: [1], turn: [{ seg: 1, mult: 1 }], log: [], current: 0, done: false };
+  m.warmup = warmup;
+  game.handleVoice(['twenty nineteen eighteen']);
+  assert.deepEqual(warmup.log.map(e => e.dart.seg), [20, 19]);
+  assert.equal(m.log.length, 0);
 });

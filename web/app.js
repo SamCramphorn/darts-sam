@@ -4,7 +4,7 @@
 
 import { teamSlots, setTeamSlots, teamSetup, multiBots, supportsTeams, teamModes } from './teams.js';
 import { GAMES } from './games/index.js';
-import { gameById, compute, pauseMatch, resumeMatch } from './engine.js';
+import { gameById, compute, pauseMatch, resumeMatch, selectSetupGame } from './engine.js';
 import { createSync } from './sync.js';
 import { createUpdater } from './update.js';
 import { request } from './api.js';
@@ -1528,7 +1528,7 @@ $app.addEventListener('click', e => {
     const tab = tabOfGame(g);
     menu.teamSlot = null;
     if (!multiBots({ ...setup, gameId: d.game })) setup.players = setup.players.filter(id => !isBotSeat(id));
-    setup.gameId = d.game;
+    selectSetupGame(setup, d.game);
     menu.houseGame = null;
     menu.gameGroup = g.collection ?? null;
     setup.lastGame = { ...setup.lastGame, [tab]: d.game };
@@ -2211,6 +2211,8 @@ document.addEventListener('keydown', e => {
   if (screen !== 'game' || !match) return;
   if (e.metaKey || e.altKey) return;
   if (e.target?.closest?.('input, textarea, select, [contenteditable]')) return;
+  // Space activates the focused choice (for example a nominated Snooker colour).
+  if (e.key === ' ' && e.target?.closest?.('button, summary, [role="button"]')) return;
   if (document.querySelector('.modal')) return;  // a dialog is up: the game's keys wait
   const game = gameById(match.gameId);
   const s = compute(match);

@@ -384,6 +384,24 @@ test('app: applyTheme updates html class and <meta name="theme-color"> for every
   }
 });
 
+test('app: Space activates the focused Snooker colour without ending the visit', async () => {
+  await fresh([sam]);
+  app.setScreen('game');
+  app.settings.entry = 'board';
+  const m = newMatch('snooker', ['Sam', 'Alex'], { callColour: true });
+  m.log.push({ t: 'dart', seg: 1, mult: 1 });
+  app.setMatch(m);
+  const key = focused => {
+    let prevented = false;
+    tell('keydown', { key: ' ', target: { closest: sel => focused && sel.includes('button') },
+      preventDefault() { prevented = true; } });
+    return prevented;
+  };
+  assert.equal(key(true), false);
+  assert.equal(m.log.length, 1);
+  assert.equal(key(false), true);
+});
+
 test('app: Z and Backspace hotkeys trigger undo during active 9-dart warm-up only when darts were thrown', async () => {
   await fresh([sam]);
   app.setScreen('game');
@@ -535,6 +553,24 @@ test('app: leaving game screen to home pauses the match clock and returning resu
   assert.ok(m.pauses[0][1] - m.pauses[0][0] >= 5000);
   assert.equal(app.store.get('match', null)?.pausedAt, undefined);
   assert.equal(app.store.get('match', null)?.pauses?.length, 1);
+});
+
+test('changing sports restores only that game’s rules, including after reset', async () => {
+  await fresh([sam, phil]);
+  Object.assign(app.setup, { gameId: 'football-soccer', players: [1, 2], opts: { playLimit: 12 } });
+  tap({ game: 'snooker' });
+  assert.equal(app.setup.opts.playLimit, 36);
+  tap({ opt: 'playLimit', val: '24' });
+  tap({ game: 'baseball' });
+  tap({ opt: 'playLimit', val: '0' });
+  tap({ game: 'snooker' });
+  assert.equal(app.setup.opts.playLimit, 24);
+  tap({ act: 'reset-sport' });
+  assert.equal(app.setup.opts.playLimit, 36);
+  tap({ game: 'baseball' });
+  assert.equal(app.setup.opts.playLimit, 0);
+  tap({ game: 'football-soccer' });
+  assert.equal(app.setup.opts.playLimit, 12);
 });
 
 test('sports reset closes house rules and restores only the selected game', async () => {

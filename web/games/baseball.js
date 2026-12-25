@@ -352,7 +352,7 @@ export default {
   },
 
   bot(s, skill, random) {
-    if (s.rotation && s.turnOver) return { t: 'next' };
+    if (s.turnOver) return { t: 'next' };
     return throwAt(aimBed(s), bullExtra(s) ? skill.finish : skill.spread, random);
   },
 

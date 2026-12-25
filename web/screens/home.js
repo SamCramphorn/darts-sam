@@ -8,7 +8,7 @@
 import { sportRules, scoringGuide } from '../games/sportRules.js';
 import { teamSlots, teamName, teamSetup, multiBots, supportsTeams, teamModes, teamRule } from '../teams.js';
 import { GAMES } from '../games/index.js';
-import { canStart, compute, gameById, needsMore } from '../engine.js';
+import { canStart, compute, gameById, needsMore, selectSetupGame } from '../engine.js';
 import { LEVELS, levelFor } from '../bot.js';
 import { x01Stats } from '../stats.js';
 import { renderLanding } from './landing.js';
@@ -101,7 +101,7 @@ export function switchHomeTab(tab) {
   const next = want && GAMES.some(g => g.id === want && visibleOnMenu(g) && tabOfGame(g) === tab) ? want : defaultGameFor(tab);
   const changed = setup.gameId !== next || setup.lastGame?.[curTab] !== cur.id;
   setup.lastGame = lastGame;
-  setup.gameId = next;
+  selectSetupGame(setup, next);
   menu.gameGroup = null;
   return changed;
 }
@@ -119,7 +119,7 @@ export function renderHome() {
     store.set('match', null);
   }
   updater.check();  // back on the menu with no game going: the moment to load a new version
-  if (!arcadeEnabled() && gameById(setup.gameId)?.kind === 'arcade') setup.gameId = 'x01';
+  if (!arcadeEnabled() && gameById(setup.gameId)?.kind === 'arcade') selectSetupGame(setup, 'x01');
   const game = gameById(setup.gameId);
   const gameTab = tabOfGame(game);
   if (setup.lastGame?.[gameTab] !== game.id) setup.lastGame = { ...setup.lastGame, [gameTab]: game.id };

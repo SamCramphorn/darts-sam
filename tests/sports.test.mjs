@@ -7,7 +7,7 @@ import { FULL_VIEW, sportCamera, pointInView } from '../web/tv-camera.js';
 import { sportProgress, sportRecapState } from '../web/games/sportProgress.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compute, gameById, newMatch } from '../web/engine.js';
+import { compute, gameById, newMatch, previousVisit, selectSetupGame } from '../web/engine.js';
 import { scoringGuide, sportRules } from '../web/games/sportRules.js';
 import { botLevel } from '../web/bot.js';
 import { doublesOrder, won, winners } from '../web/teams.js';
@@ -1013,4 +1013,47 @@ test('English Cricket presets reset house rules and allow custom overs and innin
   assert.equal(play(120).innings, 3);
   assert.equal(play(240).winner, -1);
   assert.match(game.setupGuide(opts), /10 overs per innings/);
+});
+
+test('Sport options belong to one game across tab switches, reloads and resets', () => {
+  let setup = { gameId: 'football-soccer', opts: { playLimit: 12, unrelated: 3 }, players: [1, 2] };
+  const pick = id => {
+    selectSetupGame(setup, id);
+    return setup.opts;
+  };
+  assert.equal(pick('snooker').playLimit, 36);
+  pick('baseball').playLimit = 0;
+  assert.equal(pick('petanque').playLimit, 12);
+  setup = JSON.parse(JSON.stringify(setup));
+  assert.equal(pick('football-soccer').unrelated, undefined);
+  assert.equal(setup.opts.playLimit, 12);
+  assert.equal(pick('baseball').playLimit, 0);
+  assert.equal(pick('snooker').playLimit, 36);
+  assert.deepEqual(setup.players, [1, 2]);
+});
+
+test('Timed Sumo counts only pauses within this bout and respects expired clocks', () => {
+  const m = newMatch('sumo', ['A', 'B'], { quickBout: true });
+  m.log = [1, 2, 3, 94, 95, 96].map((sec, i) => ({ ...dart(i < 3 ? 20 : 1), ts: sec * 1000 }));
+  m.pauses = [[0, 500], [3500, 93500]];
+  assert.equal(compute(m).winner, null);
+  assert.equal(compute(m).deadline, 151000);
+  m.pauses.push([97000, 99000]);
+  assert.equal(compute(m).deadline, 153000);
+  m.log.push(...[100, 101, 102, 103, 104, 153].map(sec => ({ ...miss, ts: sec * 1000 })));
+  assert.equal(compute(m).winner, 0);
+  m.pauses = [[62000, 90000]];
+  assert.equal(compute(m).winner, 0);
+});
+
+test('Bowling keeps the same frame but splits the fill ball into a new visit', () => {
+  const m = newMatch('bowling', ['A', 'B'], { laneMode: 'dart', bowlFrames: 3 });
+  const strike = dart(20, 3);
+  m.log = [...Array(5).fill([dart(20), strike]).flat(), strike, strike];
+  const s = compute(m);
+  assert.equal(previousVisit(s).darts.length, 1);
+  assert.equal(s.current, 1);
+  assert.deepEqual(matchSheet(m).visits.slice(-2).map(v => [v[1], v[4].length]), [[3, 3], [3, 1]]);
+  m.log.pop();
+  assert.equal(previousVisit(compute(m)).darts.length, 3);
 });

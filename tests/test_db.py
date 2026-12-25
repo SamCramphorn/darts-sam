@@ -606,6 +606,10 @@ def main():
             db.save_match(game, match(1, ids, [throw(i, 1, 20, 1) for i in range(4)], winner=1,
                                       game=game, opts={"teams": [1, 0, 1, 0]}))
             assert [db.stats(pid, game)["games"][0]["won"] for pid in ids] == [0, 1, 0, 1]
+        # Original saved logs have no visit IDs. A fill ball follows the three-dart tray.
+        rolls = [throw(0, 3, 20, 1)] + [throw(0, 3, 20, 3)] * 3
+        db.save_match("fill", match(1, ids[:1], rolls, winner=0, game="bowling"))
+        assert [len(v[4]) for v in db.match("fill")["visits"]] == [3, 1]
     print("OK")
 
 

@@ -121,9 +121,8 @@ export function matchBody(m) {
 // server/db.py), so the app shows either the same way.
 export function matchSheet(m) {
   const s = compute(m), visits = [];
-  for (const t of s.throws) {
-    const v = visits.at(-1);
-    if (v && v[0].player === t.player && v[0].round === t.round) v.push(t); else visits.push([t]);
+  for (const [i, start] of s.visitStarts.entries()) {
+    if (start < s.throws.length) visits.push(s.throws.slice(start, s.visitStarts[i + 1]));
   }
   return {
     id: m.id, game: m.gameId, name: gameById(m.gameId).name, opts: m.opts, started: m.started,

@@ -125,15 +125,22 @@ export default {
     const boutRounds = opts.boutRounds ?? (opts.quickBout ? -1 : 8);
     return { reachEdge: true, boutRounds, quickBout: boutRounds === -1 };
   },
-  init(n, opts = {}) {
+  init(n, opts = {}, pauses = []) {
     const scores = [0, 0];
-    return { ...freshBout(), scores,
+    return { ...freshBout(), scores, pauses,
       ...(opts.teams && { teamScores: scores, contributions: Array(n).fill(0), nextSeat: [opts.teams.indexOf(0), opts.teams.indexOf(1)] }) };
   },
   turnStart(s) { s.total = 0; },
   dart(s, d) {
     // Use the recorded dart times so undo and replay give the same decision.
-    if (s.opts.quickBout && !s.decider && s.deadline == null && Number.isFinite(d.ts)) s.deadline = d.ts + 60000;
+    if (s.opts.quickBout && !s.decider && s.deadline == null && Number.isFinite(d.ts)) {
+      s.deadline = d.ts + 60000;
+      // Replay the original wall-clock timestamps, excluding pauses within this bout.
+      for (const [from, to] of s.pauses) {
+        if (from >= s.deadline) break;
+        if (to > d.ts) s.deadline += to - Math.max(from, d.ts);
+      }
+    }
     if (!s.opts.contested || d.seg === s.opts.contested) s.total += value(d);
     if (s.turn.length < 3) return;
     const p = sideOf(s, s.current);
