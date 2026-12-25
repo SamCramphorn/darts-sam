@@ -1,6 +1,8 @@
 {
   "version": "2.11",
   "unreleased": [
+    "English Cricket starts with Twenty20, shows how many runs you need and offers Quick, Traditional and Test Match formats.",
+    "Football, Baseball, Snooker and Pétanque now have play limits. Choose Unlimited for the original rules.",
     "World of Sports brings scores, game progress and the next throw together in one panel.",
     "Sumo now lasts eight rounds per bout by default, with a step scorecard and one deciding round if level.",
     "Curling shows the score for every end and keeps the stones in view so you can see which ones scored.",

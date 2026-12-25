@@ -327,6 +327,7 @@ select.plain { min-height: 48px; padding: 10px 36px 10px 14px; }  /* no label in
 .game-group-heading { display: flex; align-items: baseline; gap: 12px; margin-bottom: 6px; }
 .game-group-heading .group { margin: 0; }
 .english-cricket-panel { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--round); }
+.cricket-chase { text-align: center; font-weight: 700; overflow-wrap: anywhere; }
 .english-cricket-panel span { color: var(--muted); }
 .baseball-panel { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--round); }
 .baseball-heading, .baseball-body { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -3737,6 +3738,7 @@ svg#board .b-hl-Black { stroke: #fff; }
 }
 
 .sumo-ring, .jack-panel { text-align: center; padding: 8px; font-weight: 700; }
+.game.flashing .side:has(.sport-progress) > .visit { visibility: hidden; }
 .game.tv .side:has(.sport-progress) .lastvisit { display: none; }
 .game.tv .side:has(.sport-progress) .statusslot { height: auto; }
 .game.tv .side:has(.sport-progress) .statusslot-in { position: static; }

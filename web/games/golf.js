@@ -52,7 +52,7 @@ function keepAmbrose(s) {
     }
     s.nextThrower = s.order[0];
   }
-  recap(s, shot(n), s.players[owner] + ' · ' + strokes(n), n === 1,
+  recap(s, shot(n), (owner === p ? '' : s.players[owner] + ' · ') + strokes(n), n === 1,
     s.winner == null ? t('{name} to throw', { name: s.players[s.nextThrower] }) : '');
 }
 
@@ -112,7 +112,14 @@ export default {
     if (s.shot === 1 || s.turn.length >= (s.opts.golfAttempts ?? 3)) keep(s);
   },
   canKeep: s => ambrose(s.opts) && retained(s) != null,
-  keep, result, visitFeedback,
+  keep, result,
+  visitFeedback(before, after) {
+    const feedback = visitFeedback(before, after);
+    if (!feedback || after.winner != null) return feedback;
+    const name = after.players[after.current];
+    const next = before.round === after.round ? t('{name} to throw', { name }) : name + ' · ' + this.aim(after);
+    return { ...feedback, next };
+  },
   visitLimit: s => s.opts.golfAttempts ?? 3,
   endTurnLabel: s => s.shot || (ambrose(s.opts) && retained(s)) ? t('Keep {shot}', { shot: shot(best(s)) }) : t('End turn'),
   summary: (s, i) => s.opts.teams

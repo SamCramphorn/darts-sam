@@ -878,8 +878,9 @@ test('Football: bull possession, doubles score, tackles turn possession over, fi
 
 test('English Cricket: runs above 40, bull wickets and role changes', () => {
   const game = gameById('english-cricket');
-  assert.equal(game.options[0].default, false);
-  assert.deepEqual(game.options[0].choices, [[false, 'Off'], [true, 'Inner bull'], ['both', 'Both bulls']]);
+  const dismissal = game.options.find(o => o.key === 'batterBullOut');
+  assert.equal(dismissal.default, false);
+  assert.deepEqual(dismissal.choices, [[false, 'Off'], [true, 'Inner bull'], ['both', 'Both bulls']]);
   assert.equal(canStart(game, 1), false);
   assert.equal(canStart(game, 2), true);
 
@@ -942,7 +943,7 @@ test('English Cricket: runs above 40, bull wickets and role changes', () => {
   assert.equal(s.innings, 2);
   assert.equal(s.batter, 1);
   assert.equal(s.wickets, 0);
-  assert.equal(s.current, 0);
+  assert.equal(s.current, 1, 'the chasing side bats first in the new over');
   assert.equal(game.result({ ...s, winner: -1 }), 'Match drawn.');
 
   const matchEndingLog = [
@@ -952,8 +953,11 @@ test('English Cricket: runs above 40, bull wickets and role changes', () => {
     D(15, 3), D(0, 0), D(0, 0),
     D(25, 2), D(25, 2), NEXT,
   ];
-  const beforeMatchEndingOut = play('english-cricket', ['A', 'B'], {}, matchEndingLog.slice(0, -2));
-  s = play('english-cricket', ['A', 'B'], {}, matchEndingLog);
+  // Previously saved games alternate into a bowling visit and play out every wicket.
+  const replay = log => compute({ gameId: 'english-cricket', players: ['A', 'B'], opts: {}, log });
+  const beforeMatchEndingOut = replay(matchEndingLog.slice(0, -2));
+  assert.equal(beforeMatchEndingOut.winner, null);
+  s = replay(matchEndingLog);
   assert.equal(s.winner, 1);
   assert.equal(game.result(s), 'B wins with 5 runs.');
   assert.equal(game.call(s), 'Match over. B wins with 5 runs.');
@@ -1664,7 +1668,7 @@ test('English Cricket house rules handle wides, wickets and four innings', () =>
   assert.deepEqual(dismiss.runs, [4, 0]);
   const wide = game({ wides: true }, [D(1), D(1), D(1), { ...D(5), x: 120, y: 0 }, D(8, 2), D(20)]);
   assert.deepEqual(wide.runs, [13, 0]);
-  assert.match(sportProgress('english-cricket', game({ wickets: 11 }, [])), /0\/11/);
+  assert.match(sportProgress('english-cricket', game({ wickets: 11 }, [])), /11 wickets left/);
 });
 
 test('Baseball direct scoring, seventh inning and three-dart bull tiebreaks', () => {

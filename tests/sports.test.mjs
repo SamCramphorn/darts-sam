@@ -4,7 +4,7 @@
 
 // Check scoring, turn changes and replay across World of Sports.
 import { FULL_VIEW, sportCamera, pointInView } from '../web/tv-camera.js';
-import { sportProgress } from '../web/games/sportProgress.js';
+import { sportProgress, sportRecapState } from '../web/games/sportProgress.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compute, gameById, newMatch } from '../web/engine.js';
@@ -812,4 +812,205 @@ test('Sumo draws consume scheduled bouts and review preserves the last position'
   const team = pairs('sumo', [...drawn, ...win, ...drawn], opts);
   assert.deepEqual(team.scores, [1, 0]);
   assert.equal(team.opts.teams[team.winner], 0);
+});
+
+test('New sports limits end scoreless matches, preserve undo and leave old logs unlimited', () => {
+  for (const [id, darts] of [['football-soccer', 72], ['petanque', 72], ['english-cricket', 240],
+    ['baseball', 66], ['snooker', 72]]) {
+    const log = Array(darts).fill(miss);
+    const played = duel(id, log);
+    assert.equal(played.winner, -1, id);
+    assert.equal(played.throws.length, darts, id);
+    assert.equal(duel(id, log.slice(0, -1)).winner, null, id);
+    assert.match(gameById(id).result(played), /drawn/i, id);
+    assert.equal(duel(id, log, { playLimit: 0 }).winner, null, id);
+    const old = { gameId: id, players: ['A', 'B'], opts: {}, log };
+    assert.equal(compute(old).winner, null, id);
+    assert.doesNotMatch(sportRules(gameById(id), {}, old.players, ''), /Round limit|Turns per side|Visits per half|Rounds per innings/);
+  }
+});
+
+test('Football gives the trailing side a final visit and credits the leading team', () => {
+  const log = [dart(25), dart(20, 2), ...Array(70).fill(miss)];
+  const before = pairs('football-soccer', log.slice(0, -1));
+  assert.match(sportProgress('football-soccer', before), /Final round.*12\/12/);
+  const after = pairs('football-soccer', log);
+  assert.equal(after.opts.teams[after.winner], 1);
+  assert.match(after.lastVisitFeedback.next, /Gold wins/);
+  assert.deepEqual(after.goals, [0, 1]);
+  assert.equal(duel('football-soccer', [...log.slice(0, -2), dart(25), dart(16, 2)]).winner, -1);
+});
+
+test('Pétanque finishes the entire doubles round before counting a lead below target', () => {
+  const log = [dart(14), dart(14), ...Array(142).fill(miss)];
+  assert.equal(pairs('petanque', log.slice(0, -1)).winner, null);
+  const after = pairs('petanque', log);
+  assert.equal(after.opts.teams[after.winner], 1);
+  assert.deepEqual(after.scores, [0, 2]);
+  assert.match(after.recap.next, /Gold wins/);
+});
+
+test('Cricket swaps roles at the limit without inventing wickets and resets every innings', () => {
+  const opts = { playLimit: 6, batTwice: true };
+  const first = [dart(20), dart(20), dart(20), ...Array(33).fill(miss)];
+  const after = pairs('english-cricket', first, opts);
+  assert.equal(after.innings, 2);
+  assert.equal(after.current % 2, after.batter);
+  assert.equal(after.inningsVisits, 0);
+  const feedback = gameById('english-cricket').visitFeedback(pairs('english-cricket', first.slice(0, -1), opts), after);
+  assert.equal(feedback.text, 'Innings complete');
+  assert.match(feedback.small, /20 runs.*0 of 10 wickets/);
+  const end = pairs('english-cricket', [...first, ...Array(108).fill(miss)], opts);
+  assert.equal(end.winner, 0);
+  assert.equal(end.innings, 4);
+});
+
+test('Baseball caps a perfect batting streak, respects earlier outs and allows two extra innings', () => {
+  const opts = { playLimit: 2, innings: 3 };
+  const top = duel('baseball', Array(6).fill(dart(1)), opts);
+  assert.equal(top.batting, 1);
+  assert.equal(top.outs, 0);
+  assert.equal(top.lastVisitFeedback.text, 'Visit limit reached');
+  assert.equal(top.runs[0], 3);
+  const bottom = duel('baseball', [...Array(6).fill(dart(1)), ...blank], opts);
+  assert.equal(bottom.inning, 2);
+  assert.equal(bottom.lastVisitFeedback.text, 'Three outs');
+  for (const tie of ['bull', 'extra', 'runner', 'draw']) {
+    const end = duel('baseball', Array(30).fill(miss), { ...opts, tie, halfInning: 'darts' });
+    assert.equal(end.winner, -1);
+    assert.equal(end.inning, tie === 'draw' ? 3 : 5);
+  }
+});
+
+test('Snooker counts whole breaks, credits the leader, and drawn frames consume the series', () => {
+  const opts = { playLimit: 12, bestOf: 3, singleRed: true };
+  const first = [...Array(23).fill(miss), dart(1), dart(7), dart(1)];
+  const breaking = snooker(first, opts);
+  assert.equal(breaking.framesPlayed, 0);
+  assert.equal(breaking.frameTurns, 23);
+  const nextFrame = snooker([...first, miss], opts);
+  assert.deepEqual(nextFrame.frames, [0, 1]);
+  assert.equal(nextFrame.current, 1);
+  assert.equal(nextFrame.frameTurns, 0);
+  const end = snooker([...first, miss, ...Array(48).fill(miss)], opts);
+  assert.equal(end.winner, 1);
+  assert.equal(end.framesPlayed, 3);
+  assert.equal(end.recap.text, 'Frame drawn');
+  assert.equal(pairs('snooker', Array(72).fill(miss), opts).winner, -1);
+});
+
+test('Golf handoffs use the real course order, next partner and the correct side of the turn', () => {
+  const game = gameById('golf');
+  const opts = { holes: 18, golfRandom: true, seed: 42, golfAttempts: 1 };
+  const play = n => duel('golf', Array(n).fill(miss), opts);
+  const sameHole = game.visitFeedback(play(0), play(1));
+  assert.equal(sameHole.next, 'Sam to throw');
+  const ten = play(18);
+  assert.equal(game.visitFeedback(play(17), ten).next, 'Jack · Hole 10 · Aim at ' + ten.course[9]);
+  const ambrose = log => pairs('golf', log, { teamMode: 'ambrose' });
+  const ace = dart(1, 2);
+  assert.equal(game.visitFeedback(ambrose([ace]), ambrose([ace, ace])).next, 'A · Hole 2 · Aim at 2');
+  assert.doesNotMatch(game.visitFeedback(play(35), play(36)).next, /Hole 19|to throw/);
+});
+
+test('Bowling recaps distinguish the next side, Baker partner and a bonus roll after choosing a lane', () => {
+  const game = gameById('bowling');
+  const strike = dart(20, 3);
+  const baker = log => pairs('bowling', log, { teamMode: 'baker', newLane: true });
+  assert.equal(game.visitFeedback(baker([]), baker([strike])).next, 'B to throw');
+  assert.equal(game.visitFeedback(baker([strike]), baker([strike, strike])).next, 'C · Frame 2 · Lane 1');
+  const lane = log => bowl(log, { bowlFrames: 3, laneMode: 'dart' });
+  const start = [...blank, ...blank, dart(19), dart(19, 3)];
+  const bonus = [...start, dart(19, 3)];
+  const extra = game.visitFeedback(lane(start), lane(bonus));
+  const held = sportRecapState('bowling', lane(start), lane(bonus));
+  assert.match(game.panel(held), /X X\n…/);
+  assert.match(game.panel(lane(bonus)), /X X\n…/);
+  assert.equal(extra.small, 'Bonus roll');
+  assert.equal(extra.next, 'Jack · Continue · Lane 19');
+  assert.doesNotMatch(game.visitFeedback(lane(bonus), lane([...bonus, dart(19, 3)])).next, /Frame 4|Continue/);
+});
+
+test('Twenty20 counts batting and bowling as one over and ends on the winning dart', () => {
+  const cricket = log => duel('english-cricket', log);
+  const twenty = dart(20);
+  const first = [twenty, twenty, twenty, ...Array(117).fill(miss)];
+  const afterBat = cricket(first.slice(0, 3));
+  assert.match(sportProgress('english-cricket', afterBat), /Over 1 \/ 20/);
+  assert.match(sportProgress('english-cricket', cricket(first.slice(0, 6))), /Over 2 \/ 20/);
+  assert.match(sportProgress('english-cricket', cricket(first.slice(0, -1))), /Over 20 \/ 20/);
+  const chase = cricket(first);
+  const game = gameById('english-cricket');
+  assert.equal(chase.current, 1);
+  assert.match(game.panel(chase), /Sam needs 21 runs to win · 20 overs left/);
+  const tied = [...first, twenty, twenty, twenty, ...blank];
+  assert.match(game.panel(cricket(tied)), /Sam needs one run to win · 19 overs left/);
+  const won = cricket([...tied, dart(20, 3), miss]);
+  assert.equal(won.winner, 1);
+  assert.equal(won.throws.length, tied.length + 1);
+  assert.deepEqual(won.runs, [20, 40]);
+  assert.equal(cricket(tied).winner, null);
+  assert.match(game.visitFeedback(cricket(tied), won).next, /Sam wins with 40 runs/);
+});
+
+test('Traditional stays unlimited and a wide can decide a cricket chase in doubles', () => {
+  const s = duel('english-cricket', Array(246).fill(miss), { cricketFormat: 'traditional' });
+  assert.equal(s.innings, 1);
+  assert.doesNotMatch(sportProgress('english-cricket', s), /Over |Round /);
+  const opts = { cricketFormat: 'traditional', wickets: 3, wides: true };
+  const start = [...blank, dart(25, 2), dart(25), next, ...blank];
+  const end = pairs('english-cricket', [...start, dart(8, 2)], opts);
+  assert.equal(end.winner, 1);
+  assert.deepEqual(end.teamScores, [8, 0]);
+  assert.match(gameById('english-cricket').visitFeedback(pairs('english-cricket', start, opts), end).small, /Wide/);
+});
+
+test('Test Match totals innings, can finish after three, and shows the fourth innings target', () => {
+  const play = log => duel('english-cricket', log, { cricketFormat: 'test', wickets: 3, allRuns: true });
+  const innings = n => [dart(n), miss, miss, dart(25, 2), dart(25), next];
+  const early = play([1, 10, 2].flatMap(innings));
+  assert.equal(early.innings, 3);
+  assert.equal(early.winner, 1);
+  const fourth = [10, 5, 7].flatMap(innings);
+  const s = play(fourth);
+  assert.equal(s.innings, 4);
+  assert.equal(s.current, 1);
+  assert.match(gameById('english-cricket').panel(s), /Sam batting · 0\/0[\s\S]+Sam needs 13 runs to win/);
+  assert.equal(play([...fourth, dart(12)]).winner, null);
+  assert.equal(play([...fourth, dart(13)]).winner, 1);
+  assert.equal(play([...fourth, ...innings(12)]).winner, -1);
+});
+
+test('English Cricket Quick counts every run and swaps after five overs or three wickets', () => {
+  const quick = log => duel('english-cricket', log, { cricketFormat: 'quick', wickets: 10,
+    allRuns: false, missOut: true, wides: true, batterBullOut: 'both' });
+  const first = [dart(2), ...Array(29).fill(miss)];
+  assert.match(sportProgress('english-cricket', quick(first.slice(0, -1))), /Over 5 \/ 5/);
+  assert.equal(quick(first).current, 1);
+  assert.deepEqual(quick(first).runs, [2, 0]);
+  assert.equal(quick([...first, dart(3)]).winner, 1);
+  assert.equal(quick([...first, ...first]).winner, -1);
+  const allOut = [...blank, dart(25), dart(25, 2)];
+  assert.equal(quick(allOut).pendingInnings, true);
+  assert.equal(quick([...allOut, next]).innings, 2);
+  assert.equal(quick([dart(25, 2)]).wickets, 0);
+});
+
+test('English Cricket presets reset house rules and allow custom overs and innings', () => {
+  const game = gameById('english-cricket');
+  const opts = {};
+  for (const [format, overs, twice, wickets, runs] of [
+    ['quick', 5, false, 3, true], ['test', 0, true, 10, false],
+    ['traditional', 0, false, 10, false], ['t20', 20, false, 10, false],
+  ]) {
+    Object.assign(opts, { cricketFormat: format, wides: true }, game.presetFor('cricketFormat', format));
+    assert.deepEqual([opts.cricketOvers, opts.batTwice, opts.wickets, opts.allRuns, opts.wides],
+      [overs, twice, wickets, runs, false]);
+  }
+  Object.assign(opts, { cricketOvers: 10, batTwice: true });
+  const play = n => duel('english-cricket', Array(n).fill(miss), opts);
+  assert.equal(play(60).innings, 2);
+  assert.equal(play(120).innings, 3);
+  assert.equal(play(240).winner, -1);
+  assert.match(game.setupGuide(opts), /10 overs per innings/);
 });

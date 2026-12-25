@@ -197,6 +197,7 @@ describe('TV receiver helpers and rendering', () => {
     golf.log.push({ t: 'dart', seg: 1, mult: 2, src: 'bot' });
     receiver.applyPayload(buildTvPayload({ match: golf }));
     assert.match(parts['.cast-left'].innerHTML, /Hole-in-one!/);
+    assert.match(parts['.cast-left'].innerHTML, /Sam · Hole 2 · Aim at 2/);
     assert.match(parts['.cast-left'].innerHTML, /Hole 1 \/ 9.*Target 1/);
     for (let hole = 2; hole <= 9; hole++) {
       golf.log.push({ t: 'dart', seg: hole, mult: 2 }, { t: 'dart', seg: hole, mult: 2, src: 'bot' });
@@ -205,6 +206,12 @@ describe('TV receiver helpers and rendering', () => {
     assert.equal(parts['.cast-summary-wrap'].innerHTML, '');
     receiver.applyPayload(buildTvPayload({ match: golf, opts: { sportStats: true } }));
     assert.match(parts['.cast-summary-wrap'].innerHTML, /Match stats/);
+    const footy = { id: 'quarter', gameId: 'aussie-rules', players: ['Sam', 'Alex'], opts: {},
+      log: Array(5).fill({ t: 'dart', seg: 0, mult: 0 }) };
+    receiver.applyPayload(buildTvPayload({ match: footy }));
+    footy.log.push({ t: 'dart', seg: 20, mult: 1 });
+    receiver.applyPayload(buildTvPayload({ match: footy }));
+    assert.match(parts['.cast-left'].innerHTML, /Quarter 1 \/ 4[\s\S]*Quarter time[\s\S]*Quarter 2 starts/);
     const curling = { id: 'ice', gameId: 'curling', players: ['Jack', 'Jill'], opts: { ends: 8 },
       log: Array(6).fill({ t: 'dart', seg: 0, mult: 0 }) };
     receiver.applyPayload(buildTvPayload({ match: curling }));

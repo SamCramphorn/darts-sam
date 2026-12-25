@@ -1615,7 +1615,13 @@ $app.addEventListener('click', e => {
     saveSetup();
     return renderHome();
   }
-  if (d.opt) { setup.opts[d.opt] = JSON.parse(d.val); saveSetup(); return renderHome(); }
+  if (d.opt) {
+    const value = JSON.parse(d.val);
+    setup.opts[d.opt] = value;
+    Object.assign(setup.opts, gameById(setup.gameId).presetFor?.(d.opt, value));
+    saveSetup();
+    return renderHome();
+  }
   if (d.usedarts) { setup.darts = { ...setup.darts, [d.usedarts]: d.set }; saveSetup(); return renderHome(); }
   if (d.gear !== undefined) { statsView.darts = d.gear || null; statsView.drill = []; statsView.tab = 'stats'; renderPlayers(); return mark(); }
   if (d.onboard !== undefined) { statsView.board = d.onboard || null; statsView.drill = []; statsView.tab = 'stats'; renderPlayers(); return mark(); }

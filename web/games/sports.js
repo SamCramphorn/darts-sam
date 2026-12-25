@@ -12,6 +12,11 @@ export function option(key, label, choices, value, help, house = true) {
   return { key, label, house, default: value, help: () => t(help),
     choices: choices.map(c => Array.isArray(c) ? c : [c, String(c)]) };
 }
+// Store the limit on creation. Replaying an older match without this key stays unlimited.
+export function initPlayLimit(opts = {}) {
+  return { playLimit: opts.playLimit ?? this.options.find(o => o.key === 'playLimit').default };
+}
+
 export const toggle = (key, label, help) => option(key, label, [[false, 'Off'], [true, 'On']], false, help);
 
 export function shuffled(n, seed) {

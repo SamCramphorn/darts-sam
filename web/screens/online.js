@@ -713,7 +713,9 @@ export async function onlineAct(act, dataset = {}) {
   }
   if (act === 'online-opt') {
     if (onlineView.busy) return;
-    onlineView.opts = { ...onlineView.opts, [dataset.key]: JSON.parse(dataset.val) };
+    const value = JSON.parse(dataset.val);
+    onlineView.opts = { ...onlineView.opts, [dataset.key]: value,
+      ...gameById(onlineView.gameId).presetFor?.(dataset.key, value) };
     if (onlineView.gameId === 'zombies') onlineView.opts.pace = 'turn';
     return renderOnline();
   }

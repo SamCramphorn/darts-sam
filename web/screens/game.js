@@ -6,7 +6,7 @@
 // view), every dart and Undo, the computer's throws, and quitting.
 
 import { botFocus } from '../games/botFocus.js';
-import { sportProgress } from '../games/sportProgress.js';
+import { sportProgress, sportRecapState } from '../games/sportProgress.js';
 import { sportRules } from '../games/sportRules.js';
 import { teamName, won as playerWon } from '../teams.js';
 import { clock, compute, elapsed, gameById, previousVisit } from '../engine.js';
@@ -1383,7 +1383,9 @@ function visitFlash(game, before, after) {
   if (after.winner != null && !feedback?.showOnFinish) return null;
   if (after.bust != null) return { player: after.bust, text: t('Bust'), bust: true };
   if (after.noOut != null) return { player: after.noOut, text: t("Can't check out"), bust: true, noOut: true };
-  if (feedback) return { ...feedback, custom: true };
+  if (feedback) return { ...feedback, custom: true,
+    board: game.collection === 'world-of-sports' ? before : null,
+    stage: game.collection === 'world-of-sports' ? sportRecapState(game.id, before, after) : null };
   if (after.lastVisit) {
     if (game.showTotal === false) return null;
     return { player: after.lastVisit.player, text: after.lastVisit.total };
@@ -2955,10 +2957,10 @@ export function renderGame() {
       ${micBtn}
       ${castButtonHtml()}
       <button class="ghost soundbtn ${sfxOn() ? 'on' : ''}" data-act="sfx-toggle" title="${esc(t(sfxOn() ? 'Mute sound effects' : 'Turn on sound effects'))}" aria-label="${esc(t(sfxOn() ? 'Mute sound effects' : 'Turn on sound effects'))}">${sfxIcon}</button></div>
-    ${sportCard ? sportProgress(game.id, review ?? (flash && focus?.finished && game.id === 'golf' ? focus.before : view), {
+    ${sportCard ? sportProgress(game.id, review ?? flash?.stage ?? view, {
       game, players: embedPlayers ? playerHtml : '', simple, flashing,
     }) : ''}
-    ${sportFinish ? banner : ''}
+    ${sportFinish && !flash?.next ? banner : ''}
     ${sportFinish && !flashing && finalDarts.length ? `<div class="sport-last">
       <span>${esc(s.players[s.throws.at(-1)?.player] ?? t('Last visit'))}</span>
       ${finalDarts.map(d => '<b>' + esc(dartLabel(d)) + '</b>').join('')}</div>` : ''}
@@ -3117,7 +3119,7 @@ export function renderGame() {
     }
   }
   Object.assign(seen, { id: match.id, len: match.log.length, throws: s.throws.length, turn: view.turn.length, current: view.current, targetKey: targetKey || null, pulling });
-  const boardState = focus?.before ?? view;
+  const boardState = focus?.before ?? flash?.board ?? view;
   gameBoard.ui.showDarts(focus?.darts ?? shown, sportFinish ? 8 : 5, botFlight && settings.flight !== false && !pad, fresh && !pad);
   gameBoard.ui.showHighlights?.(s.winner == null ? (game.highlights?.(boardState) ?? []) : []);
   const target = sportFinish ? null : game.target?.(boardState) ?? null;

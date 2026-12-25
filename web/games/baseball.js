@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // A baseball match with repeat visits until three outs, or a one-visit option.
+import { option, initPlayLimit } from './sports.js';
 import { pairState, pairName, syncPairScores } from '../teams.js';
 import { throwAt } from '../bot.js';
 import { sportCamera } from '../tv-camera.js';
@@ -20,7 +21,7 @@ const startingBases = (opts, extra = false) => [false, !opts.directRuns && extra
   !opts.directRuns && !(extra && opts.tie === 'bull') && opts.runnerOnThird === true];
 const innings = s => s.opts.innings ?? 9;
 const endsMatch = s => s.batting === 1 && s.inning >= innings(s)
-  && (s.runs[0] !== s.runs[1] || s.opts.tie === 'draw');
+  && (s.runs[0] !== s.runs[1] || s.opts.tie === 'draw' || (s.opts.playLimit && s.inning >= innings(s) + 2));
 const inningLabel = s => s.inning <= innings(s)
   ? tr('Inning {n} of {total}', { n: s.inning, total: innings(s) })
   : tr('Extra inning {n}', { n: s.inning });
@@ -34,6 +35,7 @@ function resultText(s) {
 
 function handoffCall(handoff) {
   if (handoff.final) return tr('Ballgame over.');
+  if (handoff.limited) return tr('Visit limit reached');
   if (handoff.thirdOutOnThirdDart) return tr('Strike three! Side retired.');
   if (handoff.threeUpThreeDown) return tr('Three up, three down. Side retired.');
   if (handoff.runs && handoff.runnersLeft) {
@@ -80,6 +82,10 @@ function captureVisitFeedback(s, player, handoff = null) {
         : tr('Runners on {bases}', { bases: bases.join(', ') }));
     }
   }
+  if (handoff?.limited) {
+    text = tr('Visit limit reached');
+    details.splice(0, details.length, countText(handoff.runs, '{n} run', '{n} runs'));
+  }
   if (handoff?.halved) details.push(tr('Score halved'));
   s.lastVisitFeedback = {
     player, text, small: details.join(' · '), throwCount: s.throws.length,
@@ -99,13 +105,15 @@ function endHalfInning(s) {
     runs: s.halfRuns,
     runnersLeft: s.bases.filter(Boolean).length,
     threeUpThreeDown: !fixedDarts(s) && s.halfHits === 0,
-    thirdOutOnThirdDart: !fixedDarts(s) && s.turn.length === 3,
-    thirdOut: !fixedDarts(s),
+    thirdOutOnThirdDart: s.outs === 3 && s.turn.length === 3,
+    thirdOut: s.outs === 3,
+    limited: !fixedDarts(s) && s.outs < 3,
     final: endsMatch(s),
   };
   handoff.call = (halved ? tr('Score halved') + '. ' : '') + handoffCall(handoff);
   s.handoff = handoff;
   captureVisitFeedback(s, s.current, handoff);
+  s.halfVisits = 0;
   s.halfRuns = 0;
   s.halfHits = 0;
   if (s.batting === 0) {
@@ -172,12 +180,14 @@ export default {
         : 'Play extra innings until one player leads after both have batted.') },
     { key: 'runnerOnThird', house: true, visible: opts => !opts.directRuns, label: 'Start with a runner on third', choices: [[false, 'Off'], [true, 'On']], default: false,
       help: () => tr('Start each half-inning with a runner on third so a single scores a run.') },
+    option('playLimit', 'Visits per half-inning', [2, 4, [0, 'Unlimited']], 4,
+      'In three-out play, switch sides at this visit limit. Allow at most two extra innings before a draw.'),
   ],
-
+  initOpts: initPlayLimit,
   init(n, opts = {}) {
     return {
       ...pairState(opts), runs: [0, 0], bases: startingBases(opts), outs: 0, inning: 1, batting: 0,
-      halfHits: 0, halfRuns: 0, pendingHalfInning: false,
+      halfHits: 0, halfRuns: 0, halfVisits: 0, pendingHalfInning: false,
       visitStart: null, lastVisitFeedback: null, event: '',
     };
   },
@@ -231,7 +241,10 @@ export default {
       }
     }
 
-    if (fixed && s.turn.length === 3) {
+    const completedVisit = s.turn.length === 3 && !s.pendingHalfInning;
+    if (completedVisit) s.halfVisits++;
+    if (completedVisit && (fixed || s.halfVisits === s.opts.playLimit)) {
+      s.outs = 0;
       endHalfInning(s);
       s.event = s.winner == null
         ? tr('Half-inning complete: {name} batting next.', { name: pairName(s, s.batting) })
@@ -304,7 +317,7 @@ export default {
 
   prompt(s) {
     if (s.pendingHalfInning) return { action: this.hint(s) };
-    return { action: s.players[s.current] + ' · ' + this.aim(s), note: s.event };
+    return { action: s.players[s.current] + ' · ' + this.aim(s), note: s.turn.length ? s.event : '' };
   },
   hint(s) {
     if (s.pendingHalfInning) {

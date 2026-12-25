@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Football-inspired match: win possession at the bull, then score on doubles.
-import { shuffled } from './sports.js';
+import { option, initPlayLimit, shuffled } from './sports.js';
 import { teamName } from '../teams.js';
 import { throwAt } from '../bot.js';
 import { sportCamera } from '../tv-camera.js';
@@ -52,8 +52,10 @@ export default {
     { key: 'goalDouble', house: true, label: 'Double number', default: 20, min: 1, max: 20,
       visible: o => o.goalMode === 'fixed' || (!o.goalMode && !!o.goalDouble),
       help: () => tr('Choose any numbered double or require the same double for every goal, for example D16.') },
+    option('playLimit', 'Round limit', [12, 20, [0, 'Unlimited']], 12,
+      'Each side gets one visit per round. Reach the goal target first or lead after the last round. A tie is a draw.'),
   ],
-
+  initOpts: initPlayLimit,
   init(n, opts = {}) {
     // A ten-goal match lasts at most 19 goals. One shuffled board covers it.
     const draw = ['random', 'changing'].includes(opts.goalMode) ? shuffled(20, opts.seed) : null;
@@ -115,11 +117,24 @@ export default {
         small = s.possession == null ? tr('No possession')
           : tr('Ball with {name}', { name: sideName(s, s.possession) });
       }
+      const fullTime = s.winner == null && s.throws.length === 6 * s.opts.playLimit;
+      if (fullTime) {
+        const leader = s.goals[0] > s.goals[1] ? 0 : 1;
+        s.winner = s.goals[0] === s.goals[1] ? -1 : s.opts.teams?.indexOf(leader) ?? leader;
+        s.event = tr('Full time') + ' · ' + this.result(s);
+        text = tr('Full time');
+        small = scoreline(s);
+      }
+      let next = s.opts.teams ? tr('{name} to throw', { name: s.players[(p + 1) % 4] }) : '';
+      if (s.winner != null) {
+        next = s.winner < 0 ? tr('Match drawn.') : tr('{name} wins!', { name: sideName(s, sideOf(s, s.winner)) });
+        if (!fullTime) next = tr('Full time') + ' · ' + next;
+      }
       s.lastVisitFeedback = {
         player: p, text, small, throwCount: s.throws.length,
-        ...(s.opts?.teams ? { next: tr('{name} to throw', { name: s.players[(p + 1) % 4] }) } : {}),
+        ...(next ? { next } : {}),
         ...(scored === 3 ? { celebrate: true } : {}),
-        ...(s.winner === p ? { next: tr('Full time') + ' · ' + tr('{name} wins!', { name: sideName(s, side) }), showOnFinish: true } : {}),
+        ...(s.winner != null ? { showOnFinish: true } : {}),
       };
     }
   },
@@ -131,6 +146,7 @@ export default {
 
 
   result(s) {
+    if (s.winner < 0) return tr('Match drawn.');
     return tr('{name} wins with {n} goals.', { name: sideName(s, sideOf(s, s.winner)), n: s.goals[sideOf(s, s.winner)] });
   },
 

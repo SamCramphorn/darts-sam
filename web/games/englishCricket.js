@@ -2,18 +2,45 @@
 // AGPL v3: see LICENSE and NOTICE, or https://github.com/SonicSamShop/darts-sam
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// A two-innings batting and bowling match, with runs scored over 40 per visit.
+// An over pairs a batting visit with a bowling visit. Saved games keep their original limits.
+import { esc } from './sports.js';
 import { pairState, pairName, syncPairScores } from '../teams.js';
 import { half, value } from '../board.js';
 import { throwAt } from '../bot.js';
 import { sportCamera } from '../tv-camera.js';
 import { t as tr } from '../i18n.js';
 
-const esc = text => String(text).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+function preset(format) {
+  const quick = format === 'quick';
+  return {
+    cricketOvers: quick ? 5 : format === 't20' ? 20 : 0,
+    batTwice: format === 'test', wickets: quick ? 3 : 10, allRuns: quick,
+    batterBullOut: false, missOut: false, wides: false,
+  };
+}
 
+export function inningsGuide(opts) {
+  const overs = opts.cricketOvers ?? opts.playLimit ?? preset(opts.cricketFormat).cricketOvers;
+  const twice = opts.batTwice ?? opts.cricketFormat === 'test';
+  if (!overs) return formatGuide(twice ? 'test' : 'traditional');
+  return tr(twice ? 'Bat twice each, up to {n} overs per innings. Add both innings together.'
+    : 'Each side bats once for up to {n} overs.', { n: overs }) + ' ' +
+    tr('An over is three batting darts and three bowling darts.');
+}
 const wicketLimit = s => s.opts?.wickets ?? 10;
 
 const lastInnings = s => s.opts?.batTwice ? 4 : 2;
+const chasing = s => s.opts.cricketFormat && s.innings === lastInnings(s);
+const inningsRuns = s => s.runs[s.batter] - s.inningsStart;
+const inningsWin = s => s.opts.cricketFormat && s.opts.batTwice && s.innings === 3 && s.runs[1] > s.runs[0];
+
+export function formatGuide(format) {
+  if (format === 'quick') return tr('Each side bats for five overs or until three wickets fall. Every point counts. Each over pairs three batting darts with three bowling darts. Outer bull takes one wicket, inner bull takes two.');
+  if (format === 'test') return tr('Bat twice each with no over limit. Add both innings together.');
+  if (format === 'traditional') return tr('Bat once each with no over limit. Play until all wickets fall.');
+  return tr('Each side bats for up to 20 overs. An over is three batting darts and three bowling darts.');
+}
+
 function batterWickets(opts, d) {
   if (!d.mult || !d.seg) return opts.missOut ? 1 : 0;
   if (d.seg !== 25) return 0;
@@ -69,9 +96,11 @@ function captureVisitFeedback(s, player, points = 0) {
 }
 
 function finishInnings(s) {
-  if (s.innings < lastInnings(s)) {
+  if (s.innings < lastInnings(s) && !s.inningsHandoff.final) {
     s.innings++;
+    s.inningsVisits = 0;
     s.batter = 1 - s.batter;
+    s.inningsStart = s.runs[s.batter];
     s.wickets = 0;
   } else {
     s.winner = s.runs[0] === s.runs[1] ? -1 : s.runs[0] > s.runs[1] ? 0 : 1;
@@ -90,25 +119,56 @@ export default {
   bot: true,
   showTotal: false,
   options: [
+    { key: 'cricketFormat', label: 'Match format', default: 't20',
+      choices: [['quick', 'Quick'], ['t20', 'Twenty20'], ['traditional', 'Traditional'], ['test', 'Test Match']], help: formatGuide },
+    { key: 'cricketOvers', house: true, label: 'Overs per innings', default: 20,
+      choices: [[5, '5'], [10, '10'], [20, '20'], [50, '50'], [0, 'Unlimited']],
+      help: () => tr('An over is three batting darts and three bowling darts.') },
+    { key: 'batTwice', house: true, label: 'Innings per side', default: false,
+      choices: [[false, '1'], [true, '2']], help: (batTwice, opts) => inningsGuide({ ...opts, batTwice }) },
+    { key: 'wickets', house: true, label: 'Wickets per innings', choices: [[3, '3'], [5, '5'], [10, '10'], [11, '11']], default: 10,
+      help: () => tr('Choose 3 wickets for a shorter game.') },
+    { key: 'allRuns', house: true, label: 'Batting score', choices: [[false, 'Above 40'], [true, 'All runs']], default: false,
+      help: () => tr('A turn worth 45 scores 5 runs above 40 or 45 with all runs.') },
     { key: 'batterBullOut', house: true, label: 'Batter bull dismissal', choices: [[false, 'Off'], [true, 'Inner bull'], ['both', 'Both bulls']], default: false,
       help: v => v === 'both' ? tr('The batter loses one wicket for outer bull or two for inner bull.') : tr(v
         ? 'An inner bull by the batter costs one wicket instead of scoring its 50 points.'
         : 'An inner bull by the batter scores its normal 50 points.') },
-    { key: 'wickets', label: 'Wickets per innings', choices: [[3, '3'], [5, '5'], [10, '10'], [11, '11']], default: 10,
-      help: () => tr('Choose 3 wickets for a shorter game.') },
-    { key: 'batTwice', house: true, label: 'Innings per player', choices: [[false, '1'], [true, '2']], default: false,
-      help: () => tr('Each player bats once or twice. Add the runs from both innings.') },
-    { key: 'allRuns', house: true, label: 'Batting score', choices: [[false, 'Above 40'], [true, 'All runs']], default: false,
-      help: () => tr('A turn worth 45 scores 5 runs above 40 or 45 with all runs.') },
     { key: 'wides', house: true, label: 'Wides', choices: [[false, 'Off'], [true, 'On']], default: false,
       help: () => tr('A double or outer single while bowling gives the other side the number in runs. Double 5 gives away 5 runs.') },
     { key: 'missOut', house: true, label: 'Miss costs a wicket', choices: [[false, 'Off'], [true, 'On']], default: false,
       help: () => tr('When enabled, each missed or skipped batting dart costs one wicket.') },
   ],
-
+  restorePreset(opts) {
+    if (!opts.cricketFormat || opts.cricketOvers != null) return;
+    const defaults = preset(opts.cricketFormat);
+    if (opts.cricketFormat === 'quick') Object.assign(opts, defaults);
+    else Object.assign(opts, { cricketOvers: defaults.cricketOvers, batTwice: defaults.batTwice });
+  },
+  houseDefaults(opts) { return preset(opts.cricketFormat); },
+  presetFor(key, value) {
+    if (key === 'cricketFormat') return preset(value);
+  },
+  setupGuide(opts) {
+    const runs = opts.allRuns ? tr('All runs') : tr('Above 40');
+    return inningsGuide(opts) + ' ' + [tr('Batting score'), runs, tr('Bull for wickets'),
+      countText(opts.wickets ?? 10, '{n} wicket', '{n} wickets')].join(' · ');
+  },
+  initOpts(opts = {}) {
+    // Earlier matches stored the number of innings and the limit independently.
+    if (!opts.cricketFormat && (opts.playLimit != null || opts.batTwice != null)) return {};
+    const cricketFormat = opts.cricketFormat ?? 't20';
+    const defaults = preset(cricketFormat);
+    // Older Quick setups stored inactive house rules. Only new setups have editable overs.
+    if (opts.cricketOvers == null && cricketFormat === 'quick') {
+      return { cricketFormat, ...defaults, playLimit: defaults.cricketOvers };
+    }
+    return { cricketFormat, playLimit: opts.cricketOvers ?? defaults.cricketOvers,
+      batTwice: opts.cricketOvers == null ? defaults.batTwice : opts.batTwice ?? defaults.batTwice };
+  },
   init(n, opts = {}) {
     return {
-      ...pairState(opts), ...(opts.teams && { wicketsTaken: Array(n).fill(0) }), runs: [0, 0], batter: 0, innings: 1, wickets: 0,
+      ...pairState(opts), ...(opts.teams && { wicketsTaken: Array(n).fill(0) }), runs: [0, 0], batter: 0, innings: 1, inningsStart: 0, inningsVisits: 0, wickets: 0,
       pendingInnings: false, inningsHandoff: null, visitStart: null, lastVisitFeedback: null, event: '',
     };
   },
@@ -119,7 +179,7 @@ export default {
       return i !== s.rotation[next];
     }
     // A single bowling visit can take all 3 or 5 wickets. Let both batters open.
-    return (wicketLimit(s) < 10 || s.opts.batTwice) && s.pendingInnings && s.innings < lastInnings(s) && i === s.batter;
+    return (s.opts.cricketFormat || s.inningsHandoff?.limited || wicketLimit(s) < 10 || s.opts.batTwice) && s.pendingInnings && s.innings < lastInnings(s) && i === s.batter;
   },
 
   turnStart(s) {
@@ -158,10 +218,13 @@ export default {
     }
 
     let points = 0;
-    if (batting && (s.turn.length === 3 || s.wickets >= wicketLimit(s))) {
+    if (batting) {
       points = s.turn.reduce((sum, dart) =>
         sum + (batterWickets(s.opts, dart) ? 0 : value(dart)), 0);
       const scored = Math.max(0, points - (s.opts.allRuns ? 0 : 40));
+      // Runs are banked once, at visit end or on the exact dart that wins the chase.
+      if (s.turn.length < 3 && s.wickets < wicketLimit(s)
+          && !(chasing(s) && s.runs[s.batter] + scored > s.runs[1 - s.batter])) return;
       s.runs[s.batter] += scored;
       if (s.rotation) s.contributions[p] += scored;
       if (scored) s.event = scored === 1
@@ -170,16 +233,26 @@ export default {
     }
 
     syncPairScores(s, s.runs);
-    if (s.wickets >= wicketLimit(s) && !s.pendingInnings) {
+    if (chasing(s) && resultWinner(s) === s.batter) {
+      s.winner = s.batter;
+      captureVisitFeedback(s, p, points);
+      s.event = tr('Match over. {result}', { result: resultText(s) });
+      return;
+    }
+    // A completed over contains two visits.
+    if (s.turn.length === 3) s.inningsVisits++;
+    const limited = s.wickets < wicketLimit(s) && s.inningsVisits === 2 * s.opts.playLimit && !!s.opts.playLimit;
+    if ((limited || s.wickets >= wicketLimit(s)) && !s.pendingInnings) {
       s.pendingInnings = true;
       s.turnOver = true;
       s.inningsHandoff = {
+        limited, wickets: s.wickets, final: s.innings === lastInnings(s) || inningsWin(s),
         innings: s.innings,
         batter: s.batter,
-        runs: s.runs[s.batter],
+        runs: inningsRuns(s),
         throwCount: s.throws.length,
       };
-      s.event = s.innings < lastInnings(s) ? tr('All out! Innings complete.') : tr('All out! Match over.');
+      s.event = limited ? tr('Innings complete') : !s.inningsHandoff.final ? tr('All out! Innings complete.') : tr('All out! Match over.');
       captureVisitFeedback(s, p, points);
     }
 
@@ -194,10 +267,17 @@ export default {
 
   panel(s) {
     const bowler = 1 - s.batter;
+    const name = pairName(s, s.batter);
+    const score = inningsRuns(s) + '/' + s.wickets;
+    const needed = s.runs[bowler] - s.runs[s.batter] + 1;
+    const overs = s.opts.playLimit - Math.ceil(s.inningsVisits / 2);
+    const chase = chasing(s) && !s.pendingInnings && s.winner == null
+      ? tr(needed === 1 ? '{name} needs one run to win' : '{name} needs {n} runs to win', { name, n: needed })
+        + (overs > 0 ? ' · ' + countText(overs, '{n} over left', '{n} overs left') : '') : '';
     return `<div class="english-cricket-panel">
-      <strong>${tr('{name} batting', { name: esc(pairName(s, s.batter)) })}</strong>
+      <strong>${tr('{name} batting', { name: esc(name) })} · ${score}</strong>
       <span>${tr('Bowler') + ' · ' + esc(pairName(s, bowler))}</span>
-    </div>`;
+    </div>${chase ? `<div class="cricket-chase">${esc(chase)}</div>` : ''}`;
   },
 
   result(s) {
@@ -207,7 +287,8 @@ export default {
   call(s) {
     const handoff = s.inningsHandoff;
     if (!handoff || !inningsHandoffIsCurrent(s, handoff)) return s.event;
-    if (handoff.innings < lastInnings(s)) {
+    if (!handoff.final) {
+      if (handoff.limited) return tr('Innings complete') + ' · ' + tr('{name} bats next', { name: pairName(s, 1 - handoff.batter) });
       return tr('All out. {name} scored {n} runs; {next} bats next.', {
         name: pairName(s, handoff.batter),
         n: handoff.runs,
@@ -225,23 +306,24 @@ export default {
       && inningsHandoffIsCurrent(after, after.inningsHandoff)
       ? after.inningsHandoff : null;
     const { throwCount, award, ...visit } = summary;
+    if (!handoff && after.winner != null) return { ...visit, next: resultText(after), showOnFinish: true };
     if (!handoff && after.rotation) visit.next = tr('{name} to throw', { name: after.players[after.current] });
     if (!handoff) return visit;
-    const final = handoff.innings === lastInnings(after);
+    const final = handoff.final;
     const batter = handoff.batter;
     const score = handoff.runs === 1 ? tr('{name} scores one run.', { name: pairName(after, batter) })
       : tr('{name} scored {n} runs', { name: pairName(after, batter), n: handoff.runs });
     const next = final ? resultText(after, after.winner ?? resultWinner(after))
       : tr('{batter} bats · {bowler} bowls next', { batter: pairName(after, 1 - batter), bowler: pairName(after, batter) });
     const small = [award, score, tr('{n} of {limit} wickets taken', {
-      n: wicketLimit(after), limit: wicketLimit(after),
+      n: handoff.wickets, limit: wicketLimit(after),
     })].filter(Boolean).join(' · ');
-    return { ...visit, text: tr('All out!'), small, next, ...(final ? { showOnFinish: true } : {}) };
+    return { ...visit, text: handoff.limited ? tr('Innings complete') : tr('All out!'), small, next, ...(final ? { showOnFinish: true } : {}) };
   },
 
   hint(s) {
     if (s.pendingInnings) {
-      return s.innings < lastInnings(s)
+      return !s.inningsHandoff?.final && s.innings < lastInnings(s)
         ? tr('{n} wickets! Change innings: {name} bats next.', { n: wicketLimit(s), name: pairName(s, 1 - s.batter) })
         : tr('{n} wickets! Confirm to finish the match.', { n: wicketLimit(s) });
     }
@@ -254,7 +336,7 @@ export default {
 
   endTurnLabel(s) {
     if (!s.pendingInnings) return tr('End turn');
-    return s.innings < lastInnings(s) ? tr('Change innings') : tr('Finish match');
+    return !s.inningsHandoff?.final && s.innings < lastInnings(s) ? tr('Change innings') : tr('Finish match');
   },
 
   aim(s) {
@@ -271,7 +353,7 @@ export default {
   },
 
   bot(s, skill, random) {
-    if (s.rotation && s.turnOver) return { t: 'next' };
+    if (s.turnOver) return { t: 'next' };
     const aim = s.current % 2 === s.batter ? { seg: 20, mult: 3 } : { seg: 25, mult: 2 };
     return throwAt(aim, s.current % 2 === s.batter ? skill.spread : skill.finish, random);
   },
