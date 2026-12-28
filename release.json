@@ -1,6 +1,7 @@
 {
   "version": "2.12",
   "unreleased": [
+    "Choose a World of Sports game to discover where the sport comes from and how to play it on the dartboard.",
     "Dart markers clear when the next visit starts, while the previous score stays in the visit history.",
     "Curling ends and English Cricket innings advance automatically after the result, including when the last wicket falls early.",
     "All ten World of Sports games keep the scorecard and individual dart results visible as guidance changes to a turn summary. Human players get a second to see their last dart.",

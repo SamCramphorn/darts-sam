@@ -118,6 +118,10 @@ export default {
   collection: 'world-of-sports',
   name: 'English Cricket',
   blurb: 'Score the most runs. Throw high scores when batting and aim at the bull when bowling.',
+  intro: [
+    'Cricket grew up in south-east England. At the crease, batters protect their wickets while bowlers try to knock them down.',
+    'Batting? Aim high to build a lead. Bowling? Aim for the bull to take wickets and cut the innings short. When you swap roles, the chase is on.',
+  ],
   minPlayers: 2,
   maxPlayers: 2,
   bot: true,

@@ -353,6 +353,11 @@ select.plain { min-height: 48px; padding: 10px 36px 10px 14px; }  /* no label in
 }
 @keyframes baseball-light { 40% { transform: scale(1.35); } }
 .blurb { margin: 10px 0 0; }
+.sport-intro { margin: 14px 0 6px; padding-left: 12px; border-left: 3px solid var(--accent); line-height: 1.4; }
+.sport-intro p { margin: 0; }
+.sport-intro p + p { margin-top: 6px; }
+.sport-intro p:first-child { color: var(--muted); }
+.pick.rules-on .sport-intro { display: none; }
 /* home: Mode tabs */
 .home-tabs {
   grid-area: tabs; display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 6px;
@@ -872,6 +877,7 @@ svg.heat .b-num { fill: #d9dce3; }
   .step-head u { text-decoration: none; color: var(--accent-ink, var(--accent)); font-size: 14px; }
   .step-body { display: none; padding: 12px 0 8px; }
   .step.open .step-body { display: block; }
+  .step.open .sport-intro { display: none; }
   .page .step-body > h2, .pick .blurb, .pick .how { display: none; }  /* .page: outranks the themes' headings */
   .how-phone { display: block; margin: 6px 0 0; scroll-margin-top: 6px; }
   .how-phone button.link { padding: 12px 0; }
@@ -904,6 +910,7 @@ svg.heat .b-num { fill: #d9dce3; }
   .pick, .setup { overflow: hidden; padding-bottom: 4px; }
   .step-head, .step-next, .how-phone, .startbar { display: none; }
   .step-body, .pick .blurb, .pick .how, .setup .start, .setup .startnote, .setup > .spacer { display: block; }
+  .pick:not(.rules-on) .step.open .sport-intro { display: block; }
   .page .step-body > h2 { display: block; }
   .pick .games { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); grid-auto-rows: 1fr; }
   .pick .game-card { height: 100%; padding: 10px 12px; text-align: center; text-wrap: balance; }

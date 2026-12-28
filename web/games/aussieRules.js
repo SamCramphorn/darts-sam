@@ -94,6 +94,10 @@ export default {
   collection: 'world-of-sports',
   name: 'Aussie Rules',
   blurb: 'Score the most points over four quarters. Aim for gold for a goal or blue for a behind.',
+  intro: [
+    'In 1859, Melbourne footballers wrote down ten rules for a game of their own. On the oval, four posts mark each end.',
+    'In the first quarter, hit 20 for a six-point goal. Stray into 5 or 1 and you still earn a point for a behind. The targets move each quarter. Highest total wins after four.',
+  ],
   showTotal: false,
   options: [],
   initOpts: opts => opts?.teams ? { teamMode: opts.teamMode ?? 'alternate' } : {},

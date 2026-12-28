@@ -1530,6 +1530,7 @@ $app.addEventListener('click', e => {
     menu.teamSlot = null;
     if (!multiBots({ ...setup, gameId: d.game })) setup.players = setup.players.filter(id => !isBotSeat(id));
     selectSetupGame(setup, d.game);
+    menu.sportPicked = g.collection === 'world-of-sports';
     menu.houseGame = null;
     menu.gameGroup = g.collection ?? null;
     setup.lastGame = { ...setup.lastGame, [tab]: d.game };

@@ -22,8 +22,8 @@ const S = await import('../web/screens/tournament.js');
 const app = await import('./tourscreen/app.mjs');
 const { text } = await import('./tourscreen/page.mjs');
 const { makeDraw } = await import('../web/tournament.js');
-const { newMatch, compute } = await import('../web/engine.js');
-const { LANGUAGES, getLang, setLang } = await import('../web/i18n.js');
+const { newMatch, compute, gameById, selectSetupGame } = await import('../web/engine.js');
+const { LANGUAGES, getLang, setLang, t } = await import('../web/i18n.js');
 const { data, store, loadPlayers } = app;
 
 const sam = { id: 1, name: 'Sam' }, phil = { id: 2, name: 'Phil' }, mum = { id: 3, name: 'Mum' }, dad = { id: 4, name: 'Dad' };
@@ -185,6 +185,36 @@ test('World of Sports cards follow the displayed names in each language', t => {
     assert.deepEqual(names, [...names].sort(new Intl.Collator(locale).compare), id);
     assert.match(app.$app.innerHTML, /game-card on" data-game="golf"/);
   }
+});
+
+test('each selected sport has a translated origin and play example, separate from its short card', context => {
+  fresh();
+  const lang = getLang(), saved = structuredClone(app.setup);
+  context.after(() => {
+    setLang(lang, { persist: false });
+    Object.assign(app.setup, saved);
+    On.menu.gameGroup = null;
+  });
+  Object.assign(On.menu, { tab: 'matches', gameGroup: 'world-of-sports', rulesOpen: false });
+  for (const id of ['aussie-rules', 'baseball', 'bowling', 'curling', 'english-cricket', 'football-soccer', 'golf', 'petanque', 'snooker', 'sumo']) {
+    selectSetupGame(app.setup, id);
+    const game = gameById(id);
+    assert.equal(game.intro.length, 2);
+    for (const language of LANGUAGES) {
+      setLang(language.id, { persist: false });
+      if (language.id !== 'en') for (const line of game.intro) assert.notEqual(t(line), line, language.id + ' ' + id);
+    }
+    setLang('en', { persist: false });
+    On.renderHome();
+    const html = app.$app.innerHTML;
+    assert.equal(html.match(/class="sport-intro"/g)?.length, 1);
+    assert.ok(html.includes(game.intro[0]), id);
+    assert.ok(html.includes(game.blurb), id);
+  }
+  assert.match(app.$app.innerHTML, /Every 20 points.*10 steps from the centre/);
+  Object.assign(app.setup.opts, { step: 30, edge: 5 });
+  On.renderHome();
+  assert.match(app.$app.innerHTML, /Every 30 points.*5 steps from the centre/);
 });
 
 test('menu: World of Sports is a collection entered from the top-level picker and has a back action', () => {

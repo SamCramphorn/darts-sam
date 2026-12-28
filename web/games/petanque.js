@@ -24,6 +24,10 @@ export default {
   id: 'petanque', name: 'Pétanque / Bocce', kind: 'match', collection: 'world-of-sports',
   minPlayers: 2, maxPlayers: 2, showTotal: false,
   blurb: 'Hit the target number for two points or either neighbour for one. The first dart sets the target, called the jack.',
+  intro: [
+    'In La Ciotat in southern France, a game of boules changed when players swapped a running start for a throw with both feet planted. Sound familiar?',
+    'The opening dart sets the jack, your target for the round. Land it in 14 and everyone scores two points for 14 or one for its neighbours, 9 and 11.',
+  ],
   options: [
     option('goalPoints', 'First to', [7, 13], 13, 'A tie at the target means another round.', false),
     toggle('deadJack', 'Dead jack', 'Normally a miss sets the jack to 20. Turn this on to let your opponent choose the number instead.'),

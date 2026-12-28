@@ -113,6 +113,11 @@ export default {
   id: 'sumo', name: 'Sumo / Oshidashi', kind: 'match', collection: 'world-of-sports',
   minPlayers: 2, maxPlayers: 2, showTotal: false,
   blurb: 'Score as much as you can to push your opponent out of the ring. On their turn they can push you back.',
+  intro: [
+    'In Japanese sumo, a wrestler can win by driving a rival out of the ring, the dohyō. That straight push-out is called oshidashi.',
+    'Start in the centre. Every {step} points in three darts pushes the marker one step. Your opponent can push it back. Reach their edge, {edge} steps from the centre, to win.',
+  ],
+  introValues: o => ({ step: o.step ?? 20, edge: o.edge ?? 10 }),
   options: [
     option('bouts', 'Best of', [1, 3, 5], 1, 'Alternate the opening player each bout.', false),
     option('edge', 'Ring edge', [5, 10], 10, 'Choose five for a shorter bout.'),

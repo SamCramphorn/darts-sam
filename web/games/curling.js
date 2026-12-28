@@ -91,6 +91,10 @@ export default {
   id: 'curling', name: 'Curling', kind: 'match', collection: 'world-of-sports',
   minPlayers: 2, maxPlayers: 2, showTotal: false,
   blurb: 'Get closer to the bull than your opponent. Each dart is a stone. Only one side can score each round.',
+  intro: [
+    'On Scotland’s frozen lochs, curlers slid stones across the ice towards a target called the house. Its centre, the button, is your bullseye.',
+    'Each dart is a stone. If two of yours are closer than your opponent’s best, you score two. One well-placed reply can wipe out both points.',
+  ],
   options: [
     option('ends', 'Ends', [4, 8, 10], 8, 'Each round is called an end. Everyone throws three darts per end.', false),
     toggle('hammer', 'Hammer advantage', 'Throwing last lets you respond. Give the last throw next round to the side that did not score. A tie keeps the order.'),

@@ -163,12 +163,12 @@ export function renderHome() {
   if (!steps.some(s => s[0] === menu.step)) menu.step = null;
   // One step of the menu. On a phone it is a numbered line saying what is chosen, which opens
   // to change it; on a computer every step is open under its heading (see style.css).
-  const step = (id, body) => {
+  const step = (id, body, below = '') => {
     const n = steps.findIndex(s => s[0] === id), [, name, brief, note] = steps[n], open = menu.step === id;
     return `<section class="step ${open ? 'open' : ''}" data-is="${id}">
       <button class="step-head" data-step="${id}" aria-expanded="${open}"><i>${n + 1}</i><span><small>${name}</small><b>${brief}</b>${
         note ? `<small>${note}</small>` : ''}</span><u>${open ? t('Done') : t('Change')}</u></button>
-      <div class="step-body"><h2>${name}</h2>${body}</div></section>`;
+      <div class="step-body"><h2>${name}</h2>${body}</div>${below}</section>`;
   };
   const after = id => steps[steps.findIndex(s => s[0] === id) + 1];
   // A tournament going: the way back to it, with the match being played, or else its next one.
@@ -204,13 +204,17 @@ export function renderHome() {
   const showGameDetails = menu.gameGroup !== 'world-of-sports' || game.collection === 'world-of-sports';
   const gameDescription = activeTab === 'matches' && menu.gameGroup !== 'world-of-sports' && game.collection === 'world-of-sports'
     ? sportsDescription : t(game.blurb);
+  // Keep the introduction with the selected game when the phone closes the grid.
+  const intro = activeTab === 'matches' && menu.gameGroup === 'world-of-sports' && game.intro;
+  const details = !showGameDetails ? '' : (intro
+    ? `<div class="sport-intro" aria-live="polite"><p>${esc(t(intro[0]))}</p><p>${esc(t(intro[1], game.introValues?.(setup.opts)))}</p></div>`
+    : `<p class="blurb muted small">${gameDescription}</p>`) + howToPlay(game);
   const pickBody = activeTab === 'modes'
     ? `<div class="modes-panel">
         <h3 class="group">${t('Structured modes')}</h3>
         <div class="modes-list">${tourLine()}${warmupHtml()}${careerLine()}</div>
       </div>`
-    : step('game', `${activeTab === 'matches' ? matchesBody : activeTab === 'arcade' ? arcadeSection : practiceBody}
-        ${showGameDetails ? `<p class="blurb muted small">${gameDescription}</p>${howToPlay(game)}` : ''}`);
+    : step('game', activeTab === 'matches' ? matchesBody : activeTab === 'arcade' ? arcadeSection : practiceBody, details);
   const hasDetails = settings.warmupDarts || setup.players.some(id => setsOf(id).length > 1);
   $app.innerHTML = `<div class="page">
     ${pageHead('home')}
@@ -259,7 +263,16 @@ export function renderHome() {
     ${pageFoot('home')}
   </div>`;
   document.querySelector('.home-body').scrollTop = scrolled;
-  if (menu.stepMoved) document.querySelector('.step.open')?.scrollIntoView({ block: 'nearest' });
+  if (menu.sportPicked && intro) {
+    const story = document.querySelector('.sport-intro');
+    if (document.querySelector('.pick .step-head')?.offsetParent) {
+      const body = document.querySelector('.home-body');
+      const selection = document.querySelector('.pick');
+      (selection.offsetHeight <= body.clientHeight ? selection : story)?.scrollIntoView({ block: 'start' });
+    }
+  }
+  else if (menu.stepMoved) document.querySelector('.step.open')?.scrollIntoView({ block: 'nearest' });
+  menu.sportPicked = false;
   // The rules open at the foot of a phone's menu, which may be off the screen: up to their heading.
   const how = menu.rulesMoved && menu.rulesOpen && document.querySelector('.how-phone');
   if (how?.offsetParent) how.scrollIntoView({ block: 'start' });

@@ -174,6 +174,10 @@ export default {
   collection: 'world-of-sports',
   name: 'Baseball / Dartball',
   blurb: 'Score the most runs. Aim for 1 in the first inning, 2 in the second and so on.',
+  intro: [
+    'In the 1840s, New York’s Knickerbockers helped shape modern baseball. Their diamond had four bases. Yours fits on a dartboard.',
+    'Aim for 1 in the first inning, 2 in the second and so on. Both sides bat each inning. Score the most runs to win.',
+  ],
   minPlayers: 2,
   maxPlayers: 2,
   bot: true,

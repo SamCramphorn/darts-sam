@@ -91,6 +91,10 @@ const advice = s => ambrose(s.opts) || s.opts.golfBest
 export default {
   id: 'golf', name: 'Golf', kind: 'match', collection: 'world-of-sports', showTotal: false, seeded: true,
   blurb: 'Finish in the fewest strokes. Aim for the hole number. A double is a hole-in-one.',
+  intro: [
+    'In 1764, Scotland’s St Andrews cut its course from 22 holes to 18. On this course, each hole is a number on the board.',
+    'Aim for the hole number. A treble costs two strokes, but the narrow double is a hole-in-one. Lowest total wins.',
+  ],
   options: [
     option('holes', 'Holes', [9, 18], 9, 'Play nine or eighteen holes at par three.', false),
     { ...option('golfBest', 'Which dart counts?', [[false, 'Last dart'], [true, 'Best dart']], false,

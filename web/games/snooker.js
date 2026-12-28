@@ -84,6 +84,10 @@ function result(s) {
 export default {
   id: 'snooker', name: 'Snooker', collection: 'world-of-sports', kind: 'match', minPlayers: 2, maxPlayers: 2, showTotal: false,
   blurb: 'Score the most points by hitting a red, then a colour. After a miss, the next turn starts on red while any remain.',
+  intro: [
+    'British soldiers devised snooker in India in 1875. On the green baize, a run of successful shots is called a break.',
+    'Hit a red for one point, then choose a colour. Black is worth seven. Miss and your opponent takes over. Finish the frame with the most points.',
+  ],
   options: [
     option('reds', 'Reds', [3, 6, 10, 15], 15, 'Start with fewer reds for a quicker frame.', false),
     option('bestOf', 'Best of', [1, 3, 5], 1, 'Win more than half the frames.', false),

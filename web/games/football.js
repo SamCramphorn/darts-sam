@@ -29,6 +29,10 @@ export default {
   collection: 'world-of-sports',
   name: 'Football (Soccer)',
   blurb: 'Win the ball at the bull, then hit a double to score a goal.',
+  intro: [
+    'In 1863, London clubs met to agree on one set of football rules. Here, the whole pitch fits between the bull and the doubles ring.',
+    'Win the ball with your first dart and you have two shots at goal. Lose it to a tackle and you’ll have to win it back before you can score.',
+  ],
   minPlayers: 2,
   maxPlayers: 2,
   bot: true, seeded: true,

@@ -82,6 +82,10 @@ function marks(row) {
 export default {
   id: 'bowling', name: 'Ten-Pin Bowling', kind: 'match', collection: 'world-of-sports', showTotal: false, seeded: true,
   blurb: 'Knock down ten pins in two scoring darts. Clear all ten on the first for a strike or the second for a spare.',
+  intro: [
+    'In 1895, bowlers met in New York to agree on common rules for ten-pin bowling. Here, one numbered wedge becomes your lane.',
+    'Hit the treble with your first scoring dart for a strike. Leave pins standing and you have one more dart to clear them for a spare.',
+  ],
   options: [
     option('bowlFrames', 'Frames', [3, 5, 10], 10, 'Play three, five or ten frames.', false),
     option('laneMode', 'Lane selection', [['fixed', 'Fixed'], ['dart', 'First dart'], ['random', 'Random']], 'fixed',
