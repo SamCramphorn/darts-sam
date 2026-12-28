@@ -11,12 +11,23 @@ import { option, shuffled, finish, recap, visitFeedback, result, scorecard } fro
 
 const ambrose = opts => opts.teams && opts.teamMode === 'ambrose';
 const retained = s => s.teamCards[sideOf(s, s.current)][s.round - 1];
-const best = s => ambrose(s.opts) ? Math.min(s.shot ?? 5, retained(s) ?? 5) : s.shot;
+const best = (s, current = s.shot) => ambrose(s.opts) && retained(s) != null
+  ? Math.min(current ?? 5, retained(s)) : current;
 const alternate = opts => opts.teams && opts.teamMode === 'alternate';
 const cardOf = (s, i) => alternate(s.opts) ? sideOf(s, i) : i;
 const target = s => s.course[s.round - 1];
 const strokes = n => tp(n, '{n} stroke', '{n} strokes');
 const shot = n => t(['', 'Hole-in-one!', 'Birdie', 'Par', 'Bogey', 'Double bogey'][n]);
+function shotStrokes(s, d) {
+  return d.seg !== target(s) || !d.mult ? 5 : d.mult === 2 ? 1 : d.mult === 3 ? 2
+    : !s.opts.golfFlat && half(d) === 'out' ? 4 : 3;
+}
+
+function shotAfter(s, d) {
+  const n = shotStrokes(s, d);
+  return ambrose(s.opts) || s.opts.golfBest ? Math.min(s.shot ?? 5, n) : n;
+}
+
 const relative = (s, i) => {
   const delta = s.scores[i] - s.cards[i].length * 3;
   return delta === 0 ? t('Par') : t(delta > 0 ? '{n} over par' : '{n} under par', { n: Math.abs(delta) });
@@ -105,10 +116,12 @@ export default {
     if (ambrose(s.opts)) s.round = s.hole;
     s.shot = null;
   },
+  shotLabel(s, d) {
+    const n = shotStrokes(s, d);
+    return shot(n) + ' · ' + strokes(n);
+  },
   dart(s, d) {
-    const n = d.seg !== target(s) || !d.mult ? 5 : d.mult === 2 ? 1 : d.mult === 3 ? 2
-      : !s.opts.golfFlat && half(d) === 'out' ? 4 : 3;
-    s.shot = ambrose(s.opts) || s.opts.golfBest ? Math.min(s.shot ?? 5, n) : n;
+    s.shot = shotAfter(s, d);
     if (s.shot === 1 || s.turn.length >= (s.opts.golfAttempts ?? 3)) keep(s);
   },
   canKeep: s => ambrose(s.opts) && retained(s) != null,
@@ -130,6 +143,28 @@ export default {
     return scorecard(s, s.course.slice(offset, offset + 9), (s.teamCards ?? s.cards).map(row => row.slice(offset)), offset);
   },
   aim: s => t('Hole {hole} · Aim at {n}', { hole: s.round, n: target(s) }),
+  // The landing preview still has the previous shot. The recap has the completed
+  // card and the outgoing player's hole, even if the next player has moved on.
+  shotPrompt(s, { landing, complete, next, pull } = {}) {
+    const team = ambrose(s.opts);
+    const current = landing ? shotAfter(s, s.turn.at(-1)) : s.shot;
+    const n = complete ? (team ? retained(s) : s.cards[cardOf(s, s.current)][s.round - 1])
+      : best(s, current);
+    if (n == null) return { headline: t('Aim at {n}', { n: target(s) }), note: t('A double scores a hole-in-one.') };
+    const headline = shot(n) + ' · ' + strokes(n);
+    let note;
+    if (complete || landing) {
+      const status = pull ? t('Pull darts out to continue') : t('Score recorded');
+      note = [status, next].filter(Boolean).join(' · ');
+    } else if (team || s.opts.golfBest) {
+      note = advice(s);
+    } else if (n === 5) {
+      note = t('Try again. Five strokes is the most you can score.');
+    } else {
+      note = t('Keep {shot} or throw again. Only the last dart counts.', { shot: shot(n) });
+    }
+    return { headline, note };
+  },
   advice(s) {
     if (!s.shot && !(ambrose(s.opts) && retained(s))) return null;
     const n = best(s);

@@ -137,6 +137,16 @@ body.cast-tv.cast-preview {
   min-height: 0;
 }
 
+.cast-sport-visit { display: grid; gap: 1.8vh; }
+.cast-stage:has(.cast-sport-visit) .cast-left { overflow-y: auto; }
+@media (max-height: 650px) {
+  .cast-stage:has(.cast-sport-visit) .cast-tvbar { display: none; }
+  .cast-stage:has(.cast-sport-visit) { grid-template-rows: minmax(0, 1fr); }
+}
+.cast-sport-visit .sport-shots .slot { font-size: clamp(22px, 3.5vh, 44px); }
+.cast-sport-visit .sport-shots small { font-size: clamp(13px, 1.8vh, 24px); }
+.cast-sport-visit .turn-summary { font-size: clamp(16px, 2.3vh, 32px); min-height: 17vh; }
+.cast-sport-visit .turn-summary .sport-action { font-size: clamp(24px, 4vh, 52px); }
 .cast-head {
   display: flex;
   align-items: center;

@@ -72,22 +72,28 @@ export default {
   },
 
   dart(s, d) {
+    // Keep the completed visit's labels through the landing and camera takeout.
+    if (s.turn.length === 1) s.plays = [];
     const p = s.current, side = sideOf(s, p);
     s.event = '';
     const hasBall = s.possession === side;
     const bull = d.seg === 25 && d.mult > 0;
+    let play = hasBall ? 'shot-missed' : 'miss';
     if (!hasBall && bull) {
+      if (s.opts.gainBall === 'pair') play = 'outer';
       const pair = s.turn.filter(dart => dart.seg === 25 && dart.mult === 1).length >= 2;
       if (d.mult === 2 || (s.opts.gainBall === 'pair' ? pair : s.opts.gainBall !== 'inner')) {
         s.event = s.possession == null
           ? tr('{name} wins possession.', { name: s.players[p] })
           : tr('{name} tackles and takes possession.', { name: s.players[p] });
+        play = s.possession == null ? 'possession' : 'tackle';
         s.possession = side;
       }
     }
 
     const numbered = d.seg >= 1 && d.seg <= 20 && (!s.scoringDouble || s.scoringDouble === d.seg);
     if (hasBall && d.mult === 2 && (numbered || (bull && s.opts.bullGoal))) {
+      play = 'goal';
       s.goals[side]++;
       s.scorers[p]++;
       if (s.goals[side] >= goalTarget(s)) s.winner = p;
@@ -96,6 +102,8 @@ export default {
         ? tr('Full time! {name} wins. Final score: {score}.', { name: sideName(s, side), score: scoreline(s) })
         : tr('{name} scores! Current score: {score}.', { name: s.players[p], score: scoreline(s) });
     }
+
+    s.plays.push(play);
 
     if ((s.winner === p || s.turn.length === 3) && s.visitStart?.player === p) {
       const scored = s.goals[side] - s.visitStart.goals[side];
@@ -137,6 +145,48 @@ export default {
         ...(s.winner != null ? { showOnFinish: true } : {}),
       };
     }
+  },
+
+  landingState(before, dart, after) {
+    return { plays: after.plays, possession: after.possession, goals: after.goals, lastVisitFeedback: after.lastVisitFeedback };
+  },
+
+  shotLabel(s, dart, i) {
+    switch (s.plays?.[i]) {
+      case 'possession': return tr('Possession');
+      case 'tackle': return tr('Tackle');
+      case 'goal': return tr('Goal!');
+      case 'outer': return tr('Outer bull');
+      case 'shot-missed': return tr('No goal');
+      case 'miss': return tr('Miss');
+    }
+  },
+
+  dartNotice(s) {
+    if (!s.turn.length || s.turn.length >= 3 || s.winner != null || s.turnOver) return '';
+    switch (s.plays?.at(-1)) {
+      case 'possession': return tr('Possession won');
+      case 'tackle': return tr('Tackle won');
+      case 'goal': {
+        const side = sideOf(s, s.current);
+        const n = s.goals[side] - s.visitStart.goals[side];
+        return n === 1 ? tr('Goal!') : tr('{n} goals', { n }) + '!';
+      }
+      default: return '';
+    }
+  },
+
+  shotPrompt(s, { advice } = {}) {
+    const owns = s.possession === sideOf(s, s.current);
+    const play = s.turn.length && s.plays?.at(-1);
+    const target = !owns && (s.opts.gainBall ?? 'either') === 'either' ? tr('Either bull') : this.aim(s, !play);
+    if (!play) {
+      const action = owns ? tr('Shoot for goal') : s.possession == null ? tr('Win possession') : tr('Tackle to win possession');
+      return { headline: target, note: [action, advice?.context].filter(Boolean).join(' · ') };
+    }
+    const headline = this.dartNotice(s) || this.shotLabel(s, null, s.turn.length - 1);
+    const note = [target, advice?.context].filter(Boolean).join(' · ');
+    return { headline, note };
   },
 
   summary(s, i) {
@@ -196,9 +246,10 @@ export default {
     });
   },
 
-  aim(s) {
+  aim(s, targetOnly = false) {
     if (s.possession === sideOf(s, s.current)) {
-      const target = s.scoringDouble ? 'D' + s.scoringDouble : tr('Any double to score');
+      const target = s.scoringDouble ? tr('Double {n}', { n: s.scoringDouble })
+        : targetOnly ? tr('Any double') : tr('Any double to score');
       return s.opts.bullGoal ? target + ' / ' + tr('Inner bull') : target;
     }
     if (s.opts.gainBall === 'inner') return tr('Inner bull');

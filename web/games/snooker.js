@@ -6,7 +6,7 @@
 import { pairState, pairName, syncPairScores } from '../teams.js';
 import { throwAt } from '../bot.js';
 import { t, tp } from '../i18n.js';
-import { initPlayLimit, option, toggle, recap, visitFeedback, esc } from './sports.js';
+import { advicePrompt, initPlayLimit, option, toggle, recap, visitFeedback, esc } from './sports.js';
 
 const colours = ['Yellow', 'Green', 'Brown', 'Blue', 'Pink', 'Black'];
 const redCount = s => s.opts.reds ?? 15;
@@ -32,7 +32,11 @@ function rack(s) {
 function aim(s) {
   if (s.on === 1) return s.opts.singleRed ? t('Single 1') : t('Hit a highlighted red');
   if (needsChoice(s)) return t('Choose a colour');
-  return required(s) ? ball(s, required(s)) : t('Hit any colour');
+  if (!required(s)) return t('Hit any colour');
+  const value = required(s), n = segment(s, value);
+  const bed = n === 25 ? (s.opts.blackInner ? t('Inner bull') : t('Either bull'))
+    : s.opts.potSingles ? t('Single {n}', { n }) : t('Aim at {n}', { n });
+  return bed + ' · ' + t(colours[value - 2]);
 }
 
 function target(s) {
@@ -108,6 +112,7 @@ export default {
   },
   dart(s, d) {
     const p = s.current % 2;
+    if (s.turn.length === 1) s.pots = [];
     s.breakDarts++;
     const red = s.on === 1;
     const numbered = d.mult > 0 && (!s.opts.potSingles || d.mult === 1);
@@ -120,6 +125,7 @@ export default {
     let foul = 0;
     if (pot) {
       const gained = red ? 1 : value;
+      s.pots.push(gained);
       s.scores[p] += gained;
       if (s.rotation) s.contributions[s.current] += gained;
       syncPairScores(s, s.scores);
@@ -138,6 +144,7 @@ export default {
         s.scores[1 - p] += foul;
         syncPairScores(s, s.scores);
       }
+      s.pots.push(-foul);
       if (colourTurn(s)) s.on = s.redsLeft ? 1 : 2;
     }
     s.called = null;
@@ -162,6 +169,19 @@ export default {
     if (pass) s.breakScore = 0;
   },
   visitLimit: s => s.rotation ? 1 : 3,
+  shotLabel(s, dart, i) {
+    const n = s.pots?.[i];
+    if (!n) return t('Miss');
+    if (n < 0) return t('Foul');
+    return (n === 1 ? t('Red') : t(colours[n - 2])) + ' · +' + n;
+  },
+  landingState(before, dart, after) {
+    return { pots: after.pots, lastVisitFeedback: after.recap };
+  },
+  shotPrompt(s, { advice } = {}) {
+    const prompt = advice ? advicePrompt(advice) : { headline: aim(s) };
+    return { headline: prompt.headline, note: [s.breakScore && t('Break {n}', { n: s.breakScore }), prompt.note].filter(Boolean).join(' · ') };
+  },
   result, visitFeedback, aim, needsChoice,
   advice(s) {
     if (s.on === 1 && !s.opts.singleRed && s.available.length)
@@ -183,7 +203,7 @@ export default {
       return `<button class="ball ${c} ${active ? 'lit' : ''}" data-act="nominate" data-value="${v}">${label}</button>`;
     });
     const reds = s.on === 1 && !s.opts.singleRed ? t('Reds') + ' · ' + s.available.join(', ') : '';
-    return `<div class="sport-panel">${t('Break {n}', { n: s.breakScore })}
+    return `<div class="sport-panel">
       ${reds ? '<div class="sport-note">' + esc(reds) + '</div>' : ''}
       <div class="colour-balls">${balls.join('')}</div></div>`;
   },

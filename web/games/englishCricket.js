@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // An over pairs a batting visit with a bowling visit. Saved games keep their original limits.
-import { esc, pointsRoute } from './sports.js';
+import { advicePrompt, esc, pointsRoute } from './sports.js';
 import { pairState, pairName, syncPairScores } from '../teams.js';
 import { half, value } from '../board.js';
 import { throwAt } from '../bot.js';
@@ -206,6 +206,8 @@ export default {
     const p = s.current;
     const batting = p % 2 === s.batter;
     const lost = batting ? batterWickets(s.opts, d) : 0;
+    if (s.turn.length === 1) s.shots = [];
+    const wicketsBefore = s.wickets, runsBefore = s.runs[s.batter];
     s.event = '';
 
     if (!batting && d.seg === 25 && d.mult > 0) {
@@ -221,6 +223,7 @@ export default {
       s.event = tr('The batter is out.');
     }
 
+    s.shots.push({ wickets: s.wickets - wicketsBefore, wide: s.runs[s.batter] - runsBefore, batting });
     let points = 0;
     if (batting) {
       points = battingPoints(s);
@@ -247,7 +250,7 @@ export default {
     const limited = s.wickets < wicketLimit(s) && s.inningsVisits === 2 * s.opts.playLimit && !!s.opts.playLimit;
     if ((limited || s.wickets >= wicketLimit(s)) && !s.pendingInnings) {
       s.pendingInnings = true;
-      s.turnOver = true;
+      s.visitComplete = true;
       s.inningsHandoff = {
         limited, wickets: s.wickets, final: s.innings === lastInnings(s) || inningsWin(s),
         innings: s.innings,
@@ -327,12 +330,35 @@ export default {
     return { ...visit, text: handoff.limited ? tr('Innings complete') : tr('All out!'), small, next, ...(final ? { showOnFinish: true } : {}) };
   },
 
+  shotLabel(s, d, i) {
+    const shot = s.shots?.[i];
+    if (!shot) return '';
+    if (shot.wickets) return shot.batting ? tr('Out') : countText(shot.wickets, '{n} wicket', '{n} wickets');
+    if (shot.wide) return tr('Wide · {n} runs', { n: shot.wide });
+    if (!shot.batting) return tr('No wickets');
+    return s.opts.allRuns ? countText(value(d), '{n} run', '{n} runs') : countText(value(d), '{n} point', '{n} points');
+  },
+  landingState(before, dart, after) {
+    return { shots: after.shots, lastVisitFeedback: after.lastVisitFeedback };
+  },
+  shotPrompt(s, { advice } = {}) {
+    if (advice) return advicePrompt(advice);
+    if (s.current % 2 !== s.batter) return { headline: tr('Either bull'),
+      note: tr('Wickets to end innings · {n}', { n: wicketLimit(s) - s.wickets }) };
+    if (s.opts.allRuns) return { headline: tr('Score high'), note: tr('All runs') };
+    const points = battingPoints(s);
+    return { headline: !s.turn.length ? tr('Score over 40 this visit') : points < 40
+      ? tr('{n} more points for the first run', { n: 41 - points }) : tr('Every extra point adds a run'),
+      note: s.turn.length ? countText(points, '{n} point', '{n} points') : tr('Batting') };
+  },
+  prompt(s) {
+    if (s.pendingInnings || s.current % 2 === s.batter) return { action: this.hint(s) };
+    return { action: s.players[s.current] + ' · ' + tr('Either bull'),
+      note: tr('Wickets to end innings · {n}', { n: wicketLimit(s) - s.wickets }) };
+  },
+
   hint(s) {
-    if (s.pendingInnings) {
-      return !s.inningsHandoff?.final && s.innings < lastInnings(s)
-        ? tr('{n} wickets! Change innings: {name} bats next.', { n: wicketLimit(s), name: pairName(s, 1 - s.batter) })
-        : tr('{n} wickets! Confirm to finish the match.', { n: wicketLimit(s) });
-    }
+    if (s.pendingInnings) return tr('Innings complete');
     const name = s.players[s.current];
     if (s.current % 2 === s.batter && !s.opts?.allRuns && s.turn?.length) {
       const points = battingPoints(s);
@@ -346,18 +372,13 @@ export default {
       : tr('{name} bowling to {batter}: hit the bull to take wickets.', { name, batter: pairName(s, s.batter) });
   },
 
-  endTurnLabel(s) {
-    if (!s.pendingInnings) return tr('End turn');
-    return !s.inningsHandoff?.final && s.innings < lastInnings(s) ? tr('Change innings') : tr('Finish match');
-  },
-
   advice(s, darts) {
     if (s.current % 2 !== s.batter) {
       const left = wicketLimit(s) - s.wickets;
       if (left <= 0 || left > darts * 2) return null;
       const route = Array.from({ length: Math.ceil(left / 2) }, (_, i) =>
         ({ seg: 25, mult: Math.min(2, left - i * 2) }));
-      return { key: 'wickets', action: tr('Wickets to end innings · {n}', { n: left }), route };
+      return { key: 'wickets', targetFirst: true, action: tr('Wickets to end innings · {n}', { n: left }), route };
     }
     if (!chasing(s)) return null;
     const runs = s.runs[1 - s.batter] + 1 - s.runs[s.batter];

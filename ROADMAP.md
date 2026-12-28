@@ -308,6 +308,13 @@ When an autonomous agent picks up work from this roadmap:
 
 **Current State:** Local Tournaments are already live (`TOURNAMENT_ON_MENU = true`). Camera Health Steps 1 & 2 (`server/camhealth.py`, commits `048b1aa`–`e46810d`) are built and running on port 8001; remaining items come from `phase-ends/current/INBOX.md` and competitive gaps.
 
+### `WOS-01` — Next for World of Sports · Trial ghost markers
+
+- [ ] Playtest whether seeing the previous player's hits helps players compare their throws without obscuring the target.
+- Keep the board empty at handoff. In the trial, show the previous player's darts only after the new player's first dart lands.
+- Start with unlabelled grey markers at half size and 30% opacity. Keep current darts and target highlights prominent.
+- Compare the trial with a clear board in Golf and Curling. Clear comparisons when the hole, end or target changes. Check undo, bot turns and TV views before deciding whether to offer the feature.
+
 ### `CAM-01` — Real-Board Camera Knock Test & Threshold Tuning
 - **Status:** `[ ]`
 - **Goal & Player Value:** Calibrate `MOVED_FRAC` / `MOVED_DEG` against real camera knocks (empty board + darts in/out) so knocked cameras are caught reliably without false alarms.

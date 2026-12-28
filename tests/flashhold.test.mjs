@@ -160,7 +160,7 @@ globalThis.__flashHoldAppEl = appEl;
 register('data:text/javascript,' + encodeURIComponent(loader));
 
 const appStub = await import('../web/app.js');
-const { compute, newMatch } = await import('../web/engine.js');
+const { compute, newMatch, gameById } = await import('../web/engine.js');
 const game = await import('../web/screens/game.js');
 
 let nextId = 1;
@@ -176,7 +176,7 @@ function setupMatch(players, bots = null, gameId = 'x01', opts = { start: 501, o
   return m;
 }
 
-const hasFlash = () => sideEl.innerHTML.includes('class="vflash');
+const hasFlash = () => /class="vflash|turn-summary recap/.test(sideEl.innerHTML);
 
 test('camera scoring: score stays on screen past FLASH_MS until darts are pulled out (default on)', (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
@@ -187,6 +187,8 @@ test('camera scoring: score stays on screen past FLASH_MS until darts are pulled
   assert.equal(game.flashHoldOn(), true);
 
   setupMatch(['Sam']);
+  let marks;
+  game.gameBoard.ui.showDarts = darts => { marks = darts; };
   game.push({ t: 'dart', seg: 20, mult: 3, src: 'cam' });
   game.push({ t: 'dart', seg: 20, mult: 1, src: 'cam' });
   game.push({ t: 'dart', seg: 5, mult: 1, src: 'cam' });
@@ -198,8 +200,10 @@ test('camera scoring: score stays on screen past FLASH_MS until darts are pulled
   assert.equal(hasFlash(), true);
 
   // Pulling the darts out clears the visit score immediately
+  assert.equal(marks.length, 3);
   assert.equal(game.onTakeout(), true);
   assert.equal(hasFlash(), false);
+  assert.deepEqual(marks, []);
 
   appStub.__setCam(false, 0);
   t.mock.timers.reset();
@@ -751,7 +755,7 @@ test('World of Sports prompts are named and full selected rules are available in
 
   game.renderGame();
 
-  assert.ok(sideEl.innerHTML.includes('<div class="sport-action">Alice batting: score more than 40 this visit.</div>'));
+  assert.match(sideEl.innerHTML, /turn-summary[\s\S]*Alice[\s\S]*sport-action">Score over 40 this visit/);
   assert.ok(sideEl.innerHTML.includes('data-act="game-rules"'));
 
   game.openGameRules();
@@ -772,6 +776,62 @@ test('World of Sports prompts are named and full selected rules are available in
   assert.ok(rulesHost.innerHTML.includes('game-rules-back'), 'clicking inside the card keeps it open');
   assert.equal(game.closeGameRules({ closest: sel => sel === '.game-rules-dismiss' || sel === '.game-rules-card' ? {} : null }), true);
   assert.ok(!rulesHost.innerHTML.includes('game-rules-back'));
+});
+
+test('Football shows each play without blocking rapid throws or competing with the recap', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  appStub.__setCam(false, 0);
+  state.autoScore = false;
+  state.settings.visitFlash = true;
+  const m = setupMatch(['Alice', 'Bob'], null, 'football-soccer', { target: 5 });
+  const ball = { t: 'dart', seg: 25, mult: 1, src: 'tap' };
+  const goal = { ...ball, seg: 16, mult: 2 };
+  game.renderGame();
+  game.push(ball);
+  assert.match(sideEl.innerHTML, /turn-summary[\s\S]*Alice[\s\S]*>Possession won</);
+  assert.match(sideEl.innerHTML, /football-owner[^>]*>⚽<\/span> Alice/);
+  assert.match(sideEl.innerHTML, /Any double to score/);
+  t.mock.timers.tick(1300);
+  game.renderGame();
+  assert.match(sideEl.innerHTML, /sport-action">Possession won/);
+  assert.match(sideEl.innerHTML, /<small>Possession<\/small>/);
+  game.push(goal);
+  assert.match(sideEl.innerHTML, /turn-summary[\s\S]*Alice[\s\S]*>Goal!</);
+  assert.match(sideEl.innerHTML, /D16<\/b><small>Goal!/);
+  game.push(goal);
+  assert.match(sideEl.innerHTML, /sport-action">2 goals!/);
+  assert.equal(compute(m).goals[0], 2);
+  t.mock.timers.tick(1000);
+  assert.match(sideEl.innerHTML, /turn-summary[\s\S]*2 goals![\s\S]*Bob to throw/);
+  assert.equal((sideEl.innerHTML.match(/filled scored/g) ?? []).length, 2);
+  t.mock.timers.tick(10000);
+  assert.doesNotMatch(sideEl.innerHTML, /filled scored/);
+  assert.match(sideEl.innerHTML, /football-owner[^>]*>⚽<\/span> Alice/);
+  game.push(ball);
+  assert.match(sideEl.innerHTML, /turn-summary[\s\S]*Bob[\s\S]*>Tackle won</);
+  assert.match(sideEl.innerHTML, /football-owner[^>]*>⚽<\/span> Bob/);
+  game.push({ ...goal, mult: 1 });
+  assert.match(sideEl.innerHTML, /sport-action">No goal/);
+  assert.match(sideEl.innerHTML, /<small>Tackle<\/small>[\s\S]*<small>No goal<\/small>/);
+});
+
+test('Football waits for a bot tackle to land before announcing it', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  const m = setupMatch(['Alice', 'Bot'], [null, 5], 'football-soccer', {});
+  const ball = { t: 'dart', seg: 25, mult: 1, x: 10, y: 0 };
+  m.log = [ball, { ...ball, seg: 7 }, { ...ball, seg: 7 }];
+  game.renderGame();
+  game.gameBoard.ui.showDarts = () => 1080;
+  t.mock.method(gameById(m.gameId), 'bot', () => ball);
+  game.botThrow();
+  t.mock.timers.tick(1079);
+  assert.doesNotMatch(sideEl.innerHTML, /Tackle won/);
+  t.mock.timers.tick(1);
+  assert.match(sideEl.innerHTML, /turn-summary[\s\S]*Bot[\s\S]*>Tackle won</);
+  m.bots = null; // Keep the board idle beyond the old announcement timeout.
+  game.renderGame();
+  t.mock.timers.tick(1300);
+  assert.match(sideEl.innerHTML, /sport-action">Tackle won/);
 });
 
 test('Baseball announces an early third out and changes sides without a tap', t => {
@@ -808,8 +868,8 @@ test('sports phase changes use the visit flash, with sport-specific recap detail
   game.push({ t: 'dart', seg: 20, mult: 2, src: 'tap' });
   game.push({ t: 'dart', seg: 0, mult: 0, src: 'tap' });
   t.mock.timers.tick(1000);
-  assert.ok(sideEl.innerHTML.includes('class="vflash sports-visit"'));
-  assert.ok(sideEl.innerHTML.includes('<div class="big">Goal!</div>'));
+  assert.ok(sideEl.innerHTML.includes('turn-summary'));
+  assert.ok(sideEl.innerHTML.includes('<div class="sport-action">Goal!</div>'));
   assert.ok(sideEl.innerHTML.includes('Alice 1 — 0 Bob'));
   assert.match(sideEl.innerHTML, /First to 5 goals/);
 
@@ -818,20 +878,20 @@ test('sports phase changes use the visit flash, with sport-specific recap detail
   game.push({ t: 'dart', seg: 0, mult: 0, src: 'tap' });
   game.push({ t: 'dart', seg: 0, mult: 0, src: 'tap' });
   t.mock.timers.tick(1000);
-  assert.ok(sideEl.innerHTML.includes('class="vflash sports-visit"'));
+  assert.ok(sideEl.innerHTML.includes('turn-summary'));
   assert.ok(sideEl.innerHTML.includes('1 out remaining · Runner on First'));
   game.push({ t: 'dart', seg: 0, mult: 0, src: 'bot' });
   assert.ok(!sideEl.innerHTML.includes('sports-handoff'));
-  assert.ok(sideEl.innerHTML.includes('class="vflash sports-visit"'));
-  assert.ok(sideEl.innerHTML.includes('<div class="big">Side retired!</div>'));
-  assert.ok(sideEl.innerHTML.includes('<div class="vflash-next">Bob bats next</div>'));
+  assert.ok(sideEl.innerHTML.includes('turn-summary'));
+  assert.ok(sideEl.innerHTML.includes('<div class="sport-action">Side retired!</div>'));
+  assert.ok(sideEl.innerHTML.includes('Bob bats next'));
 
   setupMatch(['Alice', 'Bob'], null, 'aussie-rules');
   for (const dart of [
     { seg: 0, mult: 0 }, { seg: 0, mult: 0 }, { seg: 0, mult: 0 },
     { seg: 20, mult: 1 }, { seg: 5, mult: 1 }, { seg: 0, mult: 0 },
   ]) game.push({ t: 'dart', ...dart, src: 'bot' });
-  assert.ok(sideEl.innerHTML.includes('<div class="big">Quarter time</div>'));
+  assert.ok(sideEl.innerHTML.includes('<div class="sport-action">Quarter time</div>'));
   assert.match(sideEl.innerHTML, /Quarter 1 \/ 4/);
   assert.doesNotMatch(sideEl.innerHTML, /Quarter 2 \/ 4/);
   assert.ok(sideEl.innerHTML.includes('7 points · Alice 0 — 7 Bob'));
@@ -844,10 +904,13 @@ test('sports phase changes use the visit flash, with sport-specific recap detail
     { seg: 0, mult: 0 }, { seg: 0, mult: 0 }, { seg: 0, mult: 0 },
     { seg: 25, mult: 2 }, { seg: 25, mult: 2 },
   ]) game.push({ t: 'dart', ...dart, src: 'bot' });
-  assert.ok(sideEl.innerHTML.includes('<div class="big">All out!</div>'));
+  assert.ok(sideEl.innerHTML.includes('<div class="sport-action">All out!</div>'));
   assert.ok(sideEl.innerHTML.includes('Alice scored 0 runs · 10 of 10 wickets taken'));
   assert.ok(sideEl.innerHTML.includes('Bob bats · Alice bowls next'));
   assert.ok(!sideEl.innerHTML.includes('sports-handoff'));
+  assert.doesNotMatch(sideEl.innerHTML, /Change innings/);
+  t.mock.timers.tick(2500);
+  assert.match(sideEl.innerHTML, /Innings 2 \/ 2.*Over 1 \/ 20.*10 wickets left/);
 
   setupMatch(['Alice', 'Bob'], null, 'football-soccer', { target: 1 });
   game.push({ t: 'dart', seg: 25, mult: 2, src: 'tap' });
@@ -1195,7 +1258,35 @@ test('every sport keeps the final human dart visible for a second before the rec
     assert.match(sideEl.innerHTML, /sport-tray live/, id);
     assert.equal(hasFlash(), false, id);
     t.mock.timers.tick(1);
-    assert.match(sideEl.innerHTML, /visit-recap/, id);
+    assert.match(sideEl.innerHTML, /sport-shots[\s\S]*turn-summary recap[\s\S]*Alice[\s\S]*Bob/, id);
+    t.mock.timers.tick(10000);
+  }
+});
+
+test('Bowling, Curling and Pétanque keep the outgoing throws and player through the recap', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  appStub.__setCam(false, 0);
+  state.autoScore = false;
+  state.settings.visitFlash = true;
+  for (const [id, throws, labels, result] of [
+    ['bowling', [[20, 1, 130], [20, 1, 70]], /3 pins[\s\S]*\/ · Spare!/, '/ · Spare!'],
+    ['curling', [[25, 2], [20, 3], [20, 2]], /Inner bull[\s\S]*Treble[\s\S]*Out/, 'In the house'],
+    ['petanque', [[14, 1], [9, 1], [14, 2]], /Jack 14[\s\S]*\+1[\s\S]*\+2/, '+3'],
+  ]) {
+    setupMatch(['Alice', 'Bob'], null, id, {});
+    for (const [seg, mult, radius] of throws) game.push({ t: 'dart', seg, mult, ...(radius && { x: 0, y: -radius }), src: 'tap' });
+    for (const delay of [999, 1]) {
+      t.mock.timers.tick(delay);
+      game.renderGame();
+      const html = sideEl.innerHTML;
+      const tray = html.slice(html.indexOf('sport-shots'), html.indexOf('turn-summary'));
+      assert.match(tray, labels, id);
+      if (id === 'bowling') assert.doesNotMatch(tray, /Dart 3/);
+      const summary = html.slice(html.indexOf('turn-summary')).split('class="actions"')[0];
+      assert.match(summary, /Alice/, id);
+      assert.ok(summary.includes(result), id);
+      assert.equal(summary.includes('Bob to throw'), delay === 1, id);
+    }
     t.mock.timers.tick(10000);
   }
 });
@@ -1218,9 +1309,9 @@ test('sports flash timings prioritise finishes, changes of sides and camera remo
   t.mock.timers.tick(999);
   game.renderGame();
   assert.equal(hasFlash(), false);
-  assert.match(sideEl.innerHTML, /sport-tray live[\s\S]*Alice[\s\S]*Dart 3/);
+  assert.match(sideEl.innerHTML, /sport-shots[\s\S]*3 goals · \+18[\s\S]*turn-summary[\s\S]*Alice/);
   t.mock.timers.tick(1);
-  assert.match(sideEl.innerHTML, /vflash sports-visit max/);
+  assert.match(sideEl.innerHTML, /turn-summary recap[\s\S]*54 points[\s\S]*Maximum!/);
   lasts(2800);
   t.mock.timers.tick(5000); // allow the normal change-of-player delay to finish
   for (let i = 0; i < 3; i++) dart(1, 1);
@@ -1250,8 +1341,7 @@ test('sports flash timings prioritise finishes, changes of sides and camera remo
   setupMatch(['Alice', 'Bob'], null, 'baseball', { halfInning: 'darts' });
   for (let i = 0; i < 3; i++) dart(1, 1, 'cam');
   t.mock.timers.tick(10000);
-  assert.equal(hasFlash(), true);
-  assert.match(sideEl.innerHTML, /Bob bats next/);
+  assert.match(sideEl.innerHTML, /turn-summary[\s\S]*Bob bats next/);
   assert.equal((sideEl.innerHTML.match(/Pull darts out to continue/g) || []).length, 1);
   assert.doesNotMatch(sideEl.innerHTML, /Remove darts · Switch players/);
   game.onTakeout();
@@ -1283,16 +1373,16 @@ test('Sports recaps replace the visit tray, retain the scored quarter and leave 
       assert.match(sideEl.innerHTML, /Final siren/);
       continue;
     }
-    assert.match(html, /Quarter 1 \/ 4[\s\S]*3\.0 \(18\)[\s\S]*visit-recap[\s\S]*vflash-darts/);
+    assert.match(html, /Quarter 1 \/ 4[\s\S]*3\.0 \(18\)[\s\S]*sport-shots[\s\S]*turn-summary recap/);
     assert.match(html, /class="footy-total"/);
     assert.doesNotMatch(html, /class="sport-score/);
-    assert.equal(html.includes('visit-recap transition'), count === 5);
-    assert.match(html, /sport-tray[\s\S]*vflash-next/);
+    assert.equal(html.includes('Quarter time'), count === 5);
+    assert.match(html, /sport-tray[\s\S]*sport-note/);
     assert.match(html, count === 5 ? /Quarter 2 starts · Alice up · Hit 6 for a goal/
       : /Bob to throw · Hit 20 for a goal/);
     assert.doesNotMatch(html, /underflash|flashwrap|class="visit"/);
     t.mock.timers.tick(4000);
-    assert.match(sideEl.innerHTML, /sport-tray live[\s\S]*sport-action[\s\S]*class="visit"/);
+    assert.match(sideEl.innerHTML, /sport-shots[\s\S]*turn-summary[\s\S]*sport-action/);
     assert.doesNotMatch(sideEl.innerHTML, /visit-recap/);
   }
 });
@@ -1320,7 +1410,7 @@ test('Aussie Rules shows the last dart immediately, cancels on undo and survives
   game.onTakeout();
   assert.equal(hasFlash(), false);
   t.mock.timers.tick(500);
-  assert.match(sideEl.innerHTML, /visit-recap[\s\S]*18 points/);
+  assert.match(sideEl.innerHTML, /turn-summary recap[\s\S]*18 points/);
   assert.doesNotMatch(sideEl.innerHTML, /Pull darts out/);
   t.mock.timers.tick(2200);
   assert.equal(hasFlash(), false);
@@ -1385,6 +1475,63 @@ test('Bot visit summary waits for the animated hit, survives redraws and gets it
   assert.equal(flights, 1);
 });
 
+test('501 clears the previous visit when the countdown ends, even before the next dart', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  appStub.__setCam(false, 0);
+  state.autoScore = false;
+  state.settings.turnHold = 4;
+  state.settings.visitFlash = true;
+  try {
+    for (const view of ['cards', 'tv']) {
+      state.settings.view = view;
+      const m = setupMatch(['Bot', 'Sam'], [5, null]);
+      const hit = { t: 'dart', seg: 20, mult: 1, x: 0, y: 130, src: 'bot' };
+      m.log = [hit, hit];
+      let marks;
+      game.gameBoard.ui.showDarts = darts => { marks = darts; };
+      game.push({ ...hit });
+      t.mock.timers.tick(3999);
+      assert.equal(marks.length, 3);
+      assert.equal(game.gameBoard.holdingDarts(), true);
+      t.mock.timers.tick(1);
+      assert.deepEqual(marks, []);
+      assert.equal(game.gameBoard.holdingDarts(), false);
+      game.renderGame();
+      assert.deepEqual(marks, []);
+      assert.equal(compute(m).lastVisit.total, 60);
+      game.push({ ...hit, src: 'tap' });
+      assert.equal(marks.length, 1);
+      game.undo();
+      assert.deepEqual(marks, []);
+    }
+  } finally {
+    delete state.settings.view;
+    delete state.settings.turnHold;
+    delete state.settings.visitFlash;
+  }
+});
+
+test('Solo 501 clears a bust after the recap and a fresh visit immediately with summaries off', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  appStub.__setCam(false, 0);
+  state.autoScore = false;
+  const m = setupMatch(['Sam'], null, 'x01', { start: 32, out: 'double' });
+  const hit = { t: 'dart', seg: 20, mult: 1, x: 0, y: 130, src: 'tap' };
+  let marks;
+  game.gameBoard.ui.showDarts = darts => { marks = darts; };
+  game.push(hit);
+  game.push({ ...hit });
+  assert.equal(marks.length, 2);
+  t.mock.timers.tick(game.FLASH_MS);
+  assert.deepEqual(marks, []);
+  assert.equal(compute(m).score[0], 32);
+  state.settings.visitFlash = false;
+  try {
+    for (let i = 0; i < 3; i++) game.push({ ...hit, seg: 1 });
+    assert.deepEqual(marks, []);
+  } finally { delete state.settings.visitFlash; }
+});
+
 test('Golf keeps a bot landing and recap together until 2.5s, including an early keep', t => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
   appStub.__setCam(false, 0);
@@ -1407,10 +1554,11 @@ test('Golf keeps a bot landing and recap together until 2.5s, including an early
     assert.equal(marks.at(-1).seg, 1);
     assert.match(sideEl.innerHTML, /Hole 1 \/ 9.*Target 1/);
     assert.ok(sideEl.innerHTML.includes(`Bot</th><td>${early ? 2 : 1}</td>`));
-    assert.match(sideEl.innerHTML, /Alice · Hole 2 · Aim at 2/);
-    assert.ok(hasFlash());
+    assert.match(sideEl.innerHTML, /turn-summary[\s\S]*Score recorded · Alice · Hole 2 · Aim at 2/);
+    assert.doesNotMatch(sideEl.innerHTML, /vflash-darts/);
     t.mock.timers.tick(1);
     assert.equal(target.seg, 2);
+    assert.deepEqual(marks, []);
     assert.equal(highlights[0].seg, 2);
     assert.match(sideEl.innerHTML, /Hole 2 \/ 9.*Target 2/);
     assert.ok(!hasFlash());
@@ -1469,21 +1617,21 @@ test('A bot finish keeps the last visit on the board until stats are requested',
   assert.equal(marks.at(-1).y, 157);
 });
 
-test('Curling waits for review before the bot opens the next end, without logging a throw', t => {
+test('Curling shows the completed house then lets the bot start without a click', t => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
   appStub.__setCam(false, 0);
   state.autoScore = false;
   const m = setupMatch(['Alice', 'Bot'], [null, 5], 'curling', { ends: 4, hammer: true });
+  state.settings.visitFlash = true;
   const miss = { t: 'dart', seg: 0, mult: 0 };
   m.log = [miss, miss, miss, miss, miss];
   game.push({ t: 'dart', seg: 25, mult: 2, src: 'bot' });
-  t.mock.timers.tick(15000);
-  game.botThrow();
+  t.mock.timers.tick(2499);
   assert.equal(m.log.length, 6);
   assert.match(sideEl.innerHTML, /End 1 \/ 4.*End complete/);
-  assert.match(sideEl.innerHTML, /Start end 2/);
+  assert.doesNotMatch(sideEl.innerHTML, /Start end 2/);
   assert.match(sideEl.innerHTML, /Bot \+1/);
-  game.startNextEnd();
+  t.mock.timers.tick(1);
   assert.equal(m.log.length, 6);
   assert.match(sideEl.innerHTML, /End 2 \/ 4.*6 stones left/);
   assert.match(sideEl.innerHTML, /No stones in play/);
@@ -1491,7 +1639,7 @@ test('Curling waits for review before the bot opens the next end, without loggin
   assert.equal(m.log.length, 7);
 });
 
-test('The completed curling end survives camera takeout until the next human dart', t => {
+test('Camera takeout releases the completed curling end without a click', t => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
   appStub.__setCam(true, 2);
   state.autoScore = true;
@@ -1505,7 +1653,7 @@ test('The completed curling end survives camera takeout until the next human dar
     assert.match(sideEl.innerHTML, /Lee \+1/);
     assert.equal(game.onTakeout(), true);
     t.mock.timers.tick(10000);
-    assert.match(sideEl.innerHTML, /Start end 2/);
+    assert.match(sideEl.innerHTML, /End 2 \/ 8.*6 stones left/);
     game.push(bull);
     assert.equal(m.log.length, 7);
     assert.match(sideEl.innerHTML, /End 2 \/ 8.*5 stones left/);
@@ -1536,10 +1684,40 @@ test('Sumo holds the final marker and scorecard until the next bot bout starts',
   assert.match(sideEl.innerHTML, /Bout 2/);
   assert.match(sideEl.innerHTML, /left:50%/);
   assert.match(sideEl.innerHTML, /10 steps to win/);
-  assert.match(sideEl.innerHTML, /sport-action.*Bot · Score high/);
+  assert.match(sideEl.innerHTML, /turn-summary[\s\S]*Bot[\s\S]*sport-action">Score high/);
   assert.doesNotMatch(sideEl.innerHTML, /sports-hint/);
   t.mock.timers.tick(game.BOT_WAIT);
   assert.equal(m.log.length, 25);
+});
+
+test('Golf keeps individual shots above the same summary in Simple and TV views', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  appStub.__setCam(false, 0);
+  const { simple, view, visitFlash } = state.settings;
+  try {
+    for (const mode of ['cards', 'simple', 'tv']) {
+      Object.assign(state.settings, { simple: mode === 'simple', view: mode === 'tv' ? 'tv' : 'cards', visitFlash: true });
+      setupMatch(['Alice', 'Bob'], null, 'golf', { golfAttempts: 2, golfBest: true });
+      game.renderGame();
+      const check = () => {
+        const html = sideEl.innerHTML;
+        assert.match(html, /sport-table[\s\S]*sport-shots[\s\S]*turn-summary[\s\S]*Alice[\s\S]*Birdie · 2 strokes/);
+        assert.equal(html.match(/class="slot[ "]/g)?.length, 2);
+        assert.doesNotMatch(html, /simple-rem|vflash-darts|Try Double/);
+      };
+      game.push({ t: 'dart', seg: 1, mult: 3, src: 'tap' });
+      check();
+      game.push({ t: 'dart', seg: 20, mult: 1, src: 'tap' });
+      check();
+      assert.match(sideEl.innerHTML, /Double bogey · 5 strokes/);
+      t.mock.timers.tick(1000);
+      check();
+      assert.match(sideEl.innerHTML, /Score recorded · Bob to throw/);
+      t.mock.timers.tick(10000);
+    }
+  } finally {
+    Object.assign(state.settings, { simple, view, visitFlash });
+  }
 });
 
 test('World of Sports keeps the current instruction inside one card in player and TV views', () => {
@@ -1555,9 +1733,9 @@ test('World of Sports keeps the current instruction inside one card in player an
         game.renderGame();
         const html = sideEl.innerHTML;
         assert.equal(html.match(/class="sport-action"/g)?.length, 1, id);
-        assert.match(html, /sport-progress[\s\S]*sport-action[\s\S]*Alice/, id);
+        assert.match(html, /sport-progress[\s\S]*sport-shots[\s\S]*turn-summary[\s\S]*Alice[\s\S]*sport-action/, id);
         assert.doesNotMatch(html, /sports-hint|class="tvremain"/, id);
-        const panel = html.slice(html.indexOf('class="sport-progress'), html.indexOf('class="visit'));
+        const panel = html.slice(html.indexOf('class="sport-progress'), html.indexOf('class="statusslot'));
         assert.doesNotMatch(panel, /undefined|NaN/, id);
       }
     }

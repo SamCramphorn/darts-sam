@@ -7,7 +7,7 @@ import { sideName, sideOf } from '../teams.js';
 import { value } from '../board.js';
 import { throwAt } from '../bot.js';
 import { t, tp } from '../i18n.js';
-import { pointsRoute, option, toggle, recap, visitFeedback, esc } from './sports.js';
+import { advicePrompt, pointsRoute, option, toggle, recap, visitFeedback, esc } from './sports.js';
 
 const edge = s => s.opts.edge ?? 10;
 // Saved bouts from before the rule change required crossing the edge.
@@ -189,12 +189,21 @@ export default {
       t('{name} to throw', { name: s.players[s.newLeg?.starter ?? next] }));
     if (s.winner != null) s.recap.next = result(s);
   },
-  reviewEnd(s) {
+  reviewBout(s) {
     if (!s.lastBout || s.visits || !s.lastVisit || s.winner != null) return null;
     return { ...s, ...s.lastBout, reviewing: true };
   },
   nextLabel: s => t('Start bout {n}', { n: s.legsEnded + 1 }),
   result, visitFeedback, aim,
+  shotLabel(s, d) {
+    return tp(dartPoints(s, d), '{n} point', '{n} points');
+  },
+  landingState(before, dart, after) {
+    return { total: before.total + dartPoints(before, dart), lastVisitFeedback: after.recap };
+  },
+  shotPrompt(s, { advice } = {}) {
+    return advice ? advicePrompt(advice) : { headline: target(s), note: explanation(s) };
+  },
   prompt(s) {
     return { action: s.players[s.current] + ' · ' + target(s), note: explanation(s) };
   },

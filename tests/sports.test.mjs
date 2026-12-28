@@ -4,7 +4,7 @@
 
 // Check scoring, turn changes and replay across World of Sports.
 import { FULL_VIEW, sportCamera, pointInView } from '../web/tv-camera.js';
-import { sportFinishCard, sportAdvice, sportProgress, sportRecapState, sportOutcome } from '../web/games/sportProgress.js';
+import { sportFinishCard, sportAdvice, sportInstruction, sportProgress, sportRecapState, sportOutcome } from '../web/games/sportProgress.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compute, gameById, newMatch, previousVisit, selectSetupGame } from '../web/engine.js';
@@ -172,6 +172,56 @@ test('A tie on the final black goes to a deciding black', () => {
 const duel = (id, log, opts = {}) => run(id, opts, log, ['Jack', 'Sam']);
 const blank = [miss, miss, miss];
 
+test('Turn summaries retain the outgoing quarter, break, wickets and contested points', () => {
+  const labels = (id, log, opts) => {
+    const game = gameById(id);
+    const before = duel(id, log.slice(0, -1), opts);
+    const after = duel(id, log, opts);
+    const stage = sportOutcome(game, before, after).flash.stage;
+    assert.equal(stage.current, before.current);
+    return after.lastVisit.darts.map((d, i) => game.shotLabel(stage, d, i));
+  };
+  assert.deepEqual(labels('aussie-rules', [...blank, dart(20, 2), dart(5), dart(6)]),
+    ['2 goals · +12', '1 behind · +1', 'No score']);
+  assert.deepEqual(labels('snooker', [dart(1), dart(25), miss]), ['Red · +1', 'Black · +7', 'Miss']);
+  assert.deepEqual(labels('snooker', [dart(25)], { snookerFoul: true }), ['Foul']);
+  assert.deepEqual(labels('english-cricket', [...blank, dart(25, 2), dart(25, 2)], { wickets: 3 }),
+    ['2 wickets', '1 wicket']);
+  assert.deepEqual(labels('english-cricket', [...blank, dart(19, 2), miss, miss], { wides: true }),
+    ['Wide · 19 runs', 'No wickets', 'No wickets']);
+  assert.deepEqual(labels('sumo', [dart(20), dart(18, 3), miss], { contested: 18 }),
+    ['0 points', '54 points', '0 points']);
+});
+
+test('Specific board targets precede the purpose of the throw', () => {
+  const instruction = (id, s) => {
+    const game = gameById(id);
+    return sportInstruction(game, s, sportAdvice(game, s));
+  };
+  assert.match(instruction('bowling', bowl([outer])), /Inner single 20[\s\S]*Go for a spare/);
+  assert.match(instruction('curling', duel('curling', [dart(25), miss, miss])), /Inner bull[\s\S]*Beat their closest stone/);
+  assert.match(instruction('english-cricket', duel('english-cricket', blank, { wickets: 3 })),
+    /Inner bull[\s\S]*Wickets to end innings · 3[\s\S]*Inner bull → Either bull/);
+  assert.match(instruction('petanque', duel('petanque', [dart(14)])), /Aim at 14[\s\S]*Jack 14/);
+  const black = { ...snooker([]), on: 7 };
+  assert.match(instruction('snooker', black), /Either bull · Black/);
+  assert.match(instruction('snooker', { ...black, opts: { blackInner: true } }), /Inner bull · Black/);
+});
+
+test('Football shows the required bull before a tackle and confirms a successful tackle', () => {
+  const game = gameById('football-soccer');
+  const start = duel(game.id, []);
+  assert.deepEqual(game.shotPrompt(start), { headline: 'Either bull', note: 'Win possession' });
+  assert.deepEqual(game.shotPrompt({ ...start, possession: 0 }), { headline: 'Any double', note: 'Shoot for goal' });
+  const log = [dart(25, 2), miss, miss];
+  for (const [gainBall, target] of [['either', 'Either bull'], ['inner', 'Inner bull'], ['pair', 'Two outer or one inner']]) {
+    const prompt = game.shotPrompt(duel(game.id, log, { gainBall }));
+    assert.equal(prompt.headline, target);
+    assert.equal(prompt.note, 'Tackle to win possession');
+  }
+  assert.equal(game.shotPrompt(duel(game.id, [...log, dart(25, 2)])).headline, 'Tackle won');
+});
+
 test('Football routes follow possession, paired bulls and changing doubles', () => {
   const game = gameById('football-soccer');
   const opts = { target: 3, goalMode: 'changing', seed: 55, gainBall: 'pair' };
@@ -273,8 +323,11 @@ test('Cricket routes use unbanked points, dismissal rules and remaining wickets'
   const route = sportAdvice(game, pairs(game.id, blank, opts));
   assert.equal(route.tip, 'Try Inner bull → Either bull');
   const end = pairs(game.id, [...blank, ...route.route.map(d => dart(d.seg, d.mult))], opts);
-  assert.equal(end.wickets, 3);
-  assert.equal(sportAdvice(game, end), null);
+  assert.equal(end.inningsHandoff.wickets, 3);
+  assert.equal(end.wickets, 0);
+  assert.equal(end.innings, 2);
+  assert.equal(end.current % 2, end.batter);
+  assert.notEqual(sportAdvice(game, end)?.key, 'wickets');
 });
 
 test('Aussie Rules separates a provisional lead from a win and a last-dart draw', () => {
@@ -457,6 +510,26 @@ test('Football possession changes sides on tackles, including with Gold starting
   assert.equal(compute(m).possession, null);
 });
 
+test('Football notices respect paired bulls, changing doubles and goals this visit', () => {
+  const game = gameById('football-soccer');
+  const play = log => duel(game.id, log, { gainBall: 'pair', goalMode: 'changing', seed: 7 });
+  const ball = dart(25);
+  const first = play([ball]);
+  assert.equal(game.shotLabel(first, ball, 0), 'Outer bull');
+  assert.equal(game.dartNotice(first), '');
+  const second = play([ball, ball]);
+  assert.equal(game.dartNotice(second), 'Possession won');
+  const log = [ball, ball, miss, ...blank];
+  const start = play(log);
+  const one = [...log, dart(start.scoringDouble, 2)];
+  const scored = play(one);
+  assert.equal(game.dartNotice(scored), 'Goal!');
+  assert.notEqual(start.scoringDouble, scored.scoringDouble);
+  const two = play([...one, dart(scored.scoringDouble, 2)]);
+  assert.equal(game.dartNotice(two), '2 goals!');
+  assert.equal((sportProgress(game.id, two, { game }).match(/filled scored/g) ?? []).length, 2);
+});
+
 test('Football team names appear in the scoreline, possession and final result', () => {
   const game = gameById('football-soccer');
   const m = newMatch(game.id, ['Jo', 'Lee', 'Pat', 'Kim'],
@@ -464,6 +537,12 @@ test('Football team names appear in the scoreline, possession and final result',
   m.log = [dart(25), dart(20, 2), dart(20, 2), ...blank, dart(20, 2)];
   const s = compute(m);
   assert.match(sportProgress(game.id, compute({ ...m, log: m.log.slice(0, -1) })), /Ball with Town &#38; City/);
+  const defending = compute({ ...m, log: m.log.slice(0, 3) });
+  for (const simple of [false, true]) {
+    const html = sportProgress(game.id, defending, { game, simple });
+    assert.match(html, /side-0 active/);
+    assert.match(html, /football-owner[^>]*>⚽<\/span> Town &#38; City/);
+  }
   assert.match(game.result(s), /Town & City wins/);
   assert.match(s.lastVisitFeedback.small, /Rovers 0 .* 3 Town & City/);
 });
@@ -869,6 +948,31 @@ test('Series progress distinguishes an opening game from a decider', () => {
   assert.match(sportProgress('snooker', snooker([], { bestOf: 3, reds: 3 })), /Frame 1 · Best of 3.*3 reds left/);
 });
 
+test('Desktop Golf keeps the same headline through landing, Keep and the next player handoff', () => {
+  const game = gameById('golf');
+  const par = dart(1, 1, 65);
+  const start = duel('golf', []);
+  assert.equal(game.shotPrompt(start).headline, 'Aim at 1');
+  const before = duel('golf', [par]);
+  const live = game.shotPrompt(before);
+  assert.equal(live.headline, 'Par · 3 strokes');
+  assert.match(live.note, /Keep Par/);
+  const flash = sportOutcome(game, before, duel('golf', [par, next])).flash;
+  const kept = game.shotPrompt(flash.stage, { complete: true, next: flash.next });
+  assert.equal(kept.headline, live.headline);
+  assert.match(kept.note, /Score recorded · Sam to throw/);
+  for (const play of [log => duel('golf', log, { golfBest: true }),
+    log => pairs('golf', log, { teamMode: 'ambrose' })]) {
+    const shots = [dart(1, 3), par];
+    const prior = play(shots);
+    const landing = game.shotPrompt({ ...prior, turn: [...shots, miss] }, { landing: true });
+    const stage = sportRecapState('golf', prior, play([...shots, miss]));
+    assert.equal(landing.headline, 'Birdie · 2 strokes');
+    assert.equal(game.shotPrompt(stage, { complete: true }).headline, landing.headline);
+    assert.match(game.shotPrompt(stage, { complete: true, pull: true }).note, /Pull darts/);
+  }
+});
+
 test('Golf explains the risk of replacing a shot only when the last dart counts', () => {
   const game = gameById('golf');
   assert.match(game.hint(golf([])), /Double 1 for a hole-in-one/);
@@ -915,7 +1019,7 @@ test('Curling records zeroes, keeps the resolved house and rebuilds after undo',
   const opts = { ends: 4, hammer: true, takeout: true };
   const log = [dart(9), miss, miss, dart(9), dart(9, 3), miss];
   const s = duel('curling', log, opts);
-  const review = game.reviewEnd(s);
+  const review = sportRecapState('curling', duel('curling', log.slice(0, -1), opts), s);
   assert.deepEqual(s.endScores, [[0, 2]]);
   assert.equal(review.end, 1);
   assert.match(game.panel(review), /<s>S9<\/s>/);
@@ -926,13 +1030,13 @@ test('Curling records zeroes, keeps the resolved house and rebuilds after undo',
   assert.doesNotMatch(card, /stage-track/);
   assert.doesNotMatch(game.panel(review), /curl-card/);
   assert.deepEqual(duel('curling', log.slice(0, -1), opts).endScores, []);
-  assert.equal(game.reviewEnd(duel('curling', [...log, miss], opts)), null);
+  assert.equal(duel('curling', [...log, miss], opts).end, 2);
   const blanked = duel('curling', [...log, ...blank, ...blank], opts);
   assert.deepEqual(blanked.endScores, [[0, 2], [0, 0]]);
-  assert.match(game.panel(game.reviewEnd(blanked)), /Blank end · No stones in play/);
+  assert.match(game.panel(sportRecapState('curling', s, blanked)), /Blank end · No stones in play/);
   const team = pairs('curling', [dart(25, 2), ...Array(11).fill(miss)], { ends: 1 });
   assert.deepEqual(team.endScores, [[0, 1]]);
-  assert.equal(game.reviewEnd(team), null);
+  assert.equal(sportRecapState('curling', s, team), team);
   assert.match(sportProgress('curling', team), /Gold.*class="scored">1/);
 });
 
@@ -982,13 +1086,13 @@ test('Sumo draws consume scheduled bouts and review preserves the last position'
   const drawn = Array(30).fill(miss);
   const win = [dart(20), ...Array(23).fill(miss)];
   const state = duel('sumo', win, opts);
-  const review = game.reviewEnd(state);
+  const review = game.reviewBout(state);
   assert.equal(review.balance, 1);
   assert.equal(state.balance, 0);
   assert.equal(review.rounds.length, 4);
   assert.deepEqual(state.rounds, []);
   assert.equal(state.current, 1);
-  assert.equal(game.reviewEnd(duel('sumo', [...win, miss], opts)), null);
+  assert.equal(game.reviewBout(duel('sumo', [...win, miss], opts)), null);
   assert.equal(duel('sumo', [...drawn, ...drawn, ...drawn], opts).winner, -1);
   assert.equal(duel('sumo', [...win, ...drawn, ...drawn], opts).winner, 0);
   const team = pairs('sumo', [...drawn, ...win, ...drawn], opts);
@@ -1106,6 +1210,14 @@ test('Bowling recaps distinguish the next side, Baker partner and a bonus roll a
   const bonus = [...start, dart(19, 3)];
   const extra = game.visitFeedback(lane(start), lane(bonus));
   const held = sportRecapState('bowling', lane(start), lane(bonus));
+  assert.equal(game.visitLimit(held), 3);
+  assert.equal(game.shotLabel(held, dart(19), 0), 'Lane 19');
+  assert.equal(game.shotLabel(held, dart(19, 3), 2), 'X · Strike!');
+  assert.equal(game.visitLimit(lane(bonus)), 1);
+  const last = dart(19, 2);
+  const landing = game.landingState(lane(bonus), last, lane([...bonus, last]));
+  assert.equal(game.shotLabel(landing, last, 0), '9 pins');
+  assert.equal(game.visitLimit({ ...lane(bonus), ...landing }), 1);
   assert.match(game.panel(held), /X X\n…/);
   assert.match(game.panel(lane(bonus)), /X X\n…/);
   assert.equal(extra.small, 'Bonus roll');
@@ -1173,7 +1285,9 @@ test('English Cricket Quick counts every run and swaps after five overs or three
   assert.equal(quick([...first, dart(3)]).winner, 1);
   assert.equal(quick([...first, ...first]).winner, -1);
   const allOut = [...blank, dart(25), dart(25, 2)];
-  assert.equal(quick(allOut).pendingInnings, true);
+  assert.equal(quick(allOut).pendingInnings, false);
+  assert.equal(quick(allOut).innings, 2);
+  assert.equal(quick([...allOut, dart(3)]).winner, 1);
   assert.equal(quick([...allOut, next]).innings, 2);
   assert.equal(quick([dart(25, 2)]).wickets, 0);
 });
@@ -1299,6 +1413,17 @@ test('Baseball shows this half’s runs through the final dart and caps only the
   check({ ...start, ...game.landingState(start, home, end) }, 3);
   check(sportRecapState(game.id, start, end), 3);
   check(end, 0);
+});
+
+test('Baseball turn guidance reports the latest hit, run or out', () => {
+  const game = gameById('baseball');
+  const headline = (log, opts) => game.shotPrompt(duel(game.id, log, opts)).headline;
+  const single = dart(1);
+  assert.equal(headline([single]), 'Single!');
+  assert.equal(headline([dart(1, 3), single]), '1 run');
+  assert.equal(headline([single, miss]), '1st out!');
+  assert.equal(headline([single, single, single, dart(25, 2)]), 'Grand slam!');
+  assert.equal(headline([miss], { halfInning: 'darts' }), 'Miss');
 });
 
 test('Baseball counts new outs, prioritises runs and clears the lights after changing sides', () => {

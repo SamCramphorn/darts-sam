@@ -15,6 +15,7 @@ const neighbours = s => {
   return [SEGMENTS[(i + 19) % 20], SEGMENTS[(i + 1) % 20]];
 };
 const needsChoice = s => s.chooser != null;
+const pointsFor = (s, d) => !d.mult ? 0 : d.seg === s.jack ? 2 : neighbours(s).includes(d.seg) ? 1 : 0;
 const aim = s => needsChoice(s) ? t('{name}, choose the jack', { name: s.players[s.chooser] })
   : s.jack ? t('Jack') + ' ' + s.jack + ' (+2) · ' + neighbours(s).join(' / ') + ' (+1)' : t('Place the jack');
 const result = s => scoreResult(s) + (s.fanny ? ' · Fanny!' : '');
@@ -57,7 +58,7 @@ export default {
       else s.jack = 20;
       return;
     }
-    const points = !d.mult ? 0 : d.seg === s.jack ? 2 : neighbours(s).includes(d.seg) ? 1 : 0;
+    const points = pointsFor(s, d);
     s.gained += points;
     s.scores[sideOf(s, p)] += points;
     if (s.opts.teams) s.contributions[p] += points;
@@ -79,14 +80,34 @@ export default {
       t('{name} to throw', { name: s.players[s.nextThrower ?? next] }));
     if (s.winner != null) s.recap.next = result(s);
   },
+  landingState(before, dart, after) {
+    return { scores: after.scores, lastVisitFeedback: after.recap };
+  },
+  pullPreview(before, after) {
+    return { lead: before.lead, jack: before.jack, lastVisitFeedback: after.recap };
+  },
+  shotLabel(s, dart, i) {
+    if (!i && s.current === s.lead) return t('Jack') + (s.jack ? ' ' + s.jack : '');
+    const points = pointsFor(s, dart);
+    return points ? '+' + points : dart.mult ? t('No score') : t('Miss');
+  },
+  shotPrompt(s, { advice } = {}) {
+    if (needsChoice(s)) return { headline: aim(s), note: '' };
+    if (!s.jack) return { headline: t('Hit any number to set the jack'), note: '' };
+    return { headline: t('Aim at {n}', { n: s.jack }), note: [advice?.action, aim(s)].filter(Boolean).join(' · ') };
+  },
   advice(s, darts) {
     if (!s.jack || (s.current + 1) % s.players.length !== s.lead) return null;
     const p = sideOf(s, s.current);
     const threshold = s.round === s.opts.playLimit ? 0 : goal(s);
     const n = Math.max(threshold, s.scores[1 - p] + 1) - s.scores[p];
     if (n <= 0 || n > 2 * darts) return null;
-    return { key: 'win', action: t('Score {n}+ to win', { n }), context: aim(s),
+    return { key: 'win', headline: t('Aim at {n}', { n: s.jack }), action: t('Score {n}+ to win', { n }), context: aim(s),
       route: Array.from({ length: Math.ceil(n / 2) }, () => ({ seg: s.jack, mult: 1 })) };
+  },
+  prompt(s) {
+    if (!s.jack || needsChoice(s)) return { action: this.hint(s) };
+    return { action: s.players[s.current] + ' · ' + t('Aim at {n}', { n: s.jack }), note: aim(s) };
   },
   result, visitFeedback, aim, hint: s => needsChoice(s) ? aim(s) : s.players[s.current] + ' · ' + (s.jack ? aim(s) : t('Hit any number to set the jack')),
   summary: (s, i) => ({ big: s.scores[sideOf(s, i)], small: s.fanny && s.winner === i ? 'Fanny!' : t('First to') + ' ' + goal(s) }),

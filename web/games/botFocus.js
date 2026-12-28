@@ -2,11 +2,11 @@
 // AGPL v3: see LICENSE and NOTICE, or https://github.com/SonicSamShop/darts-sam
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Leave the previous panel in place until the final animated dart settles.
+// Leave the previous panel in place until the animated dart triggering feedback settles.
 // Boards without animation (including reduced motion) return no delay.
-export function botLanding(ui, before, after, event) {
+export function botLanding(ui, before, after, event, notice = false) {
   if (!before || event?.src !== 'bot' || event.t !== 'dart' || event.x == null ||
-      !(after.lastVisit || after.turnOver || after.winner != null)) return 0;
+      !(notice || after.lastVisit || after.turnOver || after.winner != null)) return 0;
   return ui?.showDarts([...before.turn, event], after.winner != null ? 8 : 5, true, true) || 0;
 }
 

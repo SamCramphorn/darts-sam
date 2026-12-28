@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Four-quarter darts game: score on each quarter's goal and behind numbers.
-import { pointsRoute } from './sports.js';
+import { advicePrompt, pointsRoute } from './sports.js';
 import { sideOf, sideName, teamTotals, finishTeams } from '../teams.js';
 import { fullViewShot, tvCameraForTarget } from '../tv-camera.js';
 import { throwAt } from '../bot.js';
@@ -230,6 +230,21 @@ export default {
     return null;
   },
 
+  shotLabel(s, d) {
+    const q = QUARTERS[s.round - 1];
+    if (!d.mult) return tr('Miss');
+    if (d.seg === q.goal) return countText(d.mult, '{n} goal', '{n} goals') + ' · +' + 6 * d.mult;
+    if (q.behinds.includes(d.seg)) return countText(d.mult, '{n} behind', '{n} behinds') + ' · +' + d.mult;
+    return tr('No score');
+  },
+  landingState(before, dart, after) {
+    return { qGoals: after.qGoals, qBehinds: after.qBehinds, teamScores: after.teamScores, lastVisitFeedback: after.lastVisitFeedback };
+  },
+  shotPrompt(s, { advice } = {}) {
+    if (advice) return advicePrompt(advice);
+    const q = QUARTERS[s.round - 1];
+    return { headline: this.aim(s), note: tr('Behinds {first} & {second} · 1 point', { first: q.behinds[0], second: q.behinds[1] }) };
+  },
   prompt(s) {
     const target = QUARTERS[Math.min(QUARTERS.length - 1, s.round - 1)];
     return {

@@ -8,7 +8,7 @@ import { rackAfter } from './bowling.js';
 import { endCard } from './curling.js';
 import { dartLabel } from '../board.js';
 import { sideName, sideOf } from '../teams.js';
-import { esc } from './sports.js';
+import { advicePrompt, esc } from './sports.js';
 
 export const HUMAN_LANDING_MS = 1000;
 
@@ -28,11 +28,12 @@ function standings(game, s) {
 
 function scoreColumns(game, s, goal) {
   const series = game.id === 'snooker' && s.opts.bestOf > 1;
+  const owner = game.id === 'football-soccer' && s.winner == null ? s.possession : null;
   return '<div class="sport-totals">' + standings(game, s).map((row, i) =>
     `<div class="sport-column side-${i}${row.won ? ' won' : row.active ? ' active' : ''}">
-      <strong>${esc(row.name)}</strong><b>${esc(row.points)}</b>
+      <strong>${owner === i ? '<span class="football-owner" aria-hidden="true">⚽</span> ' : ''}${esc(row.name)}</strong><b>${esc(row.points)}</b>
       ${series ? '<small>' + t('Frames') + ' · ' + row.total + '</small>' : ''}
-      ${goal ? '<div class="stage-score">' + track(goal, row.total) + '</div>' : ''}
+      ${goal ? '<div class="stage-score">' + track(goal, row.total, 0, s.visitStart?.goals?.[i]) + '</div>' : ''}
     </div>`).join('') + '</div>';
 }
 
@@ -120,20 +121,23 @@ function lastOutcome(id, s) {
 export function sportRecapState(id, before, after) {
   if (!before || after.winner != null) return after;
   switch (id) {
-    case 'football-soccer': return { ...after, throws: before.throws, scoringDouble: before.scoringDouble };
-    case 'petanque': return { ...after, round: before.round };
-    case 'sumo': return { ...after, recapping: true };
-    case 'english-cricket': return { ...before, turn: [], runs: after.runs,
+    case 'football-soccer': return { ...after, current: before.current, throws: before.throws, scoringDouble: before.scoringDouble, visitStart: before.visitStart };
+    case 'petanque': return { ...before, scores: after.scores, teamScores: after.teamScores };
+    case 'curling': return { ...after, current: before.current,
+      ...(before.end !== after.end && { end: before.end, stones: after.lastHouse, reviewing: true }) };
+    case 'sumo': return { ...after, current: before.current, recapping: true };
+    case 'english-cricket': return { ...before, turn: [], runs: after.runs, shots: after.shots,
       pendingInnings: after.innings !== before.innings || after.pendingInnings, wickets: after.inningsHandoff?.throwCount === after.throws.length
       ? after.inningsHandoff.wickets : after.wickets };
-    case 'snooker': return before.framesPlayed !== after.framesPlayed ? before : { ...after, frameTurns: before.frameTurns };
+    case 'snooker': return { ...(before.framesPlayed !== after.framesPlayed ? before : after),
+      current: before.current, pots: after.pots, frameTurns: before.frameTurns };
     case 'baseball':
       return after.handoff?.throwCount === after.throws.length
-        ? { ...before, runs: after.runs, handoff: after.handoff, pendingHalfInning: true, outs: after.handoff.outs }
-        : { ...after, halfVisits: before.halfVisits };
+        ? { ...before, plays: after.plays, runs: after.runs, handoff: after.handoff, pendingHalfInning: true, outs: after.handoff.outs }
+        : { ...after, current: before.current, halfVisits: before.halfVisits };
     case 'aussie-rules': return { ...after, round: before.round, current: before.current };
     case 'bowling':
-      return { ...before, scores: after.scores, teamScores: after.teamScores, cards: after.cards, ...rackAfter(before, after), recapping: true };
+      return { ...before, scores: after.scores, teamScores: after.teamScores, cards: after.cards, shots: after.shots, ...rackAfter(before, after), recapping: true };
     case 'golf':
       // Show the score just recorded on the correct page, including the ninth hole.
       return { ...before, scores: after.scores, teamScores: after.teamScores, cards: after.cards, teamCards: after.teamCards, recapping: true };
@@ -148,15 +152,17 @@ export function sportAdvice(game, s, enabled = true) {
       s.recapping || game.needsChoice?.(s) || s.pendingInnings || s.turn.length >= 3) return null;
   const advice = game.advice(s, 3 - s.turn.length);
   if (!advice) return null;
-  const route = advice.route.map(({ seg, mult, part }) => {
+  const beds = advice.route.map(({ seg, mult, part }) => {
     if (part === 'in' || part === 'out') return t(part === 'in' ? 'Inner single' : 'Outer single') + ' ' + seg;
     if (seg === 25) return mult === 2 ? t('Inner bull') : t('Either bull');
     const n = seg;
     return mult === 3 ? t('Treble {n}', { n }) : mult === 2 ? t('Double {n}', { n }) : t('Single {n}', { n });
-  }).join(' → ');
+  });
+  const route = beds.join(' → ');
   const first = advice.route[0];
   const target = first.seg === 25 && first.mult === 1 ? { ...first, part: 'either' } : first;
-  return { ...advice, target, tip: t('Try {route}', { route }) };
+  const headline = advice.headline || (advice.targetFirst ? beds[0] : null);
+  return { ...advice, target, headline, tip: t('Try {route}', { route }) };
 }
 
 function stage(id, s, advice, guidanceInTray) {
@@ -223,24 +229,42 @@ function stage(id, s, advice, guidanceInTray) {
   }
 }
 
-function track(total, filled, current = 0) {
+function track(total, filled, current = 0, start = filled) {
   return `<div class="stage-track" aria-hidden="true">${Array.from({ length: total }, (_, i) =>
-    `<i class="${i < filled ? 'filled' : i + 1 === current ? 'now' : ''}"></i>`).join('')}</div>`;
+    `<i class="${i < filled ? (i >= start ? 'filled scored' : 'filled') : i + 1 === current ? 'now' : ''}"></i>`).join('')}</div>`;
 }
 
-// Keep the prompt in the same place across sports. Games can separate a short
-// throwing instruction from context without parsing translated text or names.
-export function sportNext(game, s, next) {
-  if (s.turnOver || s.pendingInnings || s.pendingHalfInning || game.needsChoice?.(s)) return next;
-  // Golf and Bowling already provide the new target on a change of hole/frame.
-  if (next && ['golf', 'bowling', 'snooker', 'english-cricket', 'baseball'].includes(game.id)) return next;
-  const who = next || t('{name} to throw', { name: s.players[s.current] });
-  return [who, game.aim?.(s)].filter(Boolean).join(' · ');
+export function sportSlot(game, stage, dart, i, next = false) {
+  if (!dart) return `<div class="slot empty${next ? ' next' : ''}"><b>–</b><small>${t('Dart {n}', { n: i + 1 })}</small></div>`;
+  return `<div class="slot"><b>${esc(dartLabel(dart))}</b><small>${esc(game.shotLabel(stage, dart, i))}</small></div>`;
+}
+
+export function turnSummary(game, stage, flag, options) {
+  const { recap, landing, complete, pull, after } = options;
+  const feedback = recap || ((landing || complete) && (stage.lastVisitFeedback ?? stage.recap));
+  let headline, note;
+  if (feedback && game.id !== 'golf') {
+    headline = feedback.text;
+    const next = !landing && (feedback.next || t('{name} to throw', { name: after.players[after.current] }));
+    const target = next && game.id === 'aussie-rules' && game.aim(after);
+    note = [feedback.small, pull && t('Pull darts out to continue'), next, target].filter(Boolean).join(' · ');
+  } else {
+    ({ headline, note } = game.shotPrompt(stage, options));
+  }
+  return `<div class="sport-tray live turn-summary${recap ? ' recap' : ''}${recap?.transition ? ' transition' : ''}" role="status">
+    <div class="name">${flag}${esc(stage.players[stage.current])}</div>
+    <div class="sport-action">${esc(headline)}</div>
+    <div class="sport-note">${esc(note)}</div>
+  </div>`;
 }
 
 export function sportInstruction(game, s, advice) {
-  if (advice) return `<div class="sport-action">${esc(s.players[s.current])} · ${esc(advice.action)}
-    <div class="sport-note">${esc([advice.context, advice.tip].filter(Boolean).join(' · '))}</div></div>`;
+  if (advice) {
+    // A specific bed leads. For open scoring the points matter more than one possible route.
+    const { headline, note } = advicePrompt(advice);
+    return `<div class="sport-action">${esc(s.players[s.current])} · ${esc(headline)}
+      <div class="sport-note">${esc(note)}</div></div>`;
+  }
   if (!game || s.winner != null || s.reviewing) return '';
   const { action, note } = game.prompt?.(s) ?? { action: game.hint?.(s) };
   if (!action) return '';
@@ -266,17 +290,17 @@ export function sportProgress(id, s, { game, simple = false, flashing = false, i
     if (round != null) position = round === count ? esc(t('Final round')) + ' · ' + count + '/' + count
       : esc(t('Round {n}', { n: round })) + ' / ' + count;
   }
-  const columns = game && (!simple || done) && (['baseball', 'football-soccer', 'petanque', 'english-cricket', 'snooker'].includes(id) ||
+  const columns = game && (!simple || done || id === 'football-soccer') && (['baseball', 'football-soccer', 'petanque', 'english-cricket', 'snooker'].includes(id) ||
     (id === 'bowling' && s.opts.teams && s.cards.length > 2));
   const progress = info.card ?? (columns ? scoreColumns(game, s, goal) : scores ? scores.map((points, side) =>
-    `<div class="stage-score side-${side}" aria-label="${esc(sideName(s, side))} ${points}">${track(goal, points)}</div>`).join('')
+    `<div class="stage-score side-${side}" aria-label="${esc(sideName(s, side))} ${points}">${track(goal, points, 0, s.visitStart?.goals?.[side])}</div>`).join('')
     : total > 1 && !['golf', 'bowling', 'aussie-rules'].includes(id) ? track(total, done ? n : n - 1, n) : '');
-  const show = s.reviewing || !flashing;
+  const show = !flashing || (s.reviewing && !inlineRecap);
   const placingJack = id === 'petanque' && !s.jack && s.chooser == null && !s.fanny;
   const showCard = ['golf', 'bowling', 'aussie-rules'].includes(id);
   // Keep the scorecard visible without exposing the next player's choices.
   const keepPanel = inlineRecap && !game?.needsChoice?.(s);
-  const panel = (show || showCard || keepPanel) && !placingJack && (!simple || done || id === 'baseball' || id === 'english-cricket' || game?.needsChoice?.(s) || s.reviewing)
+  const panel = (show || showCard || keepPanel) && !placingJack && (!simple || done || id === 'golf' || id === 'baseball' || id === 'english-cricket' || game?.needsChoice?.(s) || s.reviewing)
     && (!done || showCard || id === 'curling' || s.fanny)
     ? game?.panel?.(s) ?? '' : '';
   return `<div class="sport-progress sport-${id}${last ? ' final-stage' : ''}">

@@ -46,9 +46,7 @@ export function endCard(s) {
 function panel(s) {
   const last = s.players[(s.lead + s.players.length - 1) % s.players.length];
   const hammer = s.opts.hammer && s.winner == null ? t('Hammer · {name} throws last', { name: last }) : '';
-  const next = s.reviewing ? t('{name} to throw', { name: s.players[s.current] }) : '';
-  const order = [next, hammer].filter(Boolean).map(esc).join(' · ');
-  return house(s) + (order ? `<div class="curl-order">${order}</div>` : '');
+  return house(s) + (hammer ? `<div class="curl-order">${esc(hammer)}</div>` : '');
 }
 
 function house(s) {
@@ -139,25 +137,32 @@ export default {
     }
     recap(s, title, s.scores.join(' – '), points === 3, t('{name} to throw', { name: s.players[s.lead] }));
   },
+  landingState(before, dart, after) {
+    return { stones: before.end === after.end ? after.stones : after.lastHouse, lastVisitFeedback: after.recap };
+  },
+  shotLabel(s, dart) {
+    return t(['Out', 'Treble', 'Inner single', 'Outer bull', 'Inner bull'][rank(dart)]);
+  },
+  shotPrompt(s, { advice } = {}) {
+    const count = s.turn.filter(dart => rank(dart) > 0).length;
+    return { headline: advice?.headline || t('Hit the bull'),
+      note: [advice?.action, s.turn.length && t('In the house') + ' · ' + count + ' / 3'].filter(Boolean).join(' · ') };
+  },
   advice(s) {
     const other = s.stones[1 - sideOf(s, s.current)];
     const best = Math.max(0, ...other.map(stone => stone.rank));
     if (!best) return null;
     if (best === 4) {
-      if (s.opts.takeout) return { key: 'takeout', action: t('Remove an opposing stone'),
+      if (s.opts.takeout) return { key: 'takeout', targetFirst: true, action: t('Remove an opposing stone'),
         route: [{ seg: 25, mult: 2 }] };
       if (!standing(s.stones).points) return null;
-      return { key: 'tie', action: t('Match their closest stone'), route: [{ seg: 25, mult: 2 }] };
+      return { key: 'tie', targetFirst: true, action: t('Match their closest stone'), route: [{ seg: 25, mult: 2 }] };
     }
-    return { key: 'closer', action: t('Beat their closest stone'),
+    return { key: 'closer', targetFirst: true, action: t('Beat their closest stone'),
       route: [{ seg: 25, mult: best === 3 ? 2 : 1 }] };
   },
   result, visitFeedback, aim, hint: s => s.players[s.current] + ' · ' + t('Hit the bull'),
   summary: (s, i) => ({ big: s.scores[sideOf(s, i)], small: i === s.lead ? t('First') : t('Last') }),
-  reviewEnd(s) {
-    if (!s.lastHouse || s.winner != null || !s.lastVisit || s.stones.some(row => row.length)) return null;
-    return { ...s, end: s.end - 1, stones: s.lastHouse, reviewing: true };
-  },
   panel,
   highlights: () => [{ seg: 25, tone: 'goal' }],
   bot(s, skill, random) { return throwAt({ seg: 25, mult: 2 }, skill.finish, random); },

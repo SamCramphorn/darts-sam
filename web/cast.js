@@ -99,6 +99,7 @@ export function buildTvPayload({ match, flags = [], theme = 'chalk', lang = 'en'
       tvCam: opts.tvCam !== false,
       sportStats: !!opts.sportStats,
       endReviewed: !!opts.endReviewed,
+      holdingDarts: !!opts.holdingDarts,
       simple: !!opts.simple,
       visitFlash: opts.visitFlash !== false,
       sfx: opts.sfx !== false,

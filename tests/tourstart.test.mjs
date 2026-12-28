@@ -25,7 +25,7 @@ const B = await import('../web/screens/start.js');
 const S = await import('../web/screens/tournament.js');
 const app = await import('./tourscreen/app.mjs');
 const asked = await import('./tourscreen/start.mjs');
-const { BOT_WAIT } = await import('./tourscreen/game.mjs');
+const { BOT_WAIT, gameBoard } = await import('./tourscreen/game.mjs');
 const { makeDraw } = await import('../web/tournament.js');
 const { data, store, loadPlayers } = app;
 
@@ -82,9 +82,12 @@ test('starting a tournament match: a bot the server numbers while the bull is be
   const id = await number(made);
   assert.deepEqual(B.bull.ids, [id, 2], 'the bull goes by the number the server gave');
 
+  let marks;
+  gameBoard.ui.showDarts = darts => { marks = darts; };
   t.mock.timers.tick(BOT_WAIT);
   assert.equal(B.bull.darts.length, 1, 'the bot throws for the bull itself');
   assert.ok(B.bull.darts[0].bot);
+  assert.deepEqual(marks, [], 'the next player throws at an empty bull');
   B.bullDart({ seg: 0, mult: 0 });  // Phil misses the board
   B.bullStart();
   assert.equal(app.screen, 'game');

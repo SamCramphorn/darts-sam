@@ -41,6 +41,14 @@ export function totals(cards, count, bonus) {
   });
 }
 
+function rollTarget(s) {
+  if (blocked(s)) return t('No scoring hit fits the pins left');
+  const bed = target(s);
+  return bed.mult === 3 ? t('Treble {n}', { n: bed.seg })
+    : bed.mult === 2 ? t('Double {n}', { n: bed.seg })
+    : t(bed.part === 'in' ? 'Inner single' : 'Outer single') + ' ' + bed.seg;
+}
+
 function pinfall(s, d) {
   if (!d.mult) return 0;
   if (d.seg !== lane(s)) {
@@ -108,14 +116,17 @@ export default {
     s.foul = false;
   },
   dart(s, d) {
+    if (s.turn.length === 1) s.shots = [];
     if (choosing(s)) {
       s.lane = d.mult && d.seg >= 1 && d.seg <= 20 ? d.seg : lane(s);
+      s.shots.push({ lane: s.lane });
       return;
     }
     const p = cardOf(s, s.current), row = s.rolls;
     const hit = pinfall(s, d);
     s.foul = hit > s.left && !s.opts.capPins;
     const down = s.foul ? 0 : Math.min(hit, s.left);
+    s.shots.push({ down, foul: s.foul, cleared: down === s.left });
     row.push(down);
     s.left -= down;
     const strike = row[0] === 10, spare = !strike && row[0] + row[1] === 10;
@@ -157,7 +168,26 @@ export default {
   },
   out: (s, i) => !!s.extraRoll && i !== s.current,
   aim, result,
-  landingState(before, dart, after) { return rackAfter(before, after); },
+  landingState(before, dart, after) {
+    return { ...rackAfter(before, after), shots: after.shots, lastVisitFeedback: this.visitFeedback(before, after) };
+  },
+  pullPreview(before, after, dart) {
+    return { ...this.landingState(before, dart, after), lane: before.lane };
+  },
+  shotLabel(s, dart, i) {
+    const shot = s.shots?.[i];
+    if (!shot) return '';
+    if (shot.lane) return t('Lane {n}', { n: shot.lane });
+    if (shot.foul) return t('Foul');
+    if (shot.cleared) return shot.down === 10 ? 'X · ' + t('Strike!') : '/ · ' + t('Spare!');
+    return pins(shot.down);
+  },
+  shotPrompt(s, { advice } = {}) {
+    if (choosing(s)) return { headline: aim(s), note: '' };
+    const headline = advice?.headline || rollTarget(s);
+    const note = [s.foul && t('Foul'), advice?.action, left(s)].filter(Boolean).join(' · ');
+    return { headline, note };
+  },
   visitFeedback(before, after) {
     const feedback = visitFeedback(before, after);
     if (!feedback || after.winner != null) return feedback;
@@ -172,6 +202,10 @@ export default {
   },
   target: s => choosing(s) || blocked(s) ? null : target(s),
   visitLimit(s) {
+    if ((s.recapping || s.lastVisitFeedback) && s.shots?.length) {
+      if (s.opts.laneMode === 'dart') return s.shots[0].lane ? 3 : 1;
+      return Math.max(2, s.shots.length);
+    }
     if (s.rolls.length >= 2) return Math.min(3, s.turn.length + 1);
     return (s.rolls[0] === 10 || s.opts.laneMode === 'dart') ? 3 : 2;
   },
@@ -186,17 +220,13 @@ export default {
     const bed = target(s);
     const pins = pinsForBed(s, bed.mult, bed.part);
     if (pins < s.left) return null;
-    return { key: 'spare', action: t('Go for a spare'), context: left(s), route: [bed] };
+    return { key: 'spare', targetFirst: true, action: t('Go for a spare'), context: left(s), route: [bed] };
   },
   prompt(s) {
     const name = s.players[s.current];
     if (choosing(s)) return { action: name + ' · ' + aim(s) };
-    const bed = target(s);
-    const tip = blocked(s) ? t('No scoring hit fits the pins left')
-      : bed.mult === 3 ? t('Treble {n}', { n: bed.seg })
-      : bed.mult === 2 ? t('Double {n}', { n: bed.seg })
-      : t(bed.part === 'in' ? 'Inner single' : 'Outer single') + ' ' + bed.seg;
-    return { action: [name, s.foul && t('Foul'), tip].filter(Boolean).join(' · '), note: left(s) };
+    const { headline, note } = this.shotPrompt(s);
+    return { action: name + ' · ' + headline, note };
   },
   hint(s) {
     const { action, note } = this.prompt(s);

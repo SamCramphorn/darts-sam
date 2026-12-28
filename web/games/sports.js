@@ -61,6 +61,14 @@ export function result(s) {
   return t('{name} wins!', { name: s.players[s.winner] }) + ' · ' + s.scores[s.winner];
 }
 
+// A specific bed leads. For open scoring, show the points needed above the suggested route.
+export function advicePrompt(advice) {
+  const note = advice.headline
+    ? [advice.action, advice.context, advice.targetFirst && advice.route.length > 1 && advice.tip]
+    : [advice.context, advice.tip];
+  return { headline: advice.headline || advice.action, note: note.filter(Boolean).join(' · ') };
+}
+
 // Keep the recap tied to this particular visit, including a voluntary early stop.
 export function recap(s, text, small, celebrate = false, next = '') {
   if (s.opts.teams && !next && s.winner == null)

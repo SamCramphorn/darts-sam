@@ -6,10 +6,10 @@
 // view), every dart and Undo, the computer's throws, and quitting.
 
 import { botFocus, botLanding } from '../games/botFocus.js';
-import { HUMAN_LANDING_MS, sportFinishCard, sportNext, sportAdvice, sportInstruction, sportProgress, sportOutcome } from '../games/sportProgress.js';
+import { HUMAN_LANDING_MS, sportSlot, turnSummary, sportFinishCard, sportAdvice, sportProgress, sportOutcome } from '../games/sportProgress.js';
 import { sportRules } from '../games/sportRules.js';
 import { teamName, won as playerWon } from '../teams.js';
-import { clock, compute, elapsed, gameById, previousVisit } from '../engine.js';
+import { boardDarts, clock, compute, elapsed, gameById, previousVisit } from '../engine.js';
 import { buildBoard, dartLabel, label, spoken, value } from '../board.js';
 import { rulesHtml, t, tp } from '../i18n.js';
 import { clipsFor, followVisit, replayDart, replayOffer, stopReplay } from '../replay.js';
@@ -1248,7 +1248,7 @@ const botPullWaiting = (s = compute(match)) => botPullWaitOn() && !!botUp(s) && 
 // scored normally and undo never has to step over an acknowledgement.
 function endReview(s) {
   if (isOnlineMatch(match) || warmupActive(match) || gameBoard.reviewedEvent === match.log.at(-1)) return null;
-  return gameById(match.gameId).reviewEnd?.(s);
+  return gameById(match.gameId).reviewBout?.(s);
 }
 
 export function startNextEnd() {
@@ -1270,7 +1270,9 @@ function botSoon() {
     botHold = null;
     // A camera redraw must not restart the wait for the next bot dart.
     const delay = s.turn.length ? BOT_PACE : BOT_WAIT;
-    if (focus && !botDue) botDue = { event: focus.event, at: Math.max(Date.now() + delay, focus.until + 340) };
+    const recapUntil = flash?.transition && flash.id === match.id ? flash.until : 0;
+    if ((focus || recapUntil) && !botDue) botDue = { event: match.log.at(-1),
+      at: Math.max(Date.now() + delay, Math.max(focus?.until ?? 0, recapUntil || 0) + 340) };
     const remaining = botDue && botDue.event === match.log.at(-1) ? botDue.at - Date.now() : delay;
     botTimer = setTimeout(botThrow, Math.max(0, remaining));
     return;
@@ -2075,9 +2077,10 @@ export function push(ev) {
   // is already scored, so a correction or a new event cancels this preview.
   const preview = outcome && ev.t === 'dart' && ev.src !== 'bot' && (f || review || after.winner != null)
     ? { ...before, ...game.landingState?.(before, ev, after), throws: after.throws, turn: [...before.turn, ev], turnOver: true, lastVisit: null } : null;
+  const notice = ev.t === 'dart' && !f && flashOn() && game.dartNotice?.(after);
   const delay = preview ? HUMAN_LANDING_MS
     : botFlight && settings.flight !== false && !usingPad(game) && game.kind !== 'arcade'
-      ? botLanding(gameBoard.ui, before, after, ev) : 0;
+      ? botLanding(gameBoard.ui, before, after, ev, notice) : 0;
   landingWait = delay ? { event: match.log.at(-1), until: Date.now() + delay, preview } : null;
   if (focus) {
     focus.event = match.log.at(-1);
@@ -2541,6 +2544,7 @@ function tvHtml(game, s, simple = false) {
 // ---------- game ----------
 export const gameBoard = {
   ui: null,
+  holdingDarts: () => holding() || pullWaiting() || turnWaiting() || (isOnlineMatch(match) && onlineHolding(match)),
   reviewedEvent: null,
   statsToggled: null,  // match where the player switched away from the default finish view
 };
@@ -2726,7 +2730,7 @@ export function renderGame() {
   const w = warming ? match.warmup : null;
   const pulling = !warming && pullWaiting();
   const review = endReview(s);
-  const newEnd = game.reviewEnd && gameBoard.reviewedEvent === match.log.at(-1);
+  const newEnd = game.reviewBout && gameBoard.reviewedEvent === match.log.at(-1);
   const view = landingPreview || (pulling && s.winner == null ? pullWait.preview : s);
   // Score changes are read out (index.html's live region): only the players whose score has changed.
   const say = document.getElementById('scoresay');
@@ -2759,6 +2763,7 @@ export function renderGame() {
   tvBar.innerHTML = tv ? tvHtml(game, view, simple) : '';
   if (s.winner == null) gameBoard.statsToggled = null;
   const sports = game.collection === 'world-of-sports';
+  const sportCard = sports && !warming;
   const sportFinish = sports && s.winner != null && !warming;
   const summary = !arcade && statsUp(s);
   const isOnline = isOnlineMatch(match);
@@ -2809,7 +2814,8 @@ export function renderGame() {
   const heldOnlineDarts = onHold ? (onlineVisitDarts.length ? onlineVisitDarts.map(x => x.ev) : (prev?.darts ?? [])) : null;
   const inSlots = warming ? w.turn : held ? held.darts : onHold ? heldOnlineDarts : view.turn;
   const finalDarts = sportFinish ? (s.turn.length ? s.turn : s.lastVisit?.darts ?? prev?.darts ?? []) : [];
-  const shown = sportFinish ? finalDarts : newEnd ? [] : warming ? w.turn : held ? held.darts : onHold ? heldOnlineDarts : view.turn.length ? view.turn : view.lastVisit?.darts ?? (view.bust != null ? prev?.darts : null) ?? view.turn;
+  const shown = sportFinish ? finalDarts : newEnd ? [] : warming || held || onHold ? inSlots
+    : boardDarts(view, prev, flashing || review || turnWaiting());
   const boardWrap = document.querySelector('.boardwrap');
   const dartCamsEl = document.querySelector('.dart-cams-stage');
   if (boardWrap) boardWrap.classList.toggle('dart-cams-on', dartCamsOn);
@@ -2837,23 +2843,28 @@ export function renderGame() {
     ? localVisitDartsFor(match, prev.darts.length) : [];
   // darts a possibly moved camera saw (knockhold.js): greyed, in the empty slots after the visit's own, to count or remove
   const knockDarts = warming || held || onHold ? [] : knockHold.list(match.id ?? match.started);
-  const slots = [0, 1, 2].slice(0, Math.max(inSlots.length, game.visitLimit?.(view) ?? 3)).map(i => {
+  // Keep individual shots visible as the instruction becomes a recap.
+  const splitVisit = sportCard && !sportFinish && !review;
+  const slotStage = splitVisit && inlineRecap ? flash.stage : view;
+  const slots = [0, 1, 2].slice(0, Math.max(splitVisit && inlineRecap ? shown.length : inSlots.length, game.visitLimit?.(slotStage) ?? 3)).map(i => {
+    if (splitVisit && inlineRecap) return sportSlot(game, flash.stage, shown[i], i);
     const k = i - inSlots.length;
     if (!inSlots[i] && k >= 0 && knockDarts[k]) {
       return `<div class="slot knock-held"><b>${dartLabel(knockDarts[k])}</b><span class="knock-btns"><button type="button" data-act="knock-accept" data-i="${k}">${t('Count')}</button><button type="button" data-act="knock-drop" data-i="${k}">${t('Remove')}</button></span></div>`;
     }
     if (inSlots[i]) {
+      const label = splitVisit ? game.shotLabel(view, inSlots[i], i) : t('Dart {n}', { n: i + 1 });
       if (canEditOnlineSlots && onlineVisitDarts[i]) {
         const logIdx = onlineVisitDarts[i].idx;
         const editing = onlineEdit?.mode === 'edit' && onlineEdit.index === logIdx;
-        return `<button type="button" class="slot editable${editing ? ' editing' : ''}${held || onHold ? '' : came(i)}" data-act="online-edit-slot" data-idx="${logIdx}" data-slot="${i + 1}" title="${esc(t('Tap to edit dart'))}"><b>${dartLabel(inSlots[i])}</b><small>${t('Dart {n}', { n: i + 1 })}</small></button>`;
+        return `<button type="button" class="slot editable${editing ? ' editing' : ''}${held || onHold ? '' : came(i)}" data-act="online-edit-slot" data-idx="${logIdx}" data-slot="${i + 1}" title="${esc(t('Tap to edit dart'))}"><b>${dartLabel(inSlots[i])}</b><small>${esc(label)}</small></button>`;
       }
       if (canEditLocalSlots && localVisitDarts[i]) {
         const logIdx = localVisitDarts[i].idx;
         const editing = localEdit?.index === logIdx;
-        return `<button type="button" class="slot editable${editing ? ' editing' : ''}${held || onHold ? '' : came(i)}" data-act="local-edit-slot" data-idx="${logIdx}" data-slot="${i + 1}" title="${esc(t('Tap to edit dart'))}"><b>${dartLabel(inSlots[i])}</b><small>${t('Dart {n}', { n: i + 1 })}</small></button>`;
+        return `<button type="button" class="slot editable${editing ? ' editing' : ''}${held || onHold ? '' : came(i)}" data-act="local-edit-slot" data-idx="${logIdx}" data-slot="${i + 1}" title="${esc(t('Tap to edit dart'))}"><b>${dartLabel(inSlots[i])}</b><small>${esc(label)}</small></button>`;
       }
-      return `<div class="slot${held || onHold ? '' : came(i)}"><b>${dartLabel(inSlots[i])}</b><small>${t('Dart {n}', { n: i + 1 })}</small></div>`;
+      return `<div class="slot${held || onHold ? '' : came(i)}"><b>${dartLabel(inSlots[i])}</b><small>${esc(label)}</small></div>`;
     }
     return `<div class="slot empty${!held && !onHold && i === view.turn.length && view.winner == null && !view.turnOver ? ' next' : ''}"><b>–</b><small>${t('Dart {n}', { n: i + 1 })}</small></div>`;
   }).join('');
@@ -2965,19 +2976,17 @@ export function renderGame() {
   const micBar = micToast
     ? `<div class="micbar ${micToast.bad ? 'bad' : 'ok'}" role="status">${esc(micToast.text)}</div>`
     : micOn ? `<div class="micbar live" role="status"><i class="micdot"></i>${speech.listening() ? (pad ? t('Listening… say a score, "no score", "bust" or "undo"') : t('Listening… say a bed (e.g. "treble 20"), "miss", "bust" or "undo"')) : t('Paused while caller speaks…')}</div>` : '';
-  const sportCard = sports && !warming;
   const coHints = settings.checkouts !== false;
   const advice = sportAdvice(game, view, sportCard && coHints && !pulling && !review && !flashing && !focus && !botUp(s));
   const suggested = settings.checkoutHighlight !== false ? advice?.target : null;
   const integratedScores = sportCard && !simple && !overlay && !tv;
-  const guidanceInTray = sportCard && !sportFinish && !review;
   const renderTray = tray => {
-    if (inlineRecap) {
-      const next = sportNext(game, s, flash.next);
-      return `<div class="visit-recap${flash.transition ? ' transition' : ''}${guidanceInTray ? ' sport-tray' : ''}">${flashHtml(view, game, shown, next)}</div>`;
-    }
-    if (!guidanceInTray) return tray;
-    return `<div class="sport-tray live">${sportInstruction(game, view, advice)}${tray}</div>`;
+    if (!splitVisit) return tray;
+    return turnSummary(game, slotStage, playerFlag(slotStage.current), {
+      after: s, advice, recap: inlineRecap ? flash : null,
+      landing: !!landingPreview, complete: inlineRecap || (pulling && !landingPreview),
+      next: inlineRecap ? flash.next : '', pull: !landingPreview && (pulling || flash?.onPull),
+    });
   };
   const hintText = !sportCard && !warming && view.winner == null && game.hint ? game.hint(view, { checkouts: coHints }) : '';
   const onFinish = !warming && view.winner == null && !!game.checkoutRoute?.(view, { checkouts: coHints });
@@ -2991,7 +3000,7 @@ export function renderGame() {
   const chatSelEnd = chatWasFocused ? prevChatInput.selectionEnd : null;
   if (prevChatInput) onlineChatDraft = prevChatInput.value;
   const finalCard = sportFinish && !onlineDisputed && sportFinishCard(game, s, finalDarts, grew || !!landed);
-  const playerHtml = finalCard || integratedScores || review || (overlay && tv) ? '' : simple && !sportFinish ? (view.winner == null ? simpleHtml(game, view, { renderTray, tv, pad, inSlots, total, noteText, hintText, coClass, left }) : '')
+  const playerHtml = finalCard || splitVisit || integratedScores || review || (overlay && tv) ? '' : simple && !sportFinish ? (view.winner == null ? simpleHtml(game, view, { renderTray, tv, pad, inSlots, total, noteText, hintText, coClass, left }) : '')
       : showTvRemain ? tvRemainHtml(game, view, hintText, coClass)
       : tv ? ''
       : !warming && view.opts.teams ? teamCards(view, curSeat)
@@ -3016,8 +3025,9 @@ export function renderGame() {
       ${castButtonHtml()}
       <button class="ghost soundbtn ${sfxOn() ? 'on' : ''}" data-act="sfx-toggle" title="${esc(t(sfxOn() ? 'Mute sound effects' : 'Turn on sound effects'))}" aria-label="${esc(t(sfxOn() ? 'Mute sound effects' : 'Turn on sound effects'))}">${sfxIcon}</button></div>
     ${sportCard ? sportProgress(game.id, review ?? (landingPreview ? view : flash?.stage ?? view), {
-      game, advice, simple, flashing, inlineRecap, guidanceInTray,
+      game, advice, simple: simple && !splitVisit, flashing, inlineRecap, guidanceInTray: splitVisit,
     }) : ''}
+    ${splitVisit ? `<div class="turn nototal sport-shots">${slots}</div>` : ''}
     ${finalCard || (sportFinish && !flash?.next ? banner : '')}
     ${sportFinish && !finalCard && !flashing && finalDarts.length ? `<div class="sport-last">
       <span>${esc(s.players[s.throws.at(-1)?.player] ?? t('Last visit'))}</span>
@@ -3033,7 +3043,7 @@ export function renderGame() {
     ${simple ? '' : banterHtml()}
     ${simple || tv ? '' : onlineReactionToastHtml()}
     ${!sports && (!simple || game.needsChoice?.(view)) && game.panel ? game.panel(review ?? view, isRealtimeGame(match) ? rtStatus(s) : null) : ''}
-    ${simple || sportFinish || review ? '' : renderTray(visit)}
+    ${(simple && !splitVisit) || sportFinish || review ? '' : renderTray(visit)}
     ${!sports && !simple && game.hint && !(view.opts.teams && view.winner != null) && !showTvRemain && !inlineCardCo && !(s.players.length === 1 && game.checkoutRoute && !hintText)
       ? `<div class="hint${coClass}${hintText.length > 32 ? ' long' : ''}">${esc(hintText)}</div>` : ''}
     ${s.winner != null && match.opts?.career ? careerResultHtml(match) : ''}${s.winner != null ? earnedLine() : ''}
@@ -3095,7 +3105,7 @@ export function renderGame() {
                 : nextWarmup
                   ? `<button class="primary" data-act="warmup-next">${t('Next: {name} ›', { name: esc(t(nextWarmup.short)) })}</button>`
                   : `<button class="primary" data-act="${match.opts.practice ? 'practice-again' : 'rematch'}">${t('Play again')}</button>`}`
-          : review ? `<button class="primary" data-act="next-end">${game.nextLabel?.(s) ?? t('Start end {n}', { n: s.end })}</button>`
+          : review ? `<button class="primary" data-act="next-end">${game.nextLabel(s)}</button>`
           : pad ? '' : `<button data-act="miss" ${botUp(s) || onlineWait(match, s) || s.chooser != null || view.turnOver ? 'disabled' : ''}>${t('Miss')}</button>
              <button class="${view.turnOver || (game.keep && (view.turn.length || game.canKeep?.(view))) ? 'primary ready ' : ''}end" data-act="next" ${botUp(s) || onlineWait(match, s) || s.chooser != null ? 'disabled' : ''}>${game.endTurnLabel?.(view) ?? t('End turn')}</button>`}
     </div>
@@ -3152,6 +3162,9 @@ export function renderGame() {
     seen.bigs = now;
   }
   const fresh = grew && match.log.at(-1)?.t === 'dart';
+  if (fresh && game.id === 'football-soccer' && ['possession', 'tackle'].includes(view.plays?.at(-1))) {
+    document.querySelector('.side .football-owner')?.classList.add('new-possession');
+  }
   if (fresh && game.id === 'baseball') {
     for (const row of document.querySelectorAll('.side .baseball-status b[data-count]')) {
       const prior = Number(oldBaseball?.querySelector('.' + row.className)?.dataset.count ?? 0);

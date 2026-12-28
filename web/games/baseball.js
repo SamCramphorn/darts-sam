@@ -229,6 +229,7 @@ export default {
   dart(s, d) {
     const p = s.current;
     const fixed = fixedDarts(s);
+    if (s.turn.length === 1) s.plays = [];
     const target = inningTarget(s);
     s.event = '';
 
@@ -236,12 +237,16 @@ export default {
     if (d.seg === target && d.mult > 0) hit = d.mult;
     else if (d.seg === 25 && d.mult === 2 && (!direct(s) || s.opts.fourRunBull)) hit = 4;
 
+    const play = { hit, runs: 0, out: 0 };
+    s.plays.push(play);
     if (hit) {
       if (hit === 4) {
+        play.slam = !direct(s) && s.bases.every(Boolean);
         s.visitStart.homer = true;
-        if (!direct(s) && s.bases.every(Boolean)) s.visitStart.slam = true;
+        if (play.slam) s.visitStart.slam = true;
       }
       const scored = direct(s) ? hit : advanceRunners(s, hit);
+      play.runs = scored;
       s.halfHits++;
       s.halfRuns += scored;
       s.runs[s.batting] += scored;
@@ -249,6 +254,7 @@ export default {
       s.event = tr(hit === 4 ? 'Home run!' : hit === 3 ? 'Triple!' : hit === 2 ? 'Double!' : 'Single!');
     } else if (!fixed) {
       s.outs++;
+      play.out = s.outs;
       s.event = tr('Out {n} of 3!', { n: s.outs });
       if (s.outs === 3) {
         s.pendingHalfInning = true;
@@ -285,7 +291,8 @@ export default {
   landingState(before, dart, after) {
     const ended = after.handoff?.throwCount === after.throws.length;
     const state = ended ? after.handoff : after;
-    return { outs: state.outs, bases: state.bases, halfRuns: ended ? state.runs : after.halfRuns };
+    return { outs: state.outs, bases: state.bases, halfRuns: ended ? state.runs : after.halfRuns,
+      plays: after.plays, runs: after.runs, lastVisitFeedback: after.lastVisitFeedback };
   },
 
   panel(s) {
@@ -350,6 +357,29 @@ export default {
     const mult = 3 - s.bases.lastIndexOf(true);
     return { key: 'runner', action: tr('Bring a runner home'),
       context: s.turn.length ? s.event : '', route: [{ seg: inningTarget(s), mult }] };
+  },
+
+  shotLabel(s, dart, i) {
+    const play = s.plays?.[i];
+    if (!play) return tr('Miss');
+    if (play.out) return tr('Out {n} of 3!', { n: play.out });
+    if (play.slam) return tr('Grand slam!');
+    if (play.hit === 4) return tr('Home run!');
+    if (play.runs) return countText(play.runs, '{n} run', '{n} runs');
+    return tr(play.hit === 3 ? 'Triple!' : play.hit === 2 ? 'Double!' : play.hit ? 'Single!' : 'Miss');
+  },
+
+  dartNotice(s) {
+    if (!s.turn.length || s.winner != null) return '';
+    const play = s.plays?.at(-1);
+    if (play?.out) return tr(play.out === 1 ? '1st out!' : '2nd out!');
+    return this.shotLabel(s, null, s.turn.length - 1);
+  },
+
+  shotPrompt(s, { advice } = {}) {
+    const headline = this.dartNotice(s) || (bullExtra(s) ? tr('Either bull') : tr('Aim at {n}', { n: inningTarget(s) }));
+    const note = advice ? [advice.action, advice.tip].join(' · ') : this.aim(s);
+    return { headline, note };
   },
 
   prompt(s) {

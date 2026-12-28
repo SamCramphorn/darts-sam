@@ -11,6 +11,12 @@ import { createTvReceiver, dartCoords, withBoardCoords } from '../web/cast-tv.js
 import { R } from '../web/board.js';
 
 describe('Chromecast sender helpers', () => {
+  it('passes a board hold and its release without a change to the match log', () => {
+    const match = { id: 'held', gameId: 'x01', players: ['Sam', 'Alex'], opts: {}, log: [] };
+    assert.equal(buildTvPayload({ match, opts: { holdingDarts: true } }).opts.holdingDarts, true);
+    assert.equal(buildTvPayload({ match }).opts.holdingDarts, false);
+  });
+
   it('validates and normalizes 8-character hex Cast Application IDs', () => {
     assert.equal(cleanCastAppId('a1b2c3d4'), 'A1B2C3D4');
     assert.equal(cleanCastAppId(' 00FF1234 '), '00FF1234');
@@ -197,7 +203,7 @@ describe('TV receiver helpers and rendering', () => {
     receiver.applyPayload(buildTvPayload({ match: golf }));
     golf.log.push({ t: 'dart', seg: 1, mult: 2, src: 'bot' });
     receiver.applyPayload(buildTvPayload({ match: golf }));
-    assert.match(parts['.cast-left'].innerHTML, /Hole-in-one!/);
+    assert.match(parts['.cast-left'].innerHTML, /sport-shots[\s\S]*Hole-in-one![\s\S]*turn-summary[\s\S]*Score recorded/);
     assert.match(parts['.cast-left'].innerHTML, /Sam · Hole 2 · Aim at 2/);
     assert.match(parts['.cast-left'].innerHTML, /Hole 1 \/ 9.*Target 1/);
     for (let hole = 2; hole <= 9; hole++) {
@@ -229,11 +235,14 @@ describe('TV receiver helpers and rendering', () => {
     receiver.applyPayload(buildTvPayload({ match: push, opts: { checkouts: false } }));
     assert.doesNotMatch(parts['.cast-left'].innerHTML, /Try Single/);
     const curling = { id: 'ice', gameId: 'curling', players: ['Jack', 'Jill'], opts: { ends: 8 },
-      log: Array(6).fill({ t: 'dart', seg: 0, mult: 0 }) };
+      log: Array(5).fill({ t: 'dart', seg: 0, mult: 0 }) };
     receiver.applyPayload(buildTvPayload({ match: curling }));
+    curling.log.push({ t: 'dart', seg: 0, mult: 0 });
+    receiver.applyPayload(buildTvPayload({ match: curling }));
+    t.mock.timers.tick(1000);
     assert.match(parts['.cast-left'].innerHTML, /End 1 \/ 8.*End complete/);
     assert.match(parts['.cast-left'].innerHTML, /Blank end/);
-    receiver.applyPayload(buildTvPayload({ match: curling, opts: { endReviewed: true } }));
+    t.mock.timers.tick(3500);
     assert.match(parts['.cast-left'].innerHTML, /End 2 \/ 8.*6 stones left/);
     receiver.destroy();
   });

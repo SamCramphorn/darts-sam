@@ -157,6 +157,13 @@ export function previousVisit(s) {
   return { player: last.player, darts: s.throws.slice(i, end), bust: last.bust, typed: last.src === 'visit' };
 }
 
+// History belongs on the scorecard. Only a handoff or match result can keep
+// the previous visit on the board once the engine has started a fresh turn.
+export function boardDarts(s, previous, holding = false) {
+  if (s.turn.length || (!holding && s.winner == null)) return s.turn;
+  return s.lastVisit?.darts ?? (s.bust != null || s.noOut != null || s.winner != null ? previous?.darts : null) ?? [];
+}
+
 // Who throws after the current player. Games where players drop out (Killer)
 // say who with out(), and those are passed over.
 export function nextPlayer(game, s) {

@@ -956,10 +956,6 @@ test('English Cricket: runs above 40, bull wickets and role changes', () => {
   assert.deepEqual(s.runs, [55, 0]);
   assert.equal(s.wickets, 0);
 
-  const pendingInnings = { ...game.init(2), players: ['A', 'B'], current: 1, batter: 0, pendingInnings: true };
-  assert.equal(game.endTurnLabel(pendingInnings), 'Change innings');
-  assert.match(game.hint(pendingInnings), /10 wickets! Change innings: B bats next\./);
-  assert.equal(game.endTurnLabel({ ...pendingInnings, innings: 2 }), 'Finish match');
 
   const firstInningsOutLog = [
     ...miss3, D(25, 2), D(25, 2), D(25, 2),
@@ -967,7 +963,10 @@ test('English Cricket: runs above 40, bull wickets and role changes', () => {
   ];
   const beforeFirstInningsEnd = play('english-cricket', ['A', 'B'], {}, firstInningsOutLog.slice(0, -1));
   s = play('english-cricket', ['A', 'B'], {}, firstInningsOutLog);
-  assert.equal(s.pendingInnings, true);
+  assert.equal(s.pendingInnings, false);
+  assert.equal(s.innings, 2);
+  assert.equal(s.current, 1);
+  assert.equal(s.lastVisit.darts.length, 2);
   assert.equal(game.transition, undefined);
   assert.deepEqual(game.visitFeedback(beforeFirstInningsEnd, s), {
     player: 1,

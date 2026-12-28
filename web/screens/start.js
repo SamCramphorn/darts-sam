@@ -224,8 +224,8 @@ export function renderBull() {
       <button data-act="bull-random">${t('Random instead')}</button>
       <button class="primary" data-act="bull-start" ${b.order ? '' : 'disabled'}>${t('Start game')}</button>
     </div>`;
-  // the darts of the round being thrown stay marked, though they are out of the board
-  gameBoard.ui.showDarts(b.thrown ? bull.darts.slice(-b.thrown) : bull.darts.slice(-b.round.length));
+  // Each player throws at a clear bull. Compare the final round once play stops.
+  gameBoard.ui.showDarts(b.order ? bull.darts.slice(-b.thrown) : []);
   gameBoard.ui.showTarget(null);
   refreshStatus();
   fit();

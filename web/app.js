@@ -271,6 +271,7 @@ export function tvPayload(m = match) {
       flight: settings.flight !== false,
       tvCam: settings.tvCam !== false,
       endReviewed: !!m && gameBoard.reviewedEvent === m.log?.at(-1),
+      holdingDarts: !!m && m === match && gameBoard.holdingDarts(),
       sportStats: !!m && gameBoard.statsToggled === m.id,
       simple: settings.simple === true,
       visitFlash: settings.visitFlash !== false,
