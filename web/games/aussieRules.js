@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Four-quarter darts game: score on each quarter's goal and behind numbers.
+import { pointsRoute } from './sports.js';
 import { sideOf, sideName, teamTotals, finishTeams } from '../teams.js';
 import { fullViewShot, tvCameraForTarget } from '../tv-camera.js';
 import { throwAt } from '../bot.js';
@@ -35,6 +36,9 @@ function phaseHandoffIsCurrent(s, handoff) {
   return s.winner != null || (s.lastVisit?.auto && s.throws.length === handoff.throwCount);
 }
 
+const matchTotals = s => s.teamScores ?? s.players.map((_, i) => totalPoints(s, i));
+const winningSide = s => s.winner != null && s.winner >= 0 && s.players.length > 1 ? sideOf(s, s.winner) : -1;
+
 function quarterScore(s) {
   if (s.teamScores) return s.teamScores.map((points, i) =>
     tr('{name}: {points} points', { name: sideName(s, i), points })).join(' · ');
@@ -49,8 +53,8 @@ function resultText(s) {
   }
   const points = totalPoints(s, s.winner);
   return s.players.length === 1
-    ? tr('You finished on {points} points.', { points })
-    : tr('{name} wins with {points} points.', { name: s.players[s.winner], points });
+    ? tr(points === 1 ? 'You finished on 1 point.' : 'You finished on {points} points.', { points })
+    : tr(points === 1 ? '{name} wins with 1 point.' : '{name} wins with {points} points.', { name: s.players[s.winner], points });
 }
 
 function countText(n, one, many) {
@@ -209,6 +213,23 @@ export default {
     return tr('Hit {goal} for a goal · 6 points', { goal: q.goal });
   },
 
+  advice(s, darts) {
+    if (s.round !== QUARTERS.length || s.players.length < 2) return null;
+    const scores = matchTotals(s);
+    const p = s.teamScores ? sideOf(s, s.current) : s.current;
+    const gap = Math.max(...scores.filter((_, i) => i !== p)) - scores[p];
+    if (gap < 0) return null;
+    const final = alternating(s) ? s.current % 2 === 1 : s.current === s.players.length - 1;
+    const goal = QUARTERS.at(-1).goal;
+    const n = gap + 1;
+    const route = pointsRoute(n, darts, goal, 6);
+    if (route) return final ? { key: 'win', action: tr('Score {n}+ to win', { n }), route }
+      : { key: 'lead', action: tr('Score {n}+ to lead', { n }), route };
+    if (gap === darts * 18) return { key: 'level', action: tr('Score {n} to level', { n: gap }),
+      route: pointsRoute(gap, darts, goal, 6) };
+    return null;
+  },
+
   prompt(s) {
     const target = QUARTERS[Math.min(QUARTERS.length - 1, s.round - 1)];
     return {
@@ -228,38 +249,31 @@ export default {
   },
 
   panel(s) {
-    const p = s.current;
-    const activeQ = Math.min(QUARTERS.length - 1, Math.max(0, s.round - 1));
-    const head = s.players.map((name, i) =>
-      `<th class="${i === p ? 'cur' : ''}">${esc(name)}</th>`
-    ).join('');
-
-    const rows = QUARTERS.map((qInfo, qIdx) => {
-      const isCur = qIdx === activeQ && s.winner == null;
-      const cells = s.players.map((_, pIdx) => {
-        if (qIdx > activeQ) return '<td></td>';
-        if (alternating(s) && Math.floor(pIdx / 2) !== qIdx % 2) return '<td>–</td>';
-        const goals = s.qGoals[pIdx][qIdx];
-        const behinds = s.qBehinds[pIdx][qIdx];
-        const points = goals * 6 + behinds;
-        return `<td>${goals}.${behinds} (${points})</td>`;
+    // Each column owns its heading, running total and four quarter scores.
+    const totals = matchTotals(s);
+    const winner = winningSide(s);
+    const current = s.winner == null ? sideOf(s, s.current) : -1;
+    const columns = totals.map((points, side) => ({
+      name: sideName(s, side), points,
+      seats: s.players.map((_, i) => i).filter(i => sideOf(s, i) === side),
+      active: side === current ? ' class="cur"' : side === winner ? ' class="won"' : '',
+    }));
+    const head = columns.map(c => `<th scope="col"${c.active}>${esc(c.name)}</th>`).join('');
+    const scores = columns.map(c => `<td${c.active}>${c.points}</td>`).join('');
+    const rows = QUARTERS.map(({ label }, q) => {
+      const cells = columns.map(({ seats, active }) => {
+        if (!s.throws.some(d => d.round === q + 1 && seats.includes(d.player))) return '<td></td>';
+        const goals = seats.reduce((n, i) => n + s.qGoals[i][q], 0);
+        const behinds = seats.reduce((n, i) => n + s.qBehinds[i][q], 0);
+        return `<td${winner >= 0 ? active : ''}>${goals}.${behinds} (${goals * 6 + behinds})</td>`;
       }).join('');
-
-      return `<tr class="${isCur ? 'cur' : ''}">
-        <td><strong>${qInfo.label}</strong>: ${qInfo.goal} <small>(${qInfo.behinds[0]}/${qInfo.behinds[1]})</small></td>
-        ${cells}
-      </tr>`;
+      return `<tr${s.winner == null && q + 1 === s.round ? ' class="cur"' : ''}>
+        <th scope="row">${label}</th>${cells}</tr>`;
     }).join('');
-
-    const table = `<table class="cricket">
-      <tr><th>${tr('Quarter')}</th>${head}</tr>
-      ${rows}
-    </table>`;
-    if (!s.teamScores) return table;
-    const next = s.winner == null && (s.round < 4 || p < 3)
-      ? tr('Up next') + ' · ' + esc(s.players[(p + 1) % 4]) : '';
-    return `<div class="sport-panel aussie-pairs">${next ? '<small>' + next + '</small>' : ''}<details class="quarter-scores">
-      <summary>${tr('Quarter scores')}</summary>${table}</details></div>`;
+    return `<div class="quarter-scores"><table aria-label="${esc(tr('Quarter scores'))}">
+      <thead><tr><th scope="col">${tr('Quarter')}</th>${head}</tr></thead>
+      <tbody><tr class="footy-total"><th scope="row">${tr('Total')}</th>${scores}</tr>
+      ${rows}</tbody></table></div>`;
   },
 
   tvCamera(s) {

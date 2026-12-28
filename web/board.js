@@ -233,6 +233,7 @@ export function buildBoard(svg, onHit, { onPan } = {}) {  // leave onHit out for
   const rings = t => t.mult === 3 ? [[R.tIn, R.tOut]] : t.mult === 2 ? [[R.dIn, R.dOut]]
     : [[R.outer, R.tIn], [R.tOut, R.dIn]].filter((_, n) => !t.part || n === (t.part === 'in' ? 0 : 1));
   const bed = t => {
+    if (t.seg === 25 && t.part === 'either') return [disc(R.outer)];
     if (t.seg === 25) return [t.mult === 2 ? disc(R.bull) : disc(R.outer) + disc(R.bull)];
     const i = SEGMENTS.indexOf(t.seg), a0 = i * 18 - 9, a1 = a0 + 18;
     return i < 0 ? [] : rings(t).map(([r0, r1]) => wedge(r0, r1, a0, a1));
@@ -413,11 +414,12 @@ export function buildBoard(svg, onHit, { onPan } = {}) {  // leave onHit out for
       at.append(dart);
       marks.append(at);
       mark.style.opacity = 0;
+      const flightMs = 400, settleMs = 680;
       const flown = dart.animate([
         { transform: 'translate(76px, 98px) scale(2.8)', opacity: 0 },
         { opacity: 1, offset: 0.28 },
         { transform: 'translate(0, 0) scale(1)', opacity: 1 },
-      ], { duration: 400, easing: 'cubic-bezier(.42, 0, .82, .52)' });
+      ], { duration: flightMs, easing: 'cubic-bezier(.42, 0, .82, .52)' });
       flown.onfinish = flown.oncancel = () => {
         mark.style.opacity = '';
         mark.animate?.([{ r: r * 2.2 }, { r }], { duration: 220, easing: 'ease-out' });  // the thud
@@ -429,8 +431,9 @@ export function buildBoard(svg, onHit, { onPan } = {}) {  // leave onHit out for
           { transform: 'rotate(2.5deg)', opacity: 1, offset: 0.28 },
           { transform: 'rotate(0deg)', opacity: 1, offset: 0.45 },
           { transform: 'rotate(0deg)', opacity: 0 },
-        ], { duration: 680, fill: 'forwards' }).onfinish = () => at.remove();
+        ], { duration: settleMs, fill: 'forwards' }).onfinish = () => at.remove();
       };
+      return flightMs + settleMs;
     },
     // Light up one bed {seg, mult} to aim at. With zoom (default, for Random Targets),
     // zooms in and dims the rest of the board; with zoom: false (X01 checkout hint),

@@ -1048,7 +1048,7 @@ test('World of Sports visits produce semantic, game-specific summaries', () => {
   const baseballBefore = play('baseball', ['A', 'B'], {}, [D(1), D(0, 0)]);
   const baseballAfter = play('baseball', ['A', 'B'], {}, [D(1), D(0, 0), D(0, 0)]);
   assert.deepEqual(baseball.visitFeedback(baseballBefore, baseballAfter), {
-    player: 0, text: '1 hit', small: '2 outs · Runner on First',
+    player: 0, text: '2nd out!', small: '1 out remaining · Runner on First',
   });
 });
 
@@ -1072,20 +1072,20 @@ test('Baseball: base running, three-out half innings, fixed-dart option and extr
 
   const beforeThirdOut = play('baseball', ['A', 'B'], {}, [D(1), D(0, 0), D(0, 0)]);
   s = play('baseball', ['A', 'B'], {}, [D(1), D(0, 0), D(0, 0), D(0, 0)]);
-  assert.equal(s.outs, 3, 'show the completed three-out half-inning until the turn advances');
-  assert.equal(s.batting, 1, 'show the new batting role as soon as the half-inning ends');
+  assert.equal(s.outs, 0);
+  assert.equal(s.batting, 1);
+  assert.equal(s.current, 1);
   assert.equal(s.inning, 1);
-  assert.equal(s.pendingHalfInning, true);
-  assert.equal(s.turnOver, true);
-  assert.equal(s.turn.length, 1, 'the third out ends the turn even before all three darts are thrown');
-  assert.equal(game.endTurnLabel(s), 'Change sides');
-  assert.match(game.hint(s), /Third out! Switch sides: B bats next\. Tap Change sides to continue\./);
+  assert.equal(s.pendingHalfInning, false);
+  assert.equal(s.turn.length, 0);
+  assert.equal(s.lastVisit.darts.length, 1, 'the third out ends the visit immediately');
+  assert.match(game.hint(s), /New half-inning: B batting/);
   assert.equal(game.transition, undefined, 'Baseball handoffs are included in the visit recap');
   assert.equal(game.call(s), '1 left stranded. Side retired.');
   assert.deepEqual(game.visitFeedback(beforeThirdOut, s), {
     player: 0,
-    text: 'Three outs', next: 'B bats next',
-    small: 'No runs',
+    text: 'Side retired!', next: 'B bats next',
+    small: '3 outs · No runs',
   });
   s = play('baseball', ['A', 'B'], {}, [D(1), D(0, 0), D(0, 0), D(0, 0), NEXT]);
   assert.equal(s.outs, 0);
@@ -1122,8 +1122,8 @@ test('Baseball: base running, three-out half innings, fixed-dart option and extr
   const beforeThreeUp = play('baseball', ['A', 'B'], {}, miss3.slice(0, 2));
   assert.deepEqual(game.visitFeedback(beforeThreeUp, s), {
     player: 0,
-    text: 'Three outs', next: 'B bats next',
-    small: 'No runs',
+    text: 'Side retired!', next: 'B bats next',
+    small: '3 outs · No runs',
   });
 
   s = play('baseball', ['A', 'B'], {}, [...Array.from({ length: 54 }, () => D(0, 0)), NEXT]);

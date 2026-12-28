@@ -35,7 +35,7 @@ export function endCard(s) {
       return `<td class="${current ? 'current ' : ''}${points ? 'scored' : ''}">${points ?? ''}</td>`;
     });
     const active = !s.reviewing && s.winner == null && sideOf(s, s.current) === side;
-    return `<tr class="side-${side}"><th scope="row">${active ? '▶ ' : ''}${esc(sideName(s, side))}</th>${cells.join('')}<td class="sum">${total}</td></tr>`;
+    return `<tr class="side-${side}${s.winner != null && s.winner >= 0 && sideOf(s, s.winner) === side ? ' won' : ''}"><th scope="row">${active ? '▶ ' : ''}${esc(sideName(s, side))}</th>${cells.join('')}<td class="sum">${total}</td></tr>`;
   });
   return `<div class="sport-table curl-card"><table>
     <thead><tr><th>${t('Ends')}</th>${ends.map(n =>
@@ -138,6 +138,19 @@ export default {
       s.nextThrower = s.lead;
     }
     recap(s, title, s.scores.join(' – '), points === 3, t('{name} to throw', { name: s.players[s.lead] }));
+  },
+  advice(s) {
+    const other = s.stones[1 - sideOf(s, s.current)];
+    const best = Math.max(0, ...other.map(stone => stone.rank));
+    if (!best) return null;
+    if (best === 4) {
+      if (s.opts.takeout) return { key: 'takeout', action: t('Remove an opposing stone'),
+        route: [{ seg: 25, mult: 2 }] };
+      if (!standing(s.stones).points) return null;
+      return { key: 'tie', action: t('Match their closest stone'), route: [{ seg: 25, mult: 2 }] };
+    }
+    return { key: 'closer', action: t('Beat their closest stone'),
+      route: [{ seg: 25, mult: best === 3 ? 2 : 1 }] };
   },
   result, visitFeedback, aim, hint: s => s.players[s.current] + ' · ' + t('Hit the bull'),
   summary: (s, i) => ({ big: s.scores[sideOf(s, i)], small: i === s.lead ? t('First') : t('Last') }),

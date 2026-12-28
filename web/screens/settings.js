@@ -150,9 +150,9 @@ export function renderSettings(jump) {
       ${turnHoldPicker()}
       ${switchRow(t('Simple mode'), simpleOn(), `data-simple="${simpleOn() ? 'off' : 'on'}"`, t('Show only your visit score, what is remaining, and checkout hints. Off uses Detailed mode with full stats.'))}`)}
     ${setGroup(t('Checkouts'), `
-      ${switchRow(t('Checkout hints'), hints, `data-checkouts="${hints ? 'off' : 'on'}"`, t('Switch off to practise working out your finishes yourself.'))}
+      ${switchRow(t('Checkout hints'), hints, `data-checkouts="${hints ? 'off' : 'on'}"`, t('Show checkout routes and suggested shots in supported World of Sports games.'))}
       ${hints ? `<div class="setsub">
-        ${switchRow(t('Highlight checkout bed on the board'), settings.checkoutHighlight !== false, `data-checkouthighlight="${settings.checkoutHighlight !== false ? 'off' : 'on'}"`, t('Pulses the next recommended bed on the dartboard when you are on a finish.'))}
+        ${switchRow(t('Highlight checkout bed on the board'), settings.checkoutHighlight !== false, `data-checkouthighlight="${settings.checkoutHighlight !== false ? 'off' : 'on'}"`, t('Pulse the next suggested target on the board.'))}
       </div>` : ''}`)}
     ${setGroup(t('Against the computer'), `
       ${switchRow(t('Show the bot\'s darts landing'), settings.flight !== false, `data-flight="${settings.flight !== false ? 'off' : 'on'}"`, t('Against the computer, each of its darts flies in to where it lands on the board.'))}

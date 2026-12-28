@@ -163,6 +163,14 @@ export default {
   },
   visitLimit: s => s.rotation ? 1 : 3,
   result, visitFeedback, aim, needsChoice,
+  advice(s) {
+    if (s.on === 1 && !s.opts.singleRed && s.available.length)
+      return { key: 'red', action: aim(s), route: [target(s)] };
+    if (!colourTurn(s) || required(s) || needsChoice(s)) return null;
+    const seg = segment(s, 7);
+    return { key: 'colour', action: aim(s), context: t('Black') + ' (+7)',
+      route: [{ seg, mult: seg === 25 && s.opts.blackInner ? 2 : 1 }] };
+  },
   target: s => s.on === 1 && !s.opts.singleRed ? null : target(s),
   summary: (s, i) => ({ big: s.scores[i % 2], small: t('Frames') + ' · ' + s.frames[i % 2] }),
   hint: s => s.players[s.current] + ' · ' + aim(s),

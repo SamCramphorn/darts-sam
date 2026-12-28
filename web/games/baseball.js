@@ -55,6 +55,19 @@ function countText(n, one, many) {
   return tr(n === 1 ? one : many, { n });
 }
 
+function lights(kind, count, slots, label) {
+  const dots = Array.from({ length: slots }, (_, i) => `<i${i < count ? ' class="lit"' : ''}></i>`).join('');
+  return `<b class="baseball-${kind}" data-count="${count}"><span aria-hidden="true">${dots}</span>${label}</b>`;
+}
+
+function inningDisplay(s) {
+  const runs = lights('runs', s.halfRuns, Math.min(5, s.halfRuns), countText(s.halfRuns, '{n} run', '{n} runs'));
+  const outs = fixedDarts(s)
+    ? countText(s.pendingHalfInning ? 0 : 3 - s.turn.length, '{n} dart left', '{n} darts left')
+    : lights('outs', s.outs, 3, countText(s.outs, '{n} out', '{n} outs'));
+  return `${runs}<span>${outs}</span>`;
+}
+
 function captureVisitFeedback(s, player, handoff = null) {
   const start = s.visitStart;
   if (!start || start.player !== player) return;
@@ -67,16 +80,21 @@ function captureVisitFeedback(s, player, handoff = null) {
   let text;
   const details = [];
   if (handoff?.thirdOut) {
-    text = tr('Three outs');
-    details.push(handoff.runs ? countText(handoff.runs, '{n} run', '{n} runs') : tr('No runs'));
-  } else if (direct(s) || award) {
-    text = award || (runs ? runText : tr('No runs'));
-    details.push(award ? runText : inningLabel(s));
+    text = tr('Side retired!');
+    details.push(tr('{n} outs', { n: 3 }), handoff.runs ? countText(handoff.runs, '{n} run', '{n} runs') : tr('No runs'));
   } else {
-    text = runs ? runText : hits ? hitText : tr('No runs');
-    if (runs) details.push(hitText);
-    if (!handoff && s.outs) details.push(countText(s.outs, '{n} out', '{n} outs'));
-    if (!handoff && s.bases.some(Boolean)) {
+    const outHeadline = !handoff && !runs && s.outs > start.outs;
+    if (outHeadline) {
+      text = tr(s.outs === 1 ? '1st out!' : '2nd out!');
+      details.push(tr(s.outs === 1 ? '2 outs remaining' : '1 out remaining'));
+    } else {
+      text = award || (runs ? runText : hits ? hitText : tr('No runs'));
+      if (award) details.push(runText);
+      else if (direct(s)) details.push(inningLabel(s));
+      else if (runs) details.push(hitText);
+      if (!handoff && s.outs) details.push(countText(s.outs, '{n} out', '{n} outs'));
+    }
+    if (!direct(s) && !handoff && s.bases.some(Boolean)) {
       const bases = [tr('First'), tr('Second'), tr('Third')].filter((_, i) => s.bases[i]);
       details.push(bases.length === 1 ? tr('Runner on {base}', { base: bases[0] })
         : tr('Runners on {bases}', { bases: bases.join(', ') }));
@@ -98,11 +116,12 @@ function endHalfInning(s) {
   const halved = s.opts.stretch && innings(s) >= 7 && s.inning === 7 && !s.halfRuns;
   if (halved) s.runs[s.batting] = Math.floor(s.runs[s.batting] / 2);
   const handoff = {
-    halved,
+    halved, outs: s.outs,
     inning: s.inning,
     half: s.batting === 0 ? 'top' : 'bottom',
     throwCount: s.throws.length,
     runs: s.halfRuns,
+    bases: s.bases,
     runnersLeft: s.bases.filter(Boolean).length,
     threeUpThreeDown: !fixedDarts(s) && s.halfHits === 0,
     thirdOutOnThirdDart: s.outs === 3 && s.turn.length === 3,
@@ -200,7 +219,7 @@ export default {
       if (s.winner == null) s.event = tr('New half-inning: {name} batting.', { name: pairName(s, s.batting) });
       else s.event = tr('Game over.');
     }
-    s.visitStart = { player: s.current, runs: s.halfRuns, hits: s.halfHits, homer: false, slam: false };
+    s.visitStart = { player: s.current, outs: s.outs, runs: s.halfRuns, hits: s.halfHits, homer: false, slam: false };
   },
 
   out(s, i) {
@@ -233,7 +252,8 @@ export default {
       s.event = tr('Out {n} of 3!', { n: s.outs });
       if (s.outs === 3) {
         s.pendingHalfInning = true;
-        s.turnOver = true;
+        // An early third out completes the visit just like a third dart.
+        s.visitComplete = true;
         endHalfInning(s);
         s.event = s.handoff.final
           ? tr('Third out! Game over.')
@@ -244,8 +264,8 @@ export default {
     const completedVisit = s.turn.length === 3 && !s.pendingHalfInning;
     if (completedVisit) s.halfVisits++;
     if (completedVisit && (fixed || s.halfVisits === s.opts.playLimit)) {
-      s.outs = 0;
       endHalfInning(s);
+      s.outs = 0;
       s.event = s.winner == null
         ? tr('Half-inning complete: {name} batting next.', { name: pairName(s, s.batting) })
         : tr('Game over.');
@@ -262,12 +282,19 @@ export default {
     return { big: s.runs[i % 2], small: !s.pendingHalfInning && s.winner == null && i % 2 === s.batting ? tr('Batting') : '' };
   },
 
+  landingState(before, dart, after) {
+    const ended = after.handoff?.throwCount === after.throws.length;
+    const state = ended ? after.handoff : after;
+    return { outs: state.outs, bases: state.bases, halfRuns: ended ? state.runs : after.halfRuns };
+  },
+
   panel(s) {
+    // The engine may already be on the next inning while the old side is on screen.
     if (s.pendingHalfInning) {
-      const side = s.handoff.half === 'top' ? 0 : 1;
-      return '<div class="baseball-panel">' + tr('{name} batting', { name: esc(pairName(s, side)) })
-        + ' · ' + tr('{n} outs', { n: s.outs }) + '</div>';
+      const { inning, half, runs, bases } = s.handoff;
+      s = { ...s, inning, batting: half === 'top' ? 0 : 1, halfRuns: runs, bases };
     }
+    const count = inningDisplay(s);
     const target = inningTarget(s);
     const bases = [
       ['third', 2, 'Third base'],
@@ -281,19 +308,16 @@ export default {
       s.bases[1] && tr('Second'),
       s.bases[2] && tr('Third'),
     ].filter(Boolean);
-    const count = fixedDarts(s)
-      ? tr('{n} darts this half-inning', { n: s.turn.length })
-      : tr('{n} outs', { n: s.outs });
 
     if (direct(s)) return `<div class="baseball-panel">
-      <div class="baseball-status"><span>${count}</span></div></div>`;
+      <div class="baseball-status">${count}</div></div>`;
     return `<div class="baseball-panel">
       <div class="baseball-heading"><span>${tr('Target {n}', { n: target })}</span></div>
       <div class="baseball-body">
         <div class="baseball-diamond" role="img" aria-label="${tr('Baseball diamond')}">${bases}</div>
         <div class="baseball-status">
           <strong>${tr('{name} batting', { name: esc(pairName(s, s.batting)) })}</strong>
-          <span>${count}</span>
+          ${count}
           <span>${runners.length ? tr('Runners on {bases}', { bases: runners.join(', ') }) : tr('Bases empty')}</span>
         </div>
       </div>
@@ -320,24 +344,23 @@ export default {
     return { ...visit, next: tr('Ballgame over') + ' · ' + resultText(after), showOnFinish: true };
   },
 
+  advice(s) {
+    if (s.pendingHalfInning || direct(s) || !s.bases.some(Boolean)) return null;
+    // Advance the furthest runner home with the smallest qualifying hit.
+    const mult = 3 - s.bases.lastIndexOf(true);
+    return { key: 'runner', action: tr('Bring a runner home'),
+      context: s.turn.length ? s.event : '', route: [{ seg: inningTarget(s), mult }] };
+  },
+
   prompt(s) {
     if (s.pendingHalfInning) return { action: this.hint(s) };
     return { action: s.players[s.current] + ' · ' + this.aim(s), note: s.turn.length ? s.event : '' };
   },
   hint(s) {
-    if (s.pendingHalfInning) {
-      return s.winner != null
-        ? s.event
-        : tr('{event} Tap Change sides to continue.', { event: s.event });
-    }
+    if (s.pendingHalfInning) return s.event;
     const tip = direct(s) ? scoringTip(s)
       : tr('Hit {target} to advance runners. Inner bull for a home run.', { target: inningTarget(s) });
     return [s.players[s.current], tip, s.event].filter(Boolean).join(' · ');
-  },
-
-  endTurnLabel(s) {
-    if (!s.pendingHalfInning) return tr('End turn');
-    return tr('Change sides');
   },
 
   aim(s) {
@@ -357,7 +380,6 @@ export default {
   },
 
   bot(s, skill, random) {
-    if (s.turnOver) return { t: 'next' };
     return throwAt(aimBed(s), bullExtra(s) ? skill.finish : skill.spread, random);
   },
 

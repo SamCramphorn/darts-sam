@@ -339,8 +339,19 @@ select.plain { min-height: 48px; padding: 10px 36px 10px 14px; }  /* no label in
 .baseball-base.first { left: 80%; top: 50%; }
 .baseball-base.second { left: 50%; top: 20%; }
 .baseball-base.third { left: 20%; top: 50%; }
-.baseball-base.occupied { border-color: var(--accent); background: var(--accent); }
+.baseball-base.occupied { border-color: #2874ce; background: #55adff; }
 .baseball-status { display: grid; gap: 3px; }
+.baseball-status b, .baseball-status b span { display: inline-flex; align-items: center; gap: .35em; }
+.baseball-status b { color: var(--text); white-space: nowrap; }
+.baseball-status b span:empty { display: none; }
+.baseball-status i { width: .85em; height: .85em; box-sizing: border-box; border: 2px solid var(--muted); border-radius: 50%; }
+.baseball-outs { --light: #ed4545; }
+.baseball-runs { --light: #23b967; }
+.baseball-status i.lit { background: var(--light); border-color: var(--light); }
+@media (prefers-reduced-motion: no-preference) {
+  .baseball-status i.new-light { animation: baseball-light .38s ease-out; }
+}
+@keyframes baseball-light { 40% { transform: scale(1.35); } }
 .blurb { margin: 10px 0 0; }
 /* home: Mode tabs */
 .home-tabs {
@@ -3664,7 +3675,13 @@ button.online-step:hover { border-color: var(--accent); color: var(--text); }
 .sport-table .active { color: var(--accent-ink, var(--accent)); background: var(--panel2); }
 .sport-panel { padding: 8px; border: 1px solid var(--line); border-radius: var(--round); }
 .bowling-rack { display: flex; justify-content: space-between; align-items: center; }
-.bowling-rack b { text-align: center; line-height: 1; color: var(--accent-ink, var(--accent)); }
+.bowling-pins { flex: none; color: var(--accent-ink, var(--accent)); }
+.bowling-pins b { display: flex; justify-content: center; }
+.bowling-pins i {
+  box-sizing: border-box; width: .65em; height: .65em; margin: .175em;
+  border: 1px solid currentColor; border-radius: 50%; background: currentColor;
+}
+.bowling-pins i.down { background: transparent; }
 .colour-balls { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 5px; margin-top: 5px; }
 .colour-balls .ball { padding: 5px; font-size: 13px; line-height: 1.3; border-left: 6px solid var(--ball); overflow-wrap: anywhere; }
 .colour-balls .ball:disabled { opacity: .55; }
@@ -3699,7 +3716,6 @@ svg#board .b-hl-Black { stroke: #fff; }
 
 /* Scorecards identify each side even without a separate player row. */
 :is(.curl-card, .sumo-card) { margin-top: 4px; }
-.sport-progress:has(.curl-card, .sumo-card) > .players:has(> .sport-score):not(:has(.team-member)) { display: none; }
 @media (max-width: 600px), (max-height: 650px) {
   /* The action already names the thrower. */
   .game .side:has(.sport-progress) > .visit .visit-head { display: none; }
@@ -3740,6 +3756,106 @@ svg#board .b-hl-Black { stroke: #fff; }
 
 .sumo-ring, .jack-panel { text-align: center; padding: 8px; font-weight: 700; }
 .game.flashing .side:has(.sport-progress) > .visit { visibility: hidden; }
+/* A sports recap replaces the dart tray. The stage and score stay in place. */
+.side:has(.visit-recap) .statusslot { height: auto; }
+.side:has(.visit-recap) .statusslot-in { position: static; }
+.visit-recap { container-type: inline-size; flex: none; }
+.visit-recap .vflash {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center; gap: 3px 8px; text-align: left;
+  padding: 9px 12px; overflow-wrap: anywhere;
+}
+.visit-recap .name { grid-area: 1 / 1; }
+.visit-recap .vflash-darts { grid-area: 1 / 2; margin: 0; }
+.visit-recap .vflash :is(.big, .small, .vflash-next, .vflash-pull) { grid-column: 1 / -1; }
+.visit-recap .vflash .big { font-size: clamp(22px, 6cqi, 36px); line-height: 1.05; }
+.visit-recap .vflash-next { font-size: clamp(14px, 3cqi, 18px); }
+.visit-recap.transition .vflash { border-color: var(--gold); }
+.visit-recap.transition .big { color: var(--gold); }
+.sport-totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 5px; gap: 4px; }
+.sport-column { text-align: center; padding: 2px 5px; border-radius: var(--round); overflow-wrap: anywhere; }
+.sport-column :is(strong, b) { display: block; }
+.sport-column b { font: 800 clamp(26px, 4.5vmin, 46px)/1 var(--display); font-variant-numeric: tabular-nums; }
+.sport-column.active { background: color-mix(in srgb, var(--accent) 12%, var(--panel)); color: var(--accent-ink, var(--accent)); }
+.sport-column.won, .sport-table tr.won { background: color-mix(in srgb, #ffc940 17%, var(--panel)); box-shadow: inset 0 -3px #ffc940; }
+.sport-table tr > :first-child, .sport-table tr > :last-child { position: sticky; background: var(--panel); }
+.sport-table tr > :first-child { left: 0; }
+.sport-table tr > :last-child { right: 0; }
+.sport-table .active > :is(:first-child, :last-child) { background: var(--panel2); }
+.sport-table .won > :is(:first-child, :last-child) { background: color-mix(in srgb, #ffc940 17%, var(--panel)); }
+#app .sport-table td.sum { font: 800 clamp(18px, 3vmin, 30px)/1 var(--display); color: var(--text); }
+.sport-table tr.won th { color: var(--text); }
+.sport-baseball .baseball-panel:has(.baseball-body),
+.sport-baseball .baseball-panel:not(:has(.baseball-status)) { min-height: 143px; }
+.sport-english-cricket .english-cricket-panel + .sport-note { margin: 0; }
+.sport-english-cricket .english-cricket-panel:not(:has(+ .sport-note)) { margin-bottom: 1.15em; }
+.sport-sumo .sumo-ring { min-height: 105px; }
+.sport-tray { flex: none; min-width: 0; }
+.sport-tray.live .sport-action .sport-note { font-weight: 500; }
+.sport-tray.live {
+  background: var(--panel); border: 2px solid var(--accent); border-radius: var(--round);
+  padding: 8px 10px; display: grid; gap: 4px;
+}
+.sport-tray.live :is(.sport-action, .sport-note) { text-align: left; margin: 0; }
+.sport-tray.live :is(.visit-head, .lastvisit, .simple-visit-head) { display: none; }
+#app .sport-tray.live :is(.visit, .simple-visit) { padding: 0; }
+.sport-tray.live .turn.nototal { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 1fr; }
+.sport-tray.live .slot { min-height: 44px; padding-block: 3px; }
+/* Use one footprint for the prompt and result. Allow wrapped translations to grow. */
+.sport-tray.live, .sport-tray .vflash { min-height: 148px; align-content: center; }
+.sport-tray .vflash { animation: none; }
+.game .side:has(.sport-tray) .statusslot { height: auto; min-height: 52px; }
+.side:has(.sport-tray) .statusslot-in { position: static; }
+.side:has(.sport-tray) .sport-progress .sport-recent,
+.side:has(.sport-tray) .sport-progress:not(:has(.sport-recent))::after {
+  display: block; margin-top: 2px; font-size: .88em; line-height: 1.1; min-height: 1.1em;
+}
+.side:has(.sport-tray) .sport-progress:not(:has(.sport-recent))::after { content: ""; }
+.side:has(.sport-tray) .statusslot-in:has(.online-correct-prompt ~ .botwait) {
+  flex-direction: row; align-items: center; justify-content: space-between;
+}
+.side:has(.sport-tray) .online-correct-prompt:has(~ .botwait) > span { display: none; }
+@media (max-width: 600px) {
+  .game .side:has(.sport-tray) .statusslot { min-height: 44px; }
+  .side:has(.sport-tray) .sport-progress { padding: 3px 6px; }
+  .side:has(.sport-tray) .sport-progress:not(.sport-baseball):not(:has(.sport-recent, .quarter-scores))::after { display: none; }
+  .sport-tray.live { padding: 4px 7px; gap: 2px; }
+  .sport-tray.live .sport-action { font-size: 16px; }
+  .sport-tray.live .sport-note { font-size: 13px; line-height: 1.15; }
+  .sport-tray .vflash, .sport-tray.live { min-height: 114px; }
+  .sport-progress .colour-balls { gap: 3px; }
+  .sport-progress .colour-balls span { padding: 3px; }
+  .sport-baseball .baseball-panel:has(.baseball-body),
+  .sport-baseball .baseball-panel:not(:has(.baseball-status)) { min-height: 92px; }
+  .sport-baseball .baseball-heading { display: none; }
+  .sport-baseball .baseball-status { gap: 1px; line-height: 1.2; }
+  .game.simple .side:has(.sport-baseball) .simple-rem { flex-direction: row; gap: 10px; }
+  .sport-sumo .sumo-ring { min-height: 87px; }
+  .sport-sumo .sumo-track { margin-block: 4px; }
+  #app .game.simple .side .sport-baseball .baseball-panel { min-height: 0; padding-block: 0; }
+  .game.simple .side:has(.sport-tray) .simple-rem { padding: 3px; }
+  .game.simple .side:has(.sport-tray) .simple-rem .big { font-size: 1.75em; }
+  .game.simple .side:has(.sport-sumo, .sport-curling, .sport-english-cricket) .simple-rem { display: none; }
+}
+@media (max-width: 600px) {
+  .side:has(.visit-recap) .statusslot-in:has(.online-correct-prompt):has(.turnwait) {
+    flex-direction: row; align-items: center; justify-content: space-between;
+  }
+  .side:has(.visit-recap) .online-correct-prompt:has(~ .turnwait) > span { display: none; }
+  #app .side:has(.visit-recap, .sport-tray) .sport-progress table.cricket :is(th, td) { padding-block: 1px; }
+}
+@media (orientation: portrait) and (max-width: 600px) {
+  /* The scoreboard already carries the totals on a narrow TV display. */
+  .game.tv:has(.sport-progress) { grid-template-rows: minmax(0, auto) minmax(22vh, 1fr); }
+  .game:not(.simple) .side:has(.sport-baseball) :is(.sport-tray.live, .sport-tray .vflash) { min-height: 122px; }
+  .game.tv:has(.sport-progress) .tvbar { display: none; }
+}
+@container (max-width: 440px) {
+  .visit-recap .vflash { gap: 2px 5px; padding: 5px 8px; }
+  .visit-recap .vflash .name { font-size: 15px; }
+  .visit-recap .vflash-darts span { font-size: 14px; padding: 1px 5px; }
+  .visit-recap .vflash :is(.small, .vflash-next, .vflash-pull) { font-size: 13px; line-height: 1.15; }
+}
 .game.tv .side:has(.sport-progress) .lastvisit { display: none; }
 .game.tv .side:has(.sport-progress) .statusslot { height: auto; }
 .game.tv .side:has(.sport-progress) .statusslot-in { position: static; }
@@ -3772,15 +3888,6 @@ svg#board .b-hl-Black { stroke: #fff; }
 .game.simple .side:has(.sport-progress [data-act="nominate"]) .simple-rem .big { font-size: 1.6em; }
 .sport-note { text-align: center; color: var(--muted); font-size: .9em; overflow-wrap: anywhere; }
 .sport-progress :is(.sport-panel, .english-cricket-panel, .baseball-panel) { border: 0; padding: 5px 0; }
-.sport-progress .players { margin: 5px 0; grid-template-columns: repeat(auto-fit, minmax(min(125px, 46%), 1fr)); gap: 5px; }
-.sport-progress .sport-score {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 4px;
-  min-width: 0; border: none; border-radius: 0; background: transparent; opacity: 1; padding: 2px 5px;
-}
-.sport-progress .sport-score.cur { box-shadow: inset 3px 0 var(--accent); }
-.sport-progress .sport-score .name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 1em; color: var(--ink); font-weight: bold; }
-.sport-score .big { font-weight: 800; font-size: 1.35em; grid-column: 2; grid-row: 1; }
-.sport-progress .sport-score :is(.small, .team-member) { color: var(--muted); grid-column: 1 / -1; min-height: 0; font-size: .85em; }
 .sport-progress :is(.sport-table, table.cricket) { margin-top: 5px; }
 .sport-progress table.cricket :is(th, td) { padding: 3px; font-size: .9em; }
 .sport-table th[aria-current="step"] { color: var(--ink); box-shadow: inset 0 -2px var(--accent); }
@@ -3814,7 +3921,7 @@ svg#board .b-hl-Black { stroke: #fff; }
 .team-box .team-title::placeholder { color: var(--ink); opacity: 1; }
 .side-0 { --team: #3499ec; }
 .side-1 { --team: #e8b32e; }
-:is(.sport-score, .pcard):is(.side-0, .side-1) .name::before { content: ''; display: inline-block; width: .7em; height: .7em; background: var(--team); border-radius: 50%; margin-right: 5px; }
+.pcard:is(.side-0, .side-1) .name::before { content: ''; display: inline-block; width: .7em; height: .7em; background: var(--team); border-radius: 50%; margin-right: 5px; }
 .team-member { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 15px; }
 .team-member.up { font-weight: 800; color: var(--accent-ink, var(--accent)); }
 
@@ -3825,9 +3932,49 @@ svg#board .b-hl-Black { stroke: #fff; }
   .team-box .picked-players { gap: 4px; }
 }
 
-.quarter-scores { overflow-x: auto; }
-.quarter-scores summary { cursor: pointer; text-align: center; font-weight: bold; padding: 6px; }
+.quarter-scores { position: relative; overflow-x: auto; margin-top: 5px; border-radius: var(--round); }
+.quarter-scores table {
+  width: 100%; border-collapse: collapse; background: var(--panel);
+  text-align: center; font-variant-numeric: tabular-nums;
+}
+.quarter-scores :is(th, td) { padding: 3px 6px; border-bottom: 1px solid var(--line); }
+.quarter-scores th { text-align: left; color: var(--muted); font-weight: 600; }
+.quarter-scores thead th:not(:first-child) {
+  text-align: center; color: var(--text); max-width: 10em; overflow-wrap: anywhere;
+}
+.quarter-scores td { min-width: 5em; white-space: nowrap; }
+.quarter-scores tr > :first-child { position: sticky; left: 0; background: var(--panel); white-space: nowrap; }
+.quarter-scores .footy-total td { font: 800 clamp(26px, 4.5vmin, 46px)/1 var(--display); min-width: 0; }
+.quarter-scores .footy-total th { text-transform: uppercase; letter-spacing: .05em; }
+.quarter-scores thead th.cur:not(:first-child), .quarter-scores .footy-total .cur {
+  color: var(--accent-ink, var(--accent)); background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+}
+.quarter-scores tr.cur > :is(th, td) {
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel)); color: var(--text); font-weight: 700;
+}
+.quarter-scores thead th.won:not(:first-child), .quarter-scores td.won {
+  background: color-mix(in srgb, #ffc940 17%, var(--panel)); color: var(--text);
+}
+.quarter-scores .footy-total td.won { box-shadow: inset 0 -3px #ffc940; }
+.sport-finish {
+  display: grid; align-content: center; gap: 3px; text-align: center; overflow-wrap: anywhere;
+  min-height: 148px; background: var(--panel); border: 2px solid var(--accent);
+  border-radius: var(--round); padding: 6px 10px;
+}
+.sport-finish.won { border-color: #ffc940; }
+.sport-finish > strong { color: var(--muted); text-transform: uppercase; letter-spacing: .07em; font-size: .85em; }
+.sport-result { font: 800 clamp(22px, 4vmin, 36px)/1.1 var(--display); }
+.sport-finish > b { font-size: 1.15em; font-variant-numeric: tabular-nums; }
+.sport-finish .sport-last { font-size: .9em; }
+@media (prefers-reduced-motion: no-preference) {
+  .sport-finish.arrive { animation: hit-win 2s ease-out; }
+}
+@media (max-width: 600px) {
+  .sport-finish { min-height: 114px; gap: 1px; padding-block: 4px; }
+}
+.quarter-scores tr.cur th { box-shadow: inset 3px 0 var(--accent); }
 @media (max-width: 600px), (max-height: 600px) {
   .quarter-scores table { font-size: 13px; }
+  .quarter-scores :is(th, td) { padding: 2px 4px; }
   #app .side:has(.team-member) .actions button { padding: 4px; }
 }

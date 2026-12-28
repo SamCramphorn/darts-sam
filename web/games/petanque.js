@@ -79,6 +79,15 @@ export default {
       t('{name} to throw', { name: s.players[s.nextThrower ?? next] }));
     if (s.winner != null) s.recap.next = result(s);
   },
+  advice(s, darts) {
+    if (!s.jack || (s.current + 1) % s.players.length !== s.lead) return null;
+    const p = sideOf(s, s.current);
+    const threshold = s.round === s.opts.playLimit ? 0 : goal(s);
+    const n = Math.max(threshold, s.scores[1 - p] + 1) - s.scores[p];
+    if (n <= 0 || n > 2 * darts) return null;
+    return { key: 'win', action: t('Score {n}+ to win', { n }), context: aim(s),
+      route: Array.from({ length: Math.ceil(n / 2) }, () => ({ seg: s.jack, mult: 1 })) };
+  },
   result, visitFeedback, aim, hint: s => needsChoice(s) ? aim(s) : s.players[s.current] + ' · ' + (s.jack ? aim(s) : t('Hit any number to set the jack')),
   summary: (s, i) => ({ big: s.scores[sideOf(s, i)], small: s.fanny && s.winner === i ? 'Fanny!' : t('First to') + ' ' + goal(s) }),
   panel(s) {

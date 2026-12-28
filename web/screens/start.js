@@ -39,14 +39,31 @@ export function homePlay() {
 }
 
 // With two or more playing, Start asks how to settle who throws first: a dart each at
-// the bull (see renderBull), or at random. The last answer is kept (setup.first): it is the
-// one lit the next time, and "Play again" goes by it without asking. The "Change" beside it
-// on the game-over screen (act 'rematch-ask') asks again.
+// the bull (see renderBull), or at random. Play again rotates the actual throwing
+// order. Change still offers both ways of choosing a new starter.
+function playerId(id) {
+  const seat = botSeatInfo(id);
+  return seat ? botPlayer(seat.level, seat.number) : id === BOT ? botPlayer(botAt().level) : id;
+}
+
+function nextOrder(play) {
+  const previous = match?.playerIds;
+  if (!previous || match.gameId !== play.gameId || previous.length !== play.ids.length ||
+      match.online || play.tournament || play.opts.practice || play.opts.career) return null;
+  // Map saved bot players back to menu seats before doublesOrder checks partners.
+  const seatsById = new Map(play.ids.map(id => [playerId(id), id]));
+  if (seatsById.size !== previous.length || !previous.every(id => seatsById.has(id))) return null;
+  return [...previous.slice(1), previous[0]].map(id => seatsById.get(id));
+}
 let firstAsk = null;  // the question, while it is on screen
 let firstPlay = null;  // who it is for
 export function askFirst(act, play) {
   closeFirst();
-  if (act === 'rematch' && setup.first) return settleFirst(setup.first, act, play);
+  if (act === 'rematch') {
+    const order = nextOrder(play);
+    if (order) return startMatch(act, play, order);
+    if (setup.first) return settleFirst(setup.first, act, play);
+  }
   if (act === 'rematch-ask') act = 'rematch';
   firstPlay = play;
   firstAsk = document.body.appendChild(document.createElement('div'));
@@ -231,11 +248,7 @@ export function startMatch(act, play, order) {
   if (play.tournament && (seated.length !== play.ids.length || moved(play))) return playBounced(play);
   if (!seated.some(id => !isBotId(id))) return renderHome();
   // The computer takes its seat as the player its level's games are kept under.
-  const level = botAt().level;
-  const ids = seated.map(id => {
-    const seat = botSeatInfo(id);
-    return seat ? botPlayer(seat.level, seat.number) : id === BOT ? botPlayer(level) : id;
-  }).filter(id => id != null);
+  const ids = seated.map(playerId).filter(id => id != null);
   if (ids.length !== seated.length) {
     say(t('Could not create all bot players. Check for conflicting player names and try again.'));
     return renderHome();

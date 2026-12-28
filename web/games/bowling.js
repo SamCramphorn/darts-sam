@@ -47,9 +47,20 @@ function pinfall(s, d) {
     const distance = Math.abs(SEGMENTS.indexOf(d.seg) - SEGMENTS.indexOf(lane(s)));
     if (!s.opts.neighbours || d.seg === 25 || (distance !== 1 && distance !== 19)) return 0;
   }
-  if (d.mult === 3) return 10;
-  if (d.mult === 2) return s.opts.easyPins ? 6 : 9;
-  return half(d) === 'in' ? (s.opts.easyPins ? 4 : 7) : 3;
+  return pinsForBed(s, d.mult, half(d));
+}
+
+function pinsForBed(s, mult, part) {
+  if (mult === 3) return 10;
+  if (mult === 2) return s.opts.easyPins ? 6 : 9;
+  return part === 'in' ? (s.opts.easyPins ? 4 : 7) : 3;
+}
+
+// The engine may already have reset the rack for the next player or fill ball.
+// Only the last roll fell against the rack that was standing before this dart.
+export function rackAfter(before, after) {
+  const rolls = after.cards[cardOf(before, before.current)][before.round - 1] ?? after.rolls;
+  return { rolls, left: before.left - (rolls.at(-1) ?? 0) };
 }
 
 function marks(row) {
@@ -146,6 +157,7 @@ export default {
   },
   out: (s, i) => !!s.extraRoll && i !== s.current,
   aim, result,
+  landingState(before, dart, after) { return rackAfter(before, after); },
   visitFeedback(before, after) {
     const feedback = visitFeedback(before, after);
     if (!feedback || after.winner != null) return feedback;
@@ -154,7 +166,9 @@ export default {
     const next = after.rolls.length ? name + ' · ' + t('Continue') + ' · ' + aim(after)
       : before.round !== after.round ? name + ' · ' + frame(after) + ' · ' + aim(after)
       : t('{name} to throw', { name });
-    return { ...feedback, next };
+    const { rolls } = rackAfter(before, after);
+    const symbol = rolls[0] === 10 ? 'X' : rolls[0] + rolls[1] === 10 ? '/' : '';
+    return { ...feedback, next, text: symbol ? symbol + ' · ' + feedback.text : feedback.text };
   },
   target: s => choosing(s) || blocked(s) ? null : target(s),
   visitLimit(s) {
@@ -166,6 +180,13 @@ export default {
     if (s.opts.teams) return { big: s.teamScores[sideOf(s, i)], small: sideName(s, sideOf(s, i)) };
     const pending = bonuses(s) && row && row.length <= 2 && row.reduce((a, b) => a + b, 0) === 10;
     return { big: pending ? s.scores[i] + '…' : s.scores[i], small: row ? marks(row) : frame(s) };
+  },
+  advice(s) {
+    if (choosing(s) || blocked(s) || s.rolls.length !== 1 || s.rolls[0] === 10) return null;
+    const bed = target(s);
+    const pins = pinsForBed(s, bed.mult, bed.part);
+    if (pins < s.left) return null;
+    return { key: 'spare', action: t('Go for a spare'), context: left(s), route: [bed] };
   },
   prompt(s) {
     const name = s.players[s.current];
@@ -183,21 +204,27 @@ export default {
   },
   panel(s) {
     const labels = s.lanes.map((_, i) => i + 1);
+    const pending = [];
     const rows = s.cards.map((cards, player) => {
       const sums = totals(cards, frames(s), bonuses(s));
+      pending[player] = sums.at(-1) === null;
       const row = cards.map((rolls, i) => marks(rolls) + '\n' + (sums[i] ?? '…'));
       // The last frame is not banked until the bonus roll. Keep its marks visible.
       if (player === cardOf(s, s.current) && row.length < s.round && s.rolls.length)
         row.push(marks(s.rolls) + '\n…');
       return row;
     });
-    if (s.recapping || s.winner != null || choosing(s)) return scorecard(s, labels, rows);
-    const rack = [4, 3, 2, 1].map((n, i) => {
-      const start = [6, 3, 1, 0][i];
-      return Array.from({ length: n }, (_, j) => start + j < s.left ? '●' : '○').join(' ');
-    }).join('<br>');
-    return `<div class="sport-panel bowling-rack"><span>${aim(s)}${s.rolls.length ? ' · ' + marks(s.rolls) : ''}</span>
-      <b aria-hidden="true">${rack}</b></div>${scorecard(s, labels, rows)}`;
+    const card = scorecard(s, labels, rows, 0, pending);
+    if (s.winner != null || choosing(s)) return card;
+    const { rolls } = s;
+    // Draw the back row first, leaving the head pin at the bottom.
+    let standing = s.left;
+    const rack = [4, 3, 2, 1].map(n => {
+      const row = Array.from({ length: n }, () => standing-- > 0 ? '<i></i>' : '<i class="down"></i>');
+      return '<b>' + row.join('') + '</b>';
+    }).join('');
+    return `<div class="sport-panel bowling-rack"><span>${aim(s)}${rolls.length ? ' · ' + marks(rolls) : ''}</span>
+      <div class="bowling-pins" aria-hidden="true">${rack}</div></div>${card}`;
   },
   highlights(s) {
     if (choosing(s) || blocked(s)) return [];

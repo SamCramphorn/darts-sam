@@ -138,7 +138,8 @@ describe('TV receiver helpers and rendering', () => {
     assert.equal(preserved.y, 101.2);
   });
 
-  it('renders standby when idle and active TV view when a match payload arrives', () => {
+  it('renders standby when idle and active TV view when a match payload arrives', t => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
     const classSet = new Set();
     const doc = {
       documentElement: {
@@ -211,14 +212,22 @@ describe('TV receiver helpers and rendering', () => {
     receiver.applyPayload(buildTvPayload({ match: footy }));
     footy.log.push({ t: 'dart', seg: 20, mult: 1 });
     receiver.applyPayload(buildTvPayload({ match: footy }));
+    assert.doesNotMatch(parts['.cast-left'].innerHTML, /Quarter time/);
+    t.mock.timers.tick(1000);
     assert.match(parts['.cast-left'].innerHTML, /Quarter 1 \/ 4[\s\S]*Quarter time[\s\S]*Quarter 2 starts/);
     const sumo = { id: 'bout', gameId: 'sumo', players: ['Jess', 'Sofia'], opts: { boutRounds: 8 },
       log: Array(5).fill({ t: 'dart', seg: 20, mult: 1 }) };
     receiver.applyPayload(buildTvPayload({ match: sumo }));
     sumo.log.push({ t: 'dart', seg: 20, mult: 1 });
     receiver.applyPayload(buildTvPayload({ match: sumo }));
+    t.mock.timers.tick(1000);
     assert.match(parts['.cast-left'].innerHTML, /Round 1 \/ 8[\s\S]*60 · Steps \+3/);
     assert.doesNotMatch(parts['.cast-left'].innerHTML, /This visit · 0 points/);
+    const push = { ...sumo, id: 'push', log: [{ t: 'dart', seg: 19, mult: 1 }] };
+    receiver.applyPayload(buildTvPayload({ match: push }));
+    assert.match(parts['.cast-left'].innerHTML, /Score 1\+ for next step[\s\S]*Try Single 20/);
+    receiver.applyPayload(buildTvPayload({ match: push, opts: { checkouts: false } }));
+    assert.doesNotMatch(parts['.cast-left'].innerHTML, /Try Single/);
     const curling = { id: 'ice', gameId: 'curling', players: ['Jack', 'Jill'], opts: { ends: 8 },
       log: Array(6).fill({ t: 'dart', seg: 0, mult: 0 }) };
     receiver.applyPayload(buildTvPayload({ match: curling }));

@@ -130,6 +130,12 @@ export default {
     return scorecard(s, s.course.slice(offset, offset + 9), (s.teamCards ?? s.cards).map(row => row.slice(offset)), offset);
   },
   aim: s => t('Hole {hole} · Aim at {n}', { hole: s.round, n: target(s) }),
+  advice(s) {
+    if (!s.shot && !(ambrose(s.opts) && retained(s))) return null;
+    const n = best(s);
+    return { key: 'keep', action: advice(s), context: shot(n) + ' · ' + strokes(n),
+      route: [this.target(s)] };
+  },
   prompt(s) {
     if (!s.shot && !(ambrose(s.opts) && retained(s))) return { action: this.hint(s) };
     const n = best(s);

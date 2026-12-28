@@ -1,6 +1,9 @@
 {
   "version": "2.12",
   "unreleased": [
+    "World of Sports keeps the scorecard visible as the dart tray switches from guidance to visit summaries and match results. Human players get a second to see their last dart.",
+    "Play again rotates the starting player locally. Bot visit summaries wait for the dart to land.",
+    "Checkout hints now suggest shots as you throw across all ten World of Sports games.",
     "World of Sports shows the last visit and explains match limits. English Cricket updates the chase as you throw.",
     "Each game remembers its own settings. Fixes also keep darts with the right visit, protect keyboard choices and pause the Sumo clock.",
     "English Cricket starts with Twenty20, shows how many runs you need and offers Quick, Traditional and Test Match formats.",

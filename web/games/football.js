@@ -159,6 +159,28 @@ export default {
     return visit;
   },
 
+  advice(s, darts) {
+    const side = sideOf(s, s.current);
+    const hasBall = s.possession === side;
+    const finalVisit = s.throws.length + darts === 6 * s.opts.playLimit;
+    const needed = goalTarget(s) - s.goals[side];
+    const goals = finalVisit ? Math.min(needed, s.goals[1 - side] + 1 - s.goals[side]) : needed;
+    if (goals <= 0) return null;
+    if (goals > darts - Number(!hasBall)) return null;
+    const route = [];
+    if (!hasBall) {
+      const inner = s.opts.gainBall === 'inner' || (s.opts.gainBall === 'pair' &&
+        !s.turn.some(d => d.seg === 25 && d.mult === 1));
+      route.push({ seg: 25, mult: inner ? 2 : 1 });
+    }
+    for (let i = 0; i < goals; i++) {
+      const seg = i && s.opts.goalMode === 'changing' ? s.draw[s.goals[0] + s.goals[1] + i] : s.scoringDouble;
+      route.push({ seg: seg || 20, mult: 2 });
+    }
+    return { key: hasBall ? 'shoot' : 'tackle', action: this.aim(s),
+      context: tr('Goals to win · {n}', { n: goals }), route };
+  },
+
   prompt(s) {
     return { action: s.players[s.current] + ' · ' + this.aim(s) };
   },

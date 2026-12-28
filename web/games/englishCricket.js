@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // An over pairs a batting visit with a bowling visit. Saved games keep their original limits.
-import { esc } from './sports.js';
+import { esc, pointsRoute } from './sports.js';
 import { pairState, pairName, syncPairScores } from '../teams.js';
 import { half, value } from '../board.js';
 import { throwAt } from '../bot.js';
@@ -349,6 +349,21 @@ export default {
   endTurnLabel(s) {
     if (!s.pendingInnings) return tr('End turn');
     return !s.inningsHandoff?.final && s.innings < lastInnings(s) ? tr('Change innings') : tr('Finish match');
+  },
+
+  advice(s, darts) {
+    if (s.current % 2 !== s.batter) {
+      const left = wicketLimit(s) - s.wickets;
+      if (left <= 0 || left > darts * 2) return null;
+      const route = Array.from({ length: Math.ceil(left / 2) }, (_, i) =>
+        ({ seg: 25, mult: Math.min(2, left - i * 2) }));
+      return { key: 'wickets', action: tr('Wickets to end innings · {n}', { n: left }), route };
+    }
+    if (!chasing(s)) return null;
+    const runs = s.runs[1 - s.batter] + 1 - s.runs[s.batter];
+    const n = runs + (s.opts.allRuns ? 0 : 40) - battingPoints(s);
+    const route = pointsRoute(n, darts, 20, 20, !s.opts.batterBullOut);
+    return route && { key: 'win', action: tr('Score {n}+ to win', { n }), route };
   },
 
   aim(s) {
