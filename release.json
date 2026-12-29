@@ -1,6 +1,8 @@
 {
   "version": "2.12",
-  "unreleased": [],
+  "unreleased": [
+    "Pulling your darts out now moves the game on more reliably, and a dart still in the board or still in the air is no longer scored as an extra one."
+  ],
   "notes": {
     "1.0": [
       "First release."
