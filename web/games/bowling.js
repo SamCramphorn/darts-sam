@@ -71,19 +71,32 @@ export function rackAfter(before, after) {
   return { rolls, left: before.left - (rolls.at(-1) ?? 0) };
 }
 
-function marks(row) {
+function rollMarks(row) {
   return row.map((n, i) => {
     const partial = (i === 1 && row[0] !== 10) || (i === 2 && row[0] === 10 && row[1] !== 10);
     if (partial && n + row[i - 1] === 10) return '/';
     return n === 10 ? 'X' : n || '–';
-  }).join(' ');
+  });
+}
+
+const marks = row => rollMarks(row).join(' ');
+
+function frameCell({ rolls, score, final, current }) {
+  const slots = rollMarks(rolls);
+  // A regular strike occupies the boxed second position. Fill balls stay in order.
+  if (!final && slots[0] === 'X') slots.unshift('');
+  const boxes = Array.from({ length: final ? 3 : 2 }, (_, i) => {
+    const mark = slots[i];
+    return `<span${mark === 'X' || mark === '/' ? ' class="clear"' : ''}>${mark ?? ''}</span>`;
+  });
+  return `<div class="bowl-frame${final ? ' fill' : ''}${current ? ' current' : ''}">${boxes.join('')}<strong>${score ?? ''}</strong></div>`;
 }
 
 export default {
   id: 'bowling', name: 'Ten-Pin Bowling', kind: 'match', collection: 'world-of-sports', showTotal: false, seeded: true,
   blurb: 'Knock down ten pins in two scoring darts. Clear all ten on the first for a strike or the second for a spare.',
   intro: [
-    'In 1895, bowlers met in New York to agree on common rules for ten-pin bowling. Here, one numbered wedge becomes your lane.',
+    'On some electronic dartboards, you throw a dart to choose your bowling lane. All ten pins fit in a single numbered wedge.',
     'Hit the treble with your first scoring dart for a strike. Leave pins standing and you have one more dart to clear them for a spare.',
   ],
   options: [
@@ -239,16 +252,21 @@ export default {
   panel(s) {
     const labels = s.lanes.map((_, i) => i + 1);
     const pending = [];
+    const scores = [];
     const rows = s.cards.map((cards, player) => {
-      const sums = totals(cards, frames(s), bonuses(s));
+      const active = s.winner == null && player === cardOf(s, s.current);
+      // Live rolls settle earlier bonuses without banking the unfinished frame.
+      const live = active && cards.length < s.round && s.rolls.length;
+      const played = live ? [...cards, s.rolls] : cards;
+      const sums = totals(played, frames(s), bonuses(s)).slice(0, cards.length);
       pending[player] = sums.at(-1) === null;
-      const row = cards.map((rolls, i) => marks(rolls) + '\n' + (sums[i] ?? '…'));
-      // The last frame is not banked until the bonus roll. Keep its marks visible.
-      if (player === cardOf(s, s.current) && row.length < s.round && s.rolls.length)
-        row.push(marks(s.rolls) + '\n…');
-      return row;
+      scores[player] = sums.filter(n => n != null).at(-1) ?? 0;
+      return labels.map((label, i) => ({
+        rolls: played[i] ?? [], score: sums[i],
+        final: bonuses(s) && label === frames(s), current: active && label === s.round,
+      }));
     });
-    const card = scorecard(s, labels, rows, 0, pending);
+    const card = scorecard({ ...s, scores, teamScores: scores }, labels, rows, 0, pending, frameCell);
     if (s.winner != null || choosing(s)) return card;
     const { rolls } = s;
     // Draw the back row first, leaving the head pin at the bottom.

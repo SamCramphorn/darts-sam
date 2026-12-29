@@ -7,7 +7,7 @@ import { sideOf, sideName } from '../teams.js';
 import { half } from '../board.js';
 import { throwAt } from '../bot.js';
 import { t, tp } from '../i18n.js';
-import { option, shuffled, finish, recap, visitFeedback, result, scorecard } from './sports.js';
+import { option, shuffled, finish, recap, visitFeedback, result, scorecard, esc } from './sports.js';
 
 const ambrose = opts => opts.teams && opts.teamMode === 'ambrose';
 const retained = s => s.teamCards[sideOf(s, s.current)][s.round - 1];
@@ -28,10 +28,56 @@ function shotAfter(s, d) {
   return ambrose(s.opts) || s.opts.golfBest ? Math.min(s.shot ?? 5, n) : n;
 }
 
-const relative = (s, i) => {
-  const delta = s.scores[i] - s.cards[i].length * 3;
-  return delta === 0 ? t('Par') : t(delta > 0 ? '{n} over par' : '{n} under par', { n: Math.abs(delta) });
-};
+const parLabel = delta => delta === 0 ? t('Par') : t(delta > 0 ? '{n} over par' : '{n} under par', { n: Math.abs(delta) });
+const relative = (s, i) => parLabel(s.scores[i] - s.cards[i].length * 3);
+
+function golfCell({ n, live, combined, delta }) {
+  if (delta != null) {
+    const label = esc(parLabel(delta));
+    return `<span class="golf-delta" title="${label}" aria-label="${label}">${delta > 0 ? '+' : ''}${delta}</span>`;
+  }
+  if (n == null) return '';
+  // A combined team total is not a single golfer's shot.
+  const mark = combined ? '' : ['', 'ace', 'birdie', '', 'bogey', 'double-bogey'][n];
+  const label = esc([live && t('Provisional'), !combined && shot(n), strokes(n)].filter(Boolean).join(' · '));
+  return `<span class="golf-mark${mark ? ' ' + mark : ''}${live ? ' provisional' : ''}" title="${label}" aria-label="${label}">${n}</span>`;
+}
+
+function golfCard(s) {
+  const offset = s.round > 9 ? 9 : 0;
+  const headings = s.course.slice(offset, offset + 9);
+  const combined = s.opts.teams && s.opts.teamMode === 'combined';
+  const cards = s.teamCards ?? s.cards;
+  const rows = cards.map((card, side) => {
+    const cells = headings.map((_, i) => {
+      const hole = offset + i;
+      const saved = card[hole];
+      const active = s.winner == null && !s.recapping && side === sideOf(s, s.current) && hole === s.round - 1;
+      const current = active ? s.landedShot ?? s.shot : null;
+      let n = saved;
+      if (current != null) n = combined ? (saved ?? 0) + current : Math.min(saved ?? 5, current);
+      return { n, live: current != null, combined };
+    });
+    // Keep the totals tied to the recorded card, even while a shot is being weighed up.
+    const played = combined ? s.cards.reduce((count, row, i) => count + (sideOf(s, i) === side ? row.length : 0), 0) : card.length;
+    const total = card.reduce((sum, n) => sum + n, 0);
+    if (offset) {
+      const front = card.slice(0, 9).reduce((sum, n) => sum + n, 0);
+      cells.push({ n: front, combined: true }, { n: total - front, combined: true });
+    }
+    cells.push({ delta: total - 3 * played });
+    return cells;
+  });
+  if (offset) headings.push('1–9', '10–18');
+  headings.push('±');
+  const table = scorecard(s, headings, rows, offset, [], golfCell);
+  if (!ambrose(s.opts)) return table;
+  const members = s.players.map((name, i) => {
+    const count = s.contributions[i];
+    return `<span>${esc(name)} · ${count}${s.opts.balancedAmbrose ? '/2' : ''}</span>`;
+  });
+  return table + `<div class="golf-contributions">${esc(t('Holes counted'))}${members.join('')}</div>`;
+}
 
 // Plan each hole separately. A team may need to reserve the remaining
 // holes of this nine for the partner who still needs two contributions.
@@ -92,7 +138,7 @@ export default {
   id: 'golf', name: 'Golf', kind: 'match', collection: 'world-of-sports', showTotal: false, seeded: true,
   blurb: 'Finish in the fewest strokes. Aim for the hole number. A double is a hole-in-one.',
   intro: [
-    'In 1764, Scotland’s St Andrews cut its course from 22 holes to 18. On this course, each hole is a number on the board.',
+    'A 1933 US patent for indoor golf used different darts for different clubs. Here, each number on the board becomes a hole.',
     'Aim for the hole number. A treble costs two strokes, but the narrow double is a hole-in-one. Lowest total wins.',
   ],
   options: [
@@ -142,10 +188,8 @@ export default {
   summary: (s, i) => s.opts.teams
     ? { big: s.teamScores[sideOf(s, i)], small: sideName(s, sideOf(s, i)) }
     : { big: s.scores[i], small: relative(s, i) },
-  panel(s) {
-    const offset = s.round > 9 ? 9 : 0;
-    return scorecard(s, s.course.slice(offset, offset + 9), (s.teamCards ?? s.cards).map(row => row.slice(offset)), offset);
-  },
+  panel: golfCard,
+  landingState: (s, d) => ({ landedShot: shotAfter(s, d) }),
   aim: s => t('Hole {hole} · Aim at {n}', { hole: s.round, n: target(s) }),
   // The landing preview still has the previous shot. The recap has the completed
   // card and the outgoing player's hole, even if the next player has moved on.

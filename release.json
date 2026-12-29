@@ -1,7 +1,9 @@
 {
   "version": "2.12",
   "unreleased": [
-    "Choose a World of Sports game to discover where the sport comes from and how to play it on the dartboard.",
+    "World of Sports scorecards are easier to read, with goals and behinds in Aussie Rules totals and wins by runs, wickets or an innings in English Cricket.",
+    "Ten-Pin Bowling now shows boxed rolls, strikes, spares and running scores on a traditional bowling scorecard.",
+    "Choose a World of Sports game to discover how the sport translates to darts, with stories from early patents, club games and unusual boards.",
     "Dart markers clear when the next visit starts, while the previous score stays in the visit history.",
     "Curling ends and English Cricket innings advance automatically after the result, including when the last wicket falls early.",
     "All ten World of Sports games keep the scorecard and individual dart results visible as guidance changes to a turn summary. Human players get a second to see their last dart.",

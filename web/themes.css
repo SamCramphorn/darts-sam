@@ -1655,6 +1655,65 @@ body:has(> #app > :is(.page, .site)) .install button.ghost { border-color: trans
 .t-dark-blue .slot.empty, .t-dark-blue .simple-visit-darts span.empty { color: #64748B; }
 .t-dark-blue .slot.total { background: rgba(56, 189, 248, .12); border-color: rgba(56, 189, 248, .38); color: var(--accent); }
 .t-dark-blue .slot.bust { color: var(--warn); border-color: var(--warn); }
+
+/* World of Sports: keep the target prominent and the dart count visible. */
+.t-dark-blue #app .side:has(.sport-shots) {
+  --font: "Segoe UI", system-ui, sans-serif;
+  --display: var(--font);
+  --muted: #acbbcf;
+  --sport-label: clamp(14px, 2.3vmin, 18px);
+  font-family: var(--font);
+  font-weight: 400;
+}
+.t-dark-blue #app .side:has(.sport-shots) .sport-progress {
+  background: transparent; box-shadow: none; padding-inline: 0;
+}
+.t-dark-blue #app .sport-shots { gap: 10px; padding-inline: 6px; }
+.t-dark-blue #app .sport-shots .slot {
+  transform: skewX(-9deg); border-radius: 2px;
+  font: 600 clamp(18px, 2.6vmin, 22px)/1.2 var(--font);
+}
+.t-dark-blue #app .sport-shots .slot > * { transform: skewX(9deg); }
+.t-dark-blue #app .sport-shots .slot small { font-size: var(--sport-label); opacity: 1; }
+.t-dark-blue #app .sport-shots .slot:not(.editing, .empty, .knock-held) {
+  background: var(--panel2); border-style: solid;
+}
+.t-dark-blue #app .sport-shots .slot.empty { color: var(--muted); background: transparent; }
+.t-dark-blue #app .sport-shots .slot.next { color: var(--accent); border-color: currentColor; }
+.t-dark-blue #app .side:has(.sport-shots) .turn-summary {
+  background: transparent; border: 0; border-top: 1px solid var(--line);
+  box-shadow: none; border-radius: 0; padding-inline: 0;
+}
+.t-dark-blue #app .turn-summary .sport-action { font: 600 clamp(21px, 6cqi, 34px)/1.2 var(--font); }
+.t-dark-blue #app .turn-summary .sport-note { font: 400 var(--sport-label)/1.3 var(--font); }
+.t-dark-blue #app .side:has(.sport-shots) .actions button {
+  border-width: 1px; font: 400 var(--sport-label)/1.2 var(--font);
+}
+.t-dark-blue #app .side:has(.sport-shots) .actions button:not(.primary, :hover) { background: var(--panel2); box-shadow: none; }
+.sport-keys { align-self: center; color: var(--muted); font-size: 15px; }
+.sport-keys summary { cursor: pointer; font-size: var(--sport-label); padding: 8px; }
+.sport-keys[open] { flex-basis: 100%; }
+@media (pointer: coarse), (max-width: 800px) { .sport-keys { display: none; } }
+.t-dark-blue #app .side:has(.sport-shots) .tools button.ghost:not(:hover, :focus-visible, .on) {
+  background: transparent; border-color: transparent; color: var(--muted); font-weight: 400;
+}
+.t-dark-blue #app .sport-bowling .sport-table thead th { border-inline: 0; border-top: 0; font-weight: 400; }
+.t-dark-blue #app .sport-bowling .bowl-frame :is(strong, .clear) { font-weight: 600; }
+.t-dark-blue #app .sport-bowling .sport-table td.sum { font: 600 1.25em/1.2 var(--font); }
+@media (min-width: 801px) and (min-height: 651px) {
+  .t-dark-blue #app .side:has(.sport-shots) { gap: 12px; }
+  .t-dark-blue #app .side:has(.sport-shots) .tools button.ghost { font-size: var(--sport-label); }
+  .t-dark-blue #app .sport-bowling:has(.stage-label + .bowling-rack) {
+    display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px;
+  }
+  .t-dark-blue #app .sport-bowling .stage-label { justify-content: start; gap: 14px; }
+  .t-dark-blue #app .sport-bowling .bowling-rack { justify-content: end; gap: 18px; font-weight: 400; }
+  .t-dark-blue #app .sport-bowling .sport-table { grid-column: 1 / -1; container-type: inline-size; }
+  .t-dark-blue #app .sport-bowling .sport-table table { font-size: clamp(13px, 3cqi, 18px); }
+  .t-dark-blue #app .sport-bowling .sport-table th { padding-block: 5px; }
+  .t-dark-blue #app .sport-bowling .bowl-frame { font-size: 1em; }
+  .t-dark-blue #app .sport-bowling .bowl-frame strong { font-size: 1.12em; line-height: 1.5; }
+}
 .t-dark-blue .hint:not(:empty) {
   align-self: stretch; padding: 6px 10px; border: 1px solid rgba(56, 189, 248, .38); border-radius: 4px;
   background: rgba(56, 189, 248, .12); color: var(--accent); font-weight: 700;

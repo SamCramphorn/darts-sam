@@ -1287,7 +1287,7 @@ const botHolds = s => botHoldSecs() > 0 && !!botUp(s) && !s.turn.length && match
   && match.log.at(-1).src !== 'bot' && gameBoard.reviewedEvent !== match.log.at(-1) && !endReview(s);
 const botHoldLeft = () => botHold ? Math.max(1, Math.ceil((botHold.due - Date.now()) / 1000)) : 0;
 function showBotHold() {
-  const el = document.querySelector('.botwait b');
+  const el = document.querySelector('.bot-countdown b');
   if (el) el.textContent = botHoldLeft();
 }
 export function botThrow() {
@@ -2845,6 +2845,12 @@ export function renderGame() {
   const knockDarts = warming || held || onHold ? [] : knockHold.list(match.id ?? match.started);
   // Keep individual shots visible as the instruction becomes a recap.
   const splitVisit = sportCard && !sportFinish && !review;
+  const handoff = splitVisit && same && (landingPreview || flashing || pulling || held || onHold ||
+    turnWaiting() || botHolds(s) || botPullWaiting(s));
+  // Only the displayed incoming visit can be deliberately ended without a dart.
+  // A click from the previous visit must never force the next player to miss.
+  const emptyVisit = splitVisit && !landingPreview && !flashing && !pulling && !held && !onHold &&
+    !turnWaiting() && !view.turn.length && !view.turnOver && view.lastVisit?.auto;
   const slotStage = splitVisit && inlineRecap ? flash.stage : view;
   const slots = [0, 1, 2].slice(0, Math.max(splitVisit && inlineRecap ? shown.length : inSlots.length, game.visitLimit?.(slotStage) ?? 3)).map(i => {
     if (splitVisit && inlineRecap) return sportSlot(game, flash.stage, shown[i], i);
@@ -2946,7 +2952,12 @@ export function renderGame() {
   viewOptsHtml = viewOpts;
   const rulesTool = game.collection === 'world-of-sports'
     ? `<button class="ghost" data-act="game-rules">${t('Rules')}</button>` : '';
-  const tools = [...matchTools, rulesTool, `<button class="ghost" data-act="view-open">${t('View')}</button>`, quitTool,
+  const shortcuts = splitVisit && !simple && !pad && settings.theme === 'dark-blue';
+  const keyHint = !review && !simple && s.winner == null ? (pad
+    ? t('Keys: 0–9 type · Enter submit · N no score{bust} · P board · Z undo{voice}', { bust: game.bust ? t(' · B bust') : '', voice: speech.supported() ? t(' · V voice') : '' })
+    : t('Keys: M miss · N no score{bust} · Space end turn · Z undo · T TV · P keypad{voice}', { bust: game.bust ? t(' · B bust') : '', voice: speech.supported() ? t(' · V voice') : '' })) : '';
+  const tools = [...matchTools, rulesTool, `<button class="ghost" data-act="view-open">${t('View')}</button>`,
+    shortcuts && `<details class="sport-keys"><summary>${t('Shortcuts')}</summary>${keyHint}</details>`, quitTool,
     offer && `<div class="replay-offer">
       <strong role="status">${t('Save this replay?')} · ${offer.total}</strong>
       <button data-act="save-replay" data-clip="${offer.key}">${t('Save')}</button>
@@ -3015,7 +3026,8 @@ export function renderGame() {
       return `<div class="pcard ${!warming && !onlineDisputed && view.winner != null && view.winner >= 0 && view.winner === i ? 'win' : cur ? 'cur' : ''}${v.out ? ' out' : ''}${warming ? '' : moved(i)}">
         <div class="name">${playerFlag(i)}${esc(p)}${playingWith(i)}${onlineSeatBadge(i)}</div>${cur && !warming ? onlineTurnPill(view) : ''}${big}<div class="small${game.id === 'free' && freeAvgOn() ? ' twoline' : ''}">${v.small}</div></div>`;
     }).join('')}</div>`;
-  const oldQuarters = same ? document.querySelector('.quarter-scores') : null;
+  const cardSelector = '.quarter-scores, .sport-table:has(.bowl-frame), .sport-golf .sport-table, .baseball-card';
+  const oldQuarters = same ? document.querySelector(cardSelector) : null;
   const oldBaseball = same && game.id === 'baseball' ? document.querySelector('.side .baseball-status') : null;
   document.querySelector('.side').innerHTML = `
     <div class="top"><button class="ghost" data-act="home">${t('‹ Menu')}</button>
@@ -3027,7 +3039,7 @@ export function renderGame() {
     ${sportCard ? sportProgress(game.id, review ?? (landingPreview ? view : flash?.stage ?? view), {
       game, advice, simple: simple && !splitVisit, flashing, inlineRecap, guidanceInTray: splitVisit,
     }) : ''}
-    ${splitVisit ? `<div class="turn nototal sport-shots">${slots}</div>` : ''}
+    ${splitVisit ? `<div class="turn nototal sport-shots"${handoff ? ' data-handoff' : ''}>${slots}</div>` : ''}
     ${finalCard || (sportFinish && !flash?.next ? banner : '')}
     ${sportFinish && !finalCard && !flashing && finalDarts.length ? `<div class="sport-last">
       <span>${esc(s.players[s.throws.at(-1)?.player] ?? t('Last visit'))}</span>
@@ -3073,7 +3085,7 @@ export function renderGame() {
       name: esc(s.players[s.current]),
     })}</span>
       <button data-act="botgo">${t('Throw now')}</button></div>`
-      : botHolds(s) ? `<div class="botwait"><span>${t('{name} throws in {s}s. Score wrong? Undo it now.', {
+      : botHolds(s) ? `<div class="botwait bot-countdown"><span>${t('{name} throws in {s}s. Score wrong? Undo it now.', {
       name: esc(s.players[s.current]),
       s: `<b>${botHold?.at === match.log.length ? botHoldLeft() : botHoldSecs()}</b>`,
     })}</span>
@@ -3107,17 +3119,15 @@ export function renderGame() {
                   : `<button class="primary" data-act="${match.opts.practice ? 'practice-again' : 'rematch'}">${t('Play again')}</button>`}`
           : review ? `<button class="primary" data-act="next-end">${game.nextLabel(s)}</button>`
           : pad ? '' : `<button data-act="miss" ${botUp(s) || onlineWait(match, s) || s.chooser != null || view.turnOver ? 'disabled' : ''}>${t('Miss')}</button>
-             <button class="${view.turnOver || (game.keep && (view.turn.length || game.canKeep?.(view))) ? 'primary ready ' : ''}end" data-act="next" ${botUp(s) || onlineWait(match, s) || s.chooser != null ? 'disabled' : ''}>${game.endTurnLabel?.(view) ?? t('End turn')}</button>`}
+             <button class="${view.turnOver || (game.keep && (view.turn.length || game.canKeep?.(view))) ? 'primary ready ' : ''}end" data-act="next"${emptyVisit ? ` data-empty-visit="${match.log.length}"` : ''} ${botUp(s) || onlineWait(match, s) || s.chooser != null ? 'disabled' : ''}>${game.endTurnLabel?.(view) ?? t('End turn')}</button>`}
     </div>
     ${againLine}
-    ${!review && !simple && !warming && s.winner == null && !pad ? `<div class="quick-acts${game.bust ? '' : ' solo'}">
+    ${!sports && !review && !simple && !warming && s.winner == null && !pad ? `<div class="quick-acts${game.bust ? '' : ' solo'}">
       <button data-act="noscore" ${botUp(s) || onlineWait(match, s) || view.turn.length || view.turnOver ? 'disabled' : ''}>${t('No score')}</button>${
       game.bust ? `<button class="bust-btn" data-act="bust" ${botUp(s) || onlineWait(match, s) || view.turnOver || !game.canBust?.(view) ? 'disabled' : ''}>${t('Bust')}</button>` : ''}
     </div>` : ''}
     ${tools ? `<div class="tools">${tools}</div>` : ''}
-    ${!review && !simple && s.winner == null ? `<div class="kbd-hint">${pad
-      ? t('Keys: 0–9 type · Enter submit · N no score{bust} · P board · Z undo{voice}', { bust: game.bust ? t(' · B bust') : '', voice: speech.supported() ? t(' · V voice') : '' })
-      : t('Keys: M miss · N no score{bust} · Space end turn · Z undo · T TV · P keypad{voice}', { bust: game.bust ? t(' · B bust') : '', voice: speech.supported() ? t(' · V voice') : '' })}</div>` : ''}`;
+    ${keyHint && !shortcuts ? `<div class="kbd-hint">${keyHint}</div>` : ''}`;
   if (document.querySelector('.view-sheet-back')) openViewSheet($app, viewOptsHtml);  // an open View sheet shows the new states
   if (boardClaim.asking()) $app.querySelector('.boardask [data-esc]')?.focus?.();  // the take-over question: on "Not now"
   const chatList = document.querySelector('.online-chat-list');
@@ -3131,15 +3141,21 @@ export function renderGame() {
       }
     }
   }
-  const quarterCard = document.querySelector('.quarter-scores');
+  const quarterCard = document.querySelector(cardSelector);
   if (quarterCard && quarterCard.scrollWidth > quarterCard.clientWidth) {
     // Preserve manual scrolling between darts. Bring a new thrower into view
     // when the turn changes, allowing for the sticky quarter labels.
     quarterCard.scrollLeft = oldQuarters?.scrollLeft ?? 0;
-    const active = quarterCard.querySelector('thead .cur, thead .won');
-    if (active && active.cellIndex !== oldQuarters?.querySelector('thead .cur')?.cellIndex) {
+    const current = 'thead .cur, thead .won, thead [aria-current="step"]';
+    const active = quarterCard.querySelector(current);
+    if (active && active.cellIndex !== oldQuarters?.querySelector(current)?.cellIndex) {
       const labels = active.parentElement.firstElementChild.offsetWidth;
-      quarterCard.scrollLeft = active.offsetLeft - labels;
+      if (active.hasAttribute('aria-current')) {
+        const available = quarterCard.clientWidth - active.parentElement.lastElementChild.offsetWidth;
+        const left = active.offsetLeft - quarterCard.scrollLeft;
+        if (left < labels) quarterCard.scrollLeft += left - labels;
+        else if (left + active.offsetWidth > available) quarterCard.scrollLeft += left + active.offsetWidth - available;
+      } else quarterCard.scrollLeft = active.offsetLeft - labels;
     }
   }
   // A score that has changed counts down (or up) to its new figure.
@@ -3164,6 +3180,9 @@ export function renderGame() {
   const fresh = grew && match.log.at(-1)?.t === 'dart';
   if (fresh && game.id === 'football-soccer' && ['possession', 'tackle'].includes(view.plays?.at(-1))) {
     document.querySelector('.side .football-owner')?.classList.add('new-possession');
+  }
+  if (fresh && game.id === 'football-soccer' && view.plays?.at(-1) === 'goal') {
+    document.querySelector('.side .football-goals .scored:not(:has(~ .scored))')?.classList.add('new-goal');
   }
   if (fresh && game.id === 'baseball') {
     for (const row of document.querySelectorAll('.side .baseball-status b[data-count]')) {

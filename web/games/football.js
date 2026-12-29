@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Football-inspired match: win possession at the bull, then score on doubles.
-import { option, initPlayLimit, shuffled } from './sports.js';
+import { option, initPlayLimit, shuffled, esc } from './sports.js';
 import { teamName } from '../teams.js';
 import { throwAt } from '../bot.js';
 import { sportCamera } from '../tv-camera.js';
@@ -23,6 +23,28 @@ function scoreline(s) {
   });
 }
 
+// The thrower and the side in possession can be different. Only the latter
+// carries the ball, even while the other side is trying to tackle.
+export function footballCard(s) {
+  const done = s.winner != null;
+  const sides = s.goals.map((goals, side) => {
+    const name = sideName(s, side);
+    const active = !done && sideOf(s, s.current) === side;
+    const won = done && s.winner >= 0 && sideOf(s, s.winner) === side;
+    const owner = !done && s.possession === side;
+    const possession = owner ? esc(tr('Ball with {name}', { name })) : '';
+    const start = s.visitStart?.goals[side] ?? goals;
+    const marks = Array.from({ length: goalTarget(s) }, (_, i) => {
+      if (i >= goals) return '<i></i>';
+      return `<i class="filled${i >= start ? ' scored' : ''}">⚽</i>`;
+    });
+    return `<div class="football-side side-${side}${won ? ' won' : active ? ' active' : ''}">
+      <strong${owner ? ` title="${possession}"` : ''}>${owner ? `<span class="football-owner" role="img" aria-label="${possession}">⚽</span> ` : ''}${esc(name)}</strong>
+      <b>${goals}</b><div class="football-goals" aria-hidden="true">${marks.join('')}</div></div>`;
+  });
+  return `<div class="football-card">${sides[0]}<span aria-hidden="true">–</span>${sides[1]}</div>`;
+}
+
 export default {
   id: 'football-soccer',
   kind: 'match',
@@ -30,7 +52,7 @@ export default {
   name: 'Football (Soccer)',
   blurb: 'Win the ball at the bull, then hit a double to score a goal.',
   intro: [
-    'In 1863, London clubs met to agree on one set of football rules. Here, the whole pitch fits between the bull and the doubles ring.',
+    'A British patent published in 1941 paired a dartboard with a chart to track the ball. Here, win possession at the bull and shoot for goal on the doubles.',
     'Win the ball with your first dart and you have two shots at goal. Lose it to a tackle and you’ll have to win it back before you can score.',
   ],
   minPlayers: 2,

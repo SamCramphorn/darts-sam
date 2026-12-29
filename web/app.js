@@ -998,13 +998,23 @@ addEventListener('pointerdown', () => sfx?.unlock?.(), { capture: true });
 addEventListener('keydown', () => sfx?.unlock?.(), { capture: true });
 
 // ---------- one screen, no scrolling ----------
+// Temporary landing, recap and countdown controls share the last playing
+// scale. A different viewport or a new scoreboard still needs a fresh fit.
+const sportSizes = new WeakMap();
 // Every view is laid out to fill the window. If one still doesn't fit (a small
 // phone, six players of Cricket), it is shrunk until it does.
 // Not the menu or the settings on a phone or a tablet, though: there the middle
 // of the page scrolls instead (see STACKED and style.css), so nothing gets too
 // small to read or to tap.
 export function fit() {
-  for (const el of $app.querySelectorAll('.page, .side, .tvbar, .pick, .setup')) el.style.zoom = '';
+  const side = $app.querySelector?.('.side');
+  const shots = side?.querySelector?.('.sport-shots');
+  const previous = side && sportSizes.get(side);
+  const keepScale = shots?.hasAttribute('data-handoff') && previous &&
+    previous.width === globalThis.innerWidth && previous.height === globalThis.innerHeight;
+  for (const el of $app.querySelectorAll('.page, .side, .tvbar, .pick, .setup')) {
+    if (el !== side || !keepScale) el.style.zoom = '';
+  }
   const home = $app.querySelector?.('.home-body');
   const homeGrid = home && globalThis.getComputedStyle?.(home).overflowY !== 'auto';
   const els = homeGrid ? (home.querySelectorAll?.(':scope > .pick, :scope > .setup') ?? []) : $app.querySelectorAll('.page, .side, .tvbar');
@@ -1013,11 +1023,14 @@ export function fit() {
   // the Cameras page on a phone or tablet scrolls at full size too (style.css .cams-page, T20)
   const stacked = globalThis.matchMedia?.('(orientation: portrait), (max-width: 800px), (pointer: coarse)').matches;
   for (const el of els) {
+    if (el === side && keepScale) continue;
     if (small && el.matches?.('.side')) continue;
     if (stacked && el.matches?.('.cams-page')) continue;
     const spills = () => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
     for (let z = 0.95; z >= 0.4 && spills(); z -= 0.05) el.style.zoom = z.toFixed(2);
   }
+  if (shots && !keepScale) sportSizes.set(side, { width: globalThis.innerWidth, height: globalThis.innerHeight });
+  else if (side && !shots) sportSizes.delete(side);
   fitTop();
   fitCam();
 }
@@ -1983,7 +1996,10 @@ $app.addEventListener('click', e => {
       }
       if (botUp()) return;
       if (gameById(match.gameId).canKeep?.(compute(match))) return push({ t: 'next', force: true });
-      if (compute(match).lastVisit?.auto) return;  // the third dart already moved play on
+      if (compute(match).lastVisit?.auto) {
+        if (d.emptyVisit === String(match.log.length)) return noScore();
+        return;
+      }
       return push({ t: 'next' });
     case 'reset': return resetDetection();
     case 'refreshcams': return refreshCameras();

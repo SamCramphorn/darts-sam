@@ -61,13 +61,15 @@ export function boutCard(s, advice) {
   const first = Math.max(1, count - 11);
   const headings = Array.from({ length: count - first + 1 }, (_, i) => i + first);
   const current = i => i === n && !s.decider && !complete(s);
-  const rows = s.scores.map((_, side) => {
+  const majority = Math.floor((s.opts.bouts ?? 1) / 2) + 1;
+  const rows = s.scores.map((wins, side) => {
     const active = !complete(s) && !s.recapping && sideOf(s, s.current) === side;
     const cells = headings.map(i => {
       const steps = s.rounds[i - 1]?.[side];
       return `<td class="${current(i) ? 'current ' : ''}${steps < 0 ? 'slip' : steps ? 'scored' : ''}">${steps ?? ''}</td>`;
     });
-    return `<tr class="side-${side}${s.winner != null && s.winner >= 0 && sideOf(s, s.winner) === side ? ' won' : ''}"><th scope="row">${active ? '▶ ' : ''}${esc(sideName(s, side))}</th>${cells.join('')}<td class="sum">${s.scores[side]}</td></tr>`;
+    const tally = majority === 1 ? wins : `<span class="bout-wins" role="img" aria-label="${t('Bouts')} · ${wins}">${'<i class="won"></i>'.repeat(wins)}${'<i></i>'.repeat(Math.max(0, majority - wins))}</span>`;
+    return `<tr class="side-${side}${s.winner != null && s.winner >= 0 && sideOf(s, s.winner) === side ? ' won' : ''}"><th scope="row">${active ? '▶ ' : ''}${esc(sideName(s, side))}</th>${cells.join('')}<td class="sum">${tally}</td></tr>`;
   });
   return `<div class="sport-table sumo-card"><table><thead><tr><th>${t('Steps')}</th>${headings.map(i =>
     `<th scope="col"${current(i) ? ' class="current"' : ''}>${i}</th>`).join('')}<th>${t('Bouts')}</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
@@ -114,7 +116,7 @@ export default {
   minPlayers: 2, maxPlayers: 2, showTotal: false,
   blurb: 'Score as much as you can to push your opponent out of the ring. On their turn they can push you back.',
   intro: [
-    'In Japanese sumo, a wrestler can win by driving a rival out of the ring, the dohyō. That straight push-out is called oshidashi.',
+    'This darts take on Japanese sumo turns three throws into one shove. Push your rival out of the ring, the dohyō, to win by oshidashi.',
     'Start in the centre. Every {step} points in three darts pushes the marker one step. Your opponent can push it back. Reach their edge, {edge} steps from the centre, to win.',
   ],
   introValues: o => ({ step: o.step ?? 20, edge: o.edge ?? 10 }),

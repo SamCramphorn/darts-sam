@@ -57,11 +57,21 @@ function resultWinner(s) {
 }
 
 function resultText(s, winner = s.winner) {
-  if (winner < 0) return tr('Match drawn.');
-  const name = pairName(s, winner), runs = s.runs[winner];
-  return runs === 1 ? tr('{name} wins with one run.', { name })
-    : tr('{name} wins with {n} runs.', { name, n: runs });
+  if (winner < 0) return tr('Match tied');
+  const name = pairName(s, winner);
+  const runs = countText(Math.abs(s.runs[0] - s.runs[1]), '{n} run', '{n} runs');
+  if (inningsWin(s)) return tr('{name} wins by an innings and {runs}', { name, runs });
+  // Legacy matches play out both innings even when the target is passed.
+  const margin = chasing(s) && winner === s.batter && s.wickets < wicketLimit(s)
+    ? countText(wicketLimit(s) - s.wickets, '{n} wicket', '{n} wickets') : runs;
+  return tr('{name} wins by {margin}', { name, margin });
 }
+
+function inningsEntry(s, index) {
+  return index === s.innings - 1 ? { runs: inningsRuns(s), wickets: s.wickets } : s.inningsCard[index];
+}
+
+const inningsScore = entry => entry ? `${entry.runs}/${entry.wickets}` : '';
 
 function inningsHandoffIsCurrent(s, handoff) {
   return s.throws.length === handoff.throwCount && (s.pendingInnings || s.winner != null || s.lastVisit?.auto);
@@ -112,6 +122,36 @@ function finishInnings(s) {
   s.pendingInnings = false;
 }
 
+function pavilion(s) {
+  const twice = s.opts.batTwice, done = s.winner != null;
+  const headings = twice ? [tr('First innings'), tr('Second innings')] : [tr('Runs') + '/' + tr('Wickets lost')];
+  const rows = s.runs.map((runs, side) => {
+    const batting = side === s.batter;
+    const active = !done && side === s.current % 2;
+    const role = batting ? tr('Batter') : tr('Bowler');
+    const icon = batting
+      ? '<path d="M3 17 14 6l4 4L7 21zM16 7l5-5" fill="currentColor" stroke="currentColor" stroke-width="2"/>'
+      : '<circle cx="12" cy="12" r="10" fill="#cf354b"/><path d="M5 5q10 4 14 14" fill="none" stroke="white" stroke-width="2" stroke-dasharray="2 1"/>';
+    const cells = headings.map((_, i) => {
+      const index = side + 2 * i;
+      const current = index === s.innings - 1;
+      const entry = inningsEntry(s, index);
+      const classes = [!twice && 'sum', current && !done && 'current'].filter(Boolean).join(' ');
+      const label = entry ? countText(entry.runs, '{n} run', '{n} runs') + ' · ' + countText(entry.wickets, '{n} wicket', '{n} wickets') : '';
+      return `<td${classes ? ` class="${classes}"` : ''}${label ? ` title="${esc(label)}"` : ''}>${inningsScore(entry)}</td>`;
+    });
+    return `<tr class="${done && s.winner === side ? 'won' : active ? 'active' : ''}">
+      <th scope="row">${esc(pairName(s, side))}</th>
+      ${done ? '' : `<td class="cricket-role"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>${esc(role)}</td>`}
+      ${cells.join('')}${twice ? `<td class="sum">${runs}</td>` : ''}</tr>`;
+  });
+  const wickets = Array.from({ length: wicketLimit(s) }, (_, i) => `<i${i < s.wickets ? ' class="fallen"' : ''}></i>`);
+  return `<div class="sport-table cricket-card"><table><thead><tr><th></th>${done ? '' : '<th></th>'}
+    ${headings.map(label => `<th scope="col">${esc(label)}</th>`).join('')}${twice ? `<th scope="col">${esc(tr('Runs'))}</th>` : ''}</tr></thead>
+    <tbody>${rows.join('')}</tbody></table></div>
+    ${done ? '' : `<div class="cricket-stumps" aria-hidden="true">${wickets.join('')}</div>`}`;
+}
+
 export default {
   id: 'english-cricket',
   kind: 'match',
@@ -119,7 +159,7 @@ export default {
   name: 'English Cricket',
   blurb: 'Score the most runs. Throw high scores when batting and aim at the bull when bowling.',
   intro: [
-    'Cricket grew up in south-east England. At the crease, batters protect their wickets while bowlers try to knock them down.',
+    'British darts players brought cricket indoors by turning the bull into a wicket. In the classic rules, only points above 40 in three darts count. Score 60 and you earn 20 runs.',
     'Batting? Aim high to build a lead. Bowling? Aim for the bull to take wickets and cut the innings short. When you swap roles, the chase is on.',
   ],
   minPlayers: 2,
@@ -177,7 +217,7 @@ export default {
   init(n, opts = {}) {
     return {
       ...pairState(opts), ...(opts.teams && { wicketsTaken: Array(n).fill(0) }), runs: [0, 0], batter: 0, innings: 1, inningsStart: 0, inningsVisits: 0, wickets: 0,
-      pendingInnings: false, inningsHandoff: null, visitStart: null, lastVisitFeedback: null, event: '',
+      inningsCard: [], pendingInnings: false, inningsHandoff: null, visitStart: null, lastVisitFeedback: null, event: '',
     };
   },
 
@@ -255,6 +295,7 @@ export default {
     if ((limited || s.wickets >= wicketLimit(s)) && !s.pendingInnings) {
       s.pendingInnings = true;
       s.visitComplete = true;
+      s.inningsCard.push({ runs: inningsRuns(s), wickets: s.wickets });
       s.inningsHandoff = {
         limited, wickets: s.wickets, final: s.innings === lastInnings(s) || inningsWin(s),
         innings: s.innings,
@@ -278,23 +319,27 @@ export default {
   panel(s) {
     const bowler = 1 - s.batter;
     const name = pairName(s, s.batter);
-    const score = inningsRuns(s) + '/' + s.wickets;
-    const batting = !s.pendingInnings && s.winner == null && s.current % 2 === s.batter && s.turn.length > 0;
+    const batting = !s.pendingInnings && !s.landed && s.winner == null && s.current % 2 === s.batter && s.turn.length > 0;
     const pending = batting ? earnedRuns(s, battingPoints(s)) : 0;
     const preview = pending ? '+' + countText(pending, '{n} run', '{n} runs') + ' · ' + tr('This visit') : '';
     const needed = s.runs[bowler] - s.runs[s.batter] - pending + 1;
     const overs = s.opts.playLimit - Math.ceil(s.inningsVisits / 2);
-    const chase = chasing(s) && !s.pendingInnings && s.winner == null
+    const chase = chasing(s) && !s.pendingInnings && s.winner == null && needed > 0
       ? tr(needed === 1 ? '{name} needs one run to win' : '{name} needs {n} runs to win', { name, n: needed })
         + (overs > 0 ? ' · ' + countText(overs, '{n} over left', '{n} overs left') : '') : '';
-    return `<div class="english-cricket-panel">
-      <strong>${tr('{name} batting', { name: esc(name) })} · ${score}</strong>
-      <span>${tr('Bowler') + ' · ' + esc(pairName(s, bowler))}</span>
-    </div>${preview ? '<div class="sport-note">' + esc(preview) + '</div>' : ''}${chase ? `<div class="cricket-chase">${esc(chase)}</div>` : ''}`;
+    return pavilion(s) + (s.winner != null ? '' : `<div class="cricket-chase">
+      ${preview ? `<span>${esc(preview)}</span>` : ''}
+      ${chase ? `<strong>${esc(tr('Target'))} ${s.runs[bowler] + 1} · ${esc(chase)}</strong>` : ''}</div>`);
   },
 
   result(s) {
     return resultText(s);
+  },
+
+  finishReport(s, rows) {
+    // The pavilion shows individual innings. Keep aggregate runs for two-innings matches.
+    return { result: resultText(s), scores: rows.map(row => s.opts.batTwice
+      ? row.total : inningsScore(inningsEntry(s, row.seat % 2))) };
   },
 
   call(s) {
@@ -343,7 +388,9 @@ export default {
     return s.opts.allRuns ? countText(value(d), '{n} run', '{n} runs') : countText(value(d), '{n} point', '{n} points');
   },
   landingState(before, dart, after) {
-    return { shots: after.shots, lastVisitFeedback: after.lastVisitFeedback };
+    const ended = after.inningsHandoff?.throwCount === after.throws.length;
+    return { shots: after.shots, lastVisitFeedback: after.lastVisitFeedback, landed: true,
+      runs: after.runs, wickets: ended ? after.inningsHandoff.wickets : after.wickets, pendingInnings: ended };
   },
   shotPrompt(s, { advice } = {}) {
     if (advice) return advicePrompt(advice);

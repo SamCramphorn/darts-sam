@@ -82,7 +82,7 @@ export function visitFeedback(before, after) {
   return after.winner != null || after.lastVisit ? after.recap : null;
 }
 
-export function scorecard(s, headings, rows, offset = 0, pending = []) {
+export function scorecard(s, headings, rows, offset = 0, pending = [], renderCell = value => esc(value ?? '–')) {
   const current = s.winner == null ? s.round - offset - 1 : -1;
   const shared = s.opts.teams && rows.length === 2;
   const active = shared ? sideOf(s, s.current) : s.current;
@@ -93,5 +93,5 @@ export function scorecard(s, headings, rows, offset = 0, pending = []) {
     return side === winner ? 'won' : i === active && s.winner == null ? 'active' : '';
   };
   return `<div class="sport-table"><table><thead><tr><th></th>${headings.map((h, i) => `<th${i === current ? ' aria-current="step"' : ''}>${esc(h)}</th>`).join('')}<th>${t('Total')}</th></tr></thead>
-    <tbody>${rows.map((row, i) => `<tr class="${rowClass(i)}"><th>${esc(shared ? sideName(s, i) : s.players[i])}</th>${headings.map((_, j) => `<td>${esc(row[j] ?? '–')}</td>`).join('')}<td class="sum">${totals[i]}${pending[i] ? '…' : ''}</td></tr>`).join('')}</tbody></table></div>`;
+    <tbody>${rows.map((row, i) => `<tr class="${rowClass(i)}"><th>${esc(shared ? sideName(s, i) : s.players[i])}</th>${headings.map((_, j) => `<td>${renderCell(row[j], j)}</td>`).join('')}<td class="sum">${totals[i]}${pending[i] ? '…' : ''}</td></tr>`).join('')}</tbody></table></div>`;
 }

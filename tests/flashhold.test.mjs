@@ -1256,10 +1256,14 @@ test('every sport keeps the final human dart visible for a second before the rec
     t.mock.timers.tick(999);
     game.renderGame();
     assert.match(sideEl.innerHTML, /sport-tray live/, id);
+    assert.doesNotMatch(sideEl.innerHTML, /data-act="noscore"|data-empty-visit/, id);
     assert.equal(hasFlash(), false, id);
     t.mock.timers.tick(1);
     assert.match(sideEl.innerHTML, /sport-shots[\s\S]*turn-summary recap[\s\S]*Alice[\s\S]*Bob/, id);
+    assert.doesNotMatch(sideEl.innerHTML, /data-empty-visit/, id);
     t.mock.timers.tick(10000);
+    game.renderGame();
+    assert.match(sideEl.innerHTML, /data-act="next" data-empty-visit=/, id);
   }
 });
 
@@ -1553,7 +1557,9 @@ test('Golf keeps a bot landing and recap together until 2.5s, including an early
     assert.equal(highlights[0].seg, 1);
     assert.equal(marks.at(-1).seg, 1);
     assert.match(sideEl.innerHTML, /Hole 1 \/ 9.*Target 1/);
-    assert.ok(sideEl.innerHTML.includes(`Bot</th><td>${early ? 2 : 1}</td>`));
+    assert.match(sideEl.innerHTML, early
+      ? /Bot<\/th><td><span class="golf-mark birdie"[^>]*>2<\/span>/
+      : /Bot<\/th><td><span class="golf-mark ace"[^>]*>1<\/span>/);
     assert.match(sideEl.innerHTML, /turn-summary[\s\S]*Score recorded · Alice · Hole 2 · Aim at 2/);
     assert.doesNotMatch(sideEl.innerHTML, /vflash-darts/);
     t.mock.timers.tick(1);

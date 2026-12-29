@@ -25,17 +25,27 @@ function standing(stones) {
   return { win, counting, points: counting.length, empty: !best[0] && !best[1] };
 }
 
-// A blank end is two zeroes. An empty cell means that end is still to come.
+const lastSeat = s => (s.lead + s.players.length - 1) % s.players.length;
+const hammerLabel = s => t('Hammer · {name} throws last', { name: s.players[lastSeat(s)] });
+
+// Only settled ends count towards the total. A plus sign marks a live lead.
 export function endCard(s) {
+  const live = !s.reviewing && s.winner == null && !s.endScores[s.end - 1] ? standing(s.stones) : null;
   const ends = Array.from({ length: s.opts.ends ?? 8 }, (_, i) => i + 1);
   const rows = s.scores.map((total, side) => {
     const cells = ends.map(n => {
       const points = s.endScores[n - 1]?.[side];
       const current = n === s.end && s.winner == null;
+      if (current && live?.points && live.win === side) {
+        const label = t('{name} holding {n}', { name: sideName(s, side), n: live.points });
+        return `<td class="current holding" aria-label="${esc(label)}">+${live.points}</td>`;
+      }
       return `<td class="${current ? 'current ' : ''}${points ? 'scored' : ''}">${points ?? ''}</td>`;
     });
     const active = !s.reviewing && s.winner == null && sideOf(s, s.current) === side;
-    return `<tr class="side-${side}${s.winner != null && s.winner >= 0 && sideOf(s, s.winner) === side ? ' won' : ''}"><th scope="row">${active ? '▶ ' : ''}${esc(sideName(s, side))}</th>${cells.join('')}<td class="sum">${total}</td></tr>`;
+    const hammer = live && s.opts.hammer && sideOf(s, lastSeat(s)) === side
+      ? ` <svg class="curl-hammer" viewBox="0 0 20 20" role="img"><title>${esc(hammerLabel(s))}</title><path fill="currentColor" d="M1 5L6 1L17 12L13 16L9 12L3 19L0 16L7 9Z"/></svg>` : '';
+    return `<tr class="side-${side}${s.winner != null && s.winner >= 0 && sideOf(s, s.winner) === side ? ' won' : ''}"><th scope="row">${active ? '▶ ' : ''}${esc(sideName(s, side))}${hammer}</th>${cells.join('')}<td class="sum">${total}</td></tr>`;
   });
   return `<div class="sport-table curl-card"><table>
     <thead><tr><th>${t('Ends')}</th>${ends.map(n =>
@@ -44,8 +54,8 @@ export function endCard(s) {
 }
 
 function panel(s) {
-  const last = s.players[(s.lead + s.players.length - 1) % s.players.length];
-  const hammer = s.opts.hammer && s.winner == null ? t('Hammer · {name} throws last', { name: last }) : '';
+  const hammer = s.opts.hammer && s.winner == null
+    ? (s.reviewing ? t('Next end') + ' · ' : '') + hammerLabel(s) : '';
   return house(s) + (hammer ? `<div class="curl-order">${esc(hammer)}</div>` : '');
 }
 
@@ -70,7 +80,7 @@ function house(s) {
       const radius = 24 + 20 * (4 - rank);
       const counts = counting.includes(stone);
       marks.push(`<g class="side-${side}" transform="translate(${(radius * Math.cos(angle)).toFixed(2)} ${(radius * Math.sin(angle)).toFixed(2)})">
-        <circle r="6" opacity="${complete && points && !counts ? .45 : 1}" fill="var(--team)" stroke="#12202a" stroke-width="2"/>
+        <circle r="6" opacity="${points && !counts ? .55 : 1}" fill="var(--team)" stroke="#12202a" stroke-width="2"/>
         ${counts ? '<circle r="8" fill="none" stroke="white" stroke-width="2"/>' : ''}
       </g>`);
       const label = stoneLabel(rank, seg);
@@ -92,7 +102,7 @@ export default {
   minPlayers: 2, maxPlayers: 2, showTotal: false,
   blurb: 'Get closer to the bull than your opponent. Each dart is a stone. Only one side can score each round.',
   intro: [
-    'On Scotland’s frozen lochs, curlers slid stones across the ice towards a target called the house. Its centre, the button, is your bullseye.',
+    'In this darts version of Scotland’s ice sport, the rings around the bull form the house. At its centre sits the button, your bullseye.',
     'Each dart is a stone. If two of yours are closer than your opponent’s best, you score two. One well-placed reply can wipe out both points.',
   ],
   options: [

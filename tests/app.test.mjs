@@ -324,6 +324,33 @@ test('app: toggling Simple mode from settings and in-game updates settings.simpl
   assert.deepEqual(drawn(), ['renderGame']);
 });
 
+test('app: sports handoffs preserve the playing scale until the viewport changes', t => {
+  let handoff = false, height = 735;
+  const side = {
+    style: {}, clientHeight: 700, clientWidth: 500, scrollWidth: 500,
+    get scrollHeight() { return Math.round(height * (parseFloat(this.style.zoom) || 1)); },
+    querySelector: sel => sel === '.sport-shots' ? { hasAttribute: name => name === 'data-handoff' && handoff } : null,
+  };
+  const width = globalThis.innerWidth;
+  t.after(() => { if (width === undefined) delete globalThis.innerWidth; else globalThis.innerWidth = width; });
+  globalThis.innerWidth = 1366;
+  t.mock.method($app, 'querySelector', sel => sel === '.side' ? side : null);
+  t.mock.method($app, 'querySelectorAll', sel => sel.includes('.page') ? [side] : []);
+  app.fit();
+  assert.equal(side.style.zoom, '0.95');
+  handoff = true;
+  height = 800;
+  app.fit();
+  assert.equal(side.style.zoom, '0.95');
+  globalThis.innerWidth = 1200;
+  app.fit();
+  assert.equal(side.style.zoom, '0.85');
+  handoff = false;
+  height = 680;
+  app.fit();
+  assert.equal(side.style.zoom, '');
+});
+
 test('app: fit() on the desktop home grid zooms only overflowing columns, leaving .page unscaled', () => {
   const mk = (clientHeight, scrollHeight) => ({
     style: {}, clientWidth: 500, scrollWidth: 500, clientHeight,

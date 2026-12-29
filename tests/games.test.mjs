@@ -995,7 +995,7 @@ test('English Cricket: runs above 40, bull wickets and role changes', () => {
   assert.equal(s.batter, 1);
   assert.equal(s.wickets, 0);
   assert.equal(s.current, 1, 'the chasing side bats first in the new over');
-  assert.equal(game.result({ ...s, winner: -1 }), 'Match drawn.');
+  assert.equal(game.result({ ...s, winner: -1 }), 'Match tied');
 
   const matchEndingLog = [
     ...miss3, D(25, 2), D(25, 2), D(25, 2),
@@ -1010,8 +1010,8 @@ test('English Cricket: runs above 40, bull wickets and role changes', () => {
   assert.equal(beforeMatchEndingOut.winner, null);
   s = replay(matchEndingLog);
   assert.equal(s.winner, 1);
-  assert.equal(game.result(s), 'B wins with 5 runs.');
-  assert.equal(game.call(s), 'Match over. B wins with 5 runs.');
+  assert.equal(game.result(s), 'B wins by 5 runs');
+  assert.equal(game.call(s), 'Match over. B wins by 5 runs');
   assert.equal(game.visitFeedback(beforeMatchEndingOut, s).showOnFinish, true);
 });
 

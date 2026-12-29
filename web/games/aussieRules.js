@@ -37,6 +37,11 @@ function phaseHandoffIsCurrent(s, handoff) {
 }
 
 const matchTotals = s => s.teamScores ?? s.players.map((_, i) => totalPoints(s, i));
+function scoreBreakdown(s, side) {
+  const sum = quarters => quarters.reduce((total, row, seat) =>
+    sideOf(s, seat) === side ? row.reduce((n, value) => n + value, total) : total, 0);
+  return `${sum(s.qGoals)}.${sum(s.qBehinds)}`;
+}
 const winningSide = s => s.winner != null && s.winner >= 0 && s.players.length > 1 ? sideOf(s, s.winner) : -1;
 
 function quarterScore(s) {
@@ -95,7 +100,7 @@ export default {
   name: 'Aussie Rules',
   blurb: 'Score the most points over four quarters. Aim for gold for a goal or blue for a behind.',
   intro: [
-    'In 1859, Melbourne footballers wrote down ten rules for a game of their own. On the oval, four posts mark each end.',
+    'One Australian version of footy darts uses a magnetic board shaped like a football oval. Here, the goalposts move around a standard dartboard.',
     'In the first quarter, hit 20 for a six-point goal. Stray into 5 or 1 and you still earn a point for a behind. The targets move each quarter. Highest total wins after four.',
   ],
   showTotal: false,
@@ -166,6 +171,12 @@ export default {
     }
   },
 
+  finishReport(s, rows) {
+    return {
+      result: rows.length === 1 ? resultText(s) : undefined,
+      scores: rows.length <= 2 ? rows.map((row, side) => `${scoreBreakdown(s, side)} (${row.total})`) : [],
+    };
+  },
   summary(s, i) {
     if (s.teamScores) return { big: s.teamScores[sideOf(s, i)], small: sideName(s, sideOf(s, i)) };
     const goals = s.qGoals[i].reduce((a, b) => a + b, 0);
@@ -278,7 +289,8 @@ export default {
       active: side === current ? ' class="cur"' : side === winner ? ' class="won"' : '',
     }));
     const head = columns.map(c => `<th scope="col"${c.active}>${esc(c.name)}</th>`).join('');
-    const scores = columns.map(c => `<td${c.active}>${c.points}</td>`).join('');
+    const scores = columns.map((c, side) =>
+      `<td${c.active}><small>${scoreBreakdown(s, side)}</small> (${c.points})</td>`).join('');
     const rows = QUARTERS.map(({ label }, q) => {
       const cells = columns.map(({ seats, active }) => {
         if (!s.throws.some(d => d.round === q + 1 && seats.includes(d.player))) return '<td></td>';
@@ -292,7 +304,7 @@ export default {
     return `<div class="quarter-scores"><table aria-label="${esc(tr('Quarter scores'))}">
       <thead><tr><th scope="col">${tr('Quarter')}</th>${head}</tr></thead>
       <tbody><tr class="footy-total"><th scope="row">${tr('Total')}</th>${scores}</tr>
-      ${rows}</tbody></table></div>`;
+      ${rows}</tbody></table><div class="footy-key">${tr('Goals')}.${tr('Behinds')} (${tr('Points')}) · ${tr('Goals')} × 6 + ${tr('Behinds')}</div></div>`;
   },
 
   tvCamera(s) {

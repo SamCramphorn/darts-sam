@@ -17,6 +17,10 @@ const needsChoice = s => colourTurn(s) && s.opts.callColour && !s.called;
 const required = s => s.on || s.called;
 const points = n => tp(n, '{n} point', '{n} points');
 
+// A tied black is re-spotted. A turn limit can also end a frame with balls left.
+export const clearedBlack = (before, after) => before.on === 7 && after.pots?.at(-1) === 7
+  && before.framesPlayed !== after.framesPlayed;
+
 function rack(s) {
   s.frameTurns = 0;
   s.redsLeft = redCount(s);
@@ -36,7 +40,7 @@ function aim(s) {
   const value = required(s), n = segment(s, value);
   const bed = n === 25 ? (s.opts.blackInner ? t('Inner bull') : t('Either bull'))
     : s.opts.potSingles ? t('Single {n}', { n }) : t('Aim at {n}', { n });
-  return bed + ' · ' + t(colours[value - 2]);
+  return bed + ' · ' + t(colours[value - 2]) + ' · ' + points(value);
 }
 
 function target(s) {
@@ -85,7 +89,7 @@ export default {
   id: 'snooker', name: 'Snooker', collection: 'world-of-sports', kind: 'match', minPlayers: 2, maxPlayers: 2, showTotal: false,
   blurb: 'Score the most points by hitting a red, then a colour. After a miss, the next turn starts on red while any remain.',
   intro: [
-    'British soldiers devised snooker in India in 1875. On the green baize, a run of successful shots is called a break.',
+    'A 1972 British patent application showed a rectangular dartboard laid out like a snooker table. Here, numbered wedges stand in for the balls.',
     'Hit a red for one point, then choose a colour. Black is worth seven. Miss and your opponent takes over. Finish the frame with the most points.',
   ],
   options: [
@@ -180,7 +184,10 @@ export default {
     return (n === 1 ? t('Red') : t(colours[n - 2])) + ' · +' + n;
   },
   landingState(before, dart, after) {
-    return { pots: after.pots, lastVisitFeedback: after.recap };
+    // Keep the outgoing aim while the rack shows the result of this dart.
+    return { pots: after.pots, lastVisitFeedback: after.recap,
+      landedRack: before.framesPlayed === after.framesPlayed ? after : null,
+      clearedBlack: clearedBlack(before, after) };
   },
   shotPrompt(s, { advice } = {}) {
     const prompt = advice ? advicePrompt(advice) : { headline: aim(s) };
@@ -199,16 +206,27 @@ export default {
   summary: (s, i) => ({ big: s.scores[i % 2], small: t('Frames') + ' · ' + s.frames[i % 2] }),
   hint: s => s.players[s.current] + ' · ' + aim(s),
   panel(s) {
-    if (s.winner != null) return '';
-    const balls = colours.map((c, i) => {
-      const v = i + 2, active = !required(s) || required(s) === v;
-      const label = esc(ball(s, v)) + ' (+' + v + ')';
-      if (!colourTurn(s) || !s.opts.callColour) return `<span class="ball ${c} ${active ? 'lit' : ''}">${label}</span>`;
-      return `<button class="ball ${c} ${active ? 'lit' : ''}" data-act="nominate" data-value="${v}">${label}</button>`;
+    const rack = s.landedRack ?? s;
+    const done = s.winner != null;
+    const targetValue = required(rack);
+    const reds = Array.from({ length: redCount(s) }, (_, i) => {
+      const number = s.opts.singleRed ? 1 : i + 1;
+      const gone = s.opts.singleRed ? i < redCount(s) - rack.redsLeft : !rack.available.includes(number);
+      const label = t('Red') + ' · ' + number + (gone ? ' · ' + t('Potted') : '');
+      return `<span class="snooker-ball red${gone ? ' potted' : !done && rack.on === 1 ? ' lit' : ''}" role="img" aria-label="${esc(label)}">${number}</span>`;
     });
-    const reds = s.on === 1 && !s.opts.singleRed ? t('Reds') + ' · ' + s.available.join(', ') : '';
-    return `<div class="sport-panel">
-      ${reds ? '<div class="sport-note">' + esc(reds) + '</div>' : ''}
+    const balls = colours.map((c, i) => {
+      const v = i + 2, seg = segment(s, v);
+      const gone = s.clearedBlack || rack.on > v || (done && rack.on === 7 && rack.pots?.at(-1) === 7);
+      const state = gone ? ' potted' : done ? '' : rack.called === v ? ' called' : !targetValue || targetValue === v ? ' lit' : '';
+      const label = esc(ball(s, v) + ' · ' + points(v) + (gone ? ' · ' + t('Potted') : ''));
+      const attrs = `class="snooker-colour ${c}${state}" aria-label="${label}" title="${label}"`;
+      const content = `<span class="snooker-ball">${seg === 25 ? esc(t('Bull')) : seg}</span><small>+${v}</small>`;
+      if (!done && colourTurn(rack) && s.opts.callColour && !s.landedRack)
+        return `<button type="button" ${attrs} data-act="nominate" data-value="${v}" aria-pressed="${rack.called === v}">${content}</button>`;
+      return `<span ${attrs} role="img">${content}</span>`;
+    });
+    return `<div class="snooker-rack"><div class="snooker-reds">${reds.join('')}</div>
       <div class="colour-balls">${balls.join('')}</div></div>`;
   },
   highlights(s) {

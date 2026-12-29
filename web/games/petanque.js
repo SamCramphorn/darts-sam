@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // The first dart places the jack. Alternate that duty so both players get the extra dart.
-import { sideOf } from '../teams.js';
+import { sideOf, sideName } from '../teams.js';
 import { SEGMENTS, wedge } from '../board.js';
 import { throwAt } from '../bot.js';
 import { t } from '../i18n.js';
@@ -20,12 +20,38 @@ const aim = s => needsChoice(s) ? t('{name}, choose the jack', { name: s.players
   : s.jack ? t('Jack') + ' ' + s.jack + ' (+2) · ' + neighbours(s).join(' / ') + ' (+1)' : t('Place the jack');
 const result = s => scoreResult(s) + (s.fanny ? ' · Fanny!' : '');
 
+// The engine resets gained when the next visit starts, before the old jack leaves the screen.
+export function jackResult(before, after) {
+  const side = sideOf(before, before.current);
+  return { scores: after.scores, teamScores: after.teamScores,
+    gained: before.gained + after.scores[side] - before.scores[side] };
+}
+
+export function countingBoard(s) {
+  const limit = goal(s);
+  // Both sides finish the round. Keep the scale fixed even after a tie above the target.
+  const beyond = s.scores.some(n => n > limit);
+  const holes = Array.from({ length: limit + 1 }, (_, i) => i);
+  const scale = holes.map(i => `<span>${i}${i === limit && beyond ? '+' : ''}</span>`).join('');
+  const rows = s.scores.map((score, side) => {
+    const active = s.winner == null && sideOf(s, s.current) === side;
+    const won = s.winner != null && s.winner >= 0 && sideOf(s, s.winner) === side;
+    const peg = Math.min(score, limit);
+    const sockets = holes.map(i => `<i${i === peg ? ' class="peg"' : ''}></i>`).join('');
+    return `<div class="boules-row side-${side}${won ? ' won' : active ? ' active' : ''}">
+      <strong>${esc(sideName(s, side))}</strong><b>${score}</b>
+      <div class="boules-rail" aria-hidden="true">${sockets}</div></div>`;
+  });
+  return `<div class="boules-board" style="--holes:${holes.length}">${rows[0]}
+    <div class="boules-scale" aria-hidden="true">${scale}</div>${rows[1]}</div>`;
+}
+
 export default {
   id: 'petanque', name: 'Pétanque / Bocce', kind: 'match', collection: 'world-of-sports',
   minPlayers: 2, maxPlayers: 2, showTotal: false,
   blurb: 'Hit the target number for two points or either neighbour for one. The first dart sets the target, called the jack.',
   intro: [
-    'In La Ciotat in southern France, a game of boules changed when players swapped a running start for a throw with both feet planted. Sound familiar?',
+    'In French pétanque and Italian bocce, you roll or toss balls towards a smaller ball. On the dartboard, a single throw can put that little target anywhere from 1 to 20.',
     'The opening dart sets the jack, your target for the round. Land it in 14 and everyone scores two points for 14 or one for its neighbours, 9 and 11.',
   ],
   options: [
@@ -85,10 +111,10 @@ export default {
     if (s.winner != null) s.recap.next = result(s);
   },
   landingState(before, dart, after) {
-    return { scores: after.scores, lastVisitFeedback: after.recap };
+    return { ...jackResult(before, after), lastVisitFeedback: after.recap };
   },
   pullPreview(before, after) {
-    return { lead: before.lead, jack: before.jack, lastVisitFeedback: after.recap };
+    return { ...jackResult(before, after), lead: before.lead, jack: before.jack, lastVisitFeedback: after.recap };
   },
   shotLabel(s, dart, i) {
     if (!i && s.current === s.lead) return t('Jack') + (s.jack ? ' ' + s.jack : '');
@@ -128,7 +154,7 @@ export default {
           </g></g>`;
       }).join('');
       return `<div class="sport-panel jack-target"><svg viewBox="-80 -172 160 84" aria-hidden="true">${beds}</svg>
-        <div><strong>${esc(t('Jack'))} · ${s.jack}</strong><br>${esc(s.players[s.current])} +${s.gained}</div></div>`;
+        <div><strong>${esc(t('Jack'))} · ${s.jack}</strong><br>${esc(t('This visit'))} +${s.gained}</div></div>`;
     }
     if (!needsChoice(s)) return `<div class="sport-panel jack-panel">${esc(t('Place the jack'))}</div>`;
     const buttons = SEGMENTS.map(n =>

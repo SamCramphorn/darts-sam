@@ -68,6 +68,30 @@ function inningDisplay(s) {
   return `${runs}<span>${outs}</span>`;
 }
 
+// Rows follow batting order, even when the first team is Gold. During the
+// handoff the engine has advanced but the outgoing half still owns the card.
+export function lineScore(s) {
+  const done = s.winner != null;
+  const handoff = (s.pendingHalfInning || done) && s.handoff;
+  const inning = handoff ? handoff.inning : s.inning;
+  const batting = handoff ? Number(handoff.half === 'bottom') : s.batting;
+  const columns = Array.from({ length: Math.max(innings(s), inning) }, (_, i) => i + 1);
+  const headings = columns.map(n => `<th scope="col"${!done && n === inning ? ' aria-current="step"' : ''}>${n}</th>`);
+  const rows = s.inningRuns.map((runs, side) => {
+    const active = !done && side === batting;
+    const cells = columns.map(n => {
+      const current = active && n === inning;
+      const value = runs[n - 1] ?? (current ? s.halfRuns : '');
+      const halved = n === 7 && s.opts.stretch && runs[6] === 0;
+      const penalty = halved ? `<small title="${esc(tr('Score halved'))}" aria-label="${esc(tr('Score halved'))}">½</small>` : '';
+      return `<td${current ? ' class="current"' : ''}>${value}${penalty}</td>`;
+    });
+    const won = done && s.winner >= 0 && s.winner % 2 === side;
+    return `<tr class="${won ? 'won' : active ? 'active' : ''}"><th scope="row">${esc(pairName(s, side))}</th>${cells.join('')}<td class="sum">${s.runs[side]}</td></tr>`;
+  });
+  return `<div class="sport-table baseball-card"><table><thead><tr><th></th>${headings.join('')}<th scope="col">${esc(tr('Runs'))}</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+}
+
 function captureVisitFeedback(s, player, handoff = null) {
   const start = s.visitStart;
   if (!start || start.player !== player) return;
@@ -113,6 +137,7 @@ function captureVisitFeedback(s, player, handoff = null) {
 }
 
 function endHalfInning(s) {
+  s.inningRuns[s.batting].push(s.halfRuns);
   const halved = s.opts.stretch && innings(s) >= 7 && s.inning === 7 && !s.halfRuns;
   if (halved) s.runs[s.batting] = Math.floor(s.runs[s.batting] / 2);
   const handoff = {
@@ -175,7 +200,7 @@ export default {
   name: 'Baseball / Dartball',
   blurb: 'Score the most runs. Aim for 1 in the first inning, 2 in the second and so on.',
   intro: [
-    'In the 1840s, New York’s Knickerbockers helped shape modern baseball. Their diamond had four bases. Yours fits on a dartboard.',
+    'In 1923, a Pennsylvania ladder maker put a baseball diamond on a Dartball board. Dartball soon found a home in American church leagues. Here you play on a standard board.',
     'Aim for 1 in the first inning, 2 in the second and so on. Both sides bat each inning. Score the most runs to win.',
   ],
   minPlayers: 2,
@@ -209,7 +234,7 @@ export default {
   initOpts: initPlayLimit,
   init(n, opts = {}) {
     return {
-      ...pairState(opts), runs: [0, 0], bases: startingBases(opts), outs: 0, inning: 1, batting: 0,
+      ...pairState(opts), runs: [0, 0], inningRuns: [[], []], bases: startingBases(opts), outs: 0, inning: 1, batting: 0,
       halfHits: 0, halfRuns: 0, halfVisits: 0, pendingHalfInning: false,
       visitStart: null, lastVisitFeedback: null, event: '',
     };
@@ -296,7 +321,7 @@ export default {
     const ended = after.handoff?.throwCount === after.throws.length;
     const state = ended ? after.handoff : after;
     return { outs: state.outs, bases: state.bases, halfRuns: ended ? state.runs : after.halfRuns,
-      plays: after.plays, runs: after.runs, lastVisitFeedback: after.lastVisitFeedback };
+      plays: after.plays, runs: after.runs, inningRuns: after.inningRuns, lastVisitFeedback: after.lastVisitFeedback };
   },
 
   panel(s) {
