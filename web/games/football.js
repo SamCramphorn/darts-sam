@@ -15,6 +15,9 @@ const sideOf = (s, i) => s.opts?.teams?.[i] ?? i;
 const sideName = (s, side) => s.opts?.teams ? teamName(side, s.opts) : s.players[side];
 
 function scoreline(s) {
+  // Older online rooms could admit extra seats. Keep their original full-time
+  // dart count so a completed replay stays complete, but include every score.
+  if (s.goals.length > 2) return s.goals.map((n, side) => sideName(s, side) + ' ' + n).join(', ');
   return tr('{first} {firstGoals}, {second} {secondGoals}', {
     first: sideName(s, 0),
     firstGoals: s.goals[0],
@@ -42,7 +45,7 @@ export function footballCard(s) {
       <strong${owner ? ` title="${possession}"` : ''}>${owner ? `<span class="football-owner" role="img" aria-label="${possession}">⚽</span> ` : ''}${esc(name)}</strong>
       <b>${goals}</b><div class="football-goals" aria-hidden="true">${marks.join('')}</div></div>`;
   });
-  return `<div class="football-card">${sides[0]}<span aria-hidden="true">–</span>${sides[1]}</div>`;
+  return `<div class="football-card">${sides.join('<span aria-hidden="true">–</span>')}</div>`;
 }
 
 export default {
@@ -136,7 +139,7 @@ export default {
       let text, small;
       if (scored) {
         text = scored === 1 ? tr('Goal!') : tr('{n} goals', { n: scored }) + '!';
-        small = `${sideName(s, 0)} ${s.goals[0]} — ${s.goals[1]} ${sideName(s, 1)}`;
+        small = s.goals.length > 2 ? scoreline(s) : `${sideName(s, 0)} ${s.goals[0]} — ${s.goals[1]} ${sideName(s, 1)}`;
         if (scored === 3) small = tr('Hat-trick!') + ' · ' + small;
       } else if (s.opts.loseBall && s.visitStart.possession === side) {
         s.possession = null;
@@ -153,8 +156,9 @@ export default {
       }
       const fullTime = s.winner == null && s.throws.length === 6 * s.opts.playLimit;
       if (fullTime) {
-        const leader = s.goals[0] > s.goals[1] ? 0 : 1;
-        s.winner = s.goals[0] === s.goals[1] ? -1 : s.opts.teams?.indexOf(leader) ?? leader;
+        const high = Math.max(...s.goals);
+        const leader = s.goals.indexOf(high);
+        s.winner = leader !== s.goals.lastIndexOf(high) ? -1 : s.opts.teams?.indexOf(leader) ?? leader;
         s.event = tr('Full time') + ' · ' + this.result(s);
         text = tr('Full time');
         small = scoreline(s);
@@ -223,7 +227,10 @@ export default {
 
   result(s) {
     if (s.winner < 0) return tr('Match drawn.');
-    return tr('{name} wins with {n} goals.', { name: sideName(s, sideOf(s, s.winner)), n: s.goals[sideOf(s, s.winner)] });
+    const side = sideOf(s, s.winner);
+    const name = sideName(s, side), n = s.goals[side];
+    if (n === 1) return tr('{name} wins!', { name }) + ' · ' + tr('{n} goal', { n });
+    return tr('{name} wins with {n} goals.', { name, n });
   },
 
   call(s) { return s.event; },
@@ -240,7 +247,8 @@ export default {
     const hasBall = s.possession === side;
     const finalVisit = s.throws.length + darts === 6 * s.opts.playLimit;
     const needed = goalTarget(s) - s.goals[side];
-    const goals = finalVisit ? Math.min(needed, s.goals[1 - side] + 1 - s.goals[side]) : needed;
+    const rival = Math.max(...s.goals.filter((_, i) => i !== side));
+    const goals = finalVisit ? Math.min(needed, rival + 1 - s.goals[side]) : needed;
     if (goals <= 0) return null;
     if (goals > darts - Number(!hasBall)) return null;
     const route = [];

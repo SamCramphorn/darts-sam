@@ -1249,6 +1249,21 @@ test('New sports limits end scoreless matches, preserve undo and leave old logs 
   }
 });
 
+test('Football replays from oversized online rooms count every side at full time', () => {
+  const log = Array(72).fill(miss);
+  const replay = () => run('football-soccer', { playLimit: 12 }, log, ['A', 'B', 'C']);
+  log[6] = dart(25);
+  log[7] = dart(20, 2);
+  const after = replay();
+  assert.deepEqual(after.goals, [0, 0, 1]);
+  assert.equal(after.winner, 2);
+  assert.match(after.lastVisitFeedback.small, /C 1/);
+  assert.equal(gameById('football-soccer').result(after), 'C wins! · 1 goal');
+  log[0] = dart(25);
+  log[1] = dart(20, 2);
+  assert.equal(replay().winner, -1);
+});
+
 test('Football gives the trailing side a final visit and credits the leading team', () => {
   const log = [dart(25), dart(20, 2), ...Array(70).fill(miss)];
   const before = pairs('football-soccer', log.slice(0, -1));
