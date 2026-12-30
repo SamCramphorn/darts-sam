@@ -36,11 +36,16 @@ function ratio(a, b) {
   const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
   return (x + 0.05) / (y + 0.05);
 }
-// resolve `var(--x)` once against the same token set
+// Resolve palette variables and the two-colour sRGB mixes used by Midnight.
 function resolve(tokens, name) {
-  let v = tokens[name];
-  for (let i = 0; i < 4 && v && v.startsWith('var('); i++) v = tokens[v.slice(4, -1).trim()];
-  return v;
+  const value = tokens[name]?.replace(/var\((--[\w-]+)(?:,\s*(#[a-f\d]+))?\)/gi,
+    (_, key, fallback) => resolve(tokens, key) ?? fallback);
+  const mix = /^color-mix\(in srgb, (#[\da-f]+) (\d+)%, (white|#[\da-f]+)\)$/i.exec(value);
+  if (!mix) return value;
+  const amount = Number(mix[2]) / 100;
+  const other = rgb(mix[3] === 'white' ? '#fff' : mix[3]);
+  return '#' + rgb(mix[1]).map((channel, i) =>
+    Math.round(255 * (channel * amount + other[i] * (1 - amount))).toString(16).padStart(2, '0')).join('');
 }
 
 const ids = ['chalk', 'stage', 'arcade', 'sheet', 'classic', 'dark-blue'];
@@ -49,7 +54,7 @@ const shellRoot = block(themes, ':root');
 
 for (const id of ids) {
   const own = id === 'classic' ? classicRoot : { ...classicRoot, ...block(themes, '.t-' + id) };
-  const shell = { ...shellRoot, ...(id === 'chalk' ? {} : block(themes, 'html.t-' + id)) };
+  const shell = { ...own, ...shellRoot, ...(id === 'chalk' ? {} : block(themes, 'html.t-' + id)) };
   const t = n => resolve(shell, '--s-' + n);
   const check = (what, fg, bg, min) => {
     const r = ratio(fg, bg);
@@ -87,6 +92,36 @@ function ruleProps(css, sel) {
   for (const m of body.matchAll(/([\w-]+)\s*:\s*([^;]+);/g)) out[m[1].trim()] = m[2].trim();
   return out;
 }
+
+test('Midnight restores the accent before paint and keeps all slider positions readable', () => {
+  const style = new Map();
+  const sandbox = {
+    localStorage: { getItem: () => JSON.stringify({ theme: 'dark-blue', midnightHue: 30 }) },
+    document: { documentElement: { style: { setProperty: (k, v) => style.set(k, v) } },
+      head: { append() {} }, createElement: () => ({}), querySelector: () => null },
+  };
+  vm.runInNewContext(themeJs, sandbox);
+  assert.equal(style.get('--midnight'), '#ffac65');
+  assert.equal(style.get('--midnight-level'), '0.5');
+  for (const invalid of [-1, 101, null, '50', 2.5]) assert.equal(sandbox.midnight.level(invalid), 50);
+  const { colour, apply } = sandbox.midnight;
+  assert.equal(sandbox.midnight.label(), 'Cyan');
+  assert.equal(sandbox.midnight.label(118), 'Green');
+  assert.equal(sandbox.midnight.label(360), sandbox.midnight.label(0));
+  apply();
+  assert.equal(style.get('--midnight'), '#38bdf8');
+  for (const invalid of [-1, 361, null, 'red', 2.5]) assert.equal(colour(invalid), colour());
+  const tokens = { ...block(themes, '.t-dark-blue'), ...block(themes, 'html.t-dark-blue') };
+  apply(210, 0);
+  assert.equal(style.get('--midnight-level'), '0');
+  assert.notEqual(style.get('--midnight'), colour(210, 100));
+  for (const strength of [0, 50, 100]) for (let hue = 0; hue <= 360; hue++) {
+    tokens['--midnight'] = colour(hue, strength);
+    for (const bg of ['--panel2', '--on-accent', '--s-forest-deep']) {
+      assert.ok(ratio(resolve(tokens, '--accent'), resolve(tokens, bg)) >= 4.5, hue + ' on ' + bg);
+    }
+  }
+});
 
 test('dark-blue: crisp --line, readable inactive .pcard (>= 4.5:1), checkout score box & 3+ player layout', () => {
   const db = block(themes, '.t-dark-blue');

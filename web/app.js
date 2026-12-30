@@ -242,11 +242,12 @@ export const THEMES = [
   { id: 'arcade', name: 'Soft-tip Arcade', blurb: 'Glowing displays and chunky buttons.', bar: '#1b1b1f' },
   { id: 'sheet', name: 'League Scoresheet', blurb: 'A printed league-night scoresheet. Light.', bar: '#eadfc4' },
   { id: 'classic', name: 'Classic', blurb: 'Plain and dark, in the board\'s own colours.', bar: '#111111' },
-  { id: 'dark-blue', name: 'Dark Blue', blurb: 'Low-glare slate with electric-cyan broadcast accents.', bar: '#0B0E14' },
+  { id: 'dark-blue', name: 'Midnight', blurb: 'A low-glare scoreboard with your choice of accent colour.', bar: '#0B0E14' },
 ];
 export function applyTheme() {
   const theme = THEMES.find(t => t.id === settings.theme) ?? THEMES[0];
   document.documentElement.className = 't-' + theme.id;
+  globalThis.midnight?.apply(settings.midnightHue, settings.midnightVibrance);
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme.bar);
   publishTv();
   return theme;
@@ -264,6 +265,8 @@ export function tvPayload(m = match) {
     match: m,
     flags: tvFlags(m),
     theme: THEMES.find(th => th.id === settings.theme)?.id ?? THEMES[0].id,
+    midnightHue: settings.midnightHue,
+    midnightVibrance: settings.midnightVibrance,
     lang: getLang(),
     opts: {
       checkouts: settings.checkouts !== false,
@@ -1023,6 +1026,8 @@ export function fit() {
   // the Cameras page on a phone or tablet scrolls at full size too (style.css .cams-page, T20)
   const stacked = globalThis.matchMedia?.('(orientation: portrait), (max-width: 800px), (pointer: coarse)').matches;
   for (const el of els) {
+    // Scrollable Play columns keep their full text size when house rules expand.
+    if (homeGrid && globalThis.getComputedStyle?.(el).overflowY === 'auto') continue;
     if (el === side && keepScale) continue;
     if (small && el.matches?.('.side')) continue;
     if (stacked && el.matches?.('.cams-page')) continue;
@@ -1699,7 +1704,23 @@ $app.addEventListener('click', e => {
   if (d.quick !== undefined) return padQuick(+d.quick);
   if (d.fin) return padCommit(numPad.ask.total, +d.fin);
   if (d.lang) { keepFocus(() => applyLang(d.lang), focusSelectorFor(b)); say(t('One hundred and eighty')); return mark(); }
-  if (d.theme) { settings.theme = d.theme; saveSettings(); applyTheme(); keepFocus(renderSettings, focusSelectorFor(b)); return mark(); }
+  if (d.resetAccent !== undefined) {
+    delete settings.midnightHue;
+    delete settings.midnightVibrance;
+    document.getElementById('midnight-hue').value = globalThis.midnight.position();
+    document.getElementById('midnight-vibrance').value = globalThis.midnight.level();
+    previewMidnight();
+    saveSettings();
+    return applyTheme();
+  }
+  if (d.theme) {
+    settings.theme = d.theme;
+    saveSettings();
+    applyTheme();
+    keepFocus(renderSettings, focusSelectorFor(b));
+    if (d.theme === 'dark-blue') document.querySelector('.midnight-picker')?.scrollIntoView?.({ block: 'nearest' });
+    return mark();
+  }
   if (d.wtheme) { settings.theme = d.wtheme; saveSettings(); applyTheme(); return renderWelcome(); }
   if (d.sfx) {
     settings.sfx = d.sfx === 'on';
@@ -2056,7 +2077,24 @@ $app.addEventListener('click', e => {
   if (d.act?.startsWith('career-')) return careerAct(d.act, d);
 });
 // The stats screen's drop-downs: whose stats, for which game, and with which darts.
+function previewMidnight() {
+  const hue = document.getElementById('midnight-hue');
+  const vibrance = document.getElementById('midnight-vibrance');
+  globalThis.midnight.apply(hue.valueAsNumber, vibrance.valueAsNumber);
+  hue.setAttribute('aria-valuetext', t(globalThis.midnight.label(hue.valueAsNumber)));
+  vibrance.setAttribute('aria-valuetext', vibrance.value + '%');
+  document.getElementById('midnight-percent').value = vibrance.value + '%';
+}
+$app.addEventListener('input', e => {
+  if (e.target.id === 'midnight-hue' || e.target.id === 'midnight-vibrance') previewMidnight();
+});
 $app.addEventListener('change', e => {
+  if (e.target.id === 'midnight-hue' || e.target.id === 'midnight-vibrance') {
+    if (e.target.id === 'midnight-hue') settings.midnightHue = globalThis.midnight.position(e.target.valueAsNumber);
+    else settings.midnightVibrance = globalThis.midnight.level(e.target.valueAsNumber);
+    saveSettings();
+    return applyTheme();
+  }
   if (teamSetup(setup) && ['0', '1'].includes(e.target.dataset?.teamName)) {
     const names = [...(setup.teamNames ?? ['', ''])];
     names[Number(e.target.dataset.teamName)] = e.target.value.trim().slice(0, 16);

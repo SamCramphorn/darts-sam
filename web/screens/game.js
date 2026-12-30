@@ -30,7 +30,7 @@ import { renderLanding } from './landing.js';
 import { knockFlashing, knockedBanner } from './cameras.js';
 import { knockHold } from '../knockhold.js';
 import { boardAskBanner } from '../boardclaim.js';
-import { loadRules, menu, renderHome } from './home.js';
+import { loadRules, menu, renderHome, sportIcon } from './home.js';
 import { summaryHtml } from './stats.js';
 import { onMatchQuit, onMatchUndone, onMatchWon, openTournament, quitTerms } from './tournament.js';
 import { careerResultHtml, onCareerUndone, onCareerWon, openCareer } from './career.js';
@@ -3031,7 +3031,7 @@ export function renderGame() {
   const oldBaseball = same && game.id === 'baseball' ? document.querySelector('.side .baseball-status') : null;
   document.querySelector('.side').innerHTML = `
     <div class="top"><button class="ghost" data-act="home">${t('‹ Menu')}</button>
-      <span class="title"><b>${t(game.name)}</b>${routineTag} <span class="clock" title="${esc(t('Match time'))}">${clock(elapsed(match, s))}</span></span>
+      <span class="title">${sportIcon(game.id)}<b>${t(game.name)}</b>${routineTag} <span class="clock" title="${esc(t('Match time'))}">${clock(elapsed(match, s))}</span></span>
       <span class="spacer"></span><button class="ghost conn brief${knockFlashing() ? ' alert' : ''}" data-act="cam-quick" title="${esc(t('Camera status'))}"></button>
       ${micBtn}
       ${castButtonHtml()}

@@ -371,6 +371,11 @@ test('app: fit() on the desktop home grid zooms only overflowing columns, leavin
     assert.equal(pick.style.zoom, '');
     assert.equal(setup.style.zoom, '0.85');
 
+    globalThis.getComputedStyle = el => ({ overflowY: el === setup ? 'auto' : 'visible' });
+    app.fit();
+    assert.equal(setup.style.zoom, '');
+    globalThis.getComputedStyle = el => ({ overflowY: el === home ? overflowY : 'visible' });
+
     overflowY = 'auto';
     app.fit();
     assert.equal(setup.style.zoom, '');

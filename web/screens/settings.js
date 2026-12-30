@@ -126,8 +126,25 @@ export function renderSettings(jump) {
   const curLang = getLang();
   const langSec = `<div class="settings"><div class="rows" role="radiogroup" aria-label="${esc(t('Language'))}">${LANGUAGES.map(l =>
     pickRow(l.native, l.id === curLang, `data-lang="${l.id}"`, l.name === l.native ? '' : t(l.name))).join('')}</div></div>`;
+  const vibrance = globalThis.midnight?.level(settings.midnightVibrance);
+  const accent = theme.id === 'dark-blue' ? `<div class="midnight-picker">
+    <div class="midnight-row">
+    <label for="midnight-hue">${t('Accent colour')}</label>
+    <input id="midnight-hue" type="range" min="0" max="360" value="${globalThis.midnight.position(settings.midnightHue)}"
+      aria-valuetext="${esc(t(globalThis.midnight.label(settings.midnightHue)))}"
+      style="--spectrum:linear-gradient(to right,${globalThis.midnight.gradient})">
+    <button class="ghost" data-reset-accent aria-label="${esc(t('Reset theme colours'))}">${t('Reset')}</button>
+    </div>
+    <div class="midnight-row">
+      <label for="midnight-vibrance">${t('Vibrance')}</label>
+      <output id="midnight-percent" for="midnight-vibrance">${vibrance}%</output>
+    </div>
+    <input id="midnight-vibrance" type="range" min="0" max="100" step="1" value="${vibrance}"
+      aria-valuetext="${vibrance}%" aria-describedby="midnight-scale">
+    <div id="midnight-scale"><span>${t('Board Focus')}</span><span>${t('Balanced')}</span><span>${t('Broadcast')}</span></div>
+  </div>` : '';
   const look = `<div class="settings"><div class="rows" role="radiogroup" aria-label="${esc(t('Theme'))}">${THEMES.map(th =>
-    pickRow(t(th.name), th.id === theme.id, `data-theme="${th.id}"`, t(th.blurb), swatch(th.id))).join('')}</div></div>`;
+    pickRow(t(th.name), th.id === theme.id, `data-theme="${th.id}"`, t(th.blurb), swatch(th.id))).join('')}</div>${accent}</div>`;
   const hints = settings.checkouts !== false;
   const setGroup = (title, body) => `<section class="setgroup" aria-label="${esc(title)}">
     <h3 class="setgroup-head">${title}</h3>

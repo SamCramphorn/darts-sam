@@ -82,15 +82,21 @@ export function trimMatchForCast(match) {
   return { ...stripped, log: stripped.log.slice(-600) };
 }
 
-export function buildTvPayload({ match, flags = [], theme = 'chalk', lang = 'en', opts = {} } = {}) {
+export function buildTvPayload({ match, flags = [], theme = 'chalk', midnightHue, midnightVibrance, lang = 'en', opts = {} } = {}) {
+  const accent = {};
+  if (theme === 'dark-blue') {
+    if (Number.isInteger(midnightHue)) accent.midnightHue = midnightHue;
+    if (Number.isInteger(midnightVibrance)) accent.midnightVibrance = midnightVibrance;
+  }
   if (!match) {
-    return { active: false, theme, lang, updated: Date.now() };
+    return { active: false, theme, ...accent, lang, updated: Date.now() };
   }
   return {
     active: true,
     match: trimMatchForCast(match),
     flags: Array.isArray(flags) ? flags.slice() : [],
     theme,
+    ...accent,
     lang,
     opts: {
       checkouts: opts.checkouts !== false,

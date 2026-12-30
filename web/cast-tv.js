@@ -507,6 +507,7 @@ export function createTvReceiver({
       if (!next || typeof next !== 'object') return;
       payload = next;
       applyThemeAndLang(next.theme, next.lang);
+      globalThis.midnight?.apply(next.midnightHue, next.midnightVibrance, doc?.documentElement);
       render();
     },
     destroy() {

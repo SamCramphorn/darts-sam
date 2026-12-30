@@ -18,7 +18,7 @@ export const SWATCH = {
   classic: ['#111111', '#23804a', '#e9dfc3'],
   arcade: ['#050505', '#38f26b', '#ffb21a'],
   sheet: ['#eadfc4', '#17693b', '#17130f'],
-  'dark-blue': ['#0B0E14', '#38BDF8', '#F1F5F9'],
+  'dark-blue': ['#0B0E14', 'var(--midnight, #38BDF8)', '#F1F5F9'],
 };
 function themePickerHtml() {
   const cur = applyTheme().id;

@@ -11,6 +11,14 @@ import { createTvReceiver, dartCoords, withBoardCoords } from '../web/cast-tv.js
 import { R } from '../web/board.js';
 
 describe('Chromecast sender helpers', () => {
+  it('shares the accent only for Midnight, including on the idle screen', () => {
+    const options = { theme: 'dark-blue', midnightHue: 0, midnightVibrance: 0 };
+    assert.equal(buildTvPayload(options).midnightVibrance, 0);
+    assert.equal(buildTvPayload({ ...options, theme: 'chalk' }).midnightVibrance, undefined);
+    assert.equal(buildTvPayload(options).midnightHue, 0);
+    assert.equal(buildTvPayload({ ...options, match: { players: [], log: [] } }).midnightHue, 0);
+    assert.equal(buildTvPayload({ ...options, theme: 'chalk' }).midnightHue, undefined);
+  });
   it('passes a board hold and its release without a change to the match log', () => {
     const match = { id: 'held', gameId: 'x01', players: ['Sam', 'Alex'], opts: {}, log: [] };
     assert.equal(buildTvPayload({ match, opts: { holdingDarts: true } }).opts.holdingDarts, true);
