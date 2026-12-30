@@ -2399,7 +2399,25 @@ body:has(.game) :is(.install, .consent) { display: none; }  /* never cover the s
 .report img { display: block; width: 100%; border-radius: 8px; }
 .report figcaption { margin-top: 4px; color: var(--muted); font-size: 14px; }
 /* the question asked once on the server at home: may what it records be sent? (askShare() in screens/sharing.js) */
-.shareask .modal-card { max-width: 640px; }
+.shareask .modal-card, .replay-player .modal-card { max-width: 640px; }
+/* Keep the download status and exit in reach even in a short or zoomed window. */
+.replay-player .modal-card { max-height: 100%; min-width: 0; overflow-wrap: anywhere; }
+.replay-preview { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; overflow: auto; }
+.replay-preview video { display: block; width: 100%; max-height: 40vh; background: #000; }
+.replay-preview .modal-actions { margin: 0; }
+.replay-preview .choices:empty, .replay-player p:empty { display: none; }
+.modal .replay-preview .choices button.on { border-color: var(--accent); color: var(--accent); }
+.replay-player [role="status"] { flex: none; white-space: pre-line; text-align: center; user-select: text; }
+.replay-actions { flex: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; margin: 0; }
+@media (min-width: 600px) and (max-height: 520px) {
+  .modal.replay-player .modal-card { padding-block: 12px; gap: 8px; }
+  .replay-preview { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-content: start; }
+  .replay-preview video { grid-column: 1; grid-row: 1 / span 3; align-self: center; }
+  .replay-preview > :not(video) { grid-column: 2; }
+}
+@media (max-height: 360px) {
+  .replay-player [role="status"] { max-height: 24vh; overflow: auto; }
+}
 .firstask .modal-card { max-width: 480px; }
 /* a phone: the same card as a sheet from the bottom, the full width (after the dialogs' own widths, which it undoes) */
 @media (max-width: 600px) {

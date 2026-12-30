@@ -1,6 +1,7 @@
 {
   "version": "2.12",
   "unreleased": [
+    "Video replay keeps Save video and Back to game in view, even in a short window. After you request a download, the replay shows the filename to look for in your browser’s downloads.",
     "The camera ring beside the board shows which camera needs attention and confirms when darts are removed. Tap it for camera details.",
     "Smart camera recalibration waits for persistent disagreement and usually runs after a match. Moved cameras still get checked at takeout.",
     "The board now asks you to wait while cameras recalibrate after a visit. Early throws must be removed before play resumes.",

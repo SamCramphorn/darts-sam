@@ -161,9 +161,67 @@ def test_timeout_and_corrupt_frame_release_lock():
     asyncio.run(exercise_failures())
 
 
+def test_focus_uses_actual_hit():
+    cam0_jpg = cv2.imencode('.jpg', np.full((120, 120, 3), 40, np.uint8))[1].tobytes()
+    cam1_jpg = cv2.imencode('.jpg', np.full((120, 120, 3), 180, np.uint8))[1].tobytes()
+    # Identity-ish remap to 720x720 from 120x120
+    xs, ys = np.meshgrid(np.linspace(0, 119, 720, dtype=np.float32),
+                         np.linspace(0, 119, 720, dtype=np.float32))
+    coords = np.stack([xs, ys], axis=-1)
+    seen = []
+
+    def focus(seg, mult, xy=None):
+        seen.append((seg, mult, xy))
+        return (1, coords) if seg == 6 else (0, coords)
+
+    async def run():
+        rec = video.Recorder(lambda *_: None, focus=focus)
+        rec.command({'aim': [18, 2]})
+        t0 = time.monotonic()
+        rec.add(t0, {0: cam0_jpg, 1: cam1_jpg})
+        rec.command({'index': 0, 'hit': [6, 1], 'xy': [105.0, 2.0], 'finish': 'k'})
+        rec.add(t0 + 0.1, {0: cam0_jpg, 1: cam1_jpg})
+        rec.tail_until = 0
+        assert seen == [(6, 1, [105.0, 2.0])]
+        parts = rec.find('k')
+        assert len(parts) == 1 and len(parts[0][1]) == 2
+        panels = np.zeros((2, video.PANEL, video.PANEL, 4), np.uint8).tobytes()
+        mp4 = await video.export(rec, 'k', panels, False)
+        with tempfile.TemporaryDirectory() as directory:
+            p = Path(directory) / 'hit.mp4'
+            p.write_bytes(mp4)
+            reader = cv2.VideoCapture(str(p))
+            try:
+                ok, image = reader.read()
+                assert ok and abs(image[350, 350].mean() - 180) < 8
+            finally:
+                reader.release()
+
+    asyncio.run(run())
+
+
+def test_encode_with_caller_audio():
+    import imageio_ffmpeg
+    jpg = cv2.imencode('.jpg', np.full((720, 720, 3), 90, np.uint8))[1].tobytes()
+    parts = [(20.0, [(19.0, jpg)]), (21.0, [(20.0, jpg)]), (22.0, [(21.0, jpg)])]
+    panels = np.zeros((4, video.PANEL, video.PANEL, 4), np.uint8).tobytes()
+    mp4 = video.encode(parts, panels, False, meta={
+        'total': 180, 'bust': False, 'checkout': False, 'hits': [(20, 3), (20, 3), (20, 3)],
+    })
+    assert len(mp4) > 0
+    with tempfile.TemporaryDirectory() as directory:
+        p = Path(directory) / 'audio.mp4'
+        p.write_bytes(mp4)
+        probe = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), '-i', str(p)],
+                               capture_output=True, text=True)
+        assert 'Audio: aac' in probe.stderr, probe.stderr
+
+
 if __name__ == '__main__':
     test_buffer()
     test_lifecycle()
     test_encode()
     test_timeout_and_corrupt_frame_release_lock()
+    test_focus_uses_actual_hit()
+    test_encode_with_caller_audio()
     print('visit video: ok')

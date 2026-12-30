@@ -1317,6 +1317,9 @@ const flashDuration = f => f.duration ?? FLASH_MS;
 let flash = null;  // {id, player, text, bust, until, onPull} while it is showing
 let flashTimer = 0;
 let pullWait = null;  // {id, at, sayOnPull, preview} while darts are still in the board after a camera visit ends
+// A late empty-board event belongs to the completed visit. Never let it
+// fill the new player's remaining slots with misses. Undo invalidates it.
+let advancedVisit = null;
 export const flashOn = () => settings.visitFlash !== false;
 export const flashHoldOn = () => settings.flashHold !== false;
 // The markup of the View sheet's options, from the latest render (app.js opens the sheet with it).
@@ -1368,16 +1371,16 @@ export function cameraReadiness(state) {
 // A keyboard handoff or a bot starting can release the visit before physical removal.
 const awaitingClear = new WeakSet();
 let removal = null;
-let removalTimer = 0;
 export function cameraPhase() {
   if (cameraWaiting()) return calibration.state === 'clear_board' ? 'remove' : 'wait';
   if (removal?.match === match && removal.phase) return removal.phase;
   return pullWaiting() ? 'remove' : '';
 }
 function removalNotice(message, phase = '') {
-  removal = { match, message, phase, until: Date.now() + 2200 };
-  clearTimeout(removalTimer);
-  removalTimer = setTimeout(() => {
+  const notice = { match, message, phase, until: Date.now() + 2200 };
+  removal = notice;
+  setTimeout(() => {
+    if (removal !== notice) return;
     removal = null;
     if (screen === 'game' && match) {
       showRemovalStatus(compute(match));
@@ -1408,7 +1411,10 @@ function showRemovalStatus(s) {
 export function cameraRemoval(clear) {
   if (!match || screen !== 'game' || warmupActive(match)) return;
   const s = compute(match);
-  const active = !botUp(s) && !onlineWait(match, s) && s.winner == null && (s.turn.length || s.turnOver);
+  // A delayed removal from the previous visit must not end the next player's turn.
+  const lateTakeout = advancedVisit && advancedVisit.id === match.id
+    && match.log[advancedVisit.index]?.ts === advancedVisit.ts;
+  const active = !lateTakeout && !botUp(s) && !onlineWait(match, s) && s.winner == null && (s.turn.length || s.turnOver);
   if (!active && !pullWaiting() && !onlineHolding(match) && !flash?.onPull && !awaitingClear.has(match)) return;
   const dismissBounce = !!bouncePrompt;
   bouncePrompt = null;
@@ -1425,6 +1431,7 @@ export function cameraRemoval(clear) {
 }
 
 export function onTakeout({ render = true } = {}) {
+  advancedVisit = null;
   const hadOnlineHold = connected && isOnlineMatch(match) && onlineHolding(match) && isMyOnlineTurn(match);
   const hadFlash = !!flash?.onPull;
   const hadPull = !!pullWait && pullWait.id === match?.id;
@@ -2002,6 +2009,10 @@ export function push(ev, fromPreviousVisit = false) {
   if (ev.t === 'dart' && ev.src !== 'bot') removal = null;
   if (ev.t === 'dart' && !ev._remote && (before.pendingHalfInning || before.pendingInnings)) return;
   if (ev.t === 'dart' && ev.src !== 'bot' && gameById(match.gameId).needsChoice?.(before)) return;
+  // The engine already advances on dart three. Skip only the camera's wait
+  // for an empty board, including when a manually entered miss finishes the visit.
+  const camDarts = ev.t === 'dart' && ev.src !== 'bot' && (ev.src === 'cam' || before.turn.some(d => d.src === 'cam'));
+  const advanceNow = settings.advanceAfterThree === true && camDarts && !before.turnOver && before.turn.length === 2 && usingCamera();
   if (ev.t === 'dart' && ev.src === 'cam' && !ev._remote) awaitingClear.add(match);
   localEdit = null;
   bouncePrompt = null;
@@ -2021,7 +2032,7 @@ export function push(ev, fromPreviousVisit = false) {
       nextSeat,
       finished,
       winnerSeat,
-      holdMs: turnEnd && !finished ? ONLINE_VISIT_HOLD_MS : 0,
+      holdMs: turnEnd && !finished && !advanceNow ? ONLINE_VISIT_HOLD_MS : 0,
     });
     return;
   }
@@ -2044,7 +2055,7 @@ export function push(ev, fromPreviousVisit = false) {
     captureCheckout(match, before, after);
   }
   const earned = sheetBefore ? achieved(before, sheetBefore, after, ev.src === 'cam') : [];  // said after the score: "Sam, Maximum"
-  replayDart(match, before, after, earned.length > 0, bases?.of?.[before.current]);
+  replayDart(match, before, after, earned.length > 0, bases?.of?.[before.current], settings.advanceAfterThree === true);
   if (after.winner != null) {
     gameEvent('game_end', 'finished');
     endedHere();
@@ -2070,8 +2081,9 @@ export function push(ev, fromPreviousVisit = false) {
   const game = gameById(match.gameId);
   const outcome = sportOutcome(game, before, after);
   const mineHere = !isOnlineMatch(match) || isMyOnlineTurn(match, before);
-  const camEnded = mineHere && ev.t === 'dart' && ev.src === 'cam' && after.winner == null && (after.turnOver || !after.turn.length) && usingCamera();
-  const deferSay = (camEnded || cameraWaiting()) && !botUp(after);
+  const visitEnded = after.turnOver || !after.turn.length;
+  const waitForPull = !advanceNow && mineHere && ev.t === 'dart' && ev.src === 'cam' && after.winner == null && visitEnded && usingCamera();
+  const deferSay = (waitForPull || cameraWaiting()) && !botUp(after);
   const dart = ev.t === 'dart' && !game.silentDarts && (settings.eachDart || game.showTotal === false) ? spoken(ev) : '';
   const require = left && !after.turn.length
     ? (after.players.length > 1 ? t('{name}, you require {left}', { name: after.players[after.current], left }) : t('You require {left}', { left })) : '';
@@ -2195,13 +2207,15 @@ export function push(ev, fromPreviousVisit = false) {
   if (after.winner != null || focus?.finished) clearTurnWait();
   else if (!cameraWaiting() && !isOnlineMatch(match) && match.players.length >= 2 && began && !botUp(after)) startTurnWait();
   if (f) {
-    const camDarts = ev.t === 'dart' && ev.src !== 'bot' && [...before.turn, ev].some(d => d.src === 'cam');
-    const onPull = mineHere && camDarts && flashHoldOn() && usingCamera();
+    const onPull = !advanceNow && mineHere && camDarts && flashHoldOn() && usingCamera();
     flash = { ...f, id: match.id, onPull, until: onPull ? null : focus?.finished ? focus.until : Math.max(Date.now() + delay + flashDuration(f), held?.until ?? 0) };
   } else if (ev.t === 'dart' || ev.t === 'visit' || ev.t === 'next' || ev.t === 'bust') {
     flash = null;  // the next visit has begun
   }
-  if (camEnded) {
+  if (visitEnded && mineHere && ev.src !== 'bot') {
+    advancedVisit = advanceNow ? { id: match.id, index: match.log.length - 1, ts: match.log.at(-1).ts } : null;
+  }
+  if (waitForPull) {
     pullWait = {
       id: match.id,
       at: match.log.length,
@@ -2440,20 +2454,22 @@ export function bustVisit() {
   push({ t: 'bust' });
 }
 
-// ---------- speech-to-score (voice input) ----------
-let micToast = null;  // {text, bad, until}
-let micToastTimer = 0;
-function showMicToast(text, bad = false) {
-  micToast = { text, bad, until: Date.now() + 2600 };
-  clearTimeout(micToastTimer);
-  micToastTimer = setTimeout(() => {
-    if (micToast && Date.now() >= micToast.until) micToast = null;
+// Brief feedback for voice scoring and replay downloads.
+let gameToast = null;  // {text, bad, until}
+let gameToastTimer = 0;
+export function showGameToast(text, bad = false) {
+  gameToast = { text, bad, until: Date.now() + 2600 };
+  clearTimeout(gameToastTimer);
+  gameToastTimer = setTimeout(() => {
+    if (gameToast && Date.now() >= gameToast.until) gameToast = null;
     if (screen === 'game' && match) renderGame();
   }, 2650);
   if (screen === 'game' && match) renderGame();
 }
+
+// ---------- speech-to-score (voice input) ----------
 export function micState(st) {
-  if (st.error) showMicToast(st.error, true);
+  if (st.error) showGameToast(st.error, true);
   else if (screen === 'game' && match) renderGame();
 }
 export function handleVoice(alts) {
@@ -2467,39 +2483,39 @@ export function handleVoice(alts) {
     if (p) { parsed = p; heard = alt.trim(); break; }
   }
   if (!parsed) {
-    if (heard.trim()) showMicToast(t('Didn\'t catch "{heard}"', { heard: heard.trim() }), true);
+    if (heard.trim()) showGameToast(t('Didn\'t catch "{heard}"', { heard: heard.trim() }), true);
     return;
   }
   if (parsed.kind === 'cmd' && parsed.cmd === 'undo') {
     if (isOnlineMatch(match)) {
       const myId = match.online.myAccountId ?? account.account?.id ?? null;
       if (!connected || !canOnlineUndo(match.online, myId, match.log.length)) {
-        return showMicToast(t('Undo is only available before your turn ends.'), true);
+        return showGameToast(t('Undo is only available before your turn ends.'), true);
       }
       numPad.value = ''; numPad.ask = null; numPad.error = '';
       undo();
-      return showMicToast(t('"{heard}" → Undo', { heard }));
+      return showGameToast(t('"{heard}" → Undo', { heard }));
     }
     if (!match.log.length) return;
     numPad.value = ''; numPad.ask = null; numPad.error = '';
     undo();
-    return showMicToast(t('"{heard}" → Undo', { heard }));
+    return showGameToast(t('"{heard}" → Undo', { heard }));
   }
   if (s.winner != null || botUp(s) || onlineWait(match, s) || turnWaiting()) return;
   if (parsed.kind === 'cmd') {
-    if (parsed.cmd === 'bust') { bustVisit(); return showMicToast(t('"{heard}" → Bust', { heard })); }
-    if (parsed.cmd === 'noscore') { noScore(); return showMicToast(t('"{heard}" → No score', { heard })); }
-    if (parsed.cmd === 'next' && !pad && !s.lastVisit?.auto) { push({ t: 'next' }); return showMicToast(t('"{heard}" → End turn', { heard })); }
+    if (parsed.cmd === 'bust') { bustVisit(); return showGameToast(t('"{heard}" → Bust', { heard })); }
+    if (parsed.cmd === 'noscore') { noScore(); return showGameToast(t('"{heard}" → No score', { heard })); }
+    if (parsed.cmd === 'next' && !pad && !s.lastVisit?.auto) { push({ t: 'next' }); return showGameToast(t('"{heard}" → End turn', { heard })); }
     return;
   }
   if (parsed.kind === 'fin' && pad && numPad.ask) {
-    if (!numPad.ask.darts.includes(parsed.darts)) return showMicToast(t("Can't finish in {n}", { n: parsed.darts }), true);
+    if (!numPad.ask.darts.includes(parsed.darts)) return showGameToast(t("Can't finish in {n}", { n: parsed.darts }), true);
     padCommit(numPad.ask.total, parsed.darts);
-    return showMicToast(tp(parsed.darts, '"{heard}" → {n} dart', '"{heard}" → {n} darts', { heard }));
+    return showGameToast(tp(parsed.darts, '"{heard}" → {n} dart', '"{heard}" → {n} darts', { heard }));
   }
   if (parsed.kind === 'visit' && pad) {
     padQuick(parsed.total);
-    return showMicToast(`"${heard}" → ${parsed.total}`);
+    return showGameToast(`"${heard}" → ${parsed.total}`);
   }
   if (parsed.kind === 'darts' && !pad) {
     const entered = [];
@@ -2518,7 +2534,7 @@ export function handleVoice(alts) {
       entered.push(dartLabel(d));
       if (warmup && (warmup.done || !warmup.turn.length)) break;
     }
-    if (entered.length) showMicToast(`"${heard}" → ${entered.join(' ')}`);
+    if (entered.length) showGameToast(`"${heard}" → ${entered.join(' ')}`);
   }
 }
 function padHtml(s) {
@@ -3091,9 +3107,9 @@ export function renderGame() {
   const micIcon = icon('<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3M8 22h8"/>');
   const micBtn = speech.supported() && s.winner == null
     ? `<button class="micbtn ${micOn ? 'on' : ''}" data-act="mic-toggle" title="${esc(t(micOn ? 'Stop voice scoring (V)' : 'Hands-free voice scoring (V)'))}" aria-label="${esc(t(micOn ? 'Stop voice scoring' : 'Start voice scoring'))}" aria-pressed="${micOn}">${micOn ? '<i class="micdot"></i>' : ''}${micIcon}<span>${micOn ? (speech.listening() ? t('Listening') : t('Paused')) : t('Voice')}</span></button>` : '';
-  if (micToast && Date.now() >= micToast.until) micToast = null;
-  const micBar = micToast
-    ? `<div class="micbar ${micToast.bad ? 'bad' : 'ok'}" role="status">${esc(micToast.text)}</div>`
+  if (gameToast && Date.now() >= gameToast.until) gameToast = null;
+  const micBar = gameToast
+    ? `<div class="micbar ${gameToast.bad ? 'bad' : 'ok'}" role="status">${esc(gameToast.text)}</div>`
     : micOn ? `<div class="micbar live" role="status"><i class="micdot"></i>${speech.listening() ? (pad ? t('Listening… say a score, "no score", "bust" or "undo"') : t('Listening… say a bed (e.g. "treble 20"), "miss", "bust" or "undo"')) : t('Paused while caller speaks…')}</div>` : '';
   const coHints = settings.checkouts !== false;
   const advice = sportAdvice(game, view, sportCard && coHints && !pulling && !review && !flashing && !focus && !botUp(s));

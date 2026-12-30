@@ -52,10 +52,12 @@ class Link:
     account's data was written there (sync now); it may be called on the loop's thread."""
 
     def __init__(self, host: str, token: str, answer, hello, forgotten=lambda: None, changed=lambda: None,
-                 *, replay_camera=None, board_match=None):
+                 *, replay_camera=None, replay_focus=None, replay_last_dart=None, board_match=None):
         self.host, self.token = host, token
         self.answer, self.hello, self.forgotten, self.changed = answer, hello, forgotten, changed
         self.replay_camera = replay_camera
+        self.replay_focus = replay_focus
+        self.replay_last_dart = replay_last_dart
         self.board_match = board_match
         self._recorder = None  # scoped to this link, separate from local scoring sockets
         self.connected = False
@@ -130,7 +132,9 @@ class Link:
             self._stop_replay()
             return
         if not self._recorder:
-            self._recorder = visitvideo.Recorder(self.replay_camera)
+            self._recorder = visitvideo.Recorder(
+                self.replay_camera, focus=self.replay_focus, last_dart=self.replay_last_dart
+            )
         self._recorder.command(command)
         key = command.get("finish")
         if isinstance(key, str) and len(key) <= 64 and not self._recorder.find(key):

@@ -17,7 +17,7 @@ import { getLang, initLang, langPickerHtml, localeFor, setLang, speechLangFor, t
 import { createSfx } from './sfx.js';
 import { buildTvPayload, createCast } from './cast.js';
 import { flagCodeFor, flagHtmlFor } from './flags.js';
-import { dismissReplayOffer, missingClip, openReplay, stopReplay } from './replay.js';
+import { dismissReplayOffer, missingClip, openReplay, saveReplayInBackground, stopReplay } from './replay.js';
 import { saveCheckout, shareMatchCard } from './sharecard.js';
 import { WARMUP_STEPS } from './routine.js';
 import { botLevel } from './bot.js';
@@ -52,7 +52,7 @@ import {
   applyOnlineChat, applyOnlineCorrectReq, applyOnlineCorrectRes, applyOnlineError, applyOnlineEvent, applyOnlineReact, applyOnlineRematch, applyOnlineSnap, applyOnlineState,
   askQuit, botThrow, botTimer, botUp, bustVisit, cameraPhase, cameraReadiness, cameraRemoval, cameraWaitMessage, syncHelperReadiness, closeGameRules, closeQuit, confirmNewGame, endHold, finishWarmup, handleVoice,
   isOnlineMatch, localEditing, localGameAct, micState, noScore, numPad, onBounce, onlineGameAct, onlineHolding, onlineWait, onTakeout, padCommit, padKey, padQuick,
-  gameBoard, startNextEnd, openGameRules, pullWaiting, push, renderGame, toggleArcadeBoard, toggleMatchStats, toggleRealtime, undo, unmountArcade, viewOptions
+  gameBoard, startNextEnd, openGameRules, pullWaiting, push, renderGame, showGameToast, toggleArcadeBoard, toggleMatchStats, toggleRealtime, undo, unmountArcade, viewOptions
 } from './screens/game.js';
 import {
   askFirst, bull, bullDart, bullRandom, bullStart, closeBull, closeFirst, dropBull, homePlay, playRemapped, renderBull, startMatch
@@ -1403,7 +1403,7 @@ if (globalThis.MutationObserver) new MutationObserver(landmarks).observe($app, {
 const FOCUS_ATTRS = ['data-stab', 'data-hometab', 'data-tab', 'data-sopen', 'data-lang', 'data-theme', 'data-flag', 'data-set'];
 const SWITCH_ATTRS = [
   'data-sfx', 'data-atmosphere', 'data-checkouts', 'data-checkouthighlight', 'data-achievements', 'data-photos',
-  'data-visitflash', 'data-flashhold', 'data-simple', 'data-flight', 'data-botpullwait', 'data-voice',
+  'data-advanceafterthree', 'data-visitflash', 'data-flashhold', 'data-simple', 'data-flight', 'data-botpullwait', 'data-voice',
   'data-visit-video', 'data-tvpip', 'data-eachdart',
 ];
 const cssEsc = v => String(v).replace(/["\\]/g, '\\$&');
@@ -1771,6 +1771,7 @@ $app.addEventListener('click', e => {
   if (d.checkouthighlight) { settings.checkoutHighlight = d.checkouthighlight === 'on'; saveSettings(); return keepFocus(renderSettings, focusSelectorFor(b)); }
   if (d.achievements) { settings.achievements = d.achievements === 'on'; saveSettings(); return keepFocus(renderSettings, focusSelectorFor(b)); }
   if (d.photos) { settings.photos = d.photos === 'on'; saveSettings(); return keepFocus(renderSettings, focusSelectorFor(b)); }
+  if (d.advanceafterthree) { settings.advanceAfterThree = d.advanceafterthree === 'on'; saveSettings(); return keepFocus(renderSettings, focusSelectorFor(b)); }
   if (d.visitflash) { settings.visitFlash = d.visitflash === 'on'; saveSettings(); return keepFocus(renderSettings, focusSelectorFor(b)); }
   if (d.flashhold) { settings.flashHold = d.flashhold === 'on'; saveSettings(); return keepFocus(renderSettings, focusSelectorFor(b)); }
   if (d.simple) { settings.simple = d.simple === 'on'; saveSettings(); return keepFocus(renderSettings, focusSelectorFor(b)); }
@@ -1957,6 +1958,8 @@ $app.addEventListener('click', e => {
       dismissReplayOffer();
       return renderGame();
     case 'save-replay':
+      if (settings.advanceAfterThree === true) return saveReplayInBackground(match, d.clip, showGameToast);
+      // fall through to the replay player for the usual save and share controls
     case 'replay-video':
       openReplay(match, d.clip);
       $app.querySelector('.replay-offer')?.remove();

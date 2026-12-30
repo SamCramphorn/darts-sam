@@ -481,6 +481,15 @@ test('app: Settings controls preserve keyboard focus across re-renders', async (
   const prevQs = $app.querySelector;
   $app.querySelector = sel => ({ focus: opts => { focused.push([sel, opts]); } });
   try {
+    tap({ advanceafterthree: 'on' });
+    assert.deepEqual(focused.at(-1), ['[data-advanceafterthree]', { preventScroll: true }]);
+    assert.equal(store.get('settings').advanceAfterThree, true);
+    tap({ act: 'save-replay', clip: 'test-clip' });
+    assert.equal(asked('saveReplayInBackground').at(-1)[1], 'test-clip');
+    assert.equal(asked('openReplay').length, 0);
+    tap({ advanceafterthree: 'off' });
+    assert.equal(store.get('settings').advanceAfterThree, false);
+
     tap({ flashhold: 'off' });
     assert.deepEqual(focused.at(-1), ['[data-flashhold]', { preventScroll: true }]);
 

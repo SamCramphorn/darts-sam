@@ -5,11 +5,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newMatch, compute, gameById } from '../web/engine.js';
-import { dismissReplayOffer, openReplay, replayOffer, replayScores, clipsFor, followVisit, replayDart, stopReplay, missingClip } from '../web/replay.js';
+import { dismissReplayOffer, openReplay, replayOffer, replayScores, saveReplayInBackground, clipsFor, followVisit, replayDart, stopReplay, missingClip } from '../web/replay.js';
 import { captureCheckout } from '../web/sharecard.js';
 import { add } from '../web/achievements.js';
 
-function play(t, start, opts = {}) {
+function play(t, start, opts = {}, keepOffer = false) {
   globalThis.Image = class { set src(url) { this.onload(); } };
   t.after(() => { delete globalThis.Image; });
   t.after(stopReplay);
@@ -25,7 +25,7 @@ function play(t, start, opts = {}) {
     m.log.push({ t: 'dart', ts: m.log.length + 1, src: 'cam', seg, mult });
     const after = compute(m);
     if (start <= 180) captureCheckout(m, before, after);
-    replayDart(m, before, after, false, { bestX01Visit: 120 });
+    replayDart(m, before, after, false, { bestX01Visit: 120 }, keepOffer);
     follow();
   }
   return { m, messages, follow, land };
@@ -135,7 +135,7 @@ function mockReplayDom(t, fetchImpl) {
       focus() { focused = this; doc.activeElement = this; },
       click() { this.onclick?.(); },
       load() {},
-      play() { return Promise.resolve(); },
+      play() { this.played = true; return Promise.resolve(); },
     };
     return node;
   };
@@ -200,15 +200,89 @@ function mockReplayDom(t, fetchImpl) {
       else delete globalThis[key];
     }
   });
-  const flush = () => new Promise(r => setTimeout(r, 0));
+  const flush = () => new Promise(r => setImmediate(r));
+  t.mock.method(globalThis, 'setTimeout', () => 0);
   return {
-    opener, downloads, revoked, flush,
+    opener, downloads, revoked, flush, listeners,
     get els() { return els; },
     get box() { return box; },
     get focused() { return focused; },
     get removed() { return removed; },
   };
 }
+
+test('background save keeps scoring and downloads the selected visit even as another completes', async t => {
+  const { m, land, messages } = play(t, 501, {}, true);
+  for (let i = 0; i < 3; i++) land(20, 1);
+  const first = replayOffer(m);
+  land(5, 1);
+  assert.equal(replayOffer(m), first);
+  const response = Promise.withResolvers();
+  const dom = mockReplayDom(t, url => {
+    assert.ok(url.includes(first.key));
+    return response.promise;
+  });
+  const notices = [];
+  const saving = saveReplayInBackground(m, first.key, msg => notices.push(msg));
+  await dom.flush();
+  assert.equal(dom.box, null);
+  assert.equal(replayOffer(m), null);
+  land(5, 1); land(5, 1);
+  assert.equal(replayOffer(m).total, 15);
+  response.resolve({ ok: true, blob: async () => new Blob(['mp4']) });
+  await saving;
+  assert.match(dom.downloads[0][1], /^dartssam-60-/);
+  assert.match(notices.at(-1), /Download requested/);
+  assert.equal(replayOffer(m).total, 15);
+  assert.deepEqual(messages.filter(m => m.index != null).map(m => m.index), [0, 1, 2, 0, 1, 2]);
+  assert.equal(messages.some(m => m.stop), false);
+  assert.equal(m.log.length, 6);
+});
+
+test('a busy encoder leaves the background save offer available to retry', async t => {
+  const { m, land } = play(t, 501, {}, true);
+  for (let i = 0; i < 3; i++) land(20, 1);
+  const first = replayOffer(m);
+  const dom = mockReplayDom(t, async () => ({ ok: false, status: 409 }));
+  const notices = [];
+  await saveReplayInBackground(m, first.key, (...info) => notices.push(info));
+  assert.equal(notices.at(-1)[1], true);
+  assert.equal(replayOffer(m), first);
+  assert.equal(dom.downloads.length, 0);
+});
+
+test('quick save stays paused, highlights Back to game, and lets the next throw score', async t => {
+  const { m, land } = play(t, 501);
+  for (let i = 0; i < 3; i++) land(20, 3);
+  const dom = mockReplayDom(t, async () => ({ ok: true, blob: async () => new Blob(['mp4']) }));
+  openReplay(m, replayOffer(m).key);
+  await dom.flush();
+  assert.equal(dom.downloads.length, 1);
+  assert.ok(dom.els.p.textContent.includes(dom.downloads[0][1]));
+  assert.ok(!dom.els.video.played);
+  assert.equal(dom.els['.close'].classList.contains('primary'), true);
+  assert.equal(dom.els['.save'].textContent, 'Download again');
+  dom.els['.close'].click();
+  assert.equal(dom.removed, true);
+  assert.equal(dom.listeners.has('keydown'), false);
+  land(5, 1);
+  assert.equal(compute(m).turn[0].seg, 5);
+
+  openReplay(m);
+  await dom.flush();
+  assert.equal(dom.els.video.played, true);
+  assert.equal(dom.els['.save'].textContent, 'Save video');
+  assert.equal(dom.downloads.length, 1);
+  dom.els['.save'].click();
+  assert.equal(dom.downloads.length, 2);
+  dom.els['.format'].click();
+  await dom.flush();
+  assert.equal(dom.els['.save'].classList.contains('primary'), true);
+  assert.equal(dom.els['.save'].textContent, 'Save video');
+  assert.ok(!dom.els.p.textContent.includes(dom.downloads[1][1]));
+  dom.listeners.get('keydown')({ key: 'Escape', stopPropagation() {} });
+  assert.equal(dom.removed, true);
+});
 
 test('openReplay handles clip selection, choice aria-pressed, 404/409 errors, backdrop close and focus restoration', async t => {
   const { m, land } = play(t, 501);

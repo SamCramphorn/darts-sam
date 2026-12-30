@@ -278,9 +278,18 @@ async def broadcast_local(event: dict):
             clients.discard(ws)
 
 
+_last_dart: dict | None = None
+
+
 async def broadcast(event: dict):
+    global _last_dart
     if ring.ip and event.get("type") in ("dart", "takeout", "removed", "bounce"):
         return  # only one automatic source may score this visit
+    if event.get("type") == "dart":
+        _last_dart = {
+            "seg": event.get("seg"), "mult": event.get("mult"),
+            "x": event.get("x"), "y": event.get("y"), "at": time.monotonic(),
+        }
     if the_link:
         the_link.send_event(event)  # and to the person's apps on the hosted site
     await broadcast_local(event)
@@ -676,7 +685,9 @@ async def ws_endpoint(ws: WebSocket):
                         stop_replay(ws)
                     else:
                         if ws not in recorders:
-                            recorders[ws] = visitvideo.Recorder(_replay_camera)
+                            recorders[ws] = visitvideo.Recorder(
+                                _replay_camera, focus=_replay_focus, last_dart=lambda: _last_dart
+                            )
                         recorders[ws].command(m)
                         finish = m.get("finish")
                         if isinstance(finish, str) and len(finish) <= 64 and not recorders[ws].find(finish):
@@ -1198,9 +1209,15 @@ def _best_camera(candidates, bx, by, rad, aspect=4/3):
     return best
 
 
-def _replay_camera(seg, mult):
-    # Build the lens correction once per target, outside the vision loop.
-    bx, by = _target_mm(seg, mult)
+def _replay_focus(seg, mult, xy=None):
+    # Pick the best camera and lens-corrected crop map for where the dart actually landed.
+    if xy is not None and math.isfinite(xy[0]) and math.isfinite(xy[1]):
+        bx = max(-220.0, min(220.0, float(xy[0])))
+        by = max(-220.0, min(220.0, float(xy[1])))
+    elif seg > 0:
+        bx, by = _target_mm(seg, mult)
+    else:
+        return None
     radius = 65 if mult == 2 else 100
     best = _best_camera(list(cams.values()), bx, by, radius, aspect=1)
     if not best:
@@ -1209,16 +1226,35 @@ def _replay_camera(seg, mult):
     coords = _focus_map(frame, view, bx, by, radius, square=True)
     if coords is None:
         return None
+    return camera.id, coords
+
+
+def _replay_camera(seg, mult):
+    # Capture full JPEG frames from active calibrated cameras so each dart can
+    # be cropped around its actual landing spot once it hits.
+    cache: dict[int, tuple[int, bytes]] = {}
 
     def grab():
-        current = camera.frame
-        if not camera.ok or current is None or current.shape != frame.shape:
-            return None
-        crop = cv2.remap(current, coords, None, cv2.INTER_LINEAR)
-        ok, jpeg = cv2.imencode(".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, 80])
-        if ok and jpeg.size > visitvideo.MAX_JPEG:
-            ok, jpeg = cv2.imencode(".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, 50])
-        return jpeg.tobytes() if ok else None
+        out = {}
+        for cid, camera in list(cams.items()):
+            if not camera.ok:
+                continue
+            if not config["calibration"].get(camlist.name(camera.device)):
+                continue
+            current = camera.frame
+            if current is None:
+                continue
+            fid = id(current)
+            cached = cache.get(cid)
+            if cached and cached[0] == fid:
+                out[cid] = cached[1]
+                continue
+            ok, jpeg = cv2.imencode(".jpg", current, [cv2.IMWRITE_JPEG_QUALITY, 75])
+            if ok:
+                data = jpeg.tobytes()
+                cache[cid] = (fid, data)
+                out[cid] = data
+        return out or None
 
     return grab
 
@@ -1509,7 +1545,8 @@ def start_link():
     global the_link
     token = config["link"]["token"]
     the_link = link.Link(site(), token, _answer, _hello, lambda: _forgotten(token), nudge_sync,
-                         replay_camera=_replay_camera, board_match=board_match)
+                         replay_camera=_replay_camera, replay_focus=_replay_focus,
+                         replay_last_dart=lambda: _last_dart, board_match=board_match)
     asyncio.run_coroutine_threadsafe(the_link.run(), loop)
     start_uploader()
     start_sync()

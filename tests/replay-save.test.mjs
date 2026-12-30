@@ -9,16 +9,28 @@ import { replaySaveControls } from '../web/replay.js';
 const clip = new File(['video bytes'], 'dartssam-180.mp4', { type: 'video/mp4' });
 
 function controls(t, picker, nav = {}) {
-  const nodes = {}, el = s => nodes[s] ??= {};
-  const downloads = [];
-  const document = { createElement: () => ({ click() { downloads.push([this.href, this.download]); } }) };
+  const nodes = {}, el = s => nodes[s] ??= { classList: { toggle() {} } };
+  const downloads = [], timers = [], revoked = [];
+  const document = { createElement: () => ({ click() {
+    assert.equal(this.target, '_blank');
+    assert.equal(this.rel, 'noopener');
+    downloads.push([this.href, this.download]);
+  } }) };
+  t.mock.method(URL, 'createObjectURL', blob => {
+    assert.equal(blob.type, 'application/octet-stream');
+    assert.equal(blob.size, clip.size);
+    return 'blob:video';
+  });
+  t.mock.method(URL, 'revokeObjectURL', url => revoked.push(url));
+  t.mock.method(globalThis, 'setTimeout', fn => timers.push(fn));
   for (const [key, value] of Object.entries({ document, navigator: nav, showSaveFilePicker: picker })) {
     const old = Object.getOwnPropertyDescriptor(globalThis, key);
     Object.defineProperty(globalThis, key, { value, configurable: true });
     t.after(() => old ? Object.defineProperty(globalThis, key, old) : delete globalThis[key]);
   }
-  replaySaveControls(el, clip, 'blob:video', new AbortController().signal);
-  return { el, downloads };
+  const controller = new AbortController();
+  replaySaveControls(el, clip, controller.signal);
+  return { el, downloads, controller, timers, revoked };
 }
 
 test('Save as prompts for an MP4 and closes the file after writing the video', async t => {
@@ -70,10 +82,17 @@ test('a phone without a picker can choose a share destination for the selected f
   assert.equal(shared.files[0], clip);
 });
 
-test('a browser with only download support keeps the normal Save video action', t => {
-  const { el, downloads } = controls(t);
+test('download gives the filename, keeps the game tab and survives closing the replay immediately', t => {
+  const { el, downloads, controller, timers, revoked } = controls(t);
   assert.ok(el('.share').hidden && el('.save-as').hidden);
   assert.match(el('p').textContent, /download settings/);
   el('.save').onclick();
   assert.deepEqual(downloads, [['blob:video', clip.name]]);
+  assert.match(el('p').textContent, /Download requested/);
+  assert.ok(el('p').textContent.includes(clip.name));
+  assert.equal(el('.save').textContent, 'Download again');
+  controller.abort();
+  assert.deepEqual(revoked, []);
+  timers[0]();
+  assert.deepEqual(revoked, ['blob:video']);
 });

@@ -159,6 +159,7 @@ export function renderSettings(jump) {
         ${voicePicker()}
       </div>` : ''}`)}
     ${setGroup(t('Visits and turns'), `
+      ${switchRow(t('Advance after three darts'), settings.advanceAfterThree === true, `data-advanceafterthree="${settings.advanceAfterThree === true ? 'off' : 'on'}"`, t('With camera scoring, start the next turn without waiting for dart removal. You can save the replay while play continues.'))}
       ${switchRow(t('Show each visit\'s score large'), flashOn(), `data-visitflash="${flashOn() ? 'off' : 'on'}"`, t('For a couple of seconds after a visit, what it scored takes over the scores, for when the voice can\'t be heard.'))}
       ${flashOn() ? `<div class="setsub">
         ${switchRow(t('Keep score up until darts are pulled'), flashHoldOn(), `data-flashhold="${flashHoldOn() ? 'off' : 'on'}"`, t('When using a camera, keep the visit\'s score on screen until you pull your darts out (not for bots).'))}

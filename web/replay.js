@@ -11,6 +11,7 @@ let session, closePlayer;
 export function stopReplay() {
   if (!session) return;
   closePlayer?.();
+  session.saving?.abort();
   clearInterval(session.timer);
   session.send({ type: 'replay', stop: true });
   session = null;
@@ -37,16 +38,17 @@ export function followVisit(match, game, state, send, active) {
   send({ type: 'replay', aim, reset, undo, keep: undone ? state.turn.length : 0 });
 }
 
-export function replayDart(match, before, after, earned, history) {
+export function replayDart(match, before, after, earned, history, keepOffer = false) {
   const ev = match.log.at(-1);
-  // Pulling darts can advance the turn. Keep asking until the next throw.
-  if (session?.id === match.id && ev.t !== 'next') session.offer = null;
+  // Pulling darts can advance the turn. Keep asking until the next throw, or until the next clip when advancing automatically.
+  if (!keepOffer && session?.id === match.id && ev.t !== 'next') session.offer = null;
   if (!session?.aim || session.id !== match.id || ev.t !== 'dart' || ev.src !== 'cam') return;
   const previous = before.turnOver ? [] : before.turn;
   if (previous.some(d => d.src !== 'cam')) return;
   const darts = [...previous, ev];
   if (!previous.length) session.doubleIn = before.opened?.[before.current] === false;
-  const msg = { type: 'replay', index: previous.length };
+  const msg = { type: 'replay', index: previous.length, hit: [ev.seg, ev.mult] };
+  if (Number.isFinite(ev.x) && Number.isFinite(ev.y)) msg.xy = [ev.x, ev.y];
   if (!after.turn.length || after.turnOver || after.winner != null) {
     const checkout = checkoutFor(match)?.end === match.log.length;
     const bust = after.bust != null;
@@ -61,6 +63,9 @@ export function replayDart(match, before, after, earned, history) {
     session.clips.last = clip;
     session.offer = key;
     msg.finish = key;
+    msg.total = total;
+    msg.bust = bust;
+    msg.checkout = checkout;
     const best = Math.max(session.best[before.current] ?? 0, history?.bestX01Visit ?? 0);
     const record = match.gameId === 'x01' && history != null && total > best;
     session.best[before.current] = Math.max(best, total);
@@ -162,6 +167,61 @@ export async function scorePanels(clip) {
   return new Blob(panels, { type: 'application/octet-stream' });
 }
 
+function replayFilename(clip, portrait) {
+  const d = new Date();
+  const p = n => String(n).padStart(2, '0');
+  const stamp = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+  const tag = (clip.key || Math.random().toString(16).slice(2)).slice(0, 4);
+  return `dartssam-${clip.total}${portrait ? '-portrait' : ''}-${stamp}-${tag}.mp4`;
+}
+
+async function replayFile(clip, portrait, signal) {
+  const response = await fetch('/api/replay/' + clip.key + '?portrait=' + portrait,
+    { method: 'POST', body: await scorePanels(clip), signal });
+  if (!response.ok) {
+    if (!signal.aborted && response.status === 404) missingClip(clip.key);
+    throw Object.assign(new Error(), { status: response.status });
+  }
+  return new File([await response.blob()], replayFilename(clip, portrait), { type: 'video/mp4' });
+}
+
+const replayError = err => err?.status === 409
+  ? t('Another video is being prepared. Try again in a moment.')
+  : t('Video unavailable');
+
+function downloadFile(file) {
+  // Keep the playable URL out of the download path. Even if the browser ignores
+  // download, opening the file must never replace the game in this tab.
+  const href = URL.createObjectURL(file.slice(0, file.size, 'application/octet-stream'));
+  const link = Object.assign(document.createElement('a'), { href, download: file.name, target: '_blank', rel: 'noopener' });
+  link.click();
+  // Closing the preview immediately must not cancel a pending download.
+  setTimeout(() => URL.revokeObjectURL(href), 5000);
+}
+
+// Capture the offered visit before any async work. Neither a new throw nor
+// a new offer should change which MP4 is downloaded or dismiss the new offer.
+export async function saveReplayInBackground(match, key, notify) {
+  const clip = replayOffer(match);
+  if (!clip || clip.key !== key) return;
+  if (session.saving) return notify(t('Another video is being prepared. Try again in a moment.'), true);
+  const controller = session.saving = new AbortController();
+  dismissReplayOffer();
+  notify(t('Loading…'));
+  try {
+    const file = await replayFile(clip, false, controller.signal);
+    if (controller.signal.aborted) return;
+    downloadFile(file);
+    notify(t('Download requested. Check your browser’s downloads.'));
+  } catch (err) {
+    if (controller.signal.aborted) return;
+    if (session.clips.last === clip && !session.offer) session.offer = key;
+    notify(replayError(err), true);
+  } finally {
+    if (session?.saving === controller) session.saving = null;
+  }
+}
+
 export function openReplay(match, downloadKey = null) {
   const clips = clipsFor(match);
   const initial = downloadKey ? clips.find(c => c.key === downloadKey) : clips[0];
@@ -170,14 +230,23 @@ export function openReplay(match, downloadKey = null) {
   closePlayer?.();
   const opener = document.activeElement;
   const box = document.createElement('div');
-  box.className = 'modal shareask';
+  box.className = 'modal replay-player';
   box.innerHTML = `<div class="modal-card" role="dialog" aria-modal="true" aria-label="${t('Video replay')}">
-    <h3></h3><div class="modal-actions choices"></div>
-    <video muted playsinline controls style="width:100%;max-height:40vh"></video>
-    <p role="status" class="muted small"></p><div class="modal-actions">
-    <button class="primary save">${t('Save video')}</button><button class="save-as" hidden>${t('Save as…')}</button>
-    <button class="share" hidden>${t('Share video')}</button>
-    <button class="format"></button><button class="ghost close" data-esc>${t('Close')}</button></div></div>`;
+    <div class="replay-preview">
+      <h3></h3>
+      <video muted playsinline controls></video>
+      <div class="modal-actions choices"></div>
+      <div class="modal-actions">
+        <button class="save-as" hidden>${t('Save as…')}</button>
+        <button class="share" hidden>${t('Share video')}</button>
+        <button class="format"></button>
+      </div>
+    </div>
+    <p role="status" class="small"></p>
+    <div class="modal-actions replay-actions">
+      <button class="save"></button>
+      <button class="close" data-esc>${t('Back to game')}</button>
+    </div></div>`;
   document.body.appendChild(box);
   const el = s => box.querySelector(s);
   const video = el('video'), format = el('.format');
@@ -203,33 +272,23 @@ export function openReplay(match, downloadKey = null) {
     const controller = request = new AbortController();
     el('h3').textContent = clip.name + ' · ' + (clip.checkout ? t('Checkout') : t('Visit score')) + ' ' + clip.total;
     el('p').textContent = t('Loading…');
+    replayActions(el, false);
     el('.save').disabled = format.disabled = true;
     el('.save-as').hidden = el('.share').hidden = video.hidden = true;
     format.textContent = portrait ? '16:9' : '9:16';
     for (const b of el('.choices').children) b.disabled = true;
     try {
-      const response = await fetch('/api/replay/' + clip.key + '?portrait=' + portrait,
-        { method: 'POST', body: await scorePanels(clip), signal: controller.signal });
-      if (!response.ok) {
-        if (response.status === 404) missingClip(clip.key);
-        const err = new Error();
-        err.status = response.status;
-        throw err;
-      }
-      const blob = await response.blob();
+      const file = await replayFile(clip, portrait, controller.signal);
       if (controller.signal.aborted) return;
-      const file = new File([blob], 'dartssam-' + clip.total + '.mp4', { type: 'video/mp4' });
       url = URL.createObjectURL(file);
       video.src = url;
       video.hidden = false;
-      video.play().catch(() => {});
-      replaySaveControls(el, file, url, controller.signal);
+      if (!download) video.play().catch(() => {});
+      replaySaveControls(el, file, controller.signal);
       if (download) el('.save').click();
     } catch (err) {
       if (!controller.signal.aborted) {
-        el('p').textContent = err?.status === 409
-          ? t('Another video is being prepared. Try again in a moment.')
-          : t('Video unavailable');
+        el('p').textContent = replayError(err);
       }
     } finally {
       format.disabled = false;
@@ -259,11 +318,21 @@ export function openReplay(match, downloadKey = null) {
   load(!!downloadKey);
 }
 
+function replayActions(el, requested) {
+  el('.save').textContent = requested ? t('Download again') : t('Save video');
+  el('.save').classList.toggle('primary', !requested);
+  el('.close').classList.toggle('primary', requested);
+}
+
 // Capture the selected MP4 so a format change while the picker is open cannot replace it.
-export function replaySaveControls(el, file, url, signal) {
+export function replaySaveControls(el, file, signal) {
   const save = el('.save'), saveAs = el('.save-as'), share = el('.share'), status = el('p');
   save.disabled = saveAs.disabled = false;
-  save.onclick = () => Object.assign(document.createElement('a'), { href: url, download: file.name }).click();
+  save.onclick = () => {
+    downloadFile(file);
+    status.textContent = t('Download requested. Check your browser’s downloads.') + '\n' + file.name;
+    replayActions(el, true);
+  };
   saveAs.hidden = typeof globalThis.showSaveFilePicker !== 'function';
   share.hidden = !navigator.canShare?.({ files: [file] });
   status.textContent = !saveAs.hidden ? '' : !share.hidden
@@ -280,7 +349,10 @@ export function replaySaveControls(el, file, url, signal) {
         types: [{ description: 'MP4', accept: { 'video/mp4': ['.mp4'] } }],
       });
       await file.stream().pipeTo(await handle.createWritable());
-      if (!signal.aborted) status.textContent = t('Video saved.');
+      if (!signal.aborted) {
+        status.textContent = t('Video saved.');
+        replayActions(el, true);
+      }
     } catch (err) {
       if (!signal.aborted && err.name !== 'AbortError') status.textContent = t('Could not save there. Try Save video.');
     } finally {

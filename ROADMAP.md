@@ -456,6 +456,25 @@ See the [collection roadmap and design checks](docs/world-of-sports-roadmap.md) 
 
 ---
 
+## Online Leagues
+
+### `LEA-01` — Online Leagues: Fixtures, Tables and a Season Winner
+- **Status:** `[ ]` draft scope, not in a phase. Sam decided (2026-12-30): any player can run a league, private and invite-only
+- **Goal & Player Value:** A season of online matches from your own board, with fixtures, a table and a winner. Free, with no entry fee (rule L4).
+- **Proposed first version:** any signed-in player creates a private league and invites others by link or friend code; X01 singles, one format per league; everyone plays everyone once; each fixture has a date to be played by and is played in an online room, which records the result by itself; table from points, then leg difference; a walkout counts under the phase 2.4 forfeit rules; the organiser can settle an unplayed fixture.
+- **Left for later:** public site-run divisions with promotion and relegation, play-offs, teams and doubles, typed-in results from matches played elsewhere.
+- **Scope & Key Files:** `server/hoststore.py` (leagues, members, fixtures), `server/host.py` (`/api/leagues/*`), `server/rooms.py` (a room tied to a fixture reports once), a league screen in `web/screens/`, `tests/test_online.py`; rules page, privacy page and translations.
+- **Acceptance Criteria:**
+  - Automated tests verify fixture generation, one result per fixture, forfeit and unplayed handling, and table order including ties.
+  - Local hand-try: a 4-player league on throwaway host data, played to a winner from two devices.
+- **Anti-cheating (Sam, 2026-12-30):** league matches require a camera setup on both boards. A match cannot start without it.
+- **Camera setup (Sam, 2026-12-30):** a live view of the board that the opponent can watch. Camera auto-scoring is not required.
+- **To check when planned:** the live view connects players directly (STUN only, `web/rtc.js`), so some networks may fail to connect; what happens if the view drops mid-match.
+- **Dependencies:** `ONL-07` (Online switched on for everyone), `SOC-02`, `SOC-03`
+- **Autonomy:** `needs-sam`
+
+---
+
 ## Track 5: Phone Camera (Beta) Stability, Focus & Anti-Movement
 
 **Separate Work Stream** — Dedicated to making Phone Cam (Beta) reliable on real phone mounts/tripods by solving autofocus hunting and touch/mount movement. Always labelled **Beta** wherever shown (`HOW_WE_WORK.md`).

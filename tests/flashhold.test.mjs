@@ -256,6 +256,74 @@ test('camera scoring: score stays on screen past FLASH_MS until darts are pulled
   t.mock.timers.reset();
 });
 
+test('advance after three accepts the next camera dart and a late takeout cannot skip it', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  appStub.__setCam(true, 2);
+  Object.assign(state.settings, { advanceAfterThree: true, turnHold: 0 });
+  t.after(() => {
+    delete state.settings.advanceAfterThree;
+    delete state.settings.turnHold;
+    appStub.__setCam(false, 0);
+  });
+  const m = setupMatch(['Sam', 'Jo']);
+  const land = seg => game.push({ t: 'dart', seg, mult: 1, src: 'cam' });
+  land(20); land(19); land(18);
+  assert.equal(game.pullWaiting(), false);
+  assert.equal(compute(m).current, 1);
+  assert.match(state.said.at(-1), /57.*Jo/);
+  assert.equal(hasFlash(), true);
+  assert.doesNotMatch(sideEl.innerHTML, /Pull darts out/);
+  land(5);
+  game.cameraRemoval(true);
+  assert.equal(m.log.length, 4);
+  assert.deepEqual(compute(m).turn.map(d => d.seg), [5]);
+  land(1); land(4);
+  t.mock.timers.tick(game.FLASH_MS);
+  assert.equal(hasFlash(), false);
+  assert.equal(compute(m).current, 0);
+  assert.equal(m.log.length, 6);
+  game.cameraRemoval(true);
+  land(12);
+  game.cameraRemoval(true); // ordinary partial visit after the previous removal was seen
+  assert.equal(m.log.at(-1).t, 'next');
+});
+
+test('advance after three works on the phone and still waits on a two-dart bust', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  state.phoneScoring = true;
+  state.settings.advanceAfterThree = true;
+  t.after(() => { delete state.settings.advanceAfterThree; state.phoneScoring = false; });
+  const m = setupMatch(['Sam'], null, 'x01', { start: 101, out: 'double' });
+  const land = () => game.push({ t: 'dart', seg: 20, mult: 1, src: 'cam' });
+  land(); land(); land();
+  assert.equal(game.pullWaiting(), false);
+  land(); land(); // 41 -> 21 -> 1
+  assert.equal(game.pullWaiting(), true);
+  land();
+  assert.equal(m.log.length, 5);
+  game.cameraRemoval(true);
+  assert.equal(game.pullWaiting(), false);
+  land();
+  assert.equal(m.log.length, 6);
+});
+
+test('advance after three releases the bot even with its pull-out preference on', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  appStub.__setCam(true, 2);
+  Object.assign(state.settings, { advanceAfterThree: true, botPullWait: true, botHold: 0 });
+  t.after(() => {
+    delete state.settings.advanceAfterThree;
+    delete state.settings.botPullWait;
+    delete state.settings.botHold;
+    appStub.__setCam(false, 0);
+  });
+  const m = setupMatch(['Sam', 'Bot'], [null, 5]);
+  for (let i = 0; i < 3; i++) game.push({ t: 'dart', seg: 20, mult: 1, src: 'cam' });
+  assert.equal(game.pullWaiting(), false);
+  game.botThrow();
+  assert.equal(m.log[3].src, 'bot');
+});
+
 test('phone camera scoring: score stays on screen until darts are pulled out', (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
   appStub.__setCam(false, 0);
