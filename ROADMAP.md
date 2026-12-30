@@ -308,6 +308,10 @@ When an autonomous agent picks up work from this roadmap:
 
 **Current State:** Local Tournaments are already live (`TOURNAMENT_ON_MENU = true`). Camera Health Steps 1 & 2 (`server/camhealth.py`, commits `048b1aa`–`e46810d`) are built and running on port 8001; remaining items come from `phase-ends/current/INBOX.md` and competitive gaps.
 
+### World of Sports and Midnight
+
+See the [collection roadmap and design checks](docs/world-of-sports-roadmap.md) for the 30 December review, including the Midnight mockup comparison, real-board checks, playing-time estimates, named bots, Shuffle Play and World Tour. M9 navigation is deferred. Keep [regional game research](docs/regional-darts-roadmap.md) separate until a candidate is ready.
+
 ### `WOS-01` — Next for World of Sports · Trial ghost markers
 
 - [ ] Playtest whether seeing the previous player's hits helps players compare their throws without obscuring the target.
