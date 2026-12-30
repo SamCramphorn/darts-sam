@@ -9,17 +9,38 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 globalThis.localStorage = { getItem: () => null, setItem() {} };
-const { camChipLabel, camStatusSheet } = await import('../web/camchip.js');
+const { cameraArcs, cameraRing, camChipLabel, camStatusSheet } = await import('../web/camchip.js');
 
 const cams = [{ id: 0, name: 'Left' }, { id: 1, name: 'Right' }];
 const on = { auto: true, paused: false, cameras: cams, lineup: [] };
 
 test('chip label per state', () => {
-  assert.equal(camChipLabel(on), 'Scoring');
+  assert.equal(camChipLabel(on), 'Cameras');
   assert.equal(camChipLabel({ ...on, paused: true }), 'Paused');
   assert.equal(camChipLabel({ ...on, lineup: [cams[1]] }), 'Needs line-up');
   assert.equal(camChipLabel({ ...on, paused: true, lineup: [cams[1]] }), 'Needs line-up');
   assert.equal(camChipLabel({ auto: false }), null);
+  const monitored = { ...on, cameras: [{ ...cams[0], agreement: 80 }] };
+  assert.equal(camChipLabel(monitored), 'Cameras');
+  assert.match(camStatusSheet(monitored), /80% agree/);
+});
+
+test('camera ring follows bearings, narrows close arcs and falls back for unknown positions', () => {
+  const rig = [240, 0, 120].map((bearing, id) => ({ id, bearing }));
+  assert.deepEqual(cameraArcs(rig).map(a => [a.angle, a.span]), [[240, 72], [0, 72], [120, 72]]);
+  assert.deepEqual(cameraArcs(cams).map(a => a.angle), [0, 180]);
+  assert.equal(cameraArcs([{ bearing: 340 }, { bearing: 20 }])[0].span, 24);
+  const state = { cameras: [rig[0], { ...rig[1], agreement: 79 }, { ...rig[2], need: true }] };
+  const svg = cameraRing(state);
+  assert.match(svg, /rotate\(240 24 24\).*healthy/);
+  assert.match(svg, /class="watch"/);
+  assert.equal(svg.match(/class="fault"/g).length, 4);
+  assert.match(cameraRing({ ...state, phase: 'clear' }), /ripple/);
+  assert.match(cameraRing({ ...state, phase: 'remove' }), /M24 34V14/);
+  assert.match(cameraRing({ ...state, adjusting: 0 }), /adjusting spin/);
+  assert.doesNotMatch(cameraRing({ ...state, paused: true }), /healthy|fault|watch/);
+  assert.match(camStatusSheet({ ...on, cameras: [{ name: 'Right', bearing: 120, agreement: 81 }] }),
+    /cam-pip monitor.*Right · 4:00.*81% agree/);
 });
 
 test('sheet has a labelled pause or resume button, close, and per-camera line-up need', () => {

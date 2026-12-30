@@ -321,19 +321,57 @@ async def omni_control(body: OmniCommand, request: Request):
 
 
 LINEUP_CALM = 3.0  # seconds the board must be calm (no dart/removed/takeout) before a knocked camera finds the board again
-LOW_ACCURACY_PCT = 90  # camera agreement % below which idle auto-calibration runs between turns
+_board_match = (None, False)  # opaque match id and finished flag from the scoring tab
+_maintenance_window = None  # match whose last visit ended with a confirmed takeout
 _lineup_pending: set[int] = set()  # camera ids flagged moved or low accuracy at a takeout, waiting for a calm, empty board
 _lineup_quiet = time.time()  # when the last dart/removed/takeout event came
+_board_wait = None
+_wait_started = 0.0
 
 
-def _needs_low_accuracy_lineup(name: str) -> bool:
-    """Whether `name` has enough recent darts and sits below LOW_ACCURACY_PCT with the option on."""
-    if not config.get("auto_calibrate_low_accuracy", True):
-        return False
-    acc = health.accuracy(name)
-    if not acc or acc["status"] == "warming":
-        return False
-    return acc["agree_pct"] is not None and acc["agree_pct"] < LOW_ACCURACY_PCT
+def board_match(match_id, finished):
+    global _board_match
+    if isinstance(match_id, str) and 0 < len(match_id) <= 128:
+        _board_match = (match_id, finished is True)
+    else:
+        _board_match = (None, False)
+
+
+def _board_state(state, now):
+    """One wait across the settling period, all cameras and the final clear check."""
+    global _board_wait, _wait_started
+    if state == _board_wait:
+        return
+    if state == "waiting":
+        _wait_started = now
+    _board_wait = state
+    _lineup_emit({"type": "board_readiness", "state": state or "ready"})
+
+
+def lineup_events(active, events, now):
+    """An early throw belongs to the tracker until removed, never to the next score."""
+    if _board_wait:
+        if _board_wait == "clear_board" and any(e["type"] == "takeout" for e in events):
+            _lineup_pending.clear()
+            _board_state(None, now)
+            return []
+        if tracker.darts or any(e["type"] == "dart" for e in events):
+            _lineup_pending.clear()
+            _board_state("clear_board", now)
+        return []
+    note_lineup_events(active, events, now)
+    for ev in events:
+        if ev["type"] == "takeout":
+            ev["low_agreement"] = {c.id: pct for c in active
+                                   if (pct := health.low_agreement(camlist.name(c.device))) is not None}
+    if _lineup_pending:
+        _board_state("waiting", now)  # before takeout releases the player's turn
+    return events
+
+
+def _maintenance_due(name, now, finished=False):
+    return (config.get("auto_calibrate_low_accuracy", True)
+            and health.maintenance_due(name, _board_match[0], finished, now))
 
 
 def _lineup_emit(ev: dict):
@@ -343,51 +381,74 @@ def _lineup_emit(ev: dict):
 
 
 def note_lineup_events(active, events, now: float | None = None):
-    """Called with each batch of tracker events. Any event restarts the calm; a takeout marks every active
-    camera that is flagged moved/moved_far or below 90% agreement as pending (once per takeout, so a failed
-    try waits for the next)."""
-    global _lineup_quiet
+    """Movement and persistent severe bias can interrupt play. Otherwise wait for a result."""
+    global _lineup_quiet, _maintenance_window
     now = time.time() if now is None else now
     if not events:
+        # The result may arrive after the pull (e.g. keeping the last Golf shot).
+        # Don't claim the board during the settling period if a rematch starts.
+        if _maintenance_window:
+            if _board_match[0] != _maintenance_window or now - _lineup_quiet > 30:
+                _maintenance_window = None
+            elif _board_match[1] and now - _lineup_quiet >= LINEUP_CALM and tracker.calm and tracker.clean:
+                _maintenance_window = None
+                for c in active:
+                    if _maintenance_due(camlist.name(c.device), now, finished=True):
+                        _lineup_pending.add(c.id)
         return
     _lineup_quiet = now
+    _maintenance_window = None
     if any(ev.get("type") == "takeout" for ev in events):
+        _maintenance_window = _board_match[0]
         for c in active:
             name = camlist.name(c.device)
-            if health.flag(name) or _needs_low_accuracy_lineup(name):
+            health.assess_visit(name)
+            if health.flag(name) or _maintenance_due(name, now):
                 _lineup_pending.add(c.id)
 
 
-def run_lineups(now: float | None = None) -> list[dict]:
+def run_lineups(now: float | None = None, frames=None) -> list[dict]:
     """The idle auto-calibration (autocalibrate, idle) for one pending camera, once the board is empty and has
     been calm LINEUP_CALM seconds: never mid-visit, never with darts in. ok re-anchors (set_anchor, in
     autocalibrate); failed leaves the flag and is not retried until the next takeout. Returns the events sent."""
-    global _lineup_quiet
     now = time.time() if now is None else now
     sent = []
-    if not _lineup_pending or tracker.darts or not tracker.calm or now - _lineup_quiet < LINEUP_CALM:
+    if _board_wait == "waiting" and now - _wait_started > 30 and not tracker.darts:
+        _lineup_pending.clear()
+    if tracker.darts or not tracker.calm or tracker.changed_at is not None or tracker.doubtful or tracker.pulling:
         return sent
-    cam_id = min(_lineup_pending)  # one a time: a line-up resets the tracker, so the next waits for calm again
+    if not _lineup_pending:
+        if _board_wait and tracker.clean:
+            _board_state(None, now)
+        return sent
+    if not tracker.clean or now - _lineup_quiet < LINEUP_CALM:
+        return sent
+    cam_id = min(_lineup_pending)
     _lineup_pending.discard(cam_id)
     try:
         name = key(cam_id)
     except HTTPException:
         return sent
     flagged = bool(health.flag(name))
-    low_acc = _needs_low_accuracy_lineup(name)
+    low_acc = _maintenance_due(name, now, finished=_board_match[1])
     if not flagged and not low_acc:  # already lined up (set_anchor) since the takeout
         return sent
-    reason = "low_accuracy" if (low_acc and not flagged) else "moved"
+    reason = "moved" if flagged else "low_accuracy"
+    if not flagged:
+        health.attempted(name, _board_match[0], now)
     ev = {"type": "camera_lineup", "camera": cam_id, "name": name, "reason": reason}
     sent.append({**ev, "state": "started"})
     _lineup_emit(sent[-1])
     try:
-        autocalibrate(cam_id, AutoCalibration(idle=True))
+        _calibrate(cam_id, AutoCalibration(idle=True), frames)
         state = "ok"
     except Exception as e:  # a line-up must never stop the scoring
         print("camera health:", name, "line-up after takeout failed:", getattr(e, "detail", e))
         state = "failed"
-    _lineup_quiet = now
+    if frames is not None:
+        # Observe fresh frames before giving the all-clear, even on failure.
+        tracker.stable = 0
+        tracker.calm = False
     sent.append({**ev, "state": state})
     _lineup_emit(sent[-1])
     return sent
@@ -420,6 +481,7 @@ def vision_loop():
             last_sightings = dict(tracker.history[-1]["sightings"]) if (events and tracker.history) else None
         if events:
             wanted = time.time()
+        events = lineup_events(active, events, time.time())
         tag_held(active, events)
         for ev in events:
             if ev.get("type") == "dart" and last_sightings is not None and "x" in ev and "y" in ev:
@@ -433,8 +495,7 @@ def vision_loop():
             if loop:
                 asyncio.run_coroutine_threadsafe(broadcast(ev), loop)
         check_health(active)
-        note_lineup_events(active, events)
-        run_lineups()
+        run_lineups(frames=frames)
         time.sleep(max(0.0, period - (time.time() - start)))
 
 
@@ -592,6 +653,8 @@ async def ws_endpoint(ws: WebSocket):
                         "omni": ring.status()})
     clients.add(ws)
     try:
+        if _board_wait:
+            await ws.send_json({"type": "board_readiness", "state": _board_wait})
         while True:
             text = await ws.receive_text()  # keep-alive pings from the app, and board claims
             if text.startswith("{"):
@@ -605,6 +668,8 @@ async def ws_endpoint(ws: WebSocket):
                             await sock.send_json(msg)
                         except Exception:
                             pass
+                elif isinstance(m, dict) and m.get("type") == "board_match" and ws in board_owner.sockets:
+                    board_match(m.get("id"), m.get("finished"))
                 elif isinstance(m, dict) and m.get("type") == "replay" and ws in board_owner.sockets:
                     if m.get("stop"):
                         stop_replay(ws)
@@ -624,6 +689,8 @@ async def ws_endpoint(ws: WebSocket):
     finally:
         clients.discard(ws)
         stop_replay(ws)
+        if board_owner.sockets == {ws}:
+            board_match(None, False)
         board_owner.left(ws)
 
 
@@ -711,7 +778,12 @@ def _diagnostics(c, name: str) -> dict:
     sw = health.swap(name)
     swap = {**sw, "matched_label": camlist.label(sw["matched_name"])} if sw else None
     fps = camhealth.fps_health(getattr(c, "fps", None), config["fps"], kind=camlist.kind(name), ok=c.ok)
-    return {"swap": swap, "fps": fps, "accuracy": health.accuracy(name)}
+    diag = {"swap": swap, "fps": fps, "accuracy": health.accuracy(name)}
+    if c.id in tracker.H and (angle := calib.view(tracker.H[c.id]).bearing()) is not None:
+        diag["bearing"] = angle
+    if (pct := health.low_agreement(name)) is not None:
+        diag["low_agreement"] = pct
+    return diag
 
 
 @app.get("/api/status")
@@ -944,7 +1016,7 @@ def set_auto_calibrate_on_start(body: AutoCalibrateOnStart):
 
 @app.post("/api/cameras/auto-calibrate-low-accuracy")
 def set_auto_calibrate_low_accuracy(body: AutoCalibrateOnStart):
-    """Whether a camera below 90% agreement auto-calibrates between turns."""
+    """Whether persistent disagreement can schedule camera maintenance."""
     config["auto_calibrate_low_accuracy"] = body.on
     save_config()
     return {"ok": True, "auto_calibrate_low_accuracy": body.on}
@@ -1210,10 +1282,15 @@ class AutoCalibration(BaseModel):
 
 @app.post("/api/cameras/{cam_id}/autocalibration")
 def autocalibrate(cam_id: int, body: AutoCalibration):
+    return _calibrate(cam_id, body)
+
+
+def _calibrate(cam_id, body, frames=None):
     """Calibrate from the picture itself (see autocalib.py). The colours can't
     say which way up the board is, so the app sends one rough tap on the 20;
     without one, the existing calibration says where the 20 is."""
-    img = _frame(cam_id)
+    # During a takeout use exactly the frame the tracker judged clear.
+    img = frames[cam_id].copy() if frames is not None else _frame(cam_id)
     if body.idle and tracker.darts:
         raise HTTPException(409, "There are darts in the board.")
     twenty = body.twenty
@@ -1230,12 +1307,24 @@ def autocalibrate(cam_id: int, body: AutoCalibration):
         board_found = autocalib.detect(img, twenty, body.number if body.twenty is not None else 20)
     except autocalib.Failed as e:
         raise HTTPException(422, str(e))
+    if frames is not None:
+        latest = {i: c.frame for i, c in cams.items() if i in frames and c.ok and c.frame is not None}
+        if (latest.keys() != frames.keys() or any(latest[i].shape != f.shape for i, f in frames.items())
+                or not tracker.unchanged(frames, latest)):
+            raise HTTPException(409, "Board changed during calibration.")
     config["calibration"][key(cam_id)] = board_found.saved()
     _save_anchor(key(cam_id), img)
     if body.twenty is not None:  # a tap by the player; the old line-up's own 20 proves nothing
         _lined_up(key(cam_id))
     save_config()
-    rebuild_tracker()
+    if frames is None:
+        rebuild_tracker()
+    else:
+        # Geometry changed, not the empty board. A dart landing during the
+        # save must still be compared with the pre-calibration reference.
+        with lock:
+            tracker.H[cam_id] = calib.view(config["calibration"][key(cam_id)])
+            tracker.regions.clear()
     return {"ok": True, "joins": board_found.joins, "rms_px": round(board_found.rms_px, 2),
             "lens": round(board_found.lens, 2)}
 
@@ -1419,7 +1508,7 @@ def start_link():
     global the_link
     token = config["link"]["token"]
     the_link = link.Link(site(), token, _answer, _hello, lambda: _forgotten(token), nudge_sync,
-                         replay_camera=_replay_camera)
+                         replay_camera=_replay_camera, board_match=board_match)
     asyncio.run_coroutine_threadsafe(the_link.run(), loop)
     start_uploader()
     start_sync()

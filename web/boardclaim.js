@@ -13,6 +13,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 
 export function createBoardClaim({ send, storage, onAsk = () => {}, onTaken = () => {}, onDecline = () => {} }) {
   let token = null, claimed = false, asking = false, declined = false, taken = false;
+  let lastMatch = null;
   const getToken = () => {
     if (token) return token;
     try { token = storage.getItem('boardToken'); } catch { /* private mode */ }
@@ -30,20 +31,28 @@ export function createBoardClaim({ send, storage, onAsk = () => {}, onTaken = ()
     asking: () => asking,
     taken: () => taken,
     clearTaken() { taken = false; },
+    // Only the scoring tab reports match boundaries. No scores or player names.
+    matchState(id, finished) {
+      if (!claimed) return;
+      const key = JSON.stringify([id, finished]);
+      if (lastMatch !== key && send({ type: 'board_match', id, finished })) lastMatch = key;
+    },
     // want: this tab should be scoring the board now (a game or the bull/accuracy screen on camera scoring)
     sync(want) {
       if (want && !claimed && !asking && !declined) { claimed = true; taken = false; send({ type: 'claim', token: getToken(), force: false }); }
       else if (!want) {
+        if (claimed && lastMatch) send({ type: 'board_match', id: null, finished: false });
+        lastMatch = null;
         if (claimed || asking) send({ type: 'release', token: getToken() });
         claimed = false; declined = false; setAsking(false);
       }
     },
     // the live line opened again: a claim made before has to be made again (the server held it for a grace)
-    reopened() { if (claimed) send({ type: 'claim', token: getToken(), force: false }); },
+    reopened() { lastMatch = null; if (claimed) send({ type: 'claim', token: getToken(), force: false }); },
     onMessage(ev) {
       if (ev.type !== 'board') return;
-      if (ev.busy) { claimed = false; setAsking(true); }
-      else if (ev.taken) { claimed = false; taken = true; setAsking(false); onTaken(); }
+      if (ev.busy) { claimed = false; lastMatch = null; setAsking(true); }
+      else if (ev.taken) { claimed = false; lastMatch = null; taken = true; setAsking(false); onTaken(); }
       else if (ev.owner) { claimed = true; setAsking(false); }
     },
     takeOver() {

@@ -206,6 +206,11 @@ class Tracker:
             mask = cv2.bitwise_and(mask, self._dart_region(c, mask.shape))
         return mask
 
+    def unchanged(self, base, frames) -> bool:
+        """No scoring camera saw a dart-sized change during calibration."""
+        return all(cv2.countNonZero(self._diff(c, base[c], f)) < detect.min_dart_area(f.shape)
+                   for c, f in frames.items())
+
     def _area(self, base, frames) -> int:
         """How much of the pictures differs from `base`, in px over all cameras."""
         return sum(cv2.countNonZero(self._diff(c, base[c], f))

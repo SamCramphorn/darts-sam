@@ -113,6 +113,21 @@ class View:
         p = np.asarray(mm, np.float64).reshape(-1, 1, 2)
         return self.bend(cv2.perspectiveTransform(p, np.linalg.inv(self.H)).reshape(-1, 2))
 
+    def bearing(self) -> int | None:
+        """Approximate camera direction clockwise from 20, for the status ring.
+
+        The denominator of the board-to-image transform is proportional to
+        depth. Its decrease points towards the near edge of the board. A
+        head-on camera has too little perspective to infer a useful bearing.
+        """
+        try:
+            x, y, z = np.linalg.inv(self.H)[2]
+        except np.linalg.LinAlgError:
+            return None
+        if not np.isfinite([x, y, z]).all() or not z or np.hypot(x, y) * 170 < abs(z) * .05:
+            return None
+        return round(np.degrees(np.arctan2(-x / z, -y / z))) % 360
+
 
 def view(saved) -> View:
     """A View from a calibration as saved in config.json (either shape) or a

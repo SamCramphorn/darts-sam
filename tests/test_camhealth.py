@@ -10,12 +10,13 @@ import random
 import time
 
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import cv2
 import numpy as np
 
 from server import app, calib, camhealth
-from tests.test_vision import H, W, make_camera, random_dart, render
+from tests.test_vision import H, W, Rig, dart_at, make_camera, random_dart, render
 
 P = make_camera(30)
 VIEW = calib.view(np.linalg.inv(P[:, [0, 1, 3]]))  # picture px -> board mm, from the drawing's own camera
@@ -212,6 +213,7 @@ def test_in_the_app():
         app.cams = {0: cam}
         app.tracker.H = {0: VIEW}
         app.config["calibration"][name] = VIEW  # calib.view takes a View as it is
+        assert app.status()["cameras"][0]["diagnostics"]["bearing"] == 30
         app.tracker.calm = app.tracker.clean = True
         app.tracker.darts = 0
         # a line-up from before anchors were kept: taken at the first still empty board, unless flagged
@@ -363,12 +365,12 @@ def test_knock_hold_in_the_app():
 
 def test_lineup_after_takeout():
     """flag -> takeout -> calm -> one idle line-up, events in order; never with darts in; failed waits for the next takeout."""
-    saved = (app.config, app.cams, app.health, app.autocalibrate, app.loop, app.tracker.H, app.tracker.darts, app.tracker.calm)
+    saved = (app.config, app.cams, app.health, app._calibrate, app.loop, app.tracker.H, app.tracker.darts, app.tracker.calm)
     app.config = {**app.DEFAULTS, "calibration": {}, "anchors": {}, "needs_lineup": []}
     app.loop, app.health = None, camhealth.Health()
     calls, outcome = [], ["ok"]
 
-    def fake_autocalibrate(cam_id, body):
+    def fake_autocalibrate(cam_id, body, frames):
         assert body.idle and not app.tracker.darts
         calls.append(cam_id)
         if outcome[0] == "ok":
@@ -379,7 +381,7 @@ def test_lineup_after_takeout():
     try:
         name = app.camlist.name(0)
         cam = Cam(0, BASE.copy())
-        app.cams, app.autocalibrate = {0: cam}, fake_autocalibrate
+        app.cams, app._calibrate = {0: cam}, fake_autocalibrate
         app.tracker.H = {0: VIEW}
         app._lineup_pending.clear()
         app.health._of(name)["flag"] = {"reason": "moved", "shift_mm": 9.0, "rotation_deg": 0.1}
@@ -413,7 +415,7 @@ def test_lineup_after_takeout():
             app.note_lineup_events([cam], takeout, 500.0)
             assert [e["state"] for e in app.run_lineups(504.0)] == ["started", "failed"] and len(calls) == 3
 
-            # Low accuracy (< 90%): triggers between turns when enabled (default on), skipped when disabled
+            # One disagreement in five darts must no longer stop the game.
             app.health.set_anchor(name)
             outcome[0] = "ok"
             # Seed 5 darts: 4 agreed, 1 disagreed -> 80% (< 90%)
@@ -426,19 +428,164 @@ def test_lineup_after_takeout():
             app.config["auto_calibrate_low_accuracy"] = False
             app.note_lineup_events([cam], takeout, 600.0)
             assert app.run_lineups(604.0) == []
-            # On (default): auto-calibrates between turns with reason="low_accuracy"
+            # On (default): still too little evidence.
             app.config["auto_calibrate_low_accuracy"] = True
             app.note_lineup_events([cam], takeout, 700.0)
-            sent = app.run_lineups(704.0)
-            assert [e["state"] for e in sent] == ["started", "ok"], sent
-            assert all(e["reason"] == "low_accuracy" for e in sent), sent
-            assert app.health.accuracy(name) is None  # reset after recalibration
+            assert app.run_lineups(704.0) == []
     finally:
-        app.config, app.cams, app.health, app.autocalibrate, app.loop, app.tracker.H, app.tracker.darts, app.tracker.calm = saved
+        app.config, app.cams, app.health, app._calibrate, app.loop, app.tracker.H, app.tracker.darts, app.tracker.calm = saved
         app._lineup_pending.clear()
 
 
+def test_maintenance():
+    name = app.camlist.name(0)
+    cam = Cam(0, BASE)
+    tracker = app.Tracker({0: VIEW})
+    tracker.calm = True
+    health = camhealth.Health()
+    config = {**app.DEFAULTS, "calibration": {name: VIEW}}
+    takeout = [{"type": "takeout"}]
+
+    def visit(offsets, now):
+        for x in offsets:
+            seen = {} if x is None else {name: SimpleNamespace(tip=np.array([x, 100.0]))}
+            health.record_dart([name, "second"], seen, (0, 100))
+        app.note_lineup_events([cam], takeout, now)
+
+    with patch.multiple(app, tracker=tracker, health=health, config=config, cams={0: cam},
+                        _lineup_pending=set(), _lineup_quiet=0, _maintenance_window=None,
+                        _board_match=("first", False), _lineup_emit=lambda e: None), patch.object(
+                            app, "_calibrate", side_effect=RuntimeError("failed")), contextlib.redirect_stdout(io.StringIO()):
+        # 30 observations, only 19 sightings. Unseen darts and duplicate takeouts don't count.
+        visit([None] * 11 + [50] * 19, 10)
+        visit([], 11)
+        assert health.maintenance[name].poor == 0
+        visit([50], 12)
+        visit([None], 13)
+        visit([], 14)
+        assert health.maintenance[name].poor == 1
+        visit([50], 15)
+        assert not app._lineup_pending
+        visit([50], 16)
+        assert app._lineup_pending == {0}
+        assert app.run_lineups(20)[-1]["state"] == "failed"
+        for i in range(3):
+            visit([50], 21 + i)
+        assert not health.maintenance_due(name, "first", True, 900)  # same match
+        assert not health.maintenance_due(name, "second", True, 619)
+        assert health.maintenance_due(name, "second", False, 620)
+        # Physical movement overrides disabled maintenance and the cooldown.
+        config["auto_calibrate_low_accuracy"] = False
+        visit([50], 30)
+        assert not app._lineup_pending
+        health._of(name)["flag"] = {"reason": "moved"}
+        visit([], 31)
+        assert app.run_lineups(35)[0]["reason"] == "moved"
+        health.set_anchor(name)
+        config["auto_calibrate_low_accuracy"] = True
+        app.board_match("second", False)
+        # 80% agreement is deferred, even with repeated poor readings.
+        visit([0, 0, 0, 0, 50] * 4, 700)
+        visit([0], 710)
+        visit([0], 720)
+        assert not app._lineup_pending
+        assert health.maintenance_due(name, "second", True, 720)
+        app.board_match("second", True)
+        app.note_lineup_events([cam], [], 721)
+        assert not app._lineup_pending
+        app.board_match("rematch", False)
+        app.note_lineup_events([cam], [], 724)
+        assert not app._lineup_pending
+        visit([50], 730)
+        app.board_match("rematch", True)
+        app.note_lineup_events([cam], [], 734)
+        assert app.run_lineups(734)[0]["reason"] == "low_accuracy"
+        # Severe but scattered errors are not evidence of a consistent offset.
+        health.set_anchor(name)
+        app.board_match("last", False)
+        for i in range(12):
+            visit([-50, 50], 1500 + i)
+        assert not app._lineup_pending
+        assert health.maintenance_due(name, "last", True, 1520)
+        for i in range(10):
+            visit([0, 0, 0], 1600 + i)
+        assert not health.maintenance_due(name, "last", True, 1620)
+
+
+def test_calibration_handoff():
+    name = app.camlist.name(0)
+    cam = Cam(0, BASE.copy())
+    tracker = app.Tracker({0: VIEW})
+    frames = {0: cam.frame}
+    tracker.update(frames)
+    tracker.calm = True
+    empty = tracker.empty
+    sent = []
+    config = {**app.DEFAULTS, "calibration": {name: VIEW}, "anchors": {}}
+    result = SimpleNamespace(saved=lambda: VIEW, joins=20, rms_px=1, lens=0)
+    with patch.multiple(app, config=config, cams={0: cam}, health=camhealth.Health(), tracker=tracker,
+                        _lineup_pending=set(), _lineup_quiet=0, _board_wait=None, _wait_started=0,
+                        _lineup_emit=sent.append, save_config=lambda: None), patch.object(
+                            app.autocalib, "detect", return_value=result) as detect:
+        takeout = [{"type": "takeout"}]
+        app.health._of(name)["flag"] = {"reason": "moved"}
+        assert app.lineup_events([cam], takeout, 100) == takeout
+        assert sent[-1]["state"] == "waiting"
+        assert not app.run_lineups(101, frames)
+        assert app.run_lineups(104, frames)[-1]["state"] == "ok"
+        assert tracker.empty is empty and tracker.ref is not None
+        assert not tracker.calm and app._board_wait == "waiting"
+        tracker.calm = True
+        app.run_lineups(105, frames)
+        assert sent[-1]["state"] == "ready"
+
+        # A throw while the detector is busy must not be saved as an empty board.
+        def interrupted(img, *args):
+            cam.frame = BASE.copy()
+            cv2.line(cam.frame, (W//2, H//2), (W//2+100, H//2-60), (255, 255, 255), 12)
+            return result
+
+        detect.side_effect = interrupted
+        app.health._of(name)["flag"] = {"reason": "moved"}
+        app.lineup_events([cam], takeout, 110)
+        assert app.run_lineups(114, frames)[-1]["state"] == "failed"
+        assert tracker.empty is empty and app.health.flag(name)
+        tracker.darts = 1
+        assert app.lineup_events([cam], [{"type": "dart"}], 115) == []
+        assert sent[-1]["state"] == "clear_board"
+        tracker.darts = 0
+        assert app.lineup_events([cam], takeout, 116) == []
+        assert sent[-1]["state"] == "ready" and not app._lineup_pending
+
+
+def test_early_throw_on_three_cameras():
+    rig = Rig(45)
+    tracker = rig.tracker
+    sent = []
+    with patch.multiple(app, tracker=tracker, _lineup_pending={0}, _lineup_quiet=0,
+                        _board_wait=None, _wait_started=0, _lineup_emit=sent.append):
+        rig.settle([])
+        assert rig.settle([dart_at(15, 95)]) == ["dart"]
+        assert rig.settle([]) == ["takeout"]
+        assert app.lineup_events([], rig.events, 10) == rig.events
+        assert sent[-1]["state"] == "waiting"
+        # A second player throws during the settling period.
+        assert rig.settle([dart_at(-30, 50)]) == ["dart"]
+        assert app.lineup_events([], rig.events, 11) == []
+        assert sent[-1]["state"] == "clear_board"
+        assert rig.settle([]) == ["takeout"]
+        assert app.lineup_events([], rig.events, 12) == []
+        assert sent[-1]["state"] == "ready"
+        assert rig.settle([dart_at(20, 90)]) == ["dart"]
+        assert app.lineup_events([], rig.events, 14) == rig.events
+
+
 def main():
+    for angle in range(0, 360, 30):
+        projection = make_camera(angle)[:, [0, 1, 3]]
+        assert calib.view(np.linalg.inv(projection)).bearing() == angle
+    assert calib.view(np.eye(3)).bearing() is None
+    assert calib.view(np.zeros((3, 3))).bearing() is None
     start = time.time()
     test_measures_a_known_shift()
     cost = time.time()
@@ -446,7 +593,9 @@ def main():
         camhealth.measure(ANCHOR, BASE, VIEW)
     print(f"one check: {(time.time() - cost) / 5 * 1000:.0f} ms")
     for t in (test_a_hand_is_not_a_knock, test_darts_in_the_board, test_three_in_a_row, test_hold_off, test_moved_far,
-              test_accuracy_tracking, test_fps_health, test_startup_swap_detection, test_in_the_app, test_held_state, test_knock_hold_in_the_app, test_lineup_after_takeout):
+              test_accuracy_tracking, test_fps_health, test_startup_swap_detection, test_in_the_app, test_held_state,
+              test_knock_hold_in_the_app, test_lineup_after_takeout, test_calibration_handoff,
+              test_early_throw_on_three_cameras, test_maintenance):
         t()
     print(f"OK ({time.time() - start:.1f} s)")
 

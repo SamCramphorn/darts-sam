@@ -65,6 +65,12 @@ async def main():
 
     # board-owner vs all-tabs routing and account isolation
     assert await r.app_said("a", app_a, json.dumps({"type": "claim", "token": "tok1"}))
+    result = json.dumps({"type": "board_match", "id": "game", "finished": True})
+    before = len(helper_a.sent)
+    await r.app_said("a", app_a2, result)
+    assert len(helper_a.sent) == before
+    await r.app_said("a", app_a, result)
+    assert helper_a.sent[-1] == {"t": "board_match", "id": "game", "finished": True}
     nb = len(app_b.sent)
     for board_event in (
         {"type": "bounce", "cam": 0},
@@ -79,6 +85,7 @@ async def main():
         {"type": "camera_health", "cameras": [{"id": 0, "ok": True}]},
         {"type": "camera_lineup", "cameras": [0, 1]},
         {"type": "camera_hold", "active": True},
+        {"type": "board_readiness", "state": "waiting"},
     ):
         n1, n2 = len(app_a.sent), len(app_a2.sent)
         await r.helper_said("a", json.dumps({"t": "event", "event": cam_event}))

@@ -137,9 +137,18 @@ class Relay:
         except ValueError:
             return False
         kind = m.get("type") if isinstance(m, dict) else None
-        if kind not in ("claim", "release", "replay"):
+        if kind not in ("claim", "release", "replay", "board_match"):
             return False
         owner = self._owners.setdefault(account_id, BoardOwner())
+        if kind == "board_match":
+            helper = self._helpers.get(account_id)
+            if helper and socket in owner.sockets and len(text) <= 512:
+                try:
+                    await helper.send_text(json.dumps({"t": "board_match", "id": m.get("id"),
+                                                       "finished": m.get("finished") is True}))
+                except Exception:
+                    pass  # a disconnected camera helper must not disconnect the scoring tab
+            return True
         if kind == "replay":
             if account_id in self._replay and socket in owner.sockets and len(text) <= 1024:
                 if m.get("stop"):
@@ -246,7 +255,7 @@ class Relay:
             if event_type in ("dart", "takeout", "removed", "bounce") or (
                     event_type == "replay-missing" and self.recording(account_id)):
                 await self._tell_board(account_id, event)
-            elif event_type in ("camera_health", "camera_lineup", "camera_hold"):
+            elif event_type in ("camera_health", "camera_lineup", "camera_hold", "board_readiness"):
                 await self._tell(account_id, event)
         if kind == "res":
             owner, answer = self._waiting.get(m.get("id"), (None, None))

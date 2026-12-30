@@ -1907,3 +1907,53 @@ test('Football explains a draw at the cap once with or without flashes', t => {
   }
   delete state.settings.visitFlash;
 });
+
+test('camera calibration holds the next human, including an early Golf keep, until ready', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 10000 });
+  appStub.__setCam(true, 2);
+  state.autoScore = true;
+  const dart = { t: 'dart', seg: 1, mult: 1, x: 20, y: 65, src: 'cam' };
+  try {
+    for (const n of [1, 3]) {
+      const m = setupMatch(['Alice', 'Bob'], null, 'golf', { holes: 9 });
+      for (let i = 0; i < n; i++) game.push({ ...dart });
+      game.cameraReadiness('waiting');
+      game.cameraRemoval(true);
+      assert.equal(compute(m).current, 1);
+      assert.match(sideEl.innerHTML, /Calibrating cameras/);
+      assert.equal(takeoutStatus.textContent, '');
+      const length = m.log.length;
+      game.push({ ...dart });
+      game.push({ t: 'next' });
+      game.cameraReadiness('clear_board');
+      t.mock.timers.tick(4000);
+      assert.match(sideEl.innerHTML, /Early throw not scored/);
+      assert.equal(m.log.length, length);
+      assert.doesNotMatch(state.said.join(' '), /Bob/);
+      game.cameraReadiness('ready');
+      assert.match(takeoutStatus.textContent, /Ready to throw/);
+      assert.match(state.said.join(' '), /Bob/);
+      assert.equal(m.pauses.at(-1)[1] - m.pauses.at(-1)[0], 4000);
+      game.push({ ...dart });
+      assert.equal(compute(m).turn.length, 1);
+    }
+    const finished = setupMatch(['Alice', 'Bob'], null, 'x01', { start: 40, out: 'double' });
+    const states = [];
+    appStub.boardClaim.matchState = (id, won) => states.push([id, won]);
+    game.push({ t: 'dart', seg: 20, mult: 2, src: 'cam' });
+    t.mock.timers.tick(5000);
+    game.renderGame();
+    assert.deepEqual(states.at(-1), [finished.id, true]);
+    game.cameraReadiness('waiting');
+    assert.match(game.cameraWaitMessage().note, /Calibrating cameras/);
+    game.cameraReadiness('ready');
+    assert.equal(game.cameraWaitMessage(), null);
+    assert.equal(compute(finished).winner, 0);
+    assert.doesNotMatch(takeoutStatus.textContent, /Ready to throw/);
+  } finally {
+    delete appStub.boardClaim.matchState;
+    game.cameraReadiness('disconnect');
+    appStub.__setCam(false, 0);
+    state.autoScore = false;
+  }
+});

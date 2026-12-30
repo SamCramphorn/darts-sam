@@ -22,7 +22,7 @@ import { saveCheckout, shareMatchCard } from './sharecard.js';
 import { WARMUP_STEPS } from './routine.js';
 import { botLevel } from './bot.js';
 import { createPhoneUi } from './phoneui.js';
-import { camerasAligned, camChipLabel, camStatusSheet, closeViewSheet, openViewSheet, viewSheetTap } from './camchip.js';
+import { camerasAligned, cameraRing, camChipLabel, camStatusSheet, closeViewSheet, openViewSheet, viewSheetTap } from './camchip.js';
 import { omni, omniControl, omniLabel, omniLive, paintOmni } from './omni.js';
 import { createBoardClaim } from './boardclaim.js';
 import { knockHold } from './knockhold.js';
@@ -50,7 +50,7 @@ import { onlineAct, onlineKeydown, onlineView, openOnline, renderOnline, showInv
 import { slipTapped } from './screens/earned.js';
 import {
   applyOnlineChat, applyOnlineCorrectReq, applyOnlineCorrectRes, applyOnlineError, applyOnlineEvent, applyOnlineReact, applyOnlineRematch, applyOnlineSnap, applyOnlineState,
-  askQuit, botThrow, botTimer, botUp, bustVisit, cameraRemoval, closeGameRules, closeQuit, confirmNewGame, endHold, finishWarmup, handleVoice,
+  askQuit, botThrow, botTimer, botUp, bustVisit, cameraPhase, cameraReadiness, cameraRemoval, cameraWaitMessage, closeGameRules, closeQuit, confirmNewGame, endHold, finishWarmup, handleVoice,
   isOnlineMatch, localEditing, localGameAct, micState, noScore, numPad, onBounce, onlineGameAct, onlineHolding, onlineWait, onTakeout, padCommit, padKey, padQuick,
   gameBoard, startNextEnd, openGameRules, pullWaiting, push, renderGame, toggleArcadeBoard, toggleMatchStats, toggleRealtime, undo, unmountArcade, viewOptions
 } from './screens/game.js';
@@ -735,6 +735,9 @@ boardClaim = createBoardClaim({
 export function syncBoardClaim() {
   const where = screen === 'game' ? !!match : screen === 'bull' ? !!bull : screen === 'accuracy';
   boardClaim?.sync(where && boardScoring() && autoScoreOn());
+  if (screen === 'game' && match && boardScoring()) {
+    boardClaim?.matchState(String(match.id ?? match.started), compute(match).winner != null);
+  }
 }
 function connect() {
   if (!location.host) return;
@@ -770,6 +773,7 @@ function connect() {
   ws.onclose = () => {
     const was = connected;
     connected = false;
+    cameraReadiness('disconnect');
     helperLinked = helperReplay = false;
     if (account.hosted && screen === 'settings') renderSettings();
     clearInterval(ping);
@@ -813,8 +817,13 @@ function connect() {
       else if (screen === 'game' && match) renderGame();
       return;
     }
+    if (ev.type === 'board_readiness') {
+      if (!omni.ip) cameraReadiness(ev.state);
+      return;
+    }
     if (ev.type === 'camera_lineup') {
       cameraLineup(ev);
+      if (ev.state === 'ok') checkKnocked().then(refreshStatus);
       if (ev.state === 'ok') setTimeout(() => { cameraLineupDone(); if (screen === 'game' && match) renderGame(); }, 4000);
       if (screen === 'game' && match) renderGame();
       if (screen === 'cameras' && !Object.keys(camScreen.calib).length && camScreen.autoCal == null) renderCameras();
@@ -833,6 +842,10 @@ function connect() {
       return;
     }
     if (ev.type === 'live') return onLiveSnapshot(ev.state);
+    if (ev.type === 'takeout' && ev.low_agreement) {
+      for (const cam of knocked.cams) cam.agreement = ev.low_agreement[cam.id];
+      refreshStatus();
+    }
     if (ev.type === 'pong' || ev.type === 'invite' || ev.type === 'invite-declined' || ev.type === 'presence' || ev.type?.startsWith('room.')) return online.onWsMessage(ev);
     onBoardEvent(ev);
   };
@@ -873,16 +886,17 @@ function onBoardEvent(ev) {
   }
 }
 // The held darts count, in order, then a take-out that waited for them.
-function releaseHeldDarts() { for (const d of knockHold.release(gameKey())) push(d); heldDone(); }
+function releaseHeldDarts() { for (const d of knockHold.release(gameKey())) push(d, true); heldDone(); }
 function heldDone() {
   if (knockHold.takeoutDue(gameKey())) cameraRemoval(true);
   else if (screen === 'game' && match) renderGame();
 }
 // What the game's camera chip and its status sheet show (camchip.js).
 function camChipState() {
-  const cams = connected && !omni.ip && cameraCount > 0, auto = boardScoring() || phone.scoring();
+  const cams = connected && !omni.ip && !phone.scoring(), auto = boardScoring() || phone.scoring();
   const all = cams ? knocked.cams.map(c => ({ ...c, need: c.need || !!knocked.flags[c.id] })) : [];
-  return { auto, omni: !!omni.ip, paused: auto && !autoScoreOn(), cameras: all, lineup: all.filter(c => c.need) };
+  return { auto, omni: !!omni.ip, paused: auto && !autoScoreOn(), wait: cameraWaitMessage(),
+    phase: cameraPhase(), adjusting: cams ? knocked.auto : null, cameras: all, lineup: all.filter(c => c.need) };
 }
 // The game's camera chip. Its words are its name too: on a short top bar only the pictures show.
 const CAM_ICO = icon('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>');
@@ -925,13 +939,32 @@ export function refreshStatus() {
       if (pip) pip.className = `cam-pip ${active ? 'ok' : warn ? 'warn' : ''}`;
       return;
     }
+    if (n.classList.contains('camera-corner')) {
+      if (n.hidden) return;
+      const st = camChipState();
+      const problems = st.cameras.filter(c => c.need || c.offline || c.agreement != null).map(c =>
+        c.name + ' · ' + (c.offline ? t('Offline') : c.need ? t('Needs line-up') : t('{pct}% agree', { pct: c.agreement })));
+      const phase = st.phase === 'remove' ? t('Remove darts') : st.phase === 'partial' ? t('Dart removed · Waiting for a clear board')
+        : st.phase === 'clear' ? t('✓ Board clear') : '';
+      n.title = [t('Cameras'), st.wait?.note || phase || full, ...problems].join(' · ');
+      n.setAttribute('aria-label', n.title);
+      n.removeAttribute('aria-pressed');
+      const svg = cameraRing(st);
+      if (n.lastRing !== svg) {
+        n.innerHTML = svg;
+        n.lastRing = svg;
+      }
+      return;
+    }
     if (omni.ip && n.dataset.act === 'cam-quick') {
       n.innerHTML = gameChip(active ? 'ok' : 'warn', 'Omni · ' + status, n);
       return;
     }
     if (n.dataset.act === 'cam-quick' && auto) {  // the game's chip: scoring / paused / needs line-up
       const st = camChipState();
-      n.innerHTML = gameChip(st.lineup.length || paused ? 'warn' : 'ok', camChipLabel(st), n);
+      if (st.wait) n.title = st.wait.note;
+      const warn = st.wait || st.lineup.length || paused || st.cameras.some(c => c.agreement != null);
+      n.innerHTML = gameChip(warn ? 'warn' : 'ok', camChipLabel(st), n);
       return;
     }
     const dot = active ? 'ok' : paused ? 'warn' : '';

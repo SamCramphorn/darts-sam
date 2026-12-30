@@ -994,6 +994,7 @@ svg.heat .b-num { fill: #d9dce3; }
 .top b { font-size: 19px; }
 .top button { flex: 0 0 auto; min-height: 42px; padding: 6px 12px; white-space: nowrap; }
 .top .spacer { display: none; }
+.game .top:not(:has(.conn)) .spacer { display: block; }
 .top .conn { margin-left: auto; flex: 0 100 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; color: var(--muted); }
 .top button.conn { min-height: 40px; padding: 3px 6px; border: 0; background: none; box-shadow: none; font-weight: 400; text-transform: none; letter-spacing: 0; }
 /* One dialog for every question and pop-up: .modal is the dimmed backdrop, .modal-card the centred card (a bottom
@@ -1037,6 +1038,7 @@ svg.heat .b-num { fill: #d9dce3; }
 .game-rules-options li { margin: 4px 0; }
 .game-rules-options p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
 .cam-sheet h3 { margin: 0 0 8px; font-size: 18px; }
+.cam-sheet .cam-ring { display: block; flex: none; width: 84px; height: 84px; margin: 0 auto 12px; }
 .cam-sheet-state { margin: 0 0 10px; font-weight: 600; }
 .cam-sheet-state.paused, .cam-sheet-state.lineup { color: var(--gold, #e0b000); }
 .cam-sheet-list { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 6px; }
@@ -1044,7 +1046,8 @@ svg.heat .b-num { fill: #d9dce3; }
 .cam-sheet-list li b { margin-left: auto; font-weight: 600; font-size: 13px; }
 .cam-sheet .cam-pip { width: 8px; height: 8px; border-radius: 50%; background: var(--muted, #888); flex-shrink: 0; }
 .cam-sheet .cam-pip.ok { background: #3cb371; }
-.cam-sheet .cam-pip.warn { background: var(--gold, #e0b000); }
+.cam-sheet .cam-pip.warn { background: #ff747e; }
+.cam-sheet .cam-pip.monitor { background: #ffbf58; }
 .top button.conn[data-act=cam-quick] { flex: 0 0 auto; max-width: 45%; }  /* the chip's words matter more than the title's tail */
 .dot.warn { background: var(--warn); }
 .top .title, .top > b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1244,6 +1247,41 @@ svg.heat .b-num { fill: #d9dce3; }
 :root:not(.t-arcade) .side .actions button:not(.primary) { background: none; box-shadow: inset 0 0 0 2px var(--line); }
 .actions button { min-height: 58px; font-size: 18px; font-weight: 700; }
 .boardwrap { position: relative; display: flex; align-items: center; justify-content: center; min-height: 0; min-width: 0; overflow: hidden; container-type: size; }
+#app .game .camera-corner:not([hidden]) {
+  position: absolute; top: 5px; right: 5px; z-index: 13;
+  display: grid; place-items: center; width: 46px; height: 46px; min-width: 0; min-height: 0;
+  padding: 0; margin: 0; border: 0; border-radius: 50%; background: #0c141eed;
+  color: #c0cede; box-shadow: none; transform: none; clip-path: none;
+}
+#app .game .camera-corner:is(:hover,:focus-visible) { outline: 2px solid var(--accent); }
+#app .game .boardwrap:has(.tvpip:not([hidden])) .camera-corner { right: calc(clamp(132px, 24%, 220px) + 14px); }
+.boardwrap .camera-corner svg.cam-ring { width: 38px; height: 38px; display: block; pointer-events: none; }
+.cam-ring .healthy { stroke: #55bd9c; }
+.cam-ring .watch { stroke: #ffbf58; }
+.cam-ring .fault { stroke: #ff747e; }
+.cam-ring .idle { stroke: #78889d; }
+.cam-ring .adjusting { stroke: #62caff; }
+.cam-ring .ripple { opacity: 0; stroke-width: 2; }
+@media (prefers-reduced-motion: no-preference) {
+  .cam-ring .spin { transform-origin: 24px 24px; animation: camera-check 1.4s linear infinite; }
+  .cam-ring .ripple { transform-origin: 24px 24px; animation: camera-clear .85s ease-out; }
+}
+@keyframes camera-clear { from { opacity: 1; transform: scale(.3); } to { opacity: 0; transform: scale(1.45); } }
+.camera-wait:not([hidden]) {
+  position: absolute; inset: 0; z-index: 12; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; text-align: center; gap: 0.45em;
+  padding: 4%; background: rgb(6 12 22 / 90%); color: white;
+  font: 500 clamp(16px, 3.2vmin, 36px)/1.25 var(--font);
+}
+.camera-wait strong { color: #ffd166; font-size: 1.65em; text-transform: uppercase; }
+.camera-wait::before {
+  content: ''; width: 1.35em; height: 1.35em; border: .15em solid #ffffff40;
+  border-top-color: #ffd166; border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .camera-wait::before { animation: camera-check 1s linear infinite; }
+}
+@keyframes camera-check { to { transform: rotate(1turn); } }
 .takeout-status:not(:empty) {
   position: absolute; z-index: 3; bottom: 8px; left: 50%; transform: translateX(-50%);
   width: max-content; max-width: 95%; text-align: center; pointer-events: none;

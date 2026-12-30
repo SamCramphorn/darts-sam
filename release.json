@@ -1,6 +1,9 @@
 {
   "version": "2.12",
   "unreleased": [
+    "The camera ring beside the board shows which camera needs attention and confirms when darts are removed. Tap it for camera details.",
+    "Smart camera recalibration waits for persistent disagreement and usually runs after a match. Moved cameras still get checked at takeout.",
+    "The board now asks you to wait while cameras recalibrate after a visit. Early throws must be removed before play resumes.",
     "Pulling your darts out now moves the game on more reliably, and a dart still in the board or still in the air is no longer scored as an extra one.",
     "Camera games confirm when the board is clear. In Golf, pull your darts to keep your shot after one or two throws.",
     "Turn on Ghost darts in View to compare your throws with the previous visit. Golf and Curling start with it on.",

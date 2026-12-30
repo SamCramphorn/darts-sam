@@ -247,8 +247,8 @@ function camGrid(status, cams) {
     </div>
     ${cams.some(c => c.points) ? `<div class="camextra">${switchRow(t('Auto-calibrate on start'), autoStart(),
       `data-autostart="${autoStart() ? 'off' : 'on'}"`, t('Every camera finds the board again each time the app opens.'))}
-      ${switchRow(t('Auto-calibrate below 90% accuracy'), autoLowAcc(),
-        `data-autolowacc="${autoLowAcc() ? 'off' : 'on'}"`, t('Automatically recalibrate a camera between turns when its agreement drops below 90%.'))}</div>` : ''}
+      ${switchRow(t('Smart camera recalibration'), autoLowAcc(),
+        `data-autolowacc="${autoLowAcc() ? 'off' : 'on'}"`, t('Cameras with persistent disagreement are adjusted after a match. Severe, consistent drift can trigger an earlier check. Moved cameras are always checked.'))}</div>` : ''}
     ${linkRow()}${account.hosted && account.helper ? `<div class="camextra">${unpairButton()}</div>` : ''}`;
 }
 // Each picture side by side is fetched again about once a second, the new one
@@ -470,8 +470,8 @@ function camPanel(status, cams, cam) {
           `<button data-camoff="${esc(cam.name)}">${t('Switch off')}</button>${cam.kind === 'added' ? `<button class="danger" data-camremove="${esc(cam.name)}">${t('Remove')}</button>` : ''}`)}
         ${cams.some(c => c.points) ? `<div class="camextra">${switchRow(t('Auto-calibrate on start'), autoStart(),
           `data-autostart="${autoStart() ? 'off' : 'on'}"`, t('Every camera finds the board again each time the app opens.'))}
-          ${switchRow(t('Auto-calibrate below 90% accuracy'), autoLowAcc(),
-            `data-autolowacc="${autoLowAcc() ? 'off' : 'on'}"`, t('Automatically recalibrate a camera between turns when its agreement drops below 90%.'))}</div>` : ''}
+          ${switchRow(t('Smart camera recalibration'), autoLowAcc(),
+            `data-autolowacc="${autoLowAcc() ? 'off' : 'on'}"`, t('Cameras with persistent disagreement are adjusted after a match. Severe, consistent drift can trigger an earlier check. Moved cameras are always checked.'))}</div>` : ''}
         ${linkRow()}${account.hosted && account.helper ? `<div class="camextra">${unpairButton()}</div>` : ''}`}
       </div>
     </div>`;
@@ -706,7 +706,11 @@ export function cameraLineup(ev) {
   if (ev.state === 'started') { knocked.auto = ev.camera; knocked.autoReason = ev.reason || null; knocked.found = false; return; }
   knocked.auto = null;
   knocked.autoReason = null;
-  if (ev.state === 'ok') { delete knocked.flags[ev.camera]; knocked.found = true; trackKnocked(); return; }
+  if (ev.state === 'ok') {
+    const cam = knocked.cams.find(c => c.id === ev.camera);
+    if (cam) delete cam.agreement;
+    delete knocked.flags[ev.camera]; knocked.found = true; trackKnocked(); return;
+  }
   if (ev.reason === 'low_accuracy') return;
   knocked.flags[ev.camera] ??= { reason: 'moved', camera: ev.camera };
   knocked.hidden[ev.camera] = false; knocked.failed = true; knocked.note = t("Couldn't find the board");
@@ -716,7 +720,9 @@ export const cameraLineupDone = () => { knocked.found = false; };
 // What /api/status says: the cameras that look swapped or knocked. Without a status, nothing changes.
 export function syncKnocked(status) {
   if (!status?.cameras) return;
-  knocked.cams = status.cameras.map(c => ({ id: c.id, name: c.label || c.name || `#${c.id}`, need: !!c.needs_lineup }));
+  knocked.cams = status.cameras.map(c => ({ id: c.id, name: c.label || c.name || `#${c.id}`,
+    need: !!c.needs_lineup || c.points === null, offline: c.ok === false,
+    bearing: c.diagnostics?.bearing, agreement: c.diagnostics?.low_agreement }));
   knocked.flags = Object.fromEntries(
     status.cameras
       .filter(c => c.diagnostics?.swap || c.health)

@@ -9,7 +9,7 @@ import { botFocus, botLanding } from '../games/botFocus.js';
 import { HUMAN_LANDING_MS, sportIcon, sportSlot, turnSummary, sportFinishCard, sportAdvice, sportProgress, sportOutcome } from '../games/sportProgress.js';
 import { sportRules } from '../games/sportRules.js';
 import { teamName, won as playerWon } from '../teams.js';
-import { boardDarts, clock, compute, elapsed, gameById, ghostDarts, ghostDartsOn, previousVisit } from '../engine.js';
+import { boardDarts, clock, compute, elapsed, gameById, ghostDarts, ghostDartsOn, pauseMatch, previousVisit, resumeMatch } from '../engine.js';
 import { buildBoard, dartLabel, label, spoken, value } from '../board.js';
 import { rulesHtml, t, tp } from '../i18n.js';
 import { clipsFor, followVisit, replayDart, replayOffer, stopReplay } from '../replay.js';
@@ -179,7 +179,7 @@ function shotClockActive(m = match, s = m ? compute(m) : null) {
 }
 function shotClockPaused(m = match) {
   if (!m) return true;
-  if (holding() || pullWaiting() || turnWaiting()) return true;
+  if (holding() || pullWaiting() || turnWaiting() || cameraWaiting()) return true;
   if (isOnlineMatch(m)) {
     if (onlineHolding(m) || m.online.pendingCorrection || disconnectedOpponentSeat(m)) return true;
   }
@@ -530,7 +530,7 @@ function bounceBannerHtml() {
 }
 export function onBounce() {
   if (screen !== 'game' || !match || warmupActive(match) || pullWaiting() || botUp() || onlineWait()) return false;
-  if (turnWaiting() || (removal?.match === match && Date.now() < removal.until)) return false;
+  if (cameraWaiting() || turnWaiting() || (removal?.match === match && Date.now() < removal.until)) return false;
   const s = compute(match);
   if (s.winner != null || s.turnOver || s.turn.length >= 3) return false;
   bouncePrompt = { id: match.id, at: match.log.length, until: Date.now() + 12000 };
@@ -1263,7 +1263,7 @@ export function startNextEnd() {
 function botSoon() {
   clearTimeout(botTimer);
   clearInterval(botTick);
-  if (screen !== 'game' || !match) return;
+  if (screen !== 'game' || !match || cameraWaiting()) return;
   const s = compute(match);
   if (!botUp(s) || endReview(s)) { botHold = null; return; }
   if (botPullWaiting(s)) { botHold = null; return; }
@@ -1295,7 +1295,7 @@ export function botThrow() {
   botDue = null;
   clearInterval(botTick);
   botHold = null;
-  if (screen !== 'game' || !match) return;
+  if (screen !== 'game' || !match || cameraWaiting()) return;
   if (quitAsk || localEdit || botPullWaiting()) return botSoon();  // being asked whether to quit, editing, or waiting for pull-out
   const s = compute(match), level = botUp(s), game = gameById(match.gameId);
   if (!level || !game.bot || endReview(s)) return;
@@ -1328,23 +1328,70 @@ const freeAvgOn = () => settings.freeAvg !== false;
 const summaryView = () => ({ average: freeAvgOn() });
 const usingCamera = () => autoScoreOn() && (boardScoring() || phone.scoring());
 export const pullWaiting = () => !!pullWait && pullWait.id === match?.id && pullWait.at === match?.log.length && usingCamera();
+let calibration = null;
+const cameraWaiting = () => !!calibration && calibration.match === match && usingCamera();
+const waitTitle = () => calibration.state === 'clear_board' ? t('Remove darts') : t('Please wait');
+const waitNote = () => calibration.state === 'clear_board'
+  ? t('Early throw not scored. Clear the board.') : t('Calibrating cameras. Keep the board clear.');
+export const cameraWaitMessage = () => cameraWaiting() ? { title: waitTitle(), note: waitNote() } : null;
+
+export function cameraReadiness(state) {
+  if (state === 'ready' || state === 'disconnect') {
+    const pending = calibration;
+    if (!pending) return;
+    calibration = null;
+    if (screen !== 'game' || match !== pending.match) return;
+    if (pending.paused && match.pausedAt === pending.at && resumeMatch(match)) store.set('match', match);
+    if (state === 'ready' && usingCamera() && !pullWaiting() && !botUp() && !onlineWait() && compute(match).winner == null) {
+      removalNotice(t('✓ Ready to throw'));
+      say(pending.speech || t('Ready to throw'));
+    }
+    renderGame();
+    return;
+  }
+  if (!['waiting', 'clear_board'].includes(state) || screen !== 'game' || !match ||
+      !autoScoreOn() || !boardScoring()) return;
+  if (!cameraWaiting()) {
+    const at = Date.now();
+    calibration = { match, at, paused: pauseMatch(match, at), speech: '' };
+    clearTurnWait();
+  }
+  calibration.state = state;
+  renderGame();
+}
 // Keep a walk-up from generating a bounce prompt. Never suppress a scored dart.
 // A keyboard handoff or a bot starting can release the visit before physical removal.
 const awaitingClear = new WeakSet();
 let removal = null;
 let removalTimer = 0;
-function removalNotice(message) {
-  removal = { match, message, until: Date.now() + 2200 };
+export function cameraPhase() {
+  if (cameraWaiting()) return calibration.state === 'clear_board' ? 'remove' : 'wait';
+  if (removal?.match === match && removal.phase) return removal.phase;
+  return pullWaiting() ? 'remove' : '';
+}
+function removalNotice(message, phase = '') {
+  removal = { match, message, phase, until: Date.now() + 2200 };
   clearTimeout(removalTimer);
   removalTimer = setTimeout(() => {
     removal = null;
-    if (screen === 'game' && match) showRemovalStatus(compute(match));
+    if (screen === 'game' && match) {
+      showRemovalStatus(compute(match));
+      if (phase) refreshStatus();
+    }
   }, 2200);
   showRemovalStatus();
+  if (phase) refreshStatus();
 }
 function showRemovalStatus(s) {
   const el = document.querySelector('.takeout-status');
   if (!el) return;
+  const wait = document.querySelector('.camera-wait');
+  if (wait) {
+    wait.hidden = !cameraWaiting();
+    const content = wait.hidden ? '' : `<strong>${esc(waitTitle())}</strong><span>${esc(waitNote())}</span>`;
+    if (wait.innerHTML !== content) wait.innerHTML = content;
+  }
+  if (cameraWaiting()) { el.textContent = ''; return; }
   const notice = removal?.match === match ? removal.message : '';
   const keep = s?.winner == null && match?.gameId === 'golf' && !pullWaiting() && s?.turn.some(d => d.src === 'cam') && usingCamera();
   el.textContent = notice || (pullWaiting() && !flash?.onPull ? t('Pull darts out to continue')
@@ -1362,14 +1409,14 @@ export function cameraRemoval(clear) {
   bouncePrompt = null;
   if (!clear) {
     if (dismissBounce) renderGame();
-    removalNotice(t('Dart removed · Waiting for a clear board'));
+    removalNotice(t('Dart removed · Waiting for a clear board'), 'partial');
     return;
   }
   awaitingClear.delete(match);
   onTakeout({ render: false });
-  if (active) push({ t: 'next' });
+  if (active) push({ t: 'next' }, true);
   else renderGame();
-  removalNotice(t('✓ Board clear'));
+  removalNotice(t('✓ Board clear'), 'clear');
 }
 
 export function onTakeout({ render = true } = {}) {
@@ -1391,7 +1438,8 @@ export function onTakeout({ render = true } = {}) {
   const speech = hadPull && s && !s.turn.length && !s.turnOver ? pullWait.sayOnPull : '';
   pullWait = null;
   if (hadOnlineHold) online.sendHandoff();
-  if (speech && screen === 'game' && match) say(speech);
+  if (speech && cameraWaiting()) calibration.speech = speech;
+  else if (speech && screen === 'game' && match) say(speech);
   if (render && screen === 'game' && match) renderGame();
   return true;
 }
@@ -1755,6 +1803,7 @@ function startRtCountdown() {
       stopRtCountdown();
       return;
     }
+    if (cameraWaiting()) return;
     rt.countdown -= 1;
     if (rt.countdown > 0) {
       if (sfxOn()) arcadeMods?.playCountdownBeep?.(() => sfx.context(), rt.countdown);
@@ -1797,7 +1846,7 @@ function syncRtMatch() {
   }
 }
 function rtStatus(s) {
-  const waiting = warmupActive(match) || pullWaiting() || turnWaiting();
+  const waiting = warmupActive(match) || pullWaiting() || turnWaiting() || cameraWaiting();
   const active = isRealtimeGame(match) && s.winner == null && rt.running && !rt.paused && !waiting && rt.countdown === 0;
   return {
     running: rt.running,
@@ -1916,7 +1965,8 @@ export function finishWarmup() {
   say(starterCall(opening.players, opening.current, { aim }));
   renderGame();
 }
-export function push(ev) {
+export function push(ev, fromPreviousVisit = false) {
+  if (cameraWaiting() && !fromPreviousVisit && !ev._remote && ['dart', 'visit', 'next', 'bust'].includes(ev.t)) return;
   if (!ev._remote && ev.src !== 'bot' && turnWaiting()) return;
   if (!ev._remote && ev.src === 'cam' && pullWaiting()) return;
   if (warmupActive(match)) {
@@ -2016,7 +2066,7 @@ export function push(ev) {
   const outcome = sportOutcome(game, before, after);
   const mineHere = !isOnlineMatch(match) || isMyOnlineTurn(match, before);
   const camEnded = mineHere && ev.t === 'dart' && ev.src === 'cam' && after.winner == null && (after.turnOver || !after.turn.length) && usingCamera();
-  const deferSay = camEnded && !botUp(after);
+  const deferSay = (camEnded || cameraWaiting()) && !botUp(after);
   const dart = ev.t === 'dart' && !game.silentDarts && (settings.eachDart || game.showTotal === false) ? spoken(ev) : '';
   const require = left && !after.turn.length
     ? (after.players.length > 1 ? t('{name}, you require {left}', { name: after.players[after.current], left }) : t('You require {left}', { left })) : '';
@@ -2067,6 +2117,7 @@ export function push(ev) {
   const aim = announce ? opportunity.action : began || changed ? aimAt(after) : '';
   const next = legStart || (name ? (aim ? `${name}, ${aim}` : name) : announce ? aim : aim && `${t(changed ? 'Next,' : 'Aim for')} ${aim}`);
   const said = [dart, call, ...rest, ...earned, ...(deferSay ? [] : [next])].filter(x => x !== '');
+  if (deferSay && cameraWaiting()) calibration.speech = [require, next].filter(Boolean).join('. ');
   const venue = careerActive(match) ? careerLvl(match) : 0;
   if (said.length) say(said.join('. '), { venue });
   const careerCrowd = careerActive(match) && careerOpt('crowdCheers');
@@ -2137,7 +2188,7 @@ export function push(ev) {
   }
   // Virtual darts cannot bounce. Human visits retain their normal input guard.
   if (after.winner != null || focus?.finished) clearTurnWait();
-  else if (!isOnlineMatch(match) && match.players.length >= 2 && began && !botUp(after)) startTurnWait();
+  else if (!cameraWaiting() && !isOnlineMatch(match) && match.players.length >= 2 && began && !botUp(after)) startTurnWait();
   if (f) {
     const camDarts = ev.t === 'dart' && ev.src !== 'bot' && [...before.turn, ev].some(d => d.src === 'cam');
     const onPull = mineHere && camDarts && flashHoldOn() && usingCamera();
@@ -2719,7 +2770,7 @@ export function renderGame() {
   if (screen !== 'game' || !document.querySelector('.game')) {
     setScreen('game');
     $app.innerHTML = `<div class="game"><div class="arcade-stage" hidden></div><div class="side"></div>
-      <div class="boardwrap"><div class="takeout-status" role="status"></div><div class="dart-cams-stage" hidden></div><div class="board-stage"><div class="tvcam-tag" hidden></div><div class="tvpip" hidden><div class="tvpip-head"><span class="dot"></span><b>${t('Camera')}</b><button class="ghost" data-act="tvpip-off" title="${esc(t('Hide camera preview'))}" aria-label="${esc(t('Hide camera preview'))}">×</button></div><img alt="${esc(t('Live camera close-up'))}"></div><svg id="board"></svg><div class="pad"></div><div class="matchstats" hidden></div></div></div><div class="tvbar"></div></div><div class="game-rules-host"></div>`;
+      <div class="boardwrap"><button class="conn camera-corner" data-act="cam-quick" aria-haspopup="dialog"></button><div class="camera-wait" role="alert" hidden></div><div class="takeout-status" role="status"></div><div class="dart-cams-stage" hidden></div><div class="board-stage"><div class="tvcam-tag" hidden></div><div class="tvpip" hidden><div class="tvpip-head"><span class="dot"></span><b>${t('Camera')}</b><button class="ghost" data-act="tvpip-off" title="${esc(t('Hide camera preview'))}" aria-label="${esc(t('Hide camera preview'))}">×</button></div><img alt="${esc(t('Live camera close-up'))}"></div><svg id="board"></svg><div class="pad"></div><div class="matchstats" hidden></div></div></div><div class="tvbar"></div></div><div class="game-rules-host"></div>`;
     unmountArcade();
     const onPan = () => {
       tvPanned = true;
@@ -2756,6 +2807,7 @@ export function renderGame() {
   const rulesHost = document.querySelector('.game-rules-host');
   if (rulesHost?.dataset?.matchId != null && rulesHost.dataset.matchId !== String(match.id)) closeGameRules();
   const s = landingPreview || compute(match);
+  if (!landingPreview && boardScoring()) boardClaim.matchState?.(String(match.id ?? match.started), s.winner != null);
   if (careerActive(match) && banter?.matchId !== match.id) setBanter('intro', careerLvl(match), match);
   loadBases();  // (once a game: what everyone held before it)
   if (s.winner != null && photoAsk && photosOn() === null) askPhotos();
@@ -2865,6 +2917,8 @@ export function renderGame() {
   const boardWrap = document.querySelector('.boardwrap');
   const dartCamsEl = document.querySelector('.dart-cams-stage');
   if (boardWrap) boardWrap.classList.toggle('dart-cams-on', dartCamsOn);
+  const ringOnBoard = !arcade && !summary && !dartCamsOn && (!pad || forceBoardForEdit);
+  document.querySelector('.camera-corner')?.toggleAttribute('hidden', !ringOnBoard);
   showRemovalStatus(s);
   if (dartCamsEl) {
     dartCamsEl.toggleAttribute('hidden', !dartCamsOn);
@@ -3042,13 +3096,14 @@ export function renderGame() {
   const integratedScores = sportCard && !simple && !overlay && !tv;
   const renderTray = tray => {
     if (!splitVisit) return tray;
+    if (cameraWaiting()) return `<div class="sport-tray live turn-summary"><div class="sport-action">${esc(waitTitle())}</div><div class="sport-note">${esc(waitNote())}</div></div>`;
     return turnSummary(game, slotStage, playerFlag(slotStage.current), {
       after: s, advice, recap: inlineRecap ? flash : null,
       landing: !!landingPreview, complete: inlineRecap || (pulling && !landingPreview),
       next: inlineRecap ? flash.next : '', pull: !landingPreview && (pulling || flash?.onPull),
     });
   };
-  const hintText = !sportCard && !warming && view.winner == null && game.hint ? game.hint(view, { checkouts: coHints }) : '';
+  const hintText = !sportCard && !warming && view.winner == null && game.hint && !cameraWaiting() ? game.hint(view, { checkouts: coHints }) : '';
   const onFinish = !warming && view.winner == null && !!game.checkoutRoute?.(view, { checkouts: coHints });
   const onSetup = !warming && view.winner == null && !onFinish && !!game.setupTarget?.(view, { checkouts: coHints });
   const coClass = onFinish ? ' checkout-on' : onSetup ? ' checkout-on setup-on' : '';  // checkout or setup suggestion: made to stand out
@@ -3081,7 +3136,7 @@ export function renderGame() {
   document.querySelector('.side').innerHTML = `
     <div class="top"><button class="ghost" data-act="home">${t('‹ Menu')}</button>
       <span class="title">${sportIcon(game.id)}<b>${t(game.name)}</b>${routineTag} <span class="clock" title="${esc(t('Match time'))}">${clock(elapsed(match, s))}</span></span>
-      <span class="spacer"></span><button class="ghost conn brief${knockFlashing() ? ' alert' : ''}" data-act="cam-quick" title="${esc(t('Camera status'))}"></button>
+      <span class="spacer"></span>${ringOnBoard ? '' : `<button class="ghost conn brief${knockFlashing() ? ' alert' : ''}" data-act="cam-quick" title="${esc(t('Cameras'))}"></button>`}
       ${micBtn}
       ${castButtonHtml()}
       <button class="ghost soundbtn ${sfxOn() ? 'on' : ''}" data-act="sfx-toggle" title="${esc(t(sfxOn() ? 'Mute sound effects' : 'Turn on sound effects'))}" aria-label="${esc(t(sfxOn() ? 'Mute sound effects' : 'Turn on sound effects'))}">${sfxIcon}</button></div>
@@ -3140,7 +3195,7 @@ export function renderGame() {
     })}</span>
       <button data-act="botgo">${t('Throw now')}</button></div>` : ''}
     ${boardAskBanner(boardClaim.asking(), boardClaim.taken())}
-    ${knockedBanner(view.turn.length > 0)}
+    ${cameraWaiting() ? '' : knockedBanner(view.turn.length > 0)}
     </div></div>
     ${onlineRtcHtml(simple, tv)}
     ${tv ? '' : onlineChatHtml(s, simple, tv)}
@@ -3177,6 +3232,11 @@ export function renderGame() {
     </div>` : ''}
     ${tools ? `<div class="tools">${tools}</div>` : ''}
     ${keyHint && !shortcuts ? `<div class="kbd-hint">${keyHint}</div>` : ''}`;
+  if (cameraWaiting()) {
+    for (const action of ['miss', 'next', 'noscore', 'bust', 'botgo', 'rematch', 'practice-again']) {
+      for (const button of document.querySelectorAll(`.game [data-act="${action}"]`)) button.disabled = true;
+    }
+  }
   if (document.querySelector('.view-sheet-back')) openViewSheet($app, viewOptsHtml);  // an open View sheet shows the new states
   if (boardClaim.asking()) $app.querySelector('.boardask [data-esc]')?.focus?.();  // the take-over question: on "Not now"
   const chatList = document.querySelector('.online-chat-list');
@@ -3268,7 +3328,7 @@ export function renderGame() {
         : [];
       if ((grew || pullDone) && !shrank && sfxOn() && newEvents.length) arcadeMods.playArcadeEvents(() => sfx.context(), newEvents);
       const camActive = usingCamera();
-      const openNow = arcadeBoardOpen == null ? !camActive : arcadeBoardOpen;
+      const openNow = cameraWaiting() || (arcadeBoardOpen == null ? !camActive : arcadeBoardOpen);
       gameEl.classList.toggle('arcade-board-open', openNow && s.winner == null);
       syncRtMatch();
       arcadeStage.update(view, {
