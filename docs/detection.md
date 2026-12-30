@@ -46,9 +46,13 @@ than its point does.
 **A dart added, or darts pulled out?** The tracker keeps a picture of the
 empty board and measures how much of the board now differs from it. Less than
 before means something came out: everything (a **takeout**), or one dart that
-fell or was pulled (**removed**). More means something went in.
+fell or was pulled (**removed**). More means something went in. The last few
+pictures of the empty board are kept, because the newest can be wrong (taken
+with darts or a person in it): matching any of them is a takeout. What may
+still differ is measured against the size of the darts thrown, and after a
+pull-out it is checked again as the picture settles.
 
-**Is it really a dart?** Three checks, each there because of a dart scored out
+**Is it really a dart?** Five checks, each there because of a dart scored out
 of thin air:
 
 - More than one camera must see it. A change in a single camera is the camera
@@ -57,6 +61,9 @@ of thin air:
   board, or a wire glinting, changes the pictures without adding anything.
 - The position must be near where at least one camera saw a tip. Lines through
   scraps cross anywhere.
+- It must stay put. A dart on its way in can be too small a change to count as
+  motion, and would be scored in the air.
+- One uncovered when others are pulled must not have been scored already.
 
 **Where is it?** (`detect.locate`) The point nearest all the cameras' lines.
 With three lines that don't agree, each camera is left out in turn and the
