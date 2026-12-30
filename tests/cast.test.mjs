@@ -9,8 +9,31 @@ import {
 } from '../web/cast.js';
 import { createTvReceiver, dartCoords, withBoardCoords } from '../web/cast-tv.js';
 import { R } from '../web/board.js';
+import { compute, newMatch } from '../web/engine.js';
 
 describe('Chromecast sender helpers', () => {
+  it('keeps a deliberately skipped visit after an automatic handoff', () => {
+    const match = newMatch('football-soccer', ['A', 'B'], {});
+    const dart = (seg, mult = 1) => ({ t: 'dart', seg, mult });
+    match.log = [dart(25), dart(20, 2), dart(1), { t: 'next', force: true }, dart(20, 2)];
+    const tv = compute(buildTvPayload({ match }).match);
+    assert.deepEqual(tv.goals, [2, 0]);
+    assert.equal(tv.current, 0);
+  });
+
+  it('counts pauses and expires timed Sumo on the same dart as the scorer', () => {
+    const match = newMatch('sumo', ['A', 'B'], { quickBout: true });
+    match.pauses = [[3500, 93500]];
+    match.log = [1, 2, 3, 94, 95, 96].map((sec, i) =>
+      ({ t: 'dart', seg: i < 3 ? 20 : 1, mult: 1, ts: sec * 1000 }));
+    const tv = () => compute(buildTvPayload({ match }).match);
+    assert.equal(tv().deadline, 151000);
+    assert.equal(tv().winner, null);
+    for (const sec of [100, 101, 102, 103, 104, 151])
+      match.log.push({ t: 'dart', seg: 1, mult: 1, ts: sec * 1000 });
+    assert.equal(tv().winner, 0);
+  });
+
   it('shares the accent only for Midnight, including on the idle screen', () => {
     const options = { theme: 'dark-blue', midnightHue: 0, midnightVibrance: 0 };
     assert.equal(buildTvPayload(options).midnightVibrance, 0);

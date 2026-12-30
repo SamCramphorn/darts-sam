@@ -305,6 +305,47 @@ def test_dart_in_the_air_is_not_scored():
         tracking.MOTION_FRACTION = was
 
 
+def test_moving_low_contrast_dart():
+    rig = Rig(7)
+    tracker = rig.tracker
+    tracker.use_nn = False
+
+    def picture(darts):
+        return {i: render(P, darts, rig.rng) for i, P in rig.cams.items()}
+
+    empty = picture([])
+    for _ in range(STABLE_FRAMES + 3):
+        tracker.update(empty)
+    # Motion stays below the normal threshold, with similar area in each frame.
+    for x, y in [(40, 90), (20, 70), (0, 50)]:
+        moving = {c: cv2.addWeighted(f, .24, empty[c], .76, 0)
+                  for c, f in picture([dart_at(x, y)]).items()}
+        assert tracker.update(moving) == []
+        assert tracker._last_motion_frac < tracking.MOTION_FRACTION
+    landed = picture([dart_at(-60, -20)])
+    events = [ev for _ in range(STABLE_FRAMES + 3) for ev in tracker.update(landed)]
+    assert [ev["type"] for ev in events] == ["dart"]
+    assert abs(events[0]["x"] + 60) < 3 and abs(events[0]["y"] + 20) < 3
+
+
+def test_takeout_needs_matching_cameras():
+    rig = Rig(6)
+    rig.tracker.use_nn = False
+    a, b = dart_at(0, 60), dart_at(-60, -20)
+    cams = rig.cams
+    rig.cams = {i: cams[i] for i in (0, 1)}
+    rig.settle([])
+    assert rig.settle([a]) == ["dart"]
+    assert rig.settle([]) == ["takeout"]
+    rig.cams = cams
+    rig.settle([])
+    assert rig.settle([a]) == ["dart"]
+    # Only camera 2 survives. The old reference contains cameras 0 and 1.
+    rig.cams = {2: cams[2]}
+    assert "takeout" not in rig.settle([a, b])
+    assert rig.settle([]) == ["takeout"]
+
+
 def test_takeout_with_something_left_different():
     """Wires and light rarely come back to the pixel: a little that still
     differs after a pull-out is no dart, and the visit is over."""
@@ -568,6 +609,8 @@ def main(trials=120, seed=7):
     test_empty_picture_heals()
     test_uncovered_dart_is_not_scored_twice()
     test_dart_in_the_air_is_not_scored()
+    test_moving_low_contrast_dart()
+    test_takeout_needs_matching_cameras()
     test_takeout_with_something_left_different()
     test_empty_picture_with_darts_in_is_known_to_be_wrong()
     test_ignored_dart_is_not_the_empty_board()

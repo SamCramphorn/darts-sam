@@ -22,7 +22,12 @@ from . import db, hoststore
 
 GAME_ID = re.compile(r"^[a-z0-9-]{1,32}$")
 MAX_SEATS = 8
-GAME_MAX_SEATS = {"zombies": 4}
+# Online seats are individual players. Local doubles have their own team setup.
+GAME_MAX_SEATS = {
+    "zombies": 4,
+    "football-soccer": 2, "english-cricket": 2, "baseball": 2,
+    "curling": 2, "snooker": 2, "petanque": 2, "sumo": 2,
+}
 SRC_MAX = 16
 OP_CACHE_SIZE = 32
 OP_ID_MAX = 64

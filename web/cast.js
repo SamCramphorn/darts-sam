@@ -34,6 +34,7 @@ const round1 = n => (typeof n === 'number' && Number.isFinite(n) ? Math.round(n 
 function compactEntry(e) {
   if (!e || typeof e !== 'object') return e;
   const out = { t: e.t };
+  if (e.force) out.force = true;
   if (e.seg != null) out.seg = e.seg;
   if (e.mult != null) out.mult = e.mult;
   if (e.x != null) out.x = round1(e.x);
@@ -57,12 +58,16 @@ function compactEntry(e) {
 
 export function trimMatchForCast(match) {
   if (!match) return null;
+  // Only timed bouts need the original throw times to replay the same result.
+  const timed = match.gameId === 'sumo' && match.opts?.quickBout;
+  const entry = e => timed && Number.isFinite(e?.ts) ? { ...compactEntry(e), ts: e.ts } : compactEntry(e);
   const base = {
+    ...(timed && match.pauses && { pauses: match.pauses }),
     id: match.id,
     gameId: match.gameId,
     players: Array.isArray(match.players) ? match.players.slice() : [],
     opts: match.opts ?? {},
-    log: Array.isArray(match.log) ? match.log.map(compactEntry) : [],
+    log: Array.isArray(match.log) ? match.log.map(entry) : [],
     started: match.started ?? null,
     bots: Array.isArray(match.bots) ? match.bots.slice() : undefined,
     warmup: match.warmup ? {

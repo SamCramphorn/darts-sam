@@ -1335,6 +1335,11 @@ const waitNote = () => calibration.state === 'clear_board'
   ? t('Early throw not scored. Clear the board.') : t('Calibrating cameras. Keep the board clear.');
 export const cameraWaitMessage = () => cameraWaiting() ? { title: waitTitle(), note: waitNote() } : null;
 
+export function syncHelperReadiness(hello) {
+  if (!hello.helper || !hello.cameras) cameraReadiness('disconnect');
+  else cameraReadiness(hello.board_readiness ?? 'ready');
+}
+
 export function cameraReadiness(state) {
   if (state === 'ready' || state === 'disconnect') {
     const pending = calibration;

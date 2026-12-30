@@ -44,7 +44,7 @@ export const onlineView = {
   activeRoom: null,
 };
 
-const maxSeatsFor = gameId => (gameId === 'zombies' ? 4 : 8);
+const maxSeatsFor = gameId => gameById(gameId)?.maxPlayers ?? 8;
 
 function syncOnlineOpts(gameId = onlineView.gameId) {
   const { game, opts } = syncOnlineGameOpts(gameId, onlineView.opts, { arcadeOn: arcadeEnabled() });
@@ -340,7 +340,7 @@ function lobbyHtml(room) {
   const qr = room.code ? qrSvg(url, { label: t('Invite QR code for room {code}', { code: formatted }) }) : '';
   const invitees = seats.length >= maxSeats ? [] : (online.friends?.accepted ?? []).filter(f =>
     f.presence === 'online' && !seats.some(s => s.controllerAccountId === f.accountId));
-  const canStart = isHost && seats.length >= 2 && !onlineView.busy;
+  const canStart = isHost && seats.length >= 2 && seats.length <= maxSeats && !onlineView.busy;
   const err = onlineView.error || online.error;
 
   const groups = groupSeatsByBoard(seats);

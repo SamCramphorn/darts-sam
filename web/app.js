@@ -50,7 +50,7 @@ import { onlineAct, onlineKeydown, onlineView, openOnline, renderOnline, showInv
 import { slipTapped } from './screens/earned.js';
 import {
   applyOnlineChat, applyOnlineCorrectReq, applyOnlineCorrectRes, applyOnlineError, applyOnlineEvent, applyOnlineReact, applyOnlineRematch, applyOnlineSnap, applyOnlineState,
-  askQuit, botThrow, botTimer, botUp, bustVisit, cameraPhase, cameraReadiness, cameraRemoval, cameraWaitMessage, closeGameRules, closeQuit, confirmNewGame, endHold, finishWarmup, handleVoice,
+  askQuit, botThrow, botTimer, botUp, bustVisit, cameraPhase, cameraReadiness, cameraRemoval, cameraWaitMessage, syncHelperReadiness, closeGameRules, closeQuit, confirmNewGame, endHold, finishWarmup, handleVoice,
   isOnlineMatch, localEditing, localGameAct, micState, noScore, numPad, onBounce, onlineGameAct, onlineHolding, onlineWait, onTakeout, padCommit, padKey, padQuick,
   gameBoard, startNextEnd, openGameRules, pullWaiting, push, renderGame, toggleArcadeBoard, toggleMatchStats, toggleRealtime, undo, unmountArcade, viewOptions
 } from './screens/game.js';
@@ -800,6 +800,8 @@ function connect() {
       paintOmni();
       refreshStatus();
       syncBoardClaim();
+      // A hosted helper can disappear while the browser socket stays open.
+      if (ev.type === 'hello' && ev.helper != null) syncHelperReadiness(ev);
       if ((was !== boardScoring() || previousReplay !== replayStatus()) && screen === 'game' && match) renderGame();
       if (ev.type === 'hello') { checkKnocked().then(refreshStatus); updater.seen(ev.version); }
       return;

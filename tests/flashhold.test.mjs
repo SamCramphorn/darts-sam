@@ -1957,3 +1957,30 @@ test('camera calibration holds the next human, including an early Golf keep, unt
     state.autoScore = false;
   }
 });
+
+test('a hosted helper reconnect restores readiness while the browser stays connected', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 10000 });
+  state.autoScore = true;
+  appStub.__setCam(true, 2);
+  try {
+    const m = setupMatch(['Alice', 'Bob']);
+    const dart = { t: 'dart', seg: 20, mult: 1, src: 'cam' };
+    game.cameraReadiness('waiting');
+    t.mock.timers.tick(1000);
+    appStub.__setCam(true, 0);
+    game.syncHelperReadiness({ helper: false, cameras: 0 });
+    assert.equal(m.pausedAt, undefined);
+    appStub.__setCam(true, 2);
+    game.syncHelperReadiness({ helper: true, cameras: 2, board_readiness: 'clear_board' });
+    game.push({ ...dart });
+    assert.equal(m.log.length, 0);
+    game.syncHelperReadiness({ helper: true, cameras: 2, board_readiness: 'ready' });
+    game.push({ ...dart });
+    assert.equal(m.log.length, 1);
+    assert.equal(game.cameraWaitMessage(), null);
+  } finally {
+    game.cameraReadiness('disconnect');
+    appStub.__setCam(false, 0);
+    state.autoScore = false;
+  }
+});

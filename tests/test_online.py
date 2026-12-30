@@ -1077,6 +1077,19 @@ def test_input_badge_reverification_and_reactions():
     asyncio.run(run())
 
 
+def test_football_seats():
+    with tempfile.TemporaryDirectory() as tmp:
+        app = host.create(Path(tmp), {"google_client_id": "client-123", "dev": True}, check_google=check)
+        ann, bob, cat = TestClient(app), TestClient(app), TestClient(app)
+        for client, token in ((ann, "tok-ann"), (bob, "tok-bob"), (cat, "tok-cat")):
+            assert client.post("/auth/google", json={"credential": token}).status_code == 200
+        room = ann.post("/api/rooms", json={"gameId": "football-soccer"}).json()["room"]
+        assert bob.post("/api/rooms/join", json={"code": room["code"]}).status_code == 200
+        assert cat.post("/api/rooms/join", json={"code": room["code"]}).status_code == 409
+        assert ann.post(f"/api/rooms/{room['id']}/seats",
+                        json={"action": "add_local", "displayName": "Third"}).status_code == 409
+
+
 def test_multi_seat_local_guests_and_authority():
     with tempfile.TemporaryDirectory() as tmp:
         app = host.create(Path(tmp), {"google_client_id": "client-123", "dev": True}, check_google=check)
@@ -2359,6 +2372,7 @@ def main():
     test_phase1_visithold_undo_and_edit()
     test_phase2_and_phase3_correction_protocol()
     test_input_badge_reverification_and_reactions()
+    test_football_seats()
     test_multi_seat_local_guests_and_authority()
     test_seeded_zombies_and_rematch_handoff()
     test_friend_code_lazy_and_rotate()

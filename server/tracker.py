@@ -69,6 +69,7 @@ class Tracker:
         # The last few times something on the board had changed and was still:
         # the pictures, what each camera made of them and what was decided.
         self.history = deque(maxlen=HISTORY)
+        self.protect_empty = False  # keep the verified reference while the server waits for calibration
         self.reset()
 
     def reset(self):
@@ -101,7 +102,8 @@ class Tracker:
         self.doubtful = False  # `empty` was taken with darts or a person in view (see STUCK_FRAMES)
         self.quiet = 0         # frames since something moved (`stable` also starts again after each look)
         self.changed_at = None  # still frames counted when a change first showed with nothing seen moving
-        self.changed_px = 0    # how big it was then
+        self.changed_px = 0
+        self.changed_masks = {}  # where the change first appeared in each camera
 
     def _look(self, frames, masks, sightings, outcome=None):
         look = {"ts": time.time(), "before": self.ref, "after": dict(frames), "masks": masks,
@@ -233,7 +235,11 @@ class Tracker:
         measured against the size of the darts that were in."""
         unit = min(detect.min_dart_area(f.shape) for f in frames.values())
         most = max(unit * len(frames), self._left_over())
-        return any(self._area(base, frames) < most for base in [None if self.doubtful else self.empty, *self.known] if base)
+        # A camera missing from an old picture has no comparison, not zero
+        # changed pixels. Only use references covering every active view.
+        return any(self._area(base, frames) < most
+                   for base in [None if self.doubtful else self.empty, *self.known]
+                   if base and all(c in base and base[c].shape == f.shape for c, f in frames.items()))
 
     def _taken_out(self, frames, look):
         """The darts are out: this is the empty board now."""
@@ -403,7 +409,9 @@ class Tracker:
             # Someone is standing still in view, or the lights changed.
             self._unseen(frames, masks, "too much changed")
             self.calm = False
-            if self.stable > STUCK_FRAMES:
+            # During a calibration wait a stationary hand must never become
+            # the new empty board, even if the calibration attempt times out.
+            if self.stable > STUCK_FRAMES and not self.protect_empty:
                 # Start again from this picture, but it may well have darts or
                 # a hand in it: remember what the empty board looked like.
                 known = [*self.known] if self.doubtful else [*self.known, self.empty]
@@ -422,8 +430,17 @@ class Tracker:
                 self.changed_at = None
             elif self.quiet > self.stable_frames:
                 px = sum(cv2.countNonZero(m) for m in masks.values())
-                if self.changed_at is None or px - self.changed_px >= detect.MIN_DART_AREA:  # new, or more of it
+                # A moving dart can cover the same number of pixels in a
+                # different place. Compare with the start of the still spell
+                # so gradual movement also restarts the settling period.
+                overlap = 0
+                if self.changed_at is not None and masks.keys() == self.changed_masks.keys():
+                    overlap = sum(cv2.countNonZero(cv2.bitwise_and(m, self.changed_masks[c]))
+                                  for c, m in masks.items())
+                if (self.changed_at is None or px - self.changed_px >= detect.MIN_DART_AREA
+                        or 2 * overlap < max(px, self.changed_px)):
                     self.changed_at, self.changed_px = self.quiet, px
+                    self.changed_masks = masks
                 if self.quiet - self.changed_at < self.stable_frames - 1:
                     return []
 
@@ -471,6 +488,7 @@ class Tracker:
         look = self._look(frames, masks, sightings)
         look.update(area=area, prev_area=prev_area)
         self.ref = dict(frames)
+        self.changed_at = None
         self.stable = 0
         self.clean = False
 

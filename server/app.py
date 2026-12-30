@@ -345,6 +345,7 @@ def _board_state(state, now):
     if state == "waiting":
         _wait_started = now
     _board_wait = state
+    tracker.protect_empty = bool(state)
     _lineup_emit({"type": "board_readiness", "state": state or "ready"})
 
 
@@ -1463,7 +1464,7 @@ def _answer(method: str, path: str, content_type: str | None, body: bytes):
 
 def _hello() -> dict:
     return {"cameras": len(cams), "calibrated": scoring_cameras(), "platform": sys.platform,
-            "version": web_version(WEB), "replay": True}
+            "version": web_version(WEB), "replay": True, "board_readiness": _board_wait or "ready"}
 
 
 def _drop_link() -> str | None:

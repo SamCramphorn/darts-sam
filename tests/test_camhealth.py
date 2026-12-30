@@ -558,6 +558,30 @@ def test_calibration_handoff():
         assert sent[-1]["state"] == "ready" and not app._lineup_pending
 
 
+def test_blocked_camera_during_calibration():
+    tracker = app.Tracker({0: VIEW}, use_nn=False)
+    frames = {0: BASE.copy()}
+    tracker.update(frames)
+    blocked = {0: BASE.copy()}
+    blocked[0][:, :640] = 90
+    sent = []
+    with patch.multiple(app, tracker=tracker, _lineup_pending={0}, _lineup_quiet=0,
+                        _board_wait=None, _wait_started=0, _lineup_emit=sent.append), patch(
+                            "server.tracker.STUCK_FRAMES", 6):
+        app.lineup_events([], [{"type": "takeout"}], 1)
+        for now in range(2, 40):
+            app.lineup_events([], tracker.update(blocked), now)
+            assert not app.run_lineups(now, blocked)
+            assert app._board_wait == "waiting" and tracker.empty[0] is frames[0]
+        # The queued calibration has timed out. A real clear board is still required.
+        assert not app._lineup_pending
+        for now in range(40, 46):
+            app.lineup_events([], tracker.update(frames), now)
+            app.run_lineups(now, frames)
+        assert [e["state"] for e in sent] == ["waiting", "ready"]
+        assert not tracker.protect_empty
+
+
 def test_early_throw_on_three_cameras():
     rig = Rig(45)
     tracker = rig.tracker
@@ -595,7 +619,7 @@ def main():
     for t in (test_a_hand_is_not_a_knock, test_darts_in_the_board, test_three_in_a_row, test_hold_off, test_moved_far,
               test_accuracy_tracking, test_fps_health, test_startup_swap_detection, test_in_the_app, test_held_state,
               test_knock_hold_in_the_app, test_lineup_after_takeout, test_calibration_handoff,
-              test_early_throw_on_three_cameras, test_maintenance):
+              test_blocked_camera_during_calibration, test_early_throw_on_three_cameras, test_maintenance):
         t()
     print(f"OK ({time.time() - start:.1f} s)")
 

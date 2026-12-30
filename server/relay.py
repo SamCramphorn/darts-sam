@@ -49,6 +49,7 @@ class Relay:
     def __init__(self):
         self._helpers: dict[str, object] = {}           # account id -> the helper's socket
         self._cameras: dict[str, int] = {}              # account id -> calibrated cameras, as the helper last said
+        self._readiness: dict[str, str] = {}  # latest helper state for apps joining mid-calibration
         self._replay: set[str] = set()                  # helpers that advertise linked replay support
         self._recording: dict[str, object] = {}         # account id -> app controlling its recorder
         self._apps: dict[str, set] = {}                 # account id -> its apps' sockets
@@ -70,6 +71,8 @@ class Relay:
                  "version": self._versions.get(socket, "")}
         if account_id in self._replay:
             hello["replay"] = True
+        if account_id in self._readiness:
+            hello["board_readiness"] = self._readiness[account_id]
         return hello
 
     async def _tell(self, account_id: str, message=None):
@@ -194,6 +197,7 @@ class Relay:
         old = self._helpers.get(account_id)
         self._helpers[account_id] = socket
         self._cameras[account_id] = 0  # until it says hello
+        self._readiness.pop(account_id, None)
         if old is not None and old is not socket:
             self._fail(account_id)
             await self._tell(account_id)  # discard clips before the replacement announces its own capabilities
@@ -204,6 +208,7 @@ class Relay:
             return  # it was replaced; the new one stays
         del self._helpers[account_id]
         self._cameras.pop(account_id, None)
+        self._readiness.pop(account_id, None)
         self._fail(account_id)
         await self._tell(account_id)
 
@@ -241,6 +246,8 @@ class Relay:
             said = {k: m.get(k) for k in ("cameras", "calibrated", "platform", "version")}
             count = said["calibrated"] if isinstance(said["calibrated"], int) else 0
             self._cameras[account_id] = count
+            if m.get("board_readiness") in ("ready", "waiting", "clear_board"):
+                self._readiness[account_id] = m["board_readiness"]
             if m.get("replay") is True:
                 self._replay.add(account_id)
             else:
@@ -252,6 +259,10 @@ class Relay:
             event = m.get("event")
             # "hello" is the host's to say: it carries the host's own files stamp
             event_type = event.get("type") if isinstance(event, dict) else None
+            if event_type == "board_readiness":
+                if event.get("state") not in ("ready", "waiting", "clear_board"):
+                    return None
+                self._readiness[account_id] = event["state"]
             if event_type in ("dart", "takeout", "removed", "bounce") or (
                     event_type == "replay-missing" and self.recording(account_id)):
                 await self._tell_board(account_id, event)
