@@ -1930,10 +1930,29 @@ test('ONL-15: createOnlineClient visitSnaps hydration, visit reset, holdMs=0 pre
 test('Football rooms share changing doubles and preserve older fixed targets', () => {
   const room = { id: 'pitch-1', gameId: 'football-soccer', seats: [], log: [], opts: { goalMode: 'changing' } };
   const a = roomToMatch(room, 'p0'), b = roomToMatch(room, 'p1');
+  assert.equal(a.opts.playLimit, 0, 'an existing football room has no limit');
+  assert.equal(syncOnlineGameOpts(room.gameId, room.opts).opts.playLimit, 12);
+  assert.equal(roomToMatch({ ...room, opts: { playLimit: 20 } }).opts.playLimit, 20);
   assert.ok(Number.isInteger(a.opts.seed));
   assert.equal(a.opts.seed, b.opts.seed);
   assert.equal(roomToMatch({ ...room, opts: { goalDouble: 7 } }).opts.goalMode, 'fixed');
   const { game, opts } = syncOnlineGameOpts(room.gameId, room.opts);
   assert.ok(!onlineOptionsForGame(game, opts).some(({ opt }) => opt.key === 'goalDouble'));
   assert.ok(onlineOptionsForGame(game, { goalMode: 'fixed' }).some(({ opt }) => opt.key === 'goalDouble'));
+});
+
+test('English Cricket rooms share format settings and preserve old innings rules', () => {
+  const gameId = 'english-cricket';
+  const room = opts => roomToMatch({ id: 'overs', gameId, seats: [], log: [], opts }).opts;
+  const setup = syncOnlineGameOpts(gameId).opts;
+  assert.equal(setup.cricketFormat, 't20');
+  const quick = room({ cricketFormat: 'quick' });
+  const custom = room({ ...quick, cricketOvers: 50, wickets: 5, allRuns: false, batTwice: true });
+  assert.deepEqual([custom.playLimit, custom.wickets, custom.allRuns, custom.batTwice], [50, 5, false, true]);
+  assert.deepEqual([quick.playLimit, quick.wickets, quick.allRuns], [5, 3, true]);
+  assert.equal(room({ ...setup, playLimit: 12 }).playLimit, 20);
+  assert.equal(room({ cricketFormat: 'test', batTwice: false }).batTwice, true);
+  assert.equal(room({ cricketFormat: 'traditional' }).playLimit, 0);
+  assert.equal(room({ batTwice: true }).cricketFormat, undefined);
+  assert.equal(room({ batTwice: true }).batTwice, true);
 });

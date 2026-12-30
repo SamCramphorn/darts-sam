@@ -34,6 +34,22 @@ test('claims once when scoring starts, releases when it ends, token is random pe
   assert.notEqual(make().c.token(), c.token());
 });
 
+test('only the scoring tab sends match changes and repeats the state on reconnect', () => {
+  const { c, sent } = make();
+  c.matchState('one', false);
+  assert.equal(sent.length, 0);
+  c.sync(true);
+  c.matchState('one', false);
+  c.matchState('one', false);
+  c.matchState('one', true);
+  c.reopened();
+  c.matchState('one', true);
+  c.matchState('two', false);
+  c.sync(false);
+  assert.deepEqual(sent.filter(m => m.type === 'board_match').map(m => [m.id, m.finished]),
+    [['one', false], ['one', true], ['one', true], ['two', false], [null, false]]);
+});
+
 test('busy asks; Take over claims by force; Not now declines and does not ask again', () => {
   const { c, sent, calls } = make();
   c.sync(true);

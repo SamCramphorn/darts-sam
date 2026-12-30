@@ -21,6 +21,9 @@ STABLE_FRAMES = 3         # still frames required before we look for a dart
 STUCK_FRAMES = 90         # big static change for this long = re-baseline
 HISTORY = 12              # looks kept for a problem report (see report.py); was 4, which one dart's looks (about 4) used up
 MAX_TIP_GAP = 40.0        # mm; a position further than this from every camera's own tip is no dart
+KNOWN_EMPTY = 4           # pictures of the empty board kept, in case the newest was taken with darts in
+SAME_DART = 25.0          # mm; a "new" dart uncovered this near a scored one is that one
+LEFT_OVER = 0.15          # of a usual dart's px: less than this still different after a pull-out is no dart
 HEAL_AFTER = 2            # darts scored since the last pull-out before trusting a matching one
 BOUNCE_MAX_FRAMES = 25    # ~1.7 s at 15 fps: longer motion is a walk-up/hand, not a bounce-out
 BOUNCE_MAX_FRACTION = 0.08  # peak motion fraction: bigger is a hand/body in front of the board
@@ -66,6 +69,7 @@ class Tracker:
         # The last few times something on the board had changed and was still:
         # the pictures, what each camera made of them and what was decided.
         self.history = deque(maxlen=HISTORY)
+        self.protect_empty = False  # keep the verified reference while the server waits for calibration
         self.reset()
 
     def reset(self):
@@ -91,6 +95,15 @@ class Tracker:
         self._burst_ready = False
         self._burst_shifted = False
         self.occluded = False  # True after a "one camera only" sighting, until scored or cleared
+        self.known = deque(maxlen=KNOWN_EMPTY)  # earlier pictures of the empty board
+        self.sizes = []        # how many px the darts since the last takeout changed, over all cameras
+        self.scored = []       # where those darts were scored, mm
+        self.pulling = False   # something came out but the board didn't look empty: look again as it settles
+        self.doubtful = False  # `empty` was taken with darts or a person in view (see STUCK_FRAMES)
+        self.quiet = 0         # frames since something moved (`stable` also starts again after each look)
+        self.changed_at = None  # still frames counted when a change first showed with nothing seen moving
+        self.changed_px = 0
+        self.changed_masks = {}  # where the change first appeared in each camera
 
     def _look(self, frames, masks, sightings, outcome=None):
         look = {"ts": time.time(), "before": self.ref, "after": dict(frames), "masks": masks,
@@ -195,6 +208,11 @@ class Tracker:
             mask = cv2.bitwise_and(mask, self._dart_region(c, mask.shape))
         return mask
 
+    def unchanged(self, base, frames) -> bool:
+        """No scoring camera saw a dart-sized change during calibration."""
+        return all(cv2.countNonZero(self._diff(c, base[c], f)) < detect.min_dart_area(f.shape)
+                   for c, f in frames.items())
+
     def _area(self, base, frames) -> int:
         """How much of the pictures differs from `base`, in px over all cameras."""
         return sum(cv2.countNonZero(self._diff(c, base[c], f))
@@ -205,6 +223,41 @@ class Tracker:
         return not any(detect.find_dart(self._diff(c, self.empty[c], f), self.H[c],
                                         after=f if self.use_nn else None) is not None
                        for c, f in frames.items() if c in self.empty and c in self.H)
+
+    def _left_over(self) -> float:
+        """Fewer changed px than this are too few for a dart like those thrown."""
+        return LEFT_OVER * float(np.median(self.sizes)) if self.sizes else 0.0
+
+    def _is_empty(self, frames) -> bool:
+        """Is this the empty board, as it is in any picture of it there is?
+        `empty` alone can be wrong (taken with darts in the board), and wires
+        and light seldom come back to the pixel, so what may differ is
+        measured against the size of the darts that were in."""
+        unit = min(detect.min_dart_area(f.shape) for f in frames.values())
+        most = max(unit * len(frames), self._left_over())
+        # A camera missing from an old picture has no comparison, not zero
+        # changed pixels. Only use references covering every active view.
+        return any(self._area(base, frames) < most
+                   for base in [None if self.doubtful else self.empty, *self.known]
+                   if base and all(c in base and base[c].shape == f.shape for c, f in frames.items()))
+
+    def _taken_out(self, frames, look):
+        """The darts are out: this is the empty board now."""
+        look["outcome"] = "takeout"
+        if self.empty is not None and not self.doubtful:
+            self.known.append(self.empty)
+        self.ref = self.empty = dict(frames)
+        self.darts = self.area_vs_empty = 0
+        self.scored, self.sizes = [], []
+        self.stable = 0
+        self.clean = True
+        self.low = None
+        self.occluded = self.pulling = self.doubtful = False
+        self.changed_at = None
+        self._burst_frames = 0
+        self._burst_peak = 0.0
+        self._burst_ready = False
+        return [{"type": "takeout"}]
 
     @staticmethod
     def _translation(before, after):
@@ -291,9 +344,10 @@ class Tracker:
             self._moving(frames)
             return []
         if self._moving(frames):
-            self.stable = 0
+            self.stable = self.quiet = 0
             self.noted = False
             self.warps = {}
+            self.changed_at = None
             if not self._burst_frames:
                 self._burst_shifted = bool(self.shifts)
             self.shifts = {}
@@ -304,6 +358,7 @@ class Tracker:
             self._burst_ready = True
             return []
         self.stable += 1
+        self.quiet += 1
         if self.stable < self.stable_frames:
             self.calm = False
             return []
@@ -330,6 +385,17 @@ class Tracker:
         if not self.steady:
             frames = self._settle_rig(frames, masks)
         biggest = max(detect.changed_fraction(m) for m in masks.values())
+        # Out of the board, whatever the newest empty picture says. While darts
+        # are being pulled it is asked again as the picture settles: the last
+        # change (a hand leaving, the light coming back) can be too small to
+        # be looked at on its own.
+        differs = any(cv2.countNonZero(m) >= detect.min_dart_area(m.shape) for m in masks.values())
+        now_and_then = self.stable % self.stable_frames == 0
+        if ((self.darts > 0 and differs and (now_and_then or biggest <= detect.MAX_DART_FRACTION))
+                or (self.pulling and now_and_then)) and self._is_empty(frames):
+            look = self._look(frames, masks, {})
+            look.update(area=self._area(self.empty, frames), prev_area=self.area_vs_empty)
+            return self._taken_out(frames, look)
         if biggest > detect.MAX_DART_FRACTION:
             # Pulling all 3 darts at once can exceed MAX_DART_FRACTION on close
             # cameras: check whether the board is now empty before ignoring.
@@ -337,26 +403,46 @@ class Tracker:
                 area = self._area(self.empty, frames)
                 unit = min(detect.min_dart_area(m.shape) for m in masks.values())
                 if area < 0.85 * self.area_vs_empty and (area < unit * len(frames) or self._looks_empty(frames)):
-                    prev_area, self.area_vs_empty = self.area_vs_empty, 0
-                    look = self._look(frames, masks, {}, "takeout")
-                    look.update(area=area, prev_area=prev_area)
-                    self.darts = 0
-                    self.ref = self.empty = dict(frames)
-                    self.stable = 0
-                    self.clean = True
-                    self.low = None
-                    self.occluded = False
-                    self._burst_frames = 0
-                    self._burst_peak = 0.0
-                    self._burst_ready = False
-                    return [{"type": "takeout"}]
+                    look = self._look(frames, masks, {})
+                    look.update(area=area, prev_area=self.area_vs_empty)
+                    return self._taken_out(frames, look)
             # Someone is standing still in view, or the lights changed.
             self._unseen(frames, masks, "too much changed")
             self.calm = False
-            if self.stable > STUCK_FRAMES:
+            # During a calibration wait a stationary hand must never become
+            # the new empty board, even if the calibration attempt times out.
+            if self.stable > STUCK_FRAMES and not self.protect_empty:
+                # Start again from this picture, but it may well have darts or
+                # a hand in it: remember what the empty board looked like.
+                known = [*self.known] if self.doubtful else [*self.known, self.empty]
+                sizes, pulling = self.sizes, self.darts > 0 or self.pulling
                 self.reset()
+                self.known.extend(known)
+                self.sizes, self.pulling, self.doubtful = sizes, pulling, pulling
             return []
         self.calm = True
+
+        # A dart on its way in can be too small a change to count as motion,
+        # and would be scored in the air. What shows up in a picture that was
+        # still already has to stay as long as anything else does.
+        if not self.steady:
+            if not differs:
+                self.changed_at = None
+            elif self.quiet > self.stable_frames:
+                px = sum(cv2.countNonZero(m) for m in masks.values())
+                # A moving dart can cover the same number of pixels in a
+                # different place. Compare with the start of the still spell
+                # so gradual movement also restarts the settling period.
+                overlap = 0
+                if self.changed_at is not None and masks.keys() == self.changed_masks.keys():
+                    overlap = sum(cv2.countNonZero(cv2.bitwise_and(m, self.changed_masks[c]))
+                                  for c, m in masks.items())
+                if (self.changed_at is None or px - self.changed_px >= detect.MIN_DART_AREA
+                        or 2 * overlap < max(px, self.changed_px)):
+                    self.changed_at, self.changed_px = self.quiet, px
+                    self.changed_masks = masks
+                if self.quiet - self.changed_at < self.stable_frames - 1:
+                    return []
 
         # A phone has one camera, so the tip is all it has: follow the thin point.
         sightings = {c: (detect.find_dart(m, self.H[c], detect.diff_strength(self.ref[c], frames[c]) if self.steady else None,
@@ -402,6 +488,7 @@ class Tracker:
         look = self._look(frames, masks, sightings)
         look.update(area=area, prev_area=prev_area)
         self.ref = dict(frames)
+        self.changed_at = None
         self.stable = 0
         self.clean = False
 
@@ -417,16 +504,10 @@ class Tracker:
             if (area < nothing or empty_now or self._looks_empty(frames)
                     or (self.low is not None and self.since_low >= HEAL_AFTER
                         and self._area(self.low, frames) < nothing)):
-                self.darts = 0
-                self.area_vs_empty = 0
-                self.empty = dict(frames)
-                self.clean = True
-                self.low = None
-                self.occluded = False
-                look["outcome"] = "takeout"
-                return [{"type": "takeout"}]
+                return self._taken_out(frames, look)
             self.low, self.since_low = dict(frames), 0
             self.darts = max(0, self.darts - 1)  # one fell out or was pulled
+            self.pulling = True
             look["outcome"] = "removed"
             events = [{"type": "removed"}]
             if self.occluded and len(frames) >= 2:
@@ -442,10 +523,14 @@ class Tracker:
                     found = detect.locate(rem_lines)
                     if found is not None:
                         (rx, ry), rconf = found
-                        if min(np.linalg.norm(np.array([rx, ry]) - s.tip) for s in rem_lines) <= MAX_TIP_GAP:
+                        # Not one that was scored already, nor what a hand or the light left behind.
+                        fresh = all(math.hypot(rx - x, ry - y) > SAME_DART for x, y in self.scored)
+                        whole = sum(s.area for s in rem_lines) >= self._left_over()
+                        if fresh and whole and min(np.linalg.norm(np.array([rx, ry]) - s.tip) for s in rem_lines) <= MAX_TIP_GAP:
                             self.occluded = False
                             self.darts += 1
                             self.since_low += 1
+                            self.scored.append((float(rx), float(ry)))
                             rev_ev = {"type": "dart", "x": round(float(rx), 1), "y": round(float(ry), 1),
                                       "confidence": rconf, "cameras": len(rem_lines), "revealed": True,
                                       **board.score(rx, ry)}
@@ -480,7 +565,9 @@ class Tracker:
             return []
         self.darts += 1
         self.since_low += 1
-        self.occluded = False
+        self.occluded = self.pulling = False
+        self.sizes.append(sum(s.area for s in lines))
+        self.scored.append((float(x), float(y)))
         look["outcome"] = "dart"
         look["event"] = {"type": "dart", "x": round(float(x), 1), "y": round(float(y), 1),
                          "confidence": conf, "cameras": len(lines), **board.score(x, y)}

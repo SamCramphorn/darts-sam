@@ -23,7 +23,7 @@
 //
 // A game module provides:
 //   id, name, blurb, options[]
-//   init(playerCount, opts)   -> game-specific state fields
+//   init(playerCount, opts, pauses) -> game-specific state fields
 //   dart(state, dart)         -> mutate state for one dart. Set visitComplete for an early automatic advance.
 //                             nextThrower overrides the usual order for one visit.
 //                             chooser names the seat picking a target before play resumes.
@@ -69,6 +69,19 @@ import { value } from './board.js';
 import { localeFor, t } from './i18n.js';
 
 export const gameById = id => GAMES.find(g => g.id === id);
+
+// Legacy setups only have one option bag. Keep its own game's keys on the first switch.
+export function selectSetupGame(setup, id) {
+  const game = gameById(id);
+  if (id === setup.gameId || !game) return;
+  const options = gameById(setup.gameId)?.options ?? [];
+  const saved = Object.fromEntries(options.filter(o => Object.hasOwn(setup.opts, o.key))
+    .map(o => [o.key, setup.opts[o.key]]));
+  setup.gameOptions = { ...setup.gameOptions, [setup.gameId]: saved };
+  setup.gameId = id;
+  setup.opts = { ...Object.fromEntries((game.options ?? []).map(o => [o.key, o.default])),
+    ...setup.gameOptions[id] };
+}
 
 // Can a match of this game start with this many players picked? (Gotcha needs two.)
 export const canStart = (game, seatCount) => seatCount >= (game.minPlayers ?? 1);
@@ -136,12 +149,33 @@ export function timeSpent(ms) {
 // null if there hasn't been one. darts are that visit's records from s.throws;
 // typed means it was entered as one number, so there are no single darts.
 export function previousVisit(s) {
-  const done = s.throws.slice(0, s.throws.length - s.turn.length);
-  const last = done.at(-1);
+  const end = s.throws.length - s.turn.length;
+  const last = s.throws[end - 1];
   if (!last) return null;
-  let i = done.length;
-  while (i > 0 && done[i - 1].player === last.player && done[i - 1].round === last.round) i--;
-  return { player: last.player, darts: done.slice(i), bust: last.bust, typed: last.src === 'visit' };
+  // The final bowling frame can span two visits from the same player.
+  const i = s.visitStarts.at(-1) === end ? s.visitStarts.at(-2) : s.visitStarts.at(-1);
+  return { player: last.player, darts: s.throws.slice(i, end), bust: last.bust, typed: last.src === 'visit' };
+}
+
+// History belongs on the scorecard. Only a handoff or match result can keep
+// the previous visit on the board once the engine has started a fresh turn.
+export function boardDarts(s, previous, holding = false) {
+  if (s.turn.length || (!holding && s.winner == null)) return s.turn;
+  return s.lastVisit?.darts ?? (s.bust != null || s.noOut != null || s.winner != null ? previous?.darts : null) ?? [];
+}
+
+// A viewing preference, independent of the match options and the score.
+export function ghostDartsOn(settings, id) {
+  return settings.ghostDarts?.[id] ?? (id === 'golf' || id === 'curling');
+}
+
+// Only compare real positions. A fresh turn must always start with a clear board.
+export function ghostDarts(id, s, previous) {
+  if (!previous || previous.typed || !s.turn.length || s.winner != null || s.turnOver) return [];
+  if (s.legStart === s.throws.length - s.turn.length) return [];
+  const sameRound = id === 'golf' || id === 'curling' || id === 'shanghai';
+  return previous.darts.filter(d => Number.isFinite(d.x) && Number.isFinite(d.y) &&
+    (!sameRound || d.round === s.round));
 }
 
 // Who throws after the current player. Games where players drop out (Killer)
@@ -160,18 +194,19 @@ export function nextPlayer(game, s) {
 
 function advance(game, s) {
   if (s.newLeg) {
-    // A new leg: the game says who starts it. Always a new round, so that a
-    // player and a round still pick out one visit even if the winner starts.
+    // A new leg always starts a new round, even if the winner starts.
     s.current = s.newLeg.starter;
     s.round++;
     s.newLeg = null;
     s.legsEnded++;
+    s.legStart = s.throws.length;
   } else {
     const next = nextPlayer(game, s);
     if (next <= s.current) s.round++;  // back round to the top of the order
     s.current = next;
     if (s.nextThrower != null) s.nextThrower = null;
   }
+  if (s.visitStarts.at(-1) !== s.throws.length) s.visitStarts.push(s.throws.length);
   s.turn = [];
   s.turnOver = false;
   if (s.visitComplete) s.visitComplete = false;
@@ -229,7 +264,7 @@ export function compute(match) {
   const game = gameById(match.gameId);
   const s = {
     players: match.players, opts: match.opts,
-    current: 0, round: 1, turn: [], turnOver: false, winner: null, note: '', throws: [],
+    current: 0, round: 1, turn: [], turnOver: false, winner: null, note: '', throws: [], visitStarts: [0],
     bust: null,  // who just went bust, while that is still the last thing that happened
     noOut: null, // who just couldn't check out with the darts left (121 Checkout), likewise
     // {player, total} of a typed visit, or {player, total, darts, auto} of three
@@ -238,7 +273,7 @@ export function compute(match) {
     newLeg: null,  // set by the game when a leg is won: {starter, set}
     legWon: null,  // {player, set} while winning a leg is still the last thing that happened
     legsEnded: 0,  // legs won (or drawn) that did not end the match: the one being played is legsEnded + 1
-    ...game.init(match.players.length, match.opts),
+    ...game.init(match.players.length, match.opts, match.pauses),
   };
   game.turnStart?.(s);
   for (const ev of match.log) {

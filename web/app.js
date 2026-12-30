@@ -4,7 +4,7 @@
 
 import { teamSlots, setTeamSlots, teamSetup, multiBots, supportsTeams, teamModes } from './teams.js';
 import { GAMES } from './games/index.js';
-import { gameById, compute, pauseMatch, resumeMatch } from './engine.js';
+import { gameById, compute, ghostDartsOn, pauseMatch, resumeMatch, selectSetupGame } from './engine.js';
 import { createSync } from './sync.js';
 import { createUpdater } from './update.js';
 import { request } from './api.js';
@@ -22,7 +22,7 @@ import { saveCheckout, shareMatchCard } from './sharecard.js';
 import { WARMUP_STEPS } from './routine.js';
 import { botLevel } from './bot.js';
 import { createPhoneUi } from './phoneui.js';
-import { camerasAligned, camChipLabel, camStatusSheet, closeViewSheet, openViewSheet, viewSheetTap } from './camchip.js';
+import { camerasAligned, cameraRing, camChipLabel, camStatusSheet, closeViewSheet, openViewSheet, viewSheetTap } from './camchip.js';
 import { omni, omniControl, omniLabel, omniLive, paintOmni } from './omni.js';
 import { createBoardClaim } from './boardclaim.js';
 import { knockHold } from './knockhold.js';
@@ -50,7 +50,7 @@ import { onlineAct, onlineKeydown, onlineView, openOnline, renderOnline, showInv
 import { slipTapped } from './screens/earned.js';
 import {
   applyOnlineChat, applyOnlineCorrectReq, applyOnlineCorrectRes, applyOnlineError, applyOnlineEvent, applyOnlineReact, applyOnlineRematch, applyOnlineSnap, applyOnlineState,
-  askQuit, botThrow, botTimer, botUp, bustVisit, closeGameRules, closeQuit, confirmNewGame, endHold, finishWarmup, handleVoice,
+  askQuit, botThrow, botTimer, botUp, bustVisit, cameraPhase, cameraReadiness, cameraRemoval, cameraWaitMessage, syncHelperReadiness, closeGameRules, closeQuit, confirmNewGame, endHold, finishWarmup, handleVoice,
   isOnlineMatch, localEditing, localGameAct, micState, noScore, numPad, onBounce, onlineGameAct, onlineHolding, onlineWait, onTakeout, padCommit, padKey, padQuick,
   gameBoard, startNextEnd, openGameRules, pullWaiting, push, renderGame, toggleArcadeBoard, toggleMatchStats, toggleRealtime, undo, unmountArcade, viewOptions
 } from './screens/game.js';
@@ -242,11 +242,12 @@ export const THEMES = [
   { id: 'arcade', name: 'Soft-tip Arcade', blurb: 'Glowing displays and chunky buttons.', bar: '#1b1b1f' },
   { id: 'sheet', name: 'League Scoresheet', blurb: 'A printed league-night scoresheet. Light.', bar: '#eadfc4' },
   { id: 'classic', name: 'Classic', blurb: 'Plain and dark, in the board\'s own colours.', bar: '#111111' },
-  { id: 'dark-blue', name: 'Dark Blue', blurb: 'Low-glare slate with electric-cyan broadcast accents.', bar: '#0B0E14' },
+  { id: 'dark-blue', name: 'Midnight', blurb: 'A low-glare scoreboard with your choice of accent colour.', bar: '#0B0E14' },
 ];
 export function applyTheme() {
   const theme = THEMES.find(t => t.id === settings.theme) ?? THEMES[0];
   document.documentElement.className = 't-' + theme.id;
+  globalThis.midnight?.apply(settings.midnightHue, settings.midnightVibrance);
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme.bar);
   publishTv();
   return theme;
@@ -264,13 +265,17 @@ export function tvPayload(m = match) {
     match: m,
     flags: tvFlags(m),
     theme: THEMES.find(th => th.id === settings.theme)?.id ?? THEMES[0].id,
+    midnightHue: settings.midnightHue,
+    midnightVibrance: settings.midnightVibrance,
     lang: getLang(),
     opts: {
       checkouts: settings.checkouts !== false,
       checkoutHighlight: settings.checkoutHighlight !== false,
       flight: settings.flight !== false,
+      ghostDarts: !!m && ghostDartsOn(settings, m.gameId),
       tvCam: settings.tvCam !== false,
       endReviewed: !!m && gameBoard.reviewedEvent === m.log?.at(-1),
+      holdingDarts: !!m && m === match && gameBoard.holdingDarts(),
       sportStats: !!m && gameBoard.statsToggled === m.id,
       simple: settings.simple === true,
       visitFlash: settings.visitFlash !== false,
@@ -730,6 +735,9 @@ boardClaim = createBoardClaim({
 export function syncBoardClaim() {
   const where = screen === 'game' ? !!match : screen === 'bull' ? !!bull : screen === 'accuracy';
   boardClaim?.sync(where && boardScoring() && autoScoreOn());
+  if (screen === 'game' && match && boardScoring()) {
+    boardClaim?.matchState(String(match.id ?? match.started), compute(match).winner != null);
+  }
 }
 function connect() {
   if (!location.host) return;
@@ -765,6 +773,7 @@ function connect() {
   ws.onclose = () => {
     const was = connected;
     connected = false;
+    cameraReadiness('disconnect');
     helperLinked = helperReplay = false;
     if (account.hosted && screen === 'settings') renderSettings();
     clearInterval(ping);
@@ -791,6 +800,8 @@ function connect() {
       paintOmni();
       refreshStatus();
       syncBoardClaim();
+      // A hosted helper can disappear while the browser socket stays open.
+      if (ev.type === 'hello' && ev.helper != null) syncHelperReadiness(ev);
       if ((was !== boardScoring() || previousReplay !== replayStatus()) && screen === 'game' && match) renderGame();
       if (ev.type === 'hello') { checkKnocked().then(refreshStatus); updater.seen(ev.version); }
       return;
@@ -808,8 +819,13 @@ function connect() {
       else if (screen === 'game' && match) renderGame();
       return;
     }
+    if (ev.type === 'board_readiness') {
+      if (!omni.ip) cameraReadiness(ev.state);
+      return;
+    }
     if (ev.type === 'camera_lineup') {
       cameraLineup(ev);
+      if (ev.state === 'ok') checkKnocked().then(refreshStatus);
       if (ev.state === 'ok') setTimeout(() => { cameraLineupDone(); if (screen === 'game' && match) renderGame(); }, 4000);
       if (screen === 'game' && match) renderGame();
       if (screen === 'cameras' && !Object.keys(camScreen.calib).length && camScreen.autoCal == null) renderCameras();
@@ -828,6 +844,10 @@ function connect() {
       return;
     }
     if (ev.type === 'live') return onLiveSnapshot(ev.state);
+    if (ev.type === 'takeout' && ev.low_agreement) {
+      for (const cam of knocked.cams) cam.agreement = ev.low_agreement[cam.id];
+      refreshStatus();
+    }
     if (ev.type === 'pong' || ev.type === 'invite' || ev.type === 'invite-declined' || ev.type === 'presence' || ev.type?.startsWith('room.')) return online.onWsMessage(ev);
     onBoardEvent(ev);
   };
@@ -845,7 +865,8 @@ function onBoardEvent(ev) {
   if (!autoScoreOn()) return;  // auto-scoring paused by the player
   if (botUp() || onlineWait()) {
     // Pulling darts out after a human visit still clears the visit's score during the bot's wait.
-    if (ev.type === 'takeout') onTakeout();
+    if (ev.type === 'takeout') cameraRemoval(true);
+    if (ev.type === 'removed') cameraRemoval(false);
     return;  // the computer or online opponent is throwing: nothing at the board is part of the game
   }
   if (ev.type === 'dart') {
@@ -859,28 +880,25 @@ function onBoardEvent(ev) {
     }
   }
   if (ev.type === 'bounce') return onBounce();
+  if (ev.type === 'removed') return cameraRemoval(false);
   // A takeout with no darts thrown is just someone touching the board.
   if (ev.type === 'takeout') {
     if (knockHold.list(gameKey()).length) { knockHold.deferTakeout(gameKey()); return renderGame(); }
-    runTakeout();
+    cameraRemoval(true);
   }
 }
-function runTakeout() {
-  const s = compute(match);
-  if (s.turn.length || s.turnOver) { onTakeout({ render: false }); push({ t: 'next' }); }
-  else onTakeout();
-}
 // The held darts count, in order, then a take-out that waited for them.
-function releaseHeldDarts() { for (const d of knockHold.release(gameKey())) push(d); heldDone(); }
+function releaseHeldDarts() { for (const d of knockHold.release(gameKey())) push(d, true); heldDone(); }
 function heldDone() {
-  if (knockHold.takeoutDue(gameKey())) runTakeout();
+  if (knockHold.takeoutDue(gameKey())) cameraRemoval(true);
   else if (screen === 'game' && match) renderGame();
 }
 // What the game's camera chip and its status sheet show (camchip.js).
 function camChipState() {
-  const cams = connected && !omni.ip && cameraCount > 0, auto = boardScoring() || phone.scoring();
+  const cams = connected && !omni.ip && !phone.scoring(), auto = boardScoring() || phone.scoring();
   const all = cams ? knocked.cams.map(c => ({ ...c, need: c.need || !!knocked.flags[c.id] })) : [];
-  return { auto, omni: !!omni.ip, paused: auto && !autoScoreOn(), cameras: all, lineup: all.filter(c => c.need) };
+  return { auto, omni: !!omni.ip, paused: auto && !autoScoreOn(), wait: cameraWaitMessage(),
+    phase: cameraPhase(), adjusting: cams ? knocked.auto : null, cameras: all, lineup: all.filter(c => c.need) };
 }
 // The game's camera chip. Its words are its name too: on a short top bar only the pictures show.
 const CAM_ICO = icon('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>');
@@ -923,13 +941,32 @@ export function refreshStatus() {
       if (pip) pip.className = `cam-pip ${active ? 'ok' : warn ? 'warn' : ''}`;
       return;
     }
+    if (n.classList.contains('camera-corner')) {
+      if (n.hidden) return;
+      const st = camChipState();
+      const problems = st.cameras.filter(c => c.need || c.offline || c.agreement != null).map(c =>
+        c.name + ' · ' + (c.offline ? t('Offline') : c.need ? t('Needs line-up') : t('{pct}% agree', { pct: c.agreement })));
+      const phase = st.phase === 'remove' ? t('Remove darts') : st.phase === 'partial' ? t('Dart removed · Waiting for a clear board')
+        : st.phase === 'clear' ? t('✓ Board clear') : '';
+      n.title = [t('Cameras'), st.wait?.note || phase || full, ...problems].join(' · ');
+      n.setAttribute('aria-label', n.title);
+      n.removeAttribute('aria-pressed');
+      const svg = cameraRing(st);
+      if (n.lastRing !== svg) {
+        n.innerHTML = svg;
+        n.lastRing = svg;
+      }
+      return;
+    }
     if (omni.ip && n.dataset.act === 'cam-quick') {
       n.innerHTML = gameChip(active ? 'ok' : 'warn', 'Omni · ' + status, n);
       return;
     }
     if (n.dataset.act === 'cam-quick' && auto) {  // the game's chip: scoring / paused / needs line-up
       const st = camChipState();
-      n.innerHTML = gameChip(st.lineup.length || paused ? 'warn' : 'ok', camChipLabel(st), n);
+      if (st.wait) n.title = st.wait.note;
+      const warn = st.wait || st.lineup.length || paused || st.cameras.some(c => c.agreement != null);
+      n.innerHTML = gameChip(warn ? 'warn' : 'ok', camChipLabel(st), n);
       return;
     }
     const dot = active ? 'ok' : paused ? 'warn' : '';
@@ -997,13 +1034,23 @@ addEventListener('pointerdown', () => sfx?.unlock?.(), { capture: true });
 addEventListener('keydown', () => sfx?.unlock?.(), { capture: true });
 
 // ---------- one screen, no scrolling ----------
+// Temporary landing, recap and countdown controls share the last playing
+// scale. A different viewport or a new scoreboard still needs a fresh fit.
+const sportSizes = new WeakMap();
 // Every view is laid out to fill the window. If one still doesn't fit (a small
 // phone, six players of Cricket), it is shrunk until it does.
 // Not the menu or the settings on a phone or a tablet, though: there the middle
 // of the page scrolls instead (see STACKED and style.css), so nothing gets too
 // small to read or to tap.
 export function fit() {
-  for (const el of $app.querySelectorAll('.page, .side, .tvbar, .pick, .setup')) el.style.zoom = '';
+  const side = $app.querySelector?.('.side');
+  const shots = side?.querySelector?.('.sport-shots');
+  const previous = side && sportSizes.get(side);
+  const keepScale = shots?.hasAttribute('data-handoff') && previous &&
+    previous.width === globalThis.innerWidth && previous.height === globalThis.innerHeight;
+  for (const el of $app.querySelectorAll('.page, .side, .tvbar, .pick, .setup')) {
+    if (el !== side || !keepScale) el.style.zoom = '';
+  }
   const home = $app.querySelector?.('.home-body');
   const homeGrid = home && globalThis.getComputedStyle?.(home).overflowY !== 'auto';
   const els = homeGrid ? (home.querySelectorAll?.(':scope > .pick, :scope > .setup') ?? []) : $app.querySelectorAll('.page, .side, .tvbar');
@@ -1012,11 +1059,16 @@ export function fit() {
   // the Cameras page on a phone or tablet scrolls at full size too (style.css .cams-page, T20)
   const stacked = globalThis.matchMedia?.('(orientation: portrait), (max-width: 800px), (pointer: coarse)').matches;
   for (const el of els) {
+    // Scrollable Play columns keep their full text size when house rules expand.
+    if (homeGrid && globalThis.getComputedStyle?.(el).overflowY === 'auto') continue;
+    if (el === side && keepScale) continue;
     if (small && el.matches?.('.side')) continue;
     if (stacked && el.matches?.('.cams-page')) continue;
     const spills = () => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
     for (let z = 0.95; z >= 0.4 && spills(); z -= 0.05) el.style.zoom = z.toFixed(2);
   }
+  if (shots && !keepScale) sportSizes.set(side, { width: globalThis.innerWidth, height: globalThis.innerHeight });
+  else if (side && !shots) sportSizes.delete(side);
   fitTop();
   fitCam();
 }
@@ -1528,7 +1580,8 @@ $app.addEventListener('click', e => {
     const tab = tabOfGame(g);
     menu.teamSlot = null;
     if (!multiBots({ ...setup, gameId: d.game })) setup.players = setup.players.filter(id => !isBotSeat(id));
-    setup.gameId = d.game;
+    selectSetupGame(setup, d.game);
+    menu.sportPicked = g.collection === 'world-of-sports';
     menu.houseGame = null;
     menu.gameGroup = g.collection ?? null;
     setup.lastGame = { ...setup.lastGame, [tab]: d.game };
@@ -1622,7 +1675,13 @@ $app.addEventListener('click', e => {
     saveSetup();
     return renderHome();
   }
-  if (d.opt) { setup.opts[d.opt] = JSON.parse(d.val); saveSetup(); return renderHome(); }
+  if (d.opt) {
+    const value = JSON.parse(d.val);
+    setup.opts[d.opt] = value;
+    Object.assign(setup.opts, gameById(setup.gameId).presetFor?.(d.opt, value));
+    saveSetup();
+    return renderHome();
+  }
   if (d.usedarts) { setup.darts = { ...setup.darts, [d.usedarts]: d.set }; saveSetup(); return renderHome(); }
   if (d.gear !== undefined) { statsView.darts = d.gear || null; statsView.drill = []; statsView.tab = 'stats'; renderPlayers(); return mark(); }
   if (d.onboard !== undefined) { statsView.board = d.onboard || null; statsView.drill = []; statsView.tab = 'stats'; renderPlayers(); return mark(); }
@@ -1678,7 +1737,23 @@ $app.addEventListener('click', e => {
   if (d.quick !== undefined) return padQuick(+d.quick);
   if (d.fin) return padCommit(numPad.ask.total, +d.fin);
   if (d.lang) { keepFocus(() => applyLang(d.lang), focusSelectorFor(b)); say(t('One hundred and eighty')); return mark(); }
-  if (d.theme) { settings.theme = d.theme; saveSettings(); applyTheme(); keepFocus(renderSettings, focusSelectorFor(b)); return mark(); }
+  if (d.resetAccent !== undefined) {
+    delete settings.midnightHue;
+    delete settings.midnightVibrance;
+    document.getElementById('midnight-hue').value = globalThis.midnight.position();
+    document.getElementById('midnight-vibrance').value = globalThis.midnight.level();
+    previewMidnight();
+    saveSettings();
+    return applyTheme();
+  }
+  if (d.theme) {
+    settings.theme = d.theme;
+    saveSettings();
+    applyTheme();
+    keepFocus(renderSettings, focusSelectorFor(b));
+    if (d.theme === 'dark-blue') document.querySelector('.midnight-picker')?.scrollIntoView?.({ block: 'nearest' });
+    return mark();
+  }
   if (d.wtheme) { settings.theme = d.wtheme; saveSettings(); applyTheme(); return renderWelcome(); }
   if (d.sfx) {
     settings.sfx = d.sfx === 'on';
@@ -1895,6 +1970,13 @@ $app.addEventListener('click', e => {
       return renderGame();
     }
     case 'simple': settings.simple = settings.simple !== true; saveSettings(); return renderGame();
+    case 'ghost-darts': {
+      if (!match) return;
+      const id = match.gameId;
+      settings.ghostDarts = { ...settings.ghostDarts, [id]: !ghostDartsOn(settings, id) };
+      saveSettings();
+      return renderGame();
+    }
     case 'free-avg': settings.freeAvg = settings.freeAvg === false; saveSettings(); return renderGame();
     case 'tvcam': settings.tvCam = settings.tvCam === false; saveSettings(); return renderGame();
     case 'tvpip-off': settings.tvPip = false; saveSettings(); return renderGame();
@@ -1975,7 +2057,10 @@ $app.addEventListener('click', e => {
       }
       if (botUp()) return;
       if (gameById(match.gameId).canKeep?.(compute(match))) return push({ t: 'next', force: true });
-      if (compute(match).lastVisit?.auto) return;  // the third dart already moved play on
+      if (compute(match).lastVisit?.auto) {
+        if (d.emptyVisit === String(match.log.length)) return noScore();
+        return;
+      }
       return push({ t: 'next' });
     case 'reset': return resetDetection();
     case 'refreshcams': return refreshCameras();
@@ -2032,7 +2117,24 @@ $app.addEventListener('click', e => {
   if (d.act?.startsWith('career-')) return careerAct(d.act, d);
 });
 // The stats screen's drop-downs: whose stats, for which game, and with which darts.
+function previewMidnight() {
+  const hue = document.getElementById('midnight-hue');
+  const vibrance = document.getElementById('midnight-vibrance');
+  globalThis.midnight.apply(hue.valueAsNumber, vibrance.valueAsNumber);
+  hue.setAttribute('aria-valuetext', t(globalThis.midnight.label(hue.valueAsNumber)));
+  vibrance.setAttribute('aria-valuetext', vibrance.value + '%');
+  document.getElementById('midnight-percent').value = vibrance.value + '%';
+}
+$app.addEventListener('input', e => {
+  if (e.target.id === 'midnight-hue' || e.target.id === 'midnight-vibrance') previewMidnight();
+});
 $app.addEventListener('change', e => {
+  if (e.target.id === 'midnight-hue' || e.target.id === 'midnight-vibrance') {
+    if (e.target.id === 'midnight-hue') settings.midnightHue = globalThis.midnight.position(e.target.valueAsNumber);
+    else settings.midnightVibrance = globalThis.midnight.level(e.target.valueAsNumber);
+    saveSettings();
+    return applyTheme();
+  }
   if (teamSetup(setup) && ['0', '1'].includes(e.target.dataset?.teamName)) {
     const names = [...(setup.teamNames ?? ['', ''])];
     names[Number(e.target.dataset.teamName)] = e.target.value.trim().slice(0, 16);
@@ -2205,6 +2307,8 @@ document.addEventListener('keydown', e => {
   if (screen !== 'game' || !match) return;
   if (e.metaKey || e.altKey) return;
   if (e.target?.closest?.('input, textarea, select, [contenteditable]')) return;
+  // Space activates the focused choice (for example a nominated Snooker colour).
+  if (e.key === ' ' && e.target?.closest?.('button, summary, [role="button"]')) return;
   if (document.querySelector('.modal')) return;  // a dialog is up: the game's keys wait
   const game = gameById(match.gameId);
   const s = compute(match);

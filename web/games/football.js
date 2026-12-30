@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Football-inspired match: win possession at the bull, then score on doubles.
-import { shuffled } from './sports.js';
+import { option, initPlayLimit, shuffled, esc } from './sports.js';
 import { teamName } from '../teams.js';
 import { throwAt } from '../bot.js';
 import { sportCamera } from '../tv-camera.js';
@@ -23,12 +23,38 @@ function scoreline(s) {
   });
 }
 
+// The thrower and the side in possession can be different. Only the latter
+// carries the ball, even while the other side is trying to tackle.
+export function footballCard(s) {
+  const done = s.winner != null;
+  const sides = s.goals.map((goals, side) => {
+    const name = sideName(s, side);
+    const active = !done && sideOf(s, s.current) === side;
+    const won = done && s.winner >= 0 && sideOf(s, s.winner) === side;
+    const owner = !done && s.possession === side;
+    const possession = owner ? esc(tr('Ball with {name}', { name })) : '';
+    const start = s.visitStart?.goals[side] ?? goals;
+    const marks = Array.from({ length: goalTarget(s) }, (_, i) => {
+      if (i >= goals) return '<i></i>';
+      return `<i class="filled${i >= start ? ' scored' : ''}">⚽</i>`;
+    });
+    return `<div class="football-side side-${side}${won ? ' won' : active ? ' active' : ''}">
+      <strong${owner ? ` title="${possession}"` : ''}>${owner ? `<span class="football-owner" role="img" aria-label="${possession}">⚽</span> ` : ''}${esc(name)}</strong>
+      <b>${goals}</b><div class="football-goals" aria-hidden="true">${marks.join('')}</div></div>`;
+  });
+  return `<div class="football-card">${sides[0]}<span aria-hidden="true">–</span>${sides[1]}</div>`;
+}
+
 export default {
   id: 'football-soccer',
   kind: 'match',
   collection: 'world-of-sports',
   name: 'Football (Soccer)',
   blurb: 'Win the ball at the bull, then hit a double to score a goal.',
+  intro: [
+    'A British patent published in 1941 paired a dartboard with a chart to track the ball. Here, win possession at the bull and shoot for goal on the doubles.',
+    'Win the ball with your first dart and you have two shots at goal. Lose it to a tackle and you’ll have to win it back before you can score.',
+  ],
   minPlayers: 2,
   maxPlayers: 2,
   bot: true, seeded: true,
@@ -52,8 +78,10 @@ export default {
     { key: 'goalDouble', house: true, label: 'Double number', default: 20, min: 1, max: 20,
       visible: o => o.goalMode === 'fixed' || (!o.goalMode && !!o.goalDouble),
       help: () => tr('Choose any numbered double or require the same double for every goal, for example D16.') },
+    option('playLimit', 'Round limit', [12, 20, [0, 'Unlimited']], 12,
+      'Each side gets one visit per round. Reach the goal target first or lead after the last round. A tie is a draw.'),
   ],
-
+  initOpts: initPlayLimit,
   init(n, opts = {}) {
     // A ten-goal match lasts at most 19 goals. One shuffled board covers it.
     const draw = ['random', 'changing'].includes(opts.goalMode) ? shuffled(20, opts.seed) : null;
@@ -70,22 +98,28 @@ export default {
   },
 
   dart(s, d) {
+    // Keep the completed visit's labels through the landing and camera takeout.
+    if (s.turn.length === 1) s.plays = [];
     const p = s.current, side = sideOf(s, p);
     s.event = '';
     const hasBall = s.possession === side;
     const bull = d.seg === 25 && d.mult > 0;
+    let play = hasBall ? 'shot-missed' : 'miss';
     if (!hasBall && bull) {
+      if (s.opts.gainBall === 'pair') play = 'outer';
       const pair = s.turn.filter(dart => dart.seg === 25 && dart.mult === 1).length >= 2;
       if (d.mult === 2 || (s.opts.gainBall === 'pair' ? pair : s.opts.gainBall !== 'inner')) {
         s.event = s.possession == null
           ? tr('{name} wins possession.', { name: s.players[p] })
           : tr('{name} tackles and takes possession.', { name: s.players[p] });
+        play = s.possession == null ? 'possession' : 'tackle';
         s.possession = side;
       }
     }
 
     const numbered = d.seg >= 1 && d.seg <= 20 && (!s.scoringDouble || s.scoringDouble === d.seg);
     if (hasBall && d.mult === 2 && (numbered || (bull && s.opts.bullGoal))) {
+      play = 'goal';
       s.goals[side]++;
       s.scorers[p]++;
       if (s.goals[side] >= goalTarget(s)) s.winner = p;
@@ -94,6 +128,8 @@ export default {
         ? tr('Full time! {name} wins. Final score: {score}.', { name: sideName(s, side), score: scoreline(s) })
         : tr('{name} scores! Current score: {score}.', { name: s.players[p], score: scoreline(s) });
     }
+
+    s.plays.push(play);
 
     if ((s.winner === p || s.turn.length === 3) && s.visitStart?.player === p) {
       const scored = s.goals[side] - s.visitStart.goals[side];
@@ -115,13 +151,68 @@ export default {
         small = s.possession == null ? tr('No possession')
           : tr('Ball with {name}', { name: sideName(s, s.possession) });
       }
+      const fullTime = s.winner == null && s.throws.length === 6 * s.opts.playLimit;
+      if (fullTime) {
+        const leader = s.goals[0] > s.goals[1] ? 0 : 1;
+        s.winner = s.goals[0] === s.goals[1] ? -1 : s.opts.teams?.indexOf(leader) ?? leader;
+        s.event = tr('Full time') + ' · ' + this.result(s);
+        text = tr('Full time');
+        small = scoreline(s);
+      }
+      let next = s.opts.teams ? tr('{name} to throw', { name: s.players[(p + 1) % 4] }) : '';
+      if (s.winner != null) {
+        next = s.winner < 0 ? tr('Match drawn.') : tr('{name} wins!', { name: sideName(s, sideOf(s, s.winner)) });
+        if (!fullTime) next = tr('Full time') + ' · ' + next;
+      }
       s.lastVisitFeedback = {
         player: p, text, small, throwCount: s.throws.length,
-        ...(s.opts?.teams ? { next: tr('{name} to throw', { name: s.players[(p + 1) % 4] }) } : {}),
+        ...(next ? { next } : {}),
         ...(scored === 3 ? { celebrate: true } : {}),
-        ...(s.winner === p ? { next: tr('Full time') + ' · ' + tr('{name} wins!', { name: sideName(s, side) }), showOnFinish: true } : {}),
+        ...(s.winner != null ? { showOnFinish: true } : {}),
       };
     }
+  },
+
+  landingState(before, dart, after) {
+    return { plays: after.plays, possession: after.possession, goals: after.goals, lastVisitFeedback: after.lastVisitFeedback };
+  },
+
+  shotLabel(s, dart, i) {
+    switch (s.plays?.[i]) {
+      case 'possession': return tr('Possession');
+      case 'tackle': return tr('Tackle');
+      case 'goal': return tr('Goal!');
+      case 'outer': return tr('Outer bull');
+      case 'shot-missed': return tr('No goal');
+      case 'miss': return tr('Miss');
+    }
+  },
+
+  dartNotice(s) {
+    if (!s.turn.length || s.turn.length >= 3 || s.winner != null || s.turnOver) return '';
+    switch (s.plays?.at(-1)) {
+      case 'possession': return tr('Possession won');
+      case 'tackle': return tr('Tackle won');
+      case 'goal': {
+        const side = sideOf(s, s.current);
+        const n = s.goals[side] - s.visitStart.goals[side];
+        return n === 1 ? tr('Goal!') : tr('{n} goals', { n }) + '!';
+      }
+      default: return '';
+    }
+  },
+
+  shotPrompt(s, { advice } = {}) {
+    const owns = s.possession === sideOf(s, s.current);
+    const play = s.turn.length && s.plays?.at(-1);
+    const target = !owns && (s.opts.gainBall ?? 'either') === 'either' ? tr('Either bull') : this.aim(s, !play);
+    if (!play) {
+      const action = owns ? tr('Shoot for goal') : s.possession == null ? tr('Win possession') : tr('Tackle to win possession');
+      return { headline: target, note: [action, advice?.context].filter(Boolean).join(' · ') };
+    }
+    const headline = this.dartNotice(s) || this.shotLabel(s, null, s.turn.length - 1);
+    const note = [target, advice?.context].filter(Boolean).join(' · ');
+    return { headline, note };
   },
 
   summary(s, i) {
@@ -131,6 +222,7 @@ export default {
 
 
   result(s) {
+    if (s.winner < 0) return tr('Match drawn.');
     return tr('{name} wins with {n} goals.', { name: sideName(s, sideOf(s, s.winner)), n: s.goals[sideOf(s, s.winner)] });
   },
 
@@ -141,6 +233,28 @@ export default {
     if (after.throws.length <= before.throws.length || summary?.throwCount !== after.throws.length) return null;
     const { throwCount, ...visit } = summary;
     return visit;
+  },
+
+  advice(s, darts) {
+    const side = sideOf(s, s.current);
+    const hasBall = s.possession === side;
+    const finalVisit = s.throws.length + darts === 6 * s.opts.playLimit;
+    const needed = goalTarget(s) - s.goals[side];
+    const goals = finalVisit ? Math.min(needed, s.goals[1 - side] + 1 - s.goals[side]) : needed;
+    if (goals <= 0) return null;
+    if (goals > darts - Number(!hasBall)) return null;
+    const route = [];
+    if (!hasBall) {
+      const inner = s.opts.gainBall === 'inner' || (s.opts.gainBall === 'pair' &&
+        !s.turn.some(d => d.seg === 25 && d.mult === 1));
+      route.push({ seg: 25, mult: inner ? 2 : 1 });
+    }
+    for (let i = 0; i < goals; i++) {
+      const seg = i && s.opts.goalMode === 'changing' ? s.draw[s.goals[0] + s.goals[1] + i] : s.scoringDouble;
+      route.push({ seg: seg || 20, mult: 2 });
+    }
+    return { key: hasBall ? 'shoot' : 'tackle', action: this.aim(s),
+      context: tr('Goals to win · {n}', { n: goals }), route };
   },
 
   prompt(s) {
@@ -158,9 +272,10 @@ export default {
     });
   },
 
-  aim(s) {
+  aim(s, targetOnly = false) {
     if (s.possession === sideOf(s, s.current)) {
-      const target = s.scoringDouble ? 'D' + s.scoringDouble : tr('Any double to score');
+      const target = s.scoringDouble ? tr('Double {n}', { n: s.scoringDouble })
+        : targetOnly ? tr('Any double') : tr('Any double to score');
       return s.opts.bullGoal ? target + ' / ' + tr('Inner bull') : target;
     }
     if (s.opts.gainBall === 'inner') return tr('Inner bull');

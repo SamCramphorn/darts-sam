@@ -34,6 +34,7 @@ const round1 = n => (typeof n === 'number' && Number.isFinite(n) ? Math.round(n 
 function compactEntry(e) {
   if (!e || typeof e !== 'object') return e;
   const out = { t: e.t };
+  if (e.force) out.force = true;
   if (e.seg != null) out.seg = e.seg;
   if (e.mult != null) out.mult = e.mult;
   if (e.x != null) out.x = round1(e.x);
@@ -57,12 +58,16 @@ function compactEntry(e) {
 
 export function trimMatchForCast(match) {
   if (!match) return null;
+  // Only timed bouts need the original throw times to replay the same result.
+  const timed = match.gameId === 'sumo' && match.opts?.quickBout;
+  const entry = e => timed && Number.isFinite(e?.ts) ? { ...compactEntry(e), ts: e.ts } : compactEntry(e);
   const base = {
+    ...(timed && match.pauses && { pauses: match.pauses }),
     id: match.id,
     gameId: match.gameId,
     players: Array.isArray(match.players) ? match.players.slice() : [],
     opts: match.opts ?? {},
-    log: Array.isArray(match.log) ? match.log.map(compactEntry) : [],
+    log: Array.isArray(match.log) ? match.log.map(entry) : [],
     started: match.started ?? null,
     bots: Array.isArray(match.bots) ? match.bots.slice() : undefined,
     warmup: match.warmup ? {
@@ -82,23 +87,31 @@ export function trimMatchForCast(match) {
   return { ...stripped, log: stripped.log.slice(-600) };
 }
 
-export function buildTvPayload({ match, flags = [], theme = 'chalk', lang = 'en', opts = {} } = {}) {
+export function buildTvPayload({ match, flags = [], theme = 'chalk', midnightHue, midnightVibrance, lang = 'en', opts = {} } = {}) {
+  const accent = {};
+  if (theme === 'dark-blue') {
+    if (Number.isInteger(midnightHue)) accent.midnightHue = midnightHue;
+    if (Number.isInteger(midnightVibrance)) accent.midnightVibrance = midnightVibrance;
+  }
   if (!match) {
-    return { active: false, theme, lang, updated: Date.now() };
+    return { active: false, theme, ...accent, lang, updated: Date.now() };
   }
   return {
     active: true,
     match: trimMatchForCast(match),
     flags: Array.isArray(flags) ? flags.slice() : [],
     theme,
+    ...accent,
     lang,
     opts: {
       checkouts: opts.checkouts !== false,
       checkoutHighlight: opts.checkoutHighlight !== false,
       flight: opts.flight !== false,
+      ghostDarts: !!opts.ghostDarts,
       tvCam: opts.tvCam !== false,
       sportStats: !!opts.sportStats,
       endReviewed: !!opts.endReviewed,
+      holdingDarts: !!opts.holdingDarts,
       simple: !!opts.simple,
       visitFlash: opts.visitFlash !== false,
       sfx: opts.sfx !== false,

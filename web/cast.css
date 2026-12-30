@@ -137,6 +137,16 @@ body.cast-tv.cast-preview {
   min-height: 0;
 }
 
+.cast-sport-visit { display: grid; gap: 1.8vh; }
+.cast-stage:has(.cast-sport-visit) .cast-left { overflow-y: auto; }
+@media (max-height: 650px) {
+  .cast-stage:has(.cast-sport-visit) .cast-tvbar { display: none; }
+  .cast-stage:has(.cast-sport-visit) { grid-template-rows: minmax(0, 1fr); }
+}
+.cast-sport-visit .sport-shots .slot { font-size: clamp(22px, 3.5vh, 44px); }
+.cast-sport-visit .sport-shots small { font-size: clamp(13px, 1.8vh, 24px); }
+.cast-sport-visit .turn-summary { font-size: clamp(16px, 2.3vh, 32px); min-height: 17vh; }
+.cast-sport-visit .turn-summary .sport-action { font-size: clamp(24px, 4vh, 52px); }
 .cast-head {
   display: flex;
   align-items: center;
@@ -629,6 +639,18 @@ svg#cast-board .b-hl-behind { fill: #38bdf8; stroke: #7dd3fc; }
 
 .cast-tvbar table.tv td.score {
   font-size: clamp(28px, 5.4vh, 58px);
+}
+
+/* A receiver has no scroll controls. Leave space for a wrapped visit
+   message alongside the sport diagram and the bottom score strip. */
+@media (max-height: 900px) {
+  .cast-stage:has(.cast-sport-visit) { row-gap: 1vh; }
+  .cast-stage:has(.cast-sport-visit) .cast-left, .cast-sport-visit { gap: 1vh; }
+  .cast-stage:has(.cast-sport-visit) .cast-tvbar table.tv :is(th, td) { padding-block: 2px; }
+  .cast-left:has(.cast-sport-visit) .sport-progress { padding-block: 2px; }
+  .cast-left:has(.cast-sport-visit) .sport-progress .sport-panel { padding-block: 0; }
+  .cast-sport-visit .sport-shots .slot { min-height: 52px; padding-block: 2px; }
+  .cast-sport-visit .turn-summary { min-height: 13vh; padding: 4px 8px; gap: 2px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

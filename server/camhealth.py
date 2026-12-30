@@ -16,6 +16,7 @@ import base64
 import math
 import threading
 from collections import deque
+from dataclasses import dataclass
 
 import cv2
 import numpy as np
@@ -35,6 +36,40 @@ FAR_FRAC = STEADY_MOST  # of the longer side: further than this the phone's stea
 ACCURACY_WINDOW = 30    # recent multi-camera darts kept per camera
 MIN_ACCURACY_DARTS = 5  # fewer than this: "warming"
 AGREE_MM = 12.0         # mm from scored position within which a camera's tip agrees
+MAINTENANCE_SEEN = 20
+MAINTENANCE_VISITS = 3
+MAINTENANCE_COOLDOWN = 600  # seconds between accuracy-based attempts per camera
+WARN_AGREEMENT = 85
+BAD_AGREEMENT = 70
+
+
+@dataclass
+class Maintenance:
+    fresh: bool = False
+    poor: int = 0
+    biased: int = 0
+    attempted_match: str | None = None
+    retry_after: float = 0
+
+    def assess(self, recent):
+        """Count only takeouts with new sightings. Missing darts aren't alignment errors."""
+        seen = [d for d in recent if d["seen"]]
+        if len(seen) < MAINTENANCE_SEEN:
+            self.poor = self.biased = 0
+        if not self.fresh or len(seen) < MAINTENANCE_SEEN:
+            self.fresh = False
+            return
+        self.fresh = False
+        agree = round(100 * sum(d["agreed"] for d in seen) / len(seen))
+        self.poor = self.poor + 1 if agree < WARN_AGREEMENT else 0
+        # A consistent offset is stronger evidence than scattered tip errors.
+        bias = np.linalg.norm(np.mean([d["offset"] for d in seen], axis=0))
+        self.biased = self.biased + 1 if agree < BAD_AGREEMENT and bias > AGREE_MM else 0
+
+    def due(self, match_id, finished, now):
+        if not match_id or self.attempted_match == match_id or now < self.retry_after:
+            return False
+        return (self.poor if finished else self.biased) >= MAINTENANCE_VISITS
 
 LOW_FPS_MIN = 5.0       # fps below which a stream is flagged bad regardless of target
 LOW_FPS_BAD = 0.5       # actual / target below this -> bad
@@ -153,6 +188,7 @@ class Health:
         self.checked = {}  # name -> when it was last checked (due())
         self.decoded = {}  # name -> (packed, anchor picture)
         self.darts = {}    # name -> deque of {"seen", "agreed", "err_mm"}
+        self.maintenance = {}
         self.swaps = {}    # name -> swap dict from detect_swaps()
         self._swap_checked = False
         self._lock = threading.Lock()
@@ -175,6 +211,9 @@ class Health:
         self.decoded.pop(name, None)
         with self._lock:
             self.darts.pop(name, None)
+            if plan := self.maintenance.get(name):
+                plan.fresh = False
+                plan.poor = plan.biased = 0  # keep the cooldown across a successful adjustment
             self.swaps.pop(name, None)
 
     def record_dart(self, active_names: list[str], sightings_by_name: dict, scored_xy: tuple[float, float]):
@@ -191,10 +230,37 @@ class Health:
             else:
                 err = float(np.linalg.norm(xy - s.tip))
                 agreed = (err <= AGREE_MM) or (board.score(*s.tip) == scored_bed)
-                entries.append((name, {"seen": True, "agreed": bool(agreed), "err_mm": err}))
+                entries.append((name, {"seen": True, "agreed": bool(agreed), "err_mm": err,
+                                       "offset": np.asarray(s.tip) - xy}))
         with self._lock:
             for name, entry in entries:
                 self.darts.setdefault(name, deque(maxlen=ACCURACY_WINDOW)).append(entry)
+                if entry["seen"]:
+                    self.maintenance.setdefault(name, Maintenance()).fresh = True
+
+    def assess_visit(self, name):
+        with self._lock:
+            if plan := self.maintenance.get(name):
+                plan.assess(self.darts.get(name, ()))
+
+    def maintenance_due(self, name, match_id, finished, now):
+        with self._lock:
+            plan = self.maintenance.get(name)
+            return bool(plan and plan.due(match_id, finished, now))
+
+    def low_agreement(self, name):
+        with self._lock:
+            plan = self.maintenance.get(name)
+            if not plan or not plan.poor:
+                return None
+        return (self.accuracy(name) or {}).get("agree_pct")
+
+    def attempted(self, name, match_id, now):
+        with self._lock:
+            plan = self.maintenance[name]
+            plan.attempted_match = match_id
+            plan.retry_after = now + MAINTENANCE_COOLDOWN
+            plan.poor = plan.biased = 0
 
     def accuracy(self, name: str) -> dict | None:
         """Per-camera dart agreement summary over the recent window, or None if 0 darts."""
@@ -214,9 +280,9 @@ class Health:
             mean_err_mm = None
         if n < MIN_ACCURACY_DARTS:
             status = "warming"
-        elif seen_pct < 50 or (agree_pct is not None and agree_pct < 70):
+        elif seen_pct < 50 or (agree_pct is not None and agree_pct < BAD_AGREEMENT):
             status = "bad"
-        elif seen_pct < 80 or (agree_pct is not None and agree_pct < 85) or (mean_err_mm is not None and mean_err_mm > 15.0):
+        elif seen_pct < 80 or (agree_pct is not None and agree_pct < WARN_AGREEMENT) or (mean_err_mm is not None and mean_err_mm > 15.0):
             status = "warn"
         else:
             status = "ok"

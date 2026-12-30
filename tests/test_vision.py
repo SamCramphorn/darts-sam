@@ -18,7 +18,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from server import board, calib, detect, replay, report
+from server import board, calib, detect, replay, report, tracker as tracking
 from server.calib import homography
 from server.tracker import Tracker, STABLE_FRAMES
 
@@ -274,6 +274,118 @@ def test_empty_picture_heals():
     assert rig.settle([]) == ["takeout"], "the empty picture was not replaced"
 
 
+def test_uncovered_dart_is_not_scored_twice():
+    """A tremor one camera alone sees, then darts pulled one by one: a dart
+    still in the board was scored already, and must not be scored again."""
+    rig = Rig(6)
+    rig.tracker.use_nn = False
+    rig.settle([])
+    a, b, c = dart_at(0, 60), dart_at(-60, -20), dart_at(70, -40)
+    for n in (1, 2, 3):
+        assert rig.settle([a, b, c][:n]) == ["dart"]
+    tremor = {0: [dart_at(-90, 90)]}
+    assert rig.settle([a, b, c], only=tremor) == []
+    assert rig.tracker.occluded
+    assert rig.settle([a]) == ["removed"], "a dart left in the board was scored again"
+    assert rig.settle([]) == ["takeout"]
+
+
+def test_dart_in_the_air_is_not_scored():
+    """A dart coming into view can change too little to count as motion. It
+    was scored where it was then, and once more where it landed."""
+    rig = Rig(7)
+    rig.tracker.use_nn = False
+    rig.settle([])
+    was, tracking.MOTION_FRACTION = tracking.MOTION_FRACTION, 1.0  # nothing counts as motion
+    try:
+        early = {i: render(P, [dart_at(40, 90)], rig.rng) for i, P in rig.cams.items()}
+        assert rig.tracker.update(early) == [], "scored on its first picture"
+        assert rig.settle([dart_at(-60, -20)]) != []
+    finally:
+        tracking.MOTION_FRACTION = was
+
+
+def test_moving_low_contrast_dart():
+    rig = Rig(7)
+    tracker = rig.tracker
+    tracker.use_nn = False
+
+    def picture(darts):
+        return {i: render(P, darts, rig.rng) for i, P in rig.cams.items()}
+
+    empty = picture([])
+    for _ in range(STABLE_FRAMES + 3):
+        tracker.update(empty)
+    # Motion stays below the normal threshold, with similar area in each frame.
+    for x, y in [(40, 90), (20, 70), (0, 50)]:
+        moving = {c: cv2.addWeighted(f, .24, empty[c], .76, 0)
+                  for c, f in picture([dart_at(x, y)]).items()}
+        assert tracker.update(moving) == []
+        assert tracker._last_motion_frac < tracking.MOTION_FRACTION
+    landed = picture([dart_at(-60, -20)])
+    events = [ev for _ in range(STABLE_FRAMES + 3) for ev in tracker.update(landed)]
+    assert [ev["type"] for ev in events] == ["dart"]
+    assert abs(events[0]["x"] + 60) < 3 and abs(events[0]["y"] + 20) < 3
+
+
+def test_takeout_needs_matching_cameras():
+    rig = Rig(6)
+    rig.tracker.use_nn = False
+    a, b = dart_at(0, 60), dart_at(-60, -20)
+    cams = rig.cams
+    rig.cams = {i: cams[i] for i in (0, 1)}
+    rig.settle([])
+    assert rig.settle([a]) == ["dart"]
+    assert rig.settle([]) == ["takeout"]
+    rig.cams = cams
+    rig.settle([])
+    assert rig.settle([a]) == ["dart"]
+    # Only camera 2 survives. The old reference contains cameras 0 and 1.
+    rig.cams = {2: cams[2]}
+    assert "takeout" not in rig.settle([a, b])
+    assert rig.settle([]) == ["takeout"]
+
+
+def test_takeout_with_something_left_different():
+    """Wires and light rarely come back to the pixel: a little that still
+    differs after a pull-out is no dart, and the visit is over."""
+    def left(cam, frame):
+        for x in (-80, 0, 80):  # specks well apart, together more than the old limit
+            u, v = project(rig.cams[cam], np.array([x, 60.0, 0.0])).astype(int)
+            cv2.rectangle(frame, (u - 5, v - 3), (u + 5, v + 3), (128, 128, 128), -1)
+
+    rig = Rig(9)
+    rig.tracker.use_nn = False
+    rig.settle([])
+    assert rig.settle([dart_at(30, 40)]) == ["dart"]
+    assert rig.settle([], paint=left) == ["takeout"]
+
+
+def test_empty_picture_with_darts_in_is_known_to_be_wrong():
+    """A person in view can make the tracker start again from a picture with
+    darts in it. Earlier pictures of the empty board still show a takeout."""
+    rig = Rig(10)
+    rig.tracker.use_nn = False
+    rig.settle([])
+    darts = [dart_at(30, 40), dart_at(-60, -20)]
+    assert rig.settle(darts[:1]) == ["dart"]
+    assert rig.settle(darts) == ["dart"]
+
+    def body(_cam, frame):
+        frame[:, :640] = 90
+
+    was, tracking.STUCK_FRAMES = tracking.STUCK_FRAMES, 6  # not worth drawing 90 pictures for
+    try:
+        for _ in range(4):
+            assert rig.settle(darts, paint=body) == []
+    finally:
+        tracking.STUCK_FRAMES = was
+    assert rig.tracker.darts == 0, "it did not start again"
+    assert rig.settle([]) == ["takeout"]
+    assert rig.settle([dart_at(10, 10)]) == ["dart"]
+    assert rig.settle([]) == ["takeout"]
+
+
 def test_ignored_dart_is_not_the_empty_board():
     """Something seen by one camera only is ignored, but the board with it in
     view must not become the "empty board" picture, or the next takeout is
@@ -495,6 +607,12 @@ def main(trials=120, seed=7):
     test_shake_is_not_a_dart()
     test_ring_shifts_as_a_dart_lands()
     test_empty_picture_heals()
+    test_uncovered_dart_is_not_scored_twice()
+    test_dart_in_the_air_is_not_scored()
+    test_moving_low_contrast_dart()
+    test_takeout_needs_matching_cameras()
+    test_takeout_with_something_left_different()
+    test_empty_picture_with_darts_in_is_known_to_be_wrong()
     test_ignored_dart_is_not_the_empty_board()
     test_drooping_dart_is_not_another_dart()
     test_glints_are_not_a_dart()

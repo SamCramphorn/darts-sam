@@ -227,12 +227,14 @@ export function buildBoard(svg, onHit, { onPan } = {}) {  // leave onHit out for
   });
   svg.append(el('circle', { r: R.outer, class: 'b-green' }), el('circle', { r: R.bull, class: 'b-red' }));
   const highlights = el('g', { class: 'highlights' }), aimAt = el('g', {}), hits = el('g', {}), marks = el('g', {});  // arcade highlights + showTarget, under the darts
-  svg.append(highlights, aimAt, hits, marks);
+  const ghosts = el('g', { 'aria-hidden': 'true', 'pointer-events': 'none', fill: '#a1a1a1', opacity: .3 });
+  svg.append(highlights, aimAt, hits, ghosts, marks);
   // A bed {seg, mult, part?} as the outline(s) of it: a ring for each half of a single.
   const disc = r => `M0 ${-r}A${r} ${r} 0 1 1 0 ${r}A${r} ${r} 0 1 1 0 ${-r}Z`;
   const rings = t => t.mult === 3 ? [[R.tIn, R.tOut]] : t.mult === 2 ? [[R.dIn, R.dOut]]
     : [[R.outer, R.tIn], [R.tOut, R.dIn]].filter((_, n) => !t.part || n === (t.part === 'in' ? 0 : 1));
   const bed = t => {
+    if (t.seg === 25 && t.part === 'either') return [disc(R.outer)];
     if (t.seg === 25) return [t.mult === 2 ? disc(R.bull) : disc(R.outer) + disc(R.bull)];
     const i = SEGMENTS.indexOf(t.seg), a0 = i * 18 - 9, a1 = a0 + 18;
     return i < 0 ? [] : rings(t).map(([r0, r1]) => wedge(r0, r1, a0, a1));
@@ -384,7 +386,9 @@ export function buildBoard(svg, onHit, { onPan } = {}) {  // leave onHit out for
     // fly: show the last dart landing (a computer player's, see screens/game.js): a dart
     // comes in from in front of the board and its mark appears where it sticks.
     // Not for anyone who has asked their device for less movement.
-    showDarts(darts, r = 5, fly = false, fresh = false) {
+    showDarts(darts, r = 5, fly = false, fresh = false, previous = []) {
+      ghosts.replaceChildren(...previous.map(d =>
+        el('circle', { cx: d.x, cy: -d.y, r: r / 2, class: 'b-ghost' })));
       marks.replaceChildren(...darts.filter(d => d.x != null).map((d, i) =>
         el('circle', { cx: d.x, cy: -d.y, r, class: 'b-mark' + (i === darts.length - 1 ? ' last' : '') })));
       const last = darts.at(-1), mark = marks.lastChild, still = matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -413,11 +417,12 @@ export function buildBoard(svg, onHit, { onPan } = {}) {  // leave onHit out for
       at.append(dart);
       marks.append(at);
       mark.style.opacity = 0;
+      const flightMs = 400, settleMs = 680;
       const flown = dart.animate([
         { transform: 'translate(76px, 98px) scale(2.8)', opacity: 0 },
         { opacity: 1, offset: 0.28 },
         { transform: 'translate(0, 0) scale(1)', opacity: 1 },
-      ], { duration: 400, easing: 'cubic-bezier(.42, 0, .82, .52)' });
+      ], { duration: flightMs, easing: 'cubic-bezier(.42, 0, .82, .52)' });
       flown.onfinish = flown.oncancel = () => {
         mark.style.opacity = '';
         mark.animate?.([{ r: r * 2.2 }, { r }], { duration: 220, easing: 'ease-out' });  // the thud
@@ -429,8 +434,9 @@ export function buildBoard(svg, onHit, { onPan } = {}) {  // leave onHit out for
           { transform: 'rotate(2.5deg)', opacity: 1, offset: 0.28 },
           { transform: 'rotate(0deg)', opacity: 1, offset: 0.45 },
           { transform: 'rotate(0deg)', opacity: 0 },
-        ], { duration: 680, fill: 'forwards' }).onfinish = () => at.remove();
+        ], { duration: settleMs, fill: 'forwards' }).onfinish = () => at.remove();
       };
+      return flightMs + settleMs;
     },
     // Light up one bed {seg, mult} to aim at. With zoom (default, for Random Targets),
     // zooms in and dims the rest of the board; with zoom: false (X01 checkout hint),

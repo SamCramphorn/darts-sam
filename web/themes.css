@@ -1593,45 +1593,43 @@ body:has(> #app > :is(.page, .site)) .install button.ghost { border-color: trans
 .email-options input:not([type=checkbox]) { display: block; width: 100%; margin-top: 4px; font: inherit; }
 .email-options a { color: inherit; }
 
-/* ================= Dark Blue: low-glare esports scoreboard ================= */
+/* ================= Midnight (saved theme ID: dark-blue) ================= */
 .t-dark-blue {
   --bg: #0B0E14; --panel: #12161F; --panel2: #18202C; --line: #334155;
-  --text: #F1F5F9; --muted: #8291A6; --accent: #38BDF8; --on-accent: #0B0E14; --warn: #FB5474; --gold: #38BDF8;
-  --font: 'Barlow', 'Source Sans 3', system-ui, sans-serif; --display: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+  --text: #F1F5F9; --muted: #acbbcf; --accent: #38BDF8; --on-accent: #0B0E14; --warn: #FB5474; --gold: var(--accent);
+  --font: "Segoe UI", "Source Sans 3", system-ui, sans-serif; --display: var(--font);
   --b-surround: #080A0F; --b-dark: #12161F; --b-light: #18202C; --b-red: #E11D48; --b-green: #10B981;
-  --b-wire: #64748B; --b-num: #94A3B8; --mark: #38BDF8; --round: 6px;
+  --b-wire: #64748B; --b-num: #94A3B8; --mark: var(--accent); --round: 6px;
 }
-.t-dark-blue body { font-weight: 500; }
+.t-dark-blue body { font-weight: 400; }
 .t-dark-blue :is(.pcard, .slot, .clock, .lastvisit b, .camdiag) { font-variant-numeric: tabular-nums; }
 .t-dark-blue .players { grid-template-columns: 1fr; gap: 8px; }
 .t-dark-blue .pcard {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(110px, auto); grid-template-rows: auto auto;
   align-items: center; gap: 0 12px; padding: 6px 10px 6px 12px;
-  background: var(--panel); border: 1px solid var(--line); border-left: 3px solid transparent;
+  background: var(--panel); border: 1px solid transparent; border-left-width: 3px;
   border-radius: var(--round); opacity: 1;
 }
 .t-dark-blue .pcard .name {
   grid-column: 1; grid-row: 1; color: #CBD5E1; align-self: end;
-  font: 700 clamp(17px, 2.2vw, 23px)/1.2 var(--font); letter-spacing: .06em; text-transform: uppercase;
+  font: 600 clamp(17px, 2.2vw, 23px)/1.2 var(--font);
 }
 .t-dark-blue .pcard .big {
-  grid-column: 2; grid-row: 1 / span 2; min-width: 0; padding: 4px 12px;
-  background: rgba(0, 0, 0, .38); border: 1px solid var(--line); border-radius: 5px;
-  color: #CBD5E1; text-align: right; font: 800 clamp(42px, 7vw, 72px)/.95 var(--display);
+  grid-column: 2; grid-row: 1 / span 2; min-width: 0; padding: 4px;
+  color: #CBD5E1; text-align: right; font: 600 clamp(42px, 7vw, 72px)/.95 var(--display);
 }
-.t-dark-blue .pcard .small { grid-column: 1; grid-row: 2; min-height: 0; color: var(--muted); font: 600 13px/1.3 var(--font); }
+.t-dark-blue .pcard .small { grid-column: 1; grid-row: 2; min-height: 0; color: var(--muted); font: 400 13px/1.3 var(--font); }
 .t-dark-blue .pcard.cur {
-  background: var(--panel2); border-color: rgba(56, 189, 248, .38); border-left-color: var(--accent);
+  background: var(--night-tint); border-color: transparent; border-left-color: var(--accent);
 }
-.t-dark-blue .pcard.cur .name, .t-dark-blue .pcard.cur .big { color: var(--text); }
-.t-dark-blue .pcard.cur .big { border-color: rgba(56, 189, 248, .35); }
+.t-dark-blue .pcard.cur :is(.name, .big) { color: var(--accent); }
 .t-dark-blue .pcard.win { background: var(--panel2); border-color: var(--accent); }
 .t-dark-blue .pcard.win .name, .t-dark-blue .pcard.win .big { color: var(--text); }
 .t-dark-blue .pcard .score-row { grid-column: 2; grid-row: 1 / span 2; display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
 .t-dark-blue .pcard .score-row .big { min-width: 0; font-size: clamp(42px, 7vw, 72px); }
 .t-dark-blue .pcard .score-row .checkout-on {
-  margin: 0; padding: 4px 7px; border: 1px solid rgba(56, 189, 248, .38); border-radius: 4px;
-  background: rgba(56, 189, 248, .14); color: var(--accent); font: 700 clamp(11px, 1.2vw, 14px)/1.2 var(--font);
+  margin: 0; padding: 4px 7px; border: 1px solid color-mix(in srgb, var(--accent) 38%, transparent); border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font: 700 clamp(11px, 1.2vw, 14px)/1.2 var(--font);
   text-align: center; white-space: normal;
 }
 /* three or more players: two compact strips per row */
@@ -1646,20 +1644,64 @@ body:has(> #app > :is(.page, .site)) .install button.ghost { border-color: trans
   border: 1px solid var(--line); border-radius: var(--round);
 }
 .t-dark-blue .b-dark, .t-dark-blue .b-light, .t-dark-blue .b-red, .t-dark-blue .b-green {
-  filter: brightness(.76) saturate(.8);
+  filter: brightness(calc(.56 + .4 * var(--night-strength))) saturate(calc(.62 + .36 * var(--night-strength)));
 }
 .t-dark-blue .b-mark { stroke: #080A0F; }
 .t-dark-blue .b-mark.last { fill: var(--mark); }
 .t-dark-blue .visit { background: var(--panel); border: 1px solid var(--line); border-radius: var(--round); }
 .t-dark-blue .visit .slot, .t-dark-blue .slot { background: rgba(0, 0, 0, .38); border: 1px solid var(--line); border-radius: 4px; }
 .t-dark-blue .slot.empty, .t-dark-blue .simple-visit-darts span.empty { color: #64748B; }
-.t-dark-blue .slot.total { background: rgba(56, 189, 248, .12); border-color: rgba(56, 189, 248, .38); color: var(--accent); }
+.t-dark-blue .slot.total { background: color-mix(in srgb, var(--accent) 12%, transparent); border-color: color-mix(in srgb, var(--accent) 38%, transparent); color: var(--accent); }
 .t-dark-blue .slot.bust { color: var(--warn); border-color: var(--warn); }
-.t-dark-blue .hint:not(:empty) {
-  align-self: stretch; padding: 6px 10px; border: 1px solid rgba(56, 189, 248, .38); border-radius: 4px;
-  background: rgba(56, 189, 248, .12); color: var(--accent); font-weight: 700;
+
+/* World of Sports: keep the target prominent and the dart count visible. */
+.t-dark-blue #app .side:has(.sport-shots) {
+  --sport-label: clamp(14px, 2.3vmin, 18px);
+  font-family: var(--font);
+  font-weight: 400;
 }
-.t-dark-blue .banner.target { background: rgba(56, 189, 248, .12); border-color: var(--accent); color: var(--text); }
+.t-dark-blue #app .side:has(.sport-shots) .sport-progress {
+  background: transparent; box-shadow: none; padding-inline: 0;
+}
+/* Angle the frames, keeping scores, labels and correction controls upright. */
+.t-dark-blue #app :is(.sport-shots, .visit .turn) { gap: 10px; padding-inline: 6px; }
+.t-dark-blue #app :is(.sport-shots, .visit .turn) > .slot {
+  transform: skewX(-6deg); border-radius: 3px;
+}
+.t-dark-blue #app :is(.sport-shots, .visit .turn) > .slot > * { transform: skewX(6deg); }
+.t-dark-blue #app .visit .slot.pop b { animation-name: sport-slot-pop; }
+.t-dark-blue #app .visit .slot.back b { animation-name: midnight-slot-back; }
+@keyframes midnight-slot-back { from { translate: 0 -8px; opacity: 0; } }
+.t-dark-blue #app .sport-shots .slot {
+  font: 600 clamp(18px, 2.6vmin, 22px)/1.2 var(--font);
+}
+.t-dark-blue #app .sport-shots .slot small { font-size: var(--sport-label); }
+.t-dark-blue #app .side:has(.sport-shots) .turn-summary {
+  border-top-width: 1px; padding-inline: 0;
+}
+.t-dark-blue #app .turn-summary .sport-action { font: 600 clamp(21px, 6cqi, 34px)/1.2 var(--font); }
+.t-dark-blue #app .turn-summary .sport-note { font: 400 var(--sport-label)/1.3 var(--font); }
+.t-dark-blue #app .side:has(.sport-shots) .actions button {
+  border-width: 1px; font: 400 var(--sport-label)/1.2 var(--font);
+}
+.t-dark-blue #app .side:has(.sport-shots) .actions button:not(.primary, :hover) { background: var(--panel2); }
+.sport-keys { align-self: center; color: var(--muted); font-size: 15px; }
+.sport-keys summary { cursor: pointer; font-size: var(--sport-label); padding: 8px; }
+.sport-keys[open] { flex-basis: 100%; }
+@media (pointer: coarse), (max-width: 800px) { .sport-keys { display: none; } }
+.t-dark-blue #app .sport-bowling .sport-table thead th { border-inline: 0; border-top: 0; font-weight: 400; }
+.t-dark-blue #app .sport-bowling .bowl-frame :is(strong, .clear) { font-weight: 600; }
+.t-dark-blue #app .sport-bowling .sport-table td.sum { font: 600 1.25em/1.2 var(--font); }
+@media (min-width: 801px) and (min-height: 651px) {
+  .t-dark-blue #app .side:has(.sport-shots) { gap: 12px; }
+  .t-dark-blue #app .side:has(.sport-shots) .tools button.ghost { font-size: var(--sport-label); }
+  .t-dark-blue #app .sport-bowling .bowling-rack { font-weight: 400; }
+}
+.t-dark-blue .hint:not(:empty) {
+  align-self: stretch; padding: 6px 10px; border: 1px solid color-mix(in srgb, var(--accent) 38%, transparent); border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); font-weight: 700;
+}
+.t-dark-blue .banner.target { background: color-mix(in srgb, var(--accent) 12%, transparent); border-color: var(--accent); color: var(--text); }
 .t-dark-blue .banner.win { border-color: var(--accent); color: var(--accent); }
 .t-dark-blue .game-card.on { background: var(--panel2); border-color: var(--accent); }
 .t-dark-blue .game-card.on b, .t-dark-blue .pickrow.on u { color: var(--accent); }
@@ -1668,12 +1710,530 @@ body:has(> #app > :is(.page, .site)) .install button.ghost { border-color: trans
 
 html.t-dark-blue {
   --s-charcoal-0: #0B0E14; --s-charcoal-1: #12161F; --s-charcoal-2: #18202C; --s-charcoal-3: #202A39;
-  --s-cream: #F1F5F9; --s-muted: #8291A6; --s-subtle: #8291A6;
-  --s-yellow: #38BDF8; --s-yellow-hover: #7DD3FC; --s-on-yellow: #0B0E14;
-  --s-forest-deep: #102A3A; --s-forest-mid: #16435A; --s-forest-line: #38BDF8; --s-forest-bright: #38BDF8;
-  --s-on-forest: #F1F5F9; --s-pick: #7DD3FC;
+  --night-strength: var(--midnight-level, .5);
+  --text: var(--midnight-text, #F1F5F9);
+  --s-cream: var(--text); --s-muted: var(--muted); --s-subtle: var(--muted);
+  --accent: var(--midnight, #38BDF8);
+  --s-yellow: var(--accent); --s-yellow-hover: color-mix(in srgb, var(--accent) 75%, white); --s-on-yellow: #0B0E14;
+  --s-forest-deep: color-mix(in srgb, var(--accent) 12%, var(--bg));
+  --s-forest-mid: color-mix(in srgb, var(--accent) 20%, var(--bg));
+  --s-forest-line: var(--accent); --s-forest-bright: var(--accent);
+  --s-on-forest: #F1F5F9; --s-pick: var(--s-yellow-hover);
   --s-warn-bg: #3A1D29; --s-warn-line: #FB5474; --s-warn-text: #FF9AAC;
-  --s-hair: rgba(241, 245, 249, .14); --s-hair-strong: rgba(241, 245, 249, .26);
-  --s-display: 'Barlow Condensed', 'Arial Narrow', sans-serif;
-  --s-ui: 'Barlow', 'Source Sans 3', system-ui, sans-serif;
+  --s-hair: rgb(241 245 249 / calc(.09 + .1 * var(--night-strength)));
+  --s-hair-strong: rgb(241 245 249 / calc(.2 + .12 * var(--night-strength)));
+  --s-display: var(--display);
+  --s-ui: var(--font);
+}
+.midnight-picker {
+  margin-top: 8px; padding: 6px 12px 12px;
+  background: var(--panel2); border-radius: var(--round); font-weight: 500;
+}
+.midnight-picker label { display: flex; align-items: center; gap: 8px; }
+.midnight-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#midnight-percent { color: var(--accent); font-variant-numeric: tabular-nums; }
+#midnight-vibrance { width: 100%; height: 44px; margin: 0; padding: 0; accent-color: var(--accent); cursor: pointer; }
+#midnight-scale { display: grid; grid-template-columns: 1fr auto 1fr; color: var(--muted); font-size: .85em; }
+#midnight-scale span:last-child { text-align: right; }
+.midnight-picker [for=midnight-hue]::before {
+  content: ''; width: .9em; height: .9em; border-radius: 50%; background: var(--accent);
+}
+#midnight-hue {
+  flex: 1; min-width: 80px; height: 44px; appearance: none; cursor: pointer;
+  background: var(--spectrum) center / 100% 10px no-repeat; border: 0; padding: 0; margin: 0;
+}
+#midnight-hue:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#midnight-hue::-webkit-slider-thumb {
+  appearance: none; box-sizing: border-box; width: 24px; height: 24px; border: 3px solid white;
+  border-radius: 50%; box-shadow: 0 0 0 2px var(--bg); background: var(--accent);
+}
+#midnight-hue::-moz-range-thumb {
+  appearance: none; box-sizing: border-box; width: 24px; height: 24px; border: 3px solid white;
+  border-radius: 50%; box-shadow: 0 0 0 2px var(--bg); background: var(--accent);
+}
+@media (max-width: 600px) {
+  .midnight-row { flex-wrap: wrap; gap: 2px 8px; }
+  #midnight-hue { order: 1; flex-basis: 100%; }
+}
+
+/* Midnight: the same quiet surfaces and selection cues on and off the board. */
+html.t-dark-blue {
+  --s-grain: none;
+  --night-surface: var(--s-charcoal-2);
+  --night-edge: color-mix(in srgb, var(--accent) calc(22% + 40% * var(--night-strength)), var(--line));
+  --night-tint: color-mix(in srgb, var(--accent) calc(4% + 12% * var(--night-strength)), var(--panel));
+}
+.t-dark-blue #app > .page {
+  --round: 8px;
+  --panel: var(--s-charcoal-1);
+  --line: #334155;
+  background: var(--s-charcoal-0);
+}
+.t-dark-blue #app > .page :is(h1, h2, h3, b, strong, button) { font-weight: 600; }
+.t-dark-blue #app > .page :is(.side-item, .srow, .game-card, .choices button, .chip) {
+  box-shadow: none; line-height: 1.25;
+}
+.t-dark-blue #app > .page .side-item.on {
+  color: var(--accent); background: var(--night-tint); border-left-color: var(--accent);
+}
+.t-dark-blue #app > .page :is(.tabs, .home-tabs) {
+  background: transparent; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 0;
+}
+.t-dark-blue #app > .page :is(.tabs, .home-tabs) button {
+  background: transparent; border: 0; border-radius: 0; color: var(--muted); font-weight: 500;
+}
+.t-dark-blue #app > .page :is(.tabs, .home-tabs) button.on {
+  color: var(--accent); box-shadow: inset 0 -3px var(--accent); font-weight: 600;
+}
+
+/* Home: one main action, with the dartboard picked out in the chosen hue. */
+.t-dark-blue #app > .hub-page .hub-hero-primary {
+  background: linear-gradient(96deg, var(--night-tint) 64%, var(--s-forest-mid) 64% 66%,
+    var(--night-tint) 66% 68%, var(--s-forest-mid) 68%);
+  border: 1px solid var(--night-edge);
+}
+.t-dark-blue #app > .hub-page .hub-hero-primary::before {
+  content: ""; position: absolute; inset: 0 auto 0 0; width: 6px; background: var(--accent);
+}
+.t-dark-blue #app > .hub-page :is(.hub-hero-primary, .hub-hero-sec) h2 {
+  text-transform: uppercase; letter-spacing: .025em; font-weight: 700;
+}
+.t-dark-blue #app > .hub-page :is(.hub-hero-primary, .hub-hero-sec) :is(p, span),
+.t-dark-blue #app .home-body :is(.game-card span, .blurb, .sport-intro p) {
+  text-transform: none; letter-spacing: normal; font-style: normal;
+}
+.t-dark-blue #app > .hub-page .hub-hero-primary h2 {
+  color: var(--accent); font-size: clamp(26px, 2.6vw, 36px); overflow-wrap: anywhere;
+}
+.t-dark-blue #app .hub-hero-primary p { color: var(--text); font-weight: 500; }
+.t-dark-blue #app :is(.hub-kicker, .hub-hero-meta, .hub-sec-tag, .hub-hero-sec p, .hub-cup-card small) {
+  color: var(--muted); font-weight: 500;
+}
+.t-dark-blue .hub-play-art { opacity: calc(.5 + .5 * var(--night-strength)); }
+.t-dark-blue .hub-play-art g { stroke: var(--accent); }
+.t-dark-blue .hub-play-art :is(path, text) { fill: var(--accent); }
+.t-dark-blue #app > .hub-page :is(.hub-hero-sec, .hub-cup-card, .hub-warmup-box, .hub-empty) {
+  background: var(--panel); border: 1px solid var(--s-hair); border-radius: 10px;
+}
+.t-dark-blue #app > .hub-page :is(.hub-hero-primary, .hub-hero-sec) { border-radius: 5px; }
+.t-dark-blue #app .hub-sec-tag { padding: 0; background: transparent; }
+.t-dark-blue #app .hub-recent-item { background: transparent; border: 0; border-bottom: 1px solid var(--s-hair); border-radius: 0; }
+.t-dark-blue #app .hub-stat-val strong { font-size: clamp(20px, 2vw, 28px); }
+.t-dark-blue #app .hub-stat.lead strong { color: var(--accent); }
+.t-dark-blue #app .hub-warmup-box [data-hub="practice"] {
+  background: var(--night-tint); border-color: transparent; color: var(--accent);
+}
+.t-dark-blue #app .practice-links button.ghost { color: var(--muted); border-color: transparent; }
+@media (min-width: 900px) {
+  .t-dark-blue #app .practice-box {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+  }
+  .t-dark-blue #app .practice-box > :not(.hub-warmup-top, [data-hub="practice"]) { grid-column: 1 / -1; }
+  .t-dark-blue #app .practice-links { justify-content: flex-start; }
+}
+
+/* Play: reserve the solid accent for starting the selected game. */
+.t-dark-blue #app > .page .start.resume {
+  background: var(--panel); color: var(--text); border: 1px solid var(--line); border-left: 3px solid var(--accent);
+}
+.t-dark-blue #app .start.resume small { color: var(--muted); }
+.t-dark-blue #app .start.resume :is(.resume-go, b) { color: var(--accent); }
+.t-dark-blue #app .start.resume .resume-dot { background: var(--accent); }
+.t-dark-blue #app .home-body :is(.group, .opt > span, .sports-reset span) { color: var(--muted); font-weight: 500; }
+/* Angle only the painted surface, preserving the full rectangular focus and hit area. */
+.t-dark-blue #app > .page .home-body .game-card {
+  position: relative; isolation: isolate; display: grid; align-content: center; align-items: center;
+  background: transparent; border: 0; box-shadow: none; text-align: left; color: #bfccdc;
+  padding-inline: 14px; column-gap: 9px; min-height: 44px;
+}
+.t-dark-blue #app .home-body .game-card::before {
+  content: ""; position: absolute; inset: 0 4px; z-index: -1; pointer-events: none;
+  transform: skewX(-6deg); border-radius: 4px; background: var(--panel);
+  border: 1px solid var(--s-hair);
+}
+.t-dark-blue #app .home-body .game-card svg { color: var(--muted); }
+.t-dark-blue .side .top .sport-icon { color: var(--accent); }
+.t-dark-blue #app .home-body .game-card span { grid-column: 1 / -1; }
+.t-dark-blue #app .home-body .game-card b {
+  font-size: clamp(16px, 1.4vw, 19px); font-weight: 600; overflow-wrap: anywhere;
+}
+.t-dark-blue #app .home-body .game-card.on::before {
+  background: var(--night-tint); border-color: var(--night-edge); box-shadow: inset 3px 0 var(--accent);
+}
+.t-dark-blue #app .home-body .game-card.on :is(b, svg) { color: var(--accent); }
+@media (hover: hover) {
+  .t-dark-blue #app .home-body .game-card:hover::before { border-color: var(--accent); }
+  .t-dark-blue #app .home-body .game-card:not(.on):hover :is(b, svg) { color: var(--text); }
+}
+.t-dark-blue #app :is(.setup, .tour-body) .choices:not(.stepper) {
+  background: var(--panel); border-radius: 5px; padding: 2px; gap: 2px; flex-wrap: wrap;
+}
+.t-dark-blue #app .setup .choices:not(.stepper) button {
+  flex-basis: auto; max-width: 100%; overflow-wrap: anywhere;
+}
+.t-dark-blue #app > .page :is(.setup .choices:not(.stepper), .tour-body .choices:not(.stepper), .trend-scales, .heatmode) button {
+  position: relative; isolation: isolate; border-color: transparent; border-radius: 4px;
+  background: transparent; color: var(--muted); font-weight: 500;
+}
+.t-dark-blue #app > .page :is(.setup .choices:not(.stepper), .tour-body .choices:not(.stepper), .trend-scales, .heatmode) button.on {
+  color: var(--accent); font-weight: 600;
+}
+.t-dark-blue #app :is(.setup .choices:not(.stepper), .tour-body .choices:not(.stepper), .trend-scales, .heatmode) button.on::before {
+  content: ""; position: absolute; inset: 0 2px; z-index: -1; pointer-events: none;
+  transform: skewX(-6deg); border-radius: 4px; border: 1px solid var(--night-edge); background: var(--night-tint);
+}
+.t-dark-blue #app .page :is(.setup, .tour-body) .chip:not(.on) {
+  background: var(--panel); color: var(--muted); border-color: var(--s-hair); font-weight: 500;
+}
+.t-dark-blue #app .page :is(.setup, .tour-body) .chip.on {
+  background: var(--night-tint); border-color: var(--night-edge); color: var(--accent);
+}
+.t-dark-blue #app .page :is(.setup, .tour-body) .stepper button {
+  color: var(--accent); background: var(--panel2); border-color: transparent; border-radius: 4px;
+}
+.t-dark-blue #app .page .stepper b { font-variant-numeric: tabular-nums; }
+.t-dark-blue #app .page :is(.home-body, .tour-body, .setgroup) :is(h2, h3, .group, .setgroup-head) {
+  text-transform: none; letter-spacing: normal;
+}
+.t-dark-blue #app .page :is(.step-body > h2, .setgroup-head, .tour-body > .group) {
+  border-inline-start: 3px solid var(--night-edge); padding-inline-start: 9px;
+}
+.t-dark-blue #app .page .tour-body .opt > span { color: var(--muted); font-weight: 500; }
+.t-dark-blue #app .sports-reset .chip { background: transparent; color: var(--muted); border-color: transparent; }
+.t-dark-blue #app .house-options { border-color: var(--line); }
+.t-dark-blue #app .picked-player { background: var(--panel); border-color: transparent; border-radius: 5px; }
+.t-dark-blue #app .picked-order { color: var(--accent); background: var(--night-tint); border-radius: 4px; }
+.t-dark-blue #app .team-box .picked-order { background: var(--team); color: var(--on-accent); }
+.t-dark-blue #app .team-box { border-left-width: 3px; padding-inline: 7px; }
+.t-dark-blue #app .team-box .team-title {
+  font-weight: 600; border-color: transparent; border-radius: 4px; color: var(--text);
+  background: color-mix(in srgb, var(--team) 12%, var(--panel));
+}
+.t-dark-blue #app .team-box .empty-seat { border-color: var(--s-hair-strong); border-radius: 5px; }
+@media (min-width: 900px) {
+  .t-dark-blue #app .team-pairs { grid-template-columns: repeat(auto-fit, minmax(min(100%, 198px), 1fr)); }
+}
+.t-dark-blue #app .picked-player-meta { overflow-wrap: anywhere; }
+.t-dark-blue #app .picked-player-actions button:not(:hover, :focus-visible) { border-color: transparent; }
+.t-dark-blue #app .home-body .step-head { background: var(--panel); border-color: var(--s-hair); }
+.t-dark-blue #app .home-body .step.open .step-head { border-color: var(--night-edge); }
+.t-dark-blue #app .home-body .step-head b { font-size: 17px; }
+.t-dark-blue #app .page .start.primary { font-weight: 600; border-radius: 5px; }
+
+@media (orientation: landscape) and (min-width: 801px),
+       (orientation: portrait) and (min-width: 720px) and (min-height: 850px) {
+  .t-dark-blue #app .home-body .opt { font-size: 15px; }
+  .t-dark-blue #app .home-body .choices:not(.stepper) button { font-size: 15px; }
+  .t-dark-blue #app .home-body .setup .step-body > h2 { font-size: 18px; }
+}
+@media (min-width: 720px) and (max-width: 1023px) {
+  .t-dark-blue #app > .page .side-item { padding-inline: 0; }
+}
+@media (min-width: 801px) and (max-width: 1200px) {
+  .t-dark-blue #app .home-body .setup .opt { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .t-dark-blue #app > .page > .side-nav { overflow-y: auto; gap: 6px; padding-block: 6px; }
+  .t-dark-blue #app > .page .side-item { min-height: 44px; padding-block: 4px; }
+  .t-dark-blue #app .home-body { overflow-y: auto; grid-template-rows: auto auto max-content; }
+  .t-dark-blue #app .home-body > :is(.pick, .setup) { overflow: visible; }
+  .t-dark-blue #app .inprogress-bar { position: static; padding: 0; margin: 0; }
+  .t-dark-blue #app .inprogress-bar h2 { margin: 0; }
+  .t-dark-blue #app .start.resume { padding-block: 6px; min-height: 44px; }
+  .t-dark-blue #app .startbar .start { min-height: 44px; padding-block: 6px; }
+}
+
+/* Settings, player records and overlays. Keep related rows in a single list. */
+.t-dark-blue #app .setpage .setgroup {
+  border: 0; border-radius: 0; padding: 0; background: transparent;
+}
+.t-dark-blue #app .setgroup .setgroup-head {
+  font-size: 17px; color: var(--text); padding-bottom: 0; border: 0;
+}
+.t-dark-blue #app .setpage :is(.rows, .setlist) { gap: 1px; }
+.t-dark-blue #app .setpage .srow {
+  border: 1px solid transparent; border-radius: 3px; background: var(--panel);
+}
+.t-dark-blue #app .setpage .srow b { font-size: 17px; font-weight: 500; }
+.t-dark-blue #app .setpage .srow small { font-size: 14px; color: var(--muted); }
+.t-dark-blue #app .setpage :is(.srow.on, .srow.cur) {
+  background: var(--night-tint); box-shadow: inset 3px 0 var(--accent); color: var(--accent);
+}
+.t-dark-blue #app .setpage :is(.srow.on, .srow.cur) b { font-weight: 600; }
+.t-dark-blue #app .setpage .setsub { border-left-color: var(--night-edge); }
+.t-dark-blue #app .page :is(.tile, .chart-card) {
+  border-color: transparent; border-radius: 5px; background: var(--panel); box-shadow: none;
+}
+.t-dark-blue #app .page .tile b { color: var(--text); font-weight: 600; }
+.t-dark-blue #app .page .chart-head { font-weight: 600; color: var(--text); }
+.t-dark-blue #app .page :is(.trend-scales, .heatmode) { gap: 2px; }
+.t-dark-blue .modal { background: rgb(3 6 12 / 78%); }
+.t-dark-blue .modal .modal-card {
+  background: var(--s-charcoal-1); color: var(--text); border: 1px solid var(--line);
+  border-top: 3px solid var(--night-edge); border-radius: 6px;
+  box-shadow: 0 16px 48px rgb(0 0 0 / 40%); font-family: var(--font);
+}
+.t-dark-blue .modal .modal-card :is(h1, h2, h3, b, button, summary) { font-weight: 600; }
+.t-dark-blue .modal .modal-card :is(p, li) { line-height: 1.45; }
+.t-dark-blue .modal .modal-card button.ghost:not(:hover, .on) {
+  background: var(--s-charcoal-2); border-color: transparent; box-shadow: none;
+}
+.t-dark-blue .game-rules-content summary { color: var(--accent); padding-block: 6px; }
+
+/* Match controls: let the score and next dart lead. */
+.t-dark-blue #app .game .visit {
+  background: transparent; border-color: transparent; padding-inline: 5px;
+}
+.t-dark-blue #app .visit .turn .slot:not(.total, .editing, .knock-held) {
+  background: var(--panel2); font-weight: 600;
+}
+.t-dark-blue #app .visit .turn .slot.editing {
+  border-color: var(--accent); background: var(--s-forest-mid);
+}
+.t-dark-blue #app .visit .turn .slot.empty { color: var(--muted); background: transparent; }
+.t-dark-blue #app .visit .turn .slot.next { color: var(--accent); border-color: currentColor; box-shadow: none; }
+.t-dark-blue #app .visit .slot small { opacity: 1; font-size: 14px; }
+.t-dark-blue #app .visit-head, .t-dark-blue #app .lastvisit { font-weight: 500; }
+.t-dark-blue #app .game .side .hint:not(:empty) { font-weight: 600; border-color: transparent; }
+.t-dark-blue #app .game .side:not(:has(.sport-shots)) :is(.actions, .quick-acts) button {
+  font-weight: 500; box-shadow: none; border-width: 1px;
+}
+.t-dark-blue #app .game .side .actions button:not(.primary, :hover) { background: var(--panel2); }
+.t-dark-blue #app .game .quick-acts button:not(:hover) { background: transparent; }
+.t-dark-blue #app .game .tools button.ghost:not(:hover, :focus-visible, .on) {
+  border-color: transparent; color: var(--muted); background: transparent; font-weight: 400;
+}
+.t-dark-blue #app .game .kbd-hint { color: var(--muted); font-size: 13px; }
+.t-dark-blue #app .game :is(.pad-keys, .pad-fast) button { font-weight: 600; box-shadow: none; }
+.t-dark-blue #app .game .pad { overflow-y: auto; scrollbar-width: thin; }
+.t-dark-blue #app .game .pad-keys { min-height: min-content; }
+.t-dark-blue #app .game .pad-out { font-weight: 600; }
+@media (orientation: portrait) and (max-width: 600px) {
+  .t-dark-blue #app .game:not(.tv):has(.pad:not([hidden])) {
+    grid-template-rows: minmax(0, auto) minmax(min(372px, 60vh), 1fr);
+  }
+  .t-dark-blue #app .game .pad { gap: 3px; padding: 2px; }
+  .t-dark-blue #app .game .pad-keys { gap: 3px; }
+}
+
+/* Local TV and cast receivers use the same dark score strip. */
+.t-dark-blue table.tv th { background: var(--panel2); color: var(--muted); font-weight: 500; }
+.t-dark-blue table.tv tr:not(.cur):not(.win) td { opacity: 1; }
+.t-dark-blue table.tv td { font-weight: 500; }
+.t-dark-blue table.tv td.name { opacity: 1; background: var(--panel); color: var(--text); }
+.t-dark-blue table.tv td.avg { color: var(--muted); }
+.t-dark-blue table.tv tr.cur td:not(.gap) { background: var(--night-tint); }
+.t-dark-blue table.tv tr.cur td.name, .t-dark-blue table.tv td.score { font-weight: 600; }
+.t-dark-blue table.tv tr.cur td.name { color: var(--accent); }
+.t-dark-blue table.tv tr.win td.name { background: var(--gold); color: var(--on-accent); }
+
+/* Keyboard focus, touch and pointer feedback for Midnight. */
+.t-dark-blue #app :is(button, a, input, select, summary, [tabindex]):focus-visible,
+.t-dark-blue .modal :focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+@media (hover: hover) {
+  .t-dark-blue #app > .page :is(.trend-scales button, .heatmode button, .choices button, .chip):enabled:not(.on):hover {
+    background: var(--night-tint); color: var(--text);
+  }
+  .t-dark-blue #app > .page :is(.hub-hero-primary, .hub-hero-sec, .hub-cup-card, .start.resume,
+    .game-card:not(.home-body *), .srow, .chip, .choices:not(.stepper) button, .hub-rematch-btn, .practice-links button):enabled:hover {
+    background: var(--s-forest-mid); border-color: var(--night-edge); color: var(--text);
+  }
+  .t-dark-blue #app .page :is(.home-tabs, .tabs) button:hover { color: var(--text); background: var(--panel2); }
+}
+@media (pointer: coarse) {
+  .t-dark-blue #app .page :is(.choices button, .chip, .picked-remove, .picked-level button, .details-toggle) { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .t-dark-blue #app :is(.slot, .slot b, .start, .pcard, .actions button, .sport-tray, .turn-summary) {
+    animation: none; transition: none;
+  }
+}
+
+/* Midnight Play: stronger selections than the quieter in-match and settings screens. */
+html.t-dark-blue #app > .page:has(.home-body) {
+  --play-face: 'Barlow Condensed', var(--font);
+  --play-card: linear-gradient(105deg, #192b40, #101c2b);
+  --play-label: clamp(17px, 1.35vw, 23px);
+  --play-title: clamp(24px, 2.2vw, 38px);
+  background: radial-gradient(ellipse at 75% 0%, #0c1826, transparent 70%), #070c13;
+}
+html.t-dark-blue #app > .page .home-body :is(.home-tabs button, .game-card b, .step-body > h2,
+  .group, .sport-intro h3, .sports-reset span, .sports-options > .opt > span, .how button.link,
+  [data-act="house-rules"], [data-act="reset-sport"], .team-format button, .sports-options > .opt .choices:not(.stepper) button),
+html.t-dark-blue #app > .page:has(.home-body) .start.primary {
+  font-family: var(--play-face); font-weight: 700; text-transform: uppercase; letter-spacing: .025em;
+  font-size: var(--play-label); line-height: 1.08;
+}
+html.t-dark-blue #app > .page .home-body :is(.step-body > h2, .game-group-heading .group, .sport-intro h3) {
+  --play-label: var(--play-title); color: var(--text); border: 0; padding: 0;
+}
+.t-dark-blue #app .home-body .game-group-heading { align-items: center; margin-block: 4px 14px; }
+.t-dark-blue #app .home-body .game-group-heading button { color: var(--muted); }
+html.t-dark-blue #app > .page .home-body .home-tabs {
+  --play-label: clamp(18px, 1.9vw, 32px);
+  gap: clamp(6px, 1.4vw, 26px); padding: 3px 5px 10px;
+  grid-template-columns: repeat(auto-fit, minmax(82px, 1fr));
+}
+html.t-dark-blue #app > .page .home-body .home-tabs button {
+  min-height: clamp(44px, 6vh, 60px);
+  white-space: normal; overflow-wrap: anywhere; box-shadow: none;
+}
+html.t-dark-blue #app > .page .home-body .home-tabs button,
+html.t-dark-blue #app > .page:has(.home-body) .start.primary,
+html.t-dark-blue #app > .page .home-body .sports-options [data-act="house-rules"] {
+  position: relative; isolation: isolate; background: transparent; border: 0;
+  color: #c9d6e7; overflow: visible; padding-inline: 12px;
+}
+html.t-dark-blue #app .home-tabs button::before,
+html.t-dark-blue #app .home-body .game-card::before,
+html.t-dark-blue #app .home-body .sports-options [data-act="house-rules"]::before,
+html.t-dark-blue #app .page:has(.home-body) .start.primary::before {
+  content: ""; position: absolute; inset: 0 4px; transform: skewX(-6deg); z-index: -1;
+  pointer-events: none; border: 1px solid var(--s-hair); border-radius: 4px; background: var(--play-card);
+}
+html.t-dark-blue #app > .page .home-body :is(.home-tabs button.on, .game-card.on, .setup .choices:not(.stepper) button.on)::before,
+html.t-dark-blue #app .page:has(.home-body) .start.primary::before {
+  background: var(--accent); border-color: transparent; box-shadow: none;
+}
+html.t-dark-blue #app > .page .home-body :is(.home-tabs button.on, .game-card.on b, .game-card.on svg, .setup .choices:not(.stepper) button.on),
+html.t-dark-blue #app > .page:has(.home-body) .start.primary {
+  color: var(--on-accent);
+}
+html.t-dark-blue #app > .page:has(.home-body) .start.primary {
+  font-size: clamp(23px, 2.1vw, 36px); min-height: clamp(52px, 7vh, 72px);
+}
+html.t-dark-blue #app .home-body .game-card.on span { color: var(--on-accent); }
+html.t-dark-blue #app .home-body .game-card svg { width: 24px; height: 24px; color: #c2d2e5; }
+html.t-dark-blue #app .home-body .game-card { text-wrap: pretty; color: #cfdaea; }
+html.t-dark-blue #app .home-body .sport-intro {
+  position: relative; isolation: isolate; border: 0; padding: 14px 0 0; margin-top: 20px; line-height: 1.45;
+}
+.t-dark-blue #app .sport-intro h3 { margin: 0 0 10px; }
+.t-dark-blue #app .sport-intro h3::before {
+  content: ""; display: block; width: 3em; height: 4px; margin-bottom: 9px; background: var(--accent);
+}
+.t-dark-blue #app .sport-intro::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  opacity: calc(.055 + .07 * var(--night-strength));
+  background: radial-gradient(circle at 76% 100%, transparent 22%, var(--accent) 22% 23%, transparent 23% 35%,
+    var(--accent) 35% 36%, transparent 36% 41%, var(--accent) 41% 42%, transparent 42%),
+    repeating-conic-gradient(from 9deg at 76% 100%, var(--accent) 0 1deg, transparent 1deg 18deg);
+  mask-image: radial-gradient(circle at 76% 100%, transparent 3%, black 3% 42%, transparent 42%);
+}
+.t-dark-blue #app .home-body :is(.sport-intro p, .sports-options > p.muted) {
+  font-size: clamp(16px, 1.18vw, 21px); color: var(--text); line-height: 1.3;
+}
+html.t-dark-blue #app > .page .home-body :is(.how button.link, .sports-reset [data-act="reset-sport"]) {
+  color: var(--accent); background: transparent; border: 0; text-decoration: underline; text-underline-offset: 4px;
+}
+html.t-dark-blue #app > .page .home-body .sports-options [data-act="house-rules"] {
+  padding-inline: 18px; margin-block: 6px;
+}
+.t-dark-blue #app .home-body .sports-options > .opt { gap: 6px; }
+.t-dark-blue #app .home-body .sports-options > .opt:has(.stepper) { grid-template-columns: minmax(0, 1fr); }
+html.t-dark-blue #app > .page .home-body :is(.team-format, .sports-options > .opt .choices:not(.stepper)) {
+  background: transparent; gap: 6px; padding: 0;
+}
+html.t-dark-blue #app > .page .home-body :is(.team-format, .sports-options > .opt .choices:not(.stepper)) button:not(.on)::before {
+  content: ""; position: absolute; inset: 0 2px; transform: skewX(-6deg); z-index: -1;
+  background: var(--play-card); border: 1px solid var(--s-hair); border-radius: 4px;
+}
+.t-dark-blue #app .home-body .picked-player { background: var(--play-card); border-color: var(--s-hair); }
+html.t-dark-blue #app > .page .home-body .player-add-row .chip {
+  font: 600 clamp(16px, 1.2vw, 21px)/1.15 var(--play-face);
+  color: #cfdaea; background: var(--play-card); border-radius: 4px;
+}
+html.t-dark-blue #app .home-body .picked-player-main b { font-size: clamp(16px, 1.2vw, 21px); }
+@media (min-width: 801px) and (orientation: landscape),
+       (min-width: 720px) and (min-height: 850px) and (orientation: portrait) {
+  .t-dark-blue #app .home-body .game-group-heading + .games { gap: clamp(6px, 1vh, 12px); }
+  html.t-dark-blue #app .home-body .game-group-heading + .games .game-card {
+    min-height: clamp(52px, 7.6vh, 84px); padding: 6px clamp(12px, 1.25vw, 22px);
+    column-gap: clamp(8px, 1vw, 16px);
+  }
+  .t-dark-blue #app .home-body .setup { border-left: 1px solid var(--s-hair-strong); padding-left: clamp(12px, 1.6vw, 28px); }
+}
+@media (hover: hover) {
+  html.t-dark-blue #app > .page .home-body :is(.game-card, .home-tabs button, .choices button, [data-act="house-rules"]):enabled:hover::before,
+  html.t-dark-blue #app .page .start.primary:enabled:hover::before {
+    border-color: var(--accent); filter: brightness(1.15);
+  }
+}
+
+/* On narrow phones the install prompt, player stats and paused game share a small viewport. */
+@media (max-width: 719px) {
+  .t-dark-blue #app .hub-player-wrap { background: var(--panel); }
+  .t-dark-blue #app .hub-player-row .hub-player-btn { margin: 0; padding: 0; }
+  .t-dark-blue #app .hub-stats-row {
+    width: 100%; grid-template-columns: minmax(0, 1.15fr) minmax(0, .9fr) minmax(0, 1.1fr); gap: 6px;
+  }
+  .t-dark-blue #app .hub-stat { min-width: 0; padding: 0; }
+  .t-dark-blue #app .hub-stat + .hub-stat { padding-left: 6px; }
+  .t-dark-blue #app :is(.hub-stat-lbl, .hub-delta, .hub-who-title) { white-space: normal; overflow-wrap: anywhere; }
+  .t-dark-blue #app .hub-who-left { padding-right: 38px; }
+  .t-dark-blue #app .hub-player-row .hub-help-btn { top: 0; right: 0; bottom: auto; }
+  .t-dark-blue #app :is(.hub-actions, .hub-lower) { grid-template-columns: minmax(0, 1fr); }
+  .t-dark-blue #app .hub-scroll > * { flex-shrink: 0; }
+  .t-dark-blue #app .hub-hero-body { max-width: 82%; }
+  .t-dark-blue #app .hub-play-art { width: 112px; height: 112px; }
+  .t-dark-blue #app .inprogress-bar { position: static; padding-bottom: 0; border: 0; }
+  .t-dark-blue #app .inprogress-bar h2 { font-size: 15px; }
+  .t-dark-blue #app .startbar { border-top: 0; padding-top: 5px; }
+  .t-dark-blue #app .startbar .start { font-size: 17px; min-height: 46px; }
+  .t-dark-blue #app .home-body .step-head { padding: 9px 12px; }
+}
+@media (max-width: 480px) {
+  .t-dark-blue body:has(#app > .page) .install { padding: 6px 8px; gap: 6px; }
+  .t-dark-blue body:has(#app > .page) .install img { display: none; }
+  .t-dark-blue body:has(#app > .page) .install button { padding-inline: 8px; min-height: 44px; }
+  .t-dark-blue body:has(#app > .page) .install span { font-size: 13px; }
+}
+@media (max-height: 760px) and (max-width: 600px), (max-height: 500px) and (orientation: landscape) {
+  .t-dark-blue #app .game .side { gap: 4px; }
+  .t-dark-blue #app .game .players { gap: 4px; }
+  .t-dark-blue #app .game .players:has(.pcard:nth-child(2)):not(:has(.pcard:nth-child(3))) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .t-dark-blue #app .game .players:has(.pcard:nth-child(2)) .pcard {
+    grid-template-columns: minmax(0, 1fr); gap: 1px; padding: 3px 6px;
+  }
+  .t-dark-blue #app .game .players:has(.pcard:nth-child(2)) .pcard .name { font-size: 16px; }
+  .t-dark-blue #app .game .players:has(.pcard:nth-child(2)) .pcard .big {
+    grid-area: 2 / 1; text-align: left; font-size: 32px; padding: 0;
+  }
+  .t-dark-blue #app .game .players:has(.pcard:nth-child(2)) .pcard .small {
+    grid-area: 3 / 1; font-size: 12px; overflow-wrap: anywhere;
+  }
+  .t-dark-blue #app .game .visit { gap: 3px; padding-block: 2px; }
+  .t-dark-blue #app .game .visit .slot { min-height: 46px; padding: 2px; font-size: 21px; }
+  .t-dark-blue #app .game .visit-head { font-size: 14px; }
+  .t-dark-blue #app .game .side .actions button { min-height: 44px; font-size: 16px; }
+  .t-dark-blue #app .game .side .sport-tray { min-height: 76px; padding-block: 4px; }
+  .t-dark-blue #app .game .side .sport-action { font-size: 19px; }
+  .t-dark-blue #app .game .side .sport-shots .slot { min-height: 46px; }
+  .t-dark-blue #app .game .side .sport-progress { padding-block: 2px; }
+}
+
+/* A full Cricket board needs all seven rows. Tighten the rows before fitting. */
+.t-dark-blue #app .game .side:has(> table.cricket) { gap: 6px; }
+.t-dark-blue #app .game .side > table.cricket :is(th, td) { padding-block: 2px; }
+.t-dark-blue #app .game .side:has(> table.cricket) .pcard .big { font-size: clamp(32px, 6vh, 52px); }
+.t-dark-blue #app .game .side:has(> table.cricket) .visit { padding-block: 2px; gap: 4px; }
+@media (max-height: 600px), (max-width: 600px) {
+  .t-dark-blue #app .game .side {
+    overflow-y: auto; scroll-padding-block: 4px 54px; scrollbar-width: thin;
+  }
+  .t-dark-blue #app .game .side > .actions {
+    position: sticky; bottom: 0; z-index: 2; background: var(--bg);
+    box-shadow: 0 -4px var(--bg);
+  }
+  .t-dark-blue #app .game .side > table.cricket :is(th, td) { padding-block: 1px; }
+  .t-dark-blue #app .game .side > table.cricket .mark svg { width: 18px; height: 18px; }
+  .t-dark-blue #app .game .side:has(> table.cricket) .pcard .big { font-size: 32px; }
+}
+@media (max-width: 600px) and (max-height: 760px) {
+  .t-dark-blue #app .game .side:has(.sport-shots) .statusslot:not(:has(.statusslot-in > *)) { min-height: 0; }
+  .t-dark-blue #app .game .side:has(.sport-shots) .actions { margin-top: auto; }
 }

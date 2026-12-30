@@ -8,7 +8,7 @@
 
 import { won as playerWon, supportsTeams } from '../teams.js';
 import { challengePlay, challengeScore, dailyDouble, dailyGoal, practicePlay, weeklyScores } from '../practice.js';
-import { compute, gameById } from '../engine.js';
+import { compute, gameById, selectSetupGame } from '../engine.js';
 import { levelFor } from '../bot.js';
 import { x01HubSummary, x01Legs, x01Stats } from '../stats.js';
 import { WARMUP_STEPS, practiceStreak, warmupStepsToday } from '../routine.js';
@@ -564,7 +564,7 @@ export function hubAct(act, d, { confirmNewGame, startMatch, openSheet, goPlay }
       const pid = primaryPlayer()?.id;
       if (pid == null) { goPlay(); return true; }
       const lvl = Math.max(1, Math.min(15, Number(d.level) || setup.bot || 4));
-      setup.gameId = 'x01';
+      selectSetupGame(setup, 'x01');
       setup.players = [pid, BOT];
       setup.bot = lvl;
       setup.opts = { ...setup.opts, start: 501, out: 'double', legs: 2, sets: 1 };
@@ -599,7 +599,7 @@ export function hubAct(act, d, { confirmNewGame, startMatch, openSheet, goPlay }
       return true;
     case 'rematch': {
       const pid = primaryPlayer()?.id;
-      if (d.game) setup.gameId = d.game;
+      if (d.game) selectSetupGame(setup, d.game);
       if (supportsTeams(d.game)) {
         setup.doubles = !!d.doubles;
         if (d.doubles) {

@@ -32,6 +32,31 @@ function ready(first) {
   app.setup.players = [1, 2];
 }
 
+test('Local rematches cycle the actual order, including a bot and a bull-off starter', () => {
+  ready('bull');
+  const game = { ...play, gameId: 'sumo', ids: [1, app.BOT], opts: {} };
+  B.startMatch('start', game, [app.BOT, 1]);
+  const bot = app.match.playerIds[0];
+  B.askFirst('rematch', game);
+  assert.deepEqual(app.match.playerIds, [1, bot]);
+  B.askFirst('rematch', game);
+  assert.deepEqual(app.match.playerIds, [bot, 1]);
+  assert.equal(asked.length, 0);
+});
+
+test('Doubles rotate all four starters without swapping sides', () => {
+  ready('random');
+  app.store.set('players', [1, 2, 3, 4].map(id => ({ id, name: String(id) })));
+  app.loadPlayers();
+  const game = { gameId: 'golf', ids: [1, 2, 3, 4], opts: { teams: [0, 0, 1, 1] } };
+  B.startMatch('start', game, [4, 2, 3, 1]);
+  for (const first of [2, 3, 1, 4]) {
+    B.askFirst('rematch', game);
+    assert.equal(app.match.playerIds[0], first);
+    assert.deepEqual(app.match.opts.teams, app.match.playerIds.map(id => Number(id > 2)));
+  }
+});
+
 test('Play again starts by the remembered answer, without asking', () => {
   ready('random');
   B.askFirst('rematch', play);

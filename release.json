@@ -1,6 +1,27 @@
 {
   "version": "2.12",
-  "unreleased": [],
+  "unreleased": [
+    "The camera ring beside the board shows which camera needs attention and confirms when darts are removed. Tap it for camera details.",
+    "Smart camera recalibration waits for persistent disagreement and usually runs after a match. Moved cameras still get checked at takeout.",
+    "The board now asks you to wait while cameras recalibrate after a visit. Early throws must be removed before play resumes.",
+    "Pulling your darts out now moves the game on more reliably, and a dart still in the board or still in the air is no longer scored as an extra one.",
+    "Camera games confirm when the board is clear. In Golf, pull your darts to keep your shot after one or two throws.",
+    "Turn on Ghost darts in View to compare your throws with the previous visit. Golf and Curling start with it on.",
+    "World of Sports now has sport icons, clearer setup, a highlighted next dart and easier-to-read scorecards in every theme.",
+    "Dark Blue is now Midnight, with clearer menus, scoreboards and TV scores. Choose your accent colour and vibrance in Settings under Theme.",
+    "World of Sports scorecards are easier to read, with goals and behinds in Aussie Rules totals and wins by runs, wickets or an innings in English Cricket.",
+    "Ten-Pin Bowling now shows boxed rolls, strikes, spares and running scores on a traditional bowling scorecard.",
+    "Choose a World of Sports game to discover how the sport translates to darts, with stories from early patents, club games and unusual boards.",
+    "Dart markers clear when the next visit starts, while the previous score stays in the visit history.",
+    "Curling ends and English Cricket innings advance automatically after the result, including when the last wicket falls early.",
+    "All ten World of Sports games keep the scorecard and individual dart results visible as guidance changes to a turn summary. Human players get a second to see their last dart.",
+    "Play again rotates the starting player locally. Bot visit summaries wait for the dart to land.",
+    "Checkout hints now suggest shots as you throw across all ten World of Sports games.",
+    "World of Sports shows the last visit and explains match limits. English Cricket updates the chase as you throw.",
+    "Each game remembers its own settings. Fixes also keep darts with the right visit, protect keyboard choices and pause the Sumo clock.",
+    "English Cricket starts with Twenty20, shows how many runs you need and offers Quick, Traditional and Test Match formats.",
+    "Football, Baseball, Snooker and Pétanque now have play limits. Choose Unlimited for the original rules."
+  ],
   "notes": {
     "1.0": [
       "First release."

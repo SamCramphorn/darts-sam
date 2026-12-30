@@ -5,10 +5,11 @@
 // The menu (Play): the game, its options and who is playing, a step each, with
 // How to play, the computer's level and everyone's 501 average.
 
+import { sportIcon } from '../games/sportProgress.js';
 import { sportRules, scoringGuide } from '../games/sportRules.js';
 import { teamSlots, teamName, teamSetup, multiBots, supportsTeams, teamModes, teamRule } from '../teams.js';
 import { GAMES } from '../games/index.js';
-import { canStart, compute, gameById, needsMore } from '../engine.js';
+import { canStart, compute, gameById, needsMore, selectSetupGame } from '../engine.js';
 import { LEVELS, levelFor } from '../bot.js';
 import { x01Stats } from '../stats.js';
 import { renderLanding } from './landing.js';
@@ -101,7 +102,7 @@ export function switchHomeTab(tab) {
   const next = want && GAMES.some(g => g.id === want && visibleOnMenu(g) && tabOfGame(g) === tab) ? want : defaultGameFor(tab);
   const changed = setup.gameId !== next || setup.lastGame?.[curTab] !== cur.id;
   setup.lastGame = lastGame;
-  setup.gameId = next;
+  selectSetupGame(setup, next);
   menu.gameGroup = null;
   return changed;
 }
@@ -119,12 +120,13 @@ export function renderHome() {
     store.set('match', null);
   }
   updater.check();  // back on the menu with no game going: the moment to load a new version
-  if (!arcadeEnabled() && gameById(setup.gameId)?.kind === 'arcade') setup.gameId = 'x01';
+  if (!arcadeEnabled() && gameById(setup.gameId)?.kind === 'arcade') selectSetupGame(setup, 'x01');
   const game = gameById(setup.gameId);
   const gameTab = tabOfGame(game);
   if (setup.lastGame?.[gameTab] !== game.id) setup.lastGame = { ...setup.lastGame, [gameTab]: game.id };
   if (game.id === 'sumo' && setup.opts.quickBout && setup.opts.boutRounds == null) setup.opts.boutRounds = -1;
   if (game.id === 'football-soccer' && !setup.opts.goalMode && setup.opts.goalDouble) setup.opts.goalMode = 'fixed';
+  game.restorePreset?.(setup.opts);
   for (const o of game.options) {
     const v = setup.opts[o.key];
     if (o.allowed && !o.allowed(v, setup.opts)) setup.opts[o.key] = o.default;
@@ -153,6 +155,13 @@ export function renderHome() {
   if (!menu.tab || (menu.tab === 'modes' && !hasModesTab)
       || (menu.tab === 'arcade' && !arcadeEnabled())) menu.tab = gameTab;
   const activeTab = menu.tab;
+  // Sports and Midnight have independently scrolling desktop columns.
+  const list = activeTab === 'matches' && menu.gameGroup ? menu.gameGroup : activeTab;
+  const scrollColumns = settings.theme === 'dark-blue' || list === 'world-of-sports';
+  const previous = scrollColumns && document.querySelector('.home-body');
+  const sameList = previous?.dataset?.list === list;
+  const pickScroll = sameList && previous.querySelector('.pick')?.scrollTop;
+  const setupScroll = sameList && previous.dataset.gameId === game.id && previous.querySelector('.setup')?.scrollTop;
   const modesTabLabel = TOURNAMENT_ON_MENU || careerEnabled() ? t('Modes') : t('Daily warm-up');
 
   const steps = [['game', t('Game'), esc(t(game.name))]];
@@ -162,12 +171,12 @@ export function renderHome() {
   if (!steps.some(s => s[0] === menu.step)) menu.step = null;
   // One step of the menu. On a phone it is a numbered line saying what is chosen, which opens
   // to change it; on a computer every step is open under its heading (see style.css).
-  const step = (id, body) => {
+  const step = (id, body, below = '') => {
     const n = steps.findIndex(s => s[0] === id), [, name, brief, note] = steps[n], open = menu.step === id;
     return `<section class="step ${open ? 'open' : ''}" data-is="${id}">
       <button class="step-head" data-step="${id}" aria-expanded="${open}"><i>${n + 1}</i><span><small>${name}</small><b>${brief}</b>${
         note ? `<small>${note}</small>` : ''}</span><u>${open ? t('Done') : t('Change')}</u></button>
-      <div class="step-body"><h2>${name}</h2>${body}</div></section>`;
+      <div class="step-body"><h2>${name}</h2>${body}</div>${below}</section>`;
   };
   const after = id => steps[steps.findIndex(s => s[0] === id) + 1];
   // A tournament going: the way back to it, with the match being played, or else its next one.
@@ -177,7 +186,7 @@ export function renderHome() {
     cup ? `<button class="start" data-act="tournament">${t('Back to the tournament: {name}', { name: esc(cup.name) })}${cupNext != null ? `, ${esc(slotTitle(cup, cupNext))}` : ''}</button>` : '',
   ].join('');
   const gameCard = g => `<button class="game-card ${g.id === game.id ? 'on' : ''}" data-game="${g.id}">
-      <b>${t(g.name)}</b><span>${t(g.blurb)}</span></button>`;
+      ${sportIcon(g.id)}<b>${t(g.name)}</b><span>${t(g.blurb)}</span></button>`;
   const sportsDescription = t('Darts games inspired by sports from around the world.');
   const matchGames = GAMES.filter(g => g.kind === 'match');
   const sportGames = matchGames.filter(g => g.collection === 'world-of-sports')
@@ -188,7 +197,7 @@ export function renderHome() {
     : `<h3 class="group">${t('Matches')}</h3>
       <div class="games">${matchGames.filter(g => !g.collection).map(gameCard).join('')}
         <button class="game-card world-sports-card ${game.collection === 'world-of-sports' ? 'on' : ''}" data-gamegroup="world-of-sports">
-        <b>${t('World of Sports')}</b><span>${sportsDescription}</span></button>
+        ${sportIcon('world-of-sports')}<b>${t('World of Sports')}</b><span>${sportsDescription}</span></button>
       </div>`;
   const trainingGames = GAMES.filter(g => g.kind === 'training');
   const favGames = trainingGames.filter(g => PRACTICE_FAVS.has(g.id));
@@ -203,19 +212,23 @@ export function renderHome() {
   const showGameDetails = menu.gameGroup !== 'world-of-sports' || game.collection === 'world-of-sports';
   const gameDescription = activeTab === 'matches' && menu.gameGroup !== 'world-of-sports' && game.collection === 'world-of-sports'
     ? sportsDescription : t(game.blurb);
+  // Keep the introduction with the selected game when the phone closes the grid.
+  const intro = activeTab === 'matches' && menu.gameGroup === 'world-of-sports' && game.intro;
+  const details = !showGameDetails ? '' : (intro
+    ? `<div class="sport-intro" aria-live="polite"><h3>${esc(t(game.name))}</h3><p>${esc(t(intro[0]))}</p><p>${esc(t(intro[1], game.introValues?.(setup.opts)))}</p></div>`
+    : `<p class="blurb muted small">${gameDescription}</p>`) + howToPlay(game);
   const pickBody = activeTab === 'modes'
     ? `<div class="modes-panel">
         <h3 class="group">${t('Structured modes')}</h3>
         <div class="modes-list">${tourLine()}${warmupHtml()}${careerLine()}</div>
       </div>`
-    : step('game', `${activeTab === 'matches' ? matchesBody : activeTab === 'arcade' ? arcadeSection : practiceBody}
-        ${showGameDetails ? `<p class="blurb muted small">${gameDescription}</p>${howToPlay(game)}` : ''}`);
+    : step('game', activeTab === 'matches' ? matchesBody : activeTab === 'arcade' ? arcadeSection : practiceBody, details);
   const hasDetails = settings.warmupDarts || setup.players.some(id => setsOf(id).length > 1);
   $app.innerHTML = `<div class="page">
     ${pageHead('home')}
     ${account.guest ? `<p class="guestnote muted small">${t('Your games are kept on this device only. {signin} to keep them and see your stats.',
       { signin: `<button class="link" data-act="guest-signin">${t('Sign in')}</button>` })}</p>` : ''}
-    <div class="home-body ${activeTab === 'modes' ? 'modes-active' : ''}">
+    <div class="home-body ${activeTab === 'modes' ? 'modes-active' : ''}" data-list="${esc(list)}" data-game-id="${game.id}"${scrollColumns ? ' data-scroll-columns' : ''}>
     ${going ? `<div class="inprogress-bar"><h2>${t('In progress')}</h2><div class="inprogress">${going}</div></div>` : ''}
     <div class="home-tabs" role="tablist" aria-label="${esc(t('Play modes'))}">
       <button role="tab" aria-selected="${activeTab === 'matches'}" class="${activeTab === 'matches' ? 'on' : ''}" data-hometab="matches">${t('Matches')}</button>
@@ -258,7 +271,18 @@ export function renderHome() {
     ${pageFoot('home')}
   </div>`;
   document.querySelector('.home-body').scrollTop = scrolled;
-  if (menu.stepMoved) document.querySelector('.step.open')?.scrollIntoView({ block: 'nearest' });
+  if (pickScroll) document.querySelector('.home-body > .pick').scrollTop = pickScroll;
+  if (setupScroll && showGameDetails) document.querySelector('.home-body > .setup').scrollTop = setupScroll;
+  if (menu.sportPicked && intro) {
+    const story = document.querySelector('.sport-intro');
+    if (document.querySelector('.pick .step-head')?.offsetParent) {
+      const body = document.querySelector('.home-body');
+      const selection = document.querySelector('.pick');
+      (selection.offsetHeight <= body.clientHeight ? selection : story)?.scrollIntoView({ block: 'start' });
+    }
+  }
+  else if (menu.stepMoved) document.querySelector('.step.open')?.scrollIntoView({ block: 'nearest' });
+  menu.sportPicked = false;
   // The rules open at the foot of a phone's menu, which may be off the screen: up to their heading.
   const how = menu.rulesMoved && menu.rulesOpen && document.querySelector('.how-phone');
   if (how?.offsetParent) how.scrollIntoView({ block: 'start' });
@@ -340,17 +364,19 @@ function setupOptions(game) {
   if (!game.options.some(o => o.house)) return rows(game.options);
   const options = game.options.filter(visibleOption);
   const house = options.filter(o => o.house);
-  const changed = house.filter(o => setup.opts[o.key] !== o.default).length;
+  const preset = game.houseDefaults?.(setup.opts);
+  const changed = house.filter(o => setup.opts[o.key] !== (preset?.[o.key] ?? o.default)).length;
   const open = menu.houseGame === game.id;
   const mode = teamSetup(setup) && setup.teamModes?.[game.id];
   const standard = (!mode || mode === teamModes(game.id)[0]?.[0]) && options.every(o => setup.opts[o.key] === o.default);
+  const guide = game.setupGuide?.(setup.opts) ?? scoringGuide(game.id, { ...startOpts(), teamMode: mode });
   return `<div class="sports-options">
     <div class="sports-reset"><span role="status">${standard ? t('Default rules') : t('Custom rules')}</span>
       <button class="chip" data-act="reset-sport">${t('Reset defaults')}</button></div>
-    <p class="muted">${esc(scoringGuide(game.id, { ...startOpts(), teamMode: mode }))}</p>
+    <p class="muted">${esc(guide)}</p>
     ${rows(options.filter(o => !o.house))}
-    <button class="chip" data-act="house-rules" aria-expanded="${open}">${open ? '▾' : '▸'} ${t('House rules')}${changed ? ' (' + changed + ')' : ''}</button>
-    ${open ? '<div class="house-options">' + rows(house) + '</div>' : ''}
+    ${house.length ? `<button class="chip" data-act="house-rules" aria-expanded="${open}">${open ? '▾' : '▸'} ${t('House rules')}${changed ? ' (' + changed + ')' : ''}</button>` : ''}
+    ${house.length && open ? '<div class="house-options">' + rows(house) + '</div>' : ''}
   </div>`;
 }
 

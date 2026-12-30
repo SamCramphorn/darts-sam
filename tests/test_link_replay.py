@@ -21,7 +21,10 @@ class Socket:
 async def exercise():
     ws = Socket()
     answer = Mock()
-    helper = link.Link("https://example.org", "token", answer, dict, replay_camera=lambda *_: None)
+    match_state = Mock()
+    helper = link.Link("https://example.org", "token", answer, dict, replay_camera=lambda *_: None, board_match=match_state)
+    await helper._serve(ws, json.dumps({"t": "board_match", "id": "game", "finished": True}))
+    match_state.assert_called_once_with("game", True)
     key = "ab" * 16
     path = f"/api/replay/{key}?portrait=true"
     panels = bytes(2 * visitvideo.PANEL ** 2 * 4)

@@ -8,9 +8,9 @@
 // dynamic TV broadcast camera framing, themes, and sound effects.
 
 import { won } from './teams.js';
-import { botFocus } from './games/botFocus.js';
-import { sportProgress } from './games/sportProgress.js';
-import { compute, gameById, previousVisit } from './engine.js';
+import { botFocus, botLanding } from './games/botFocus.js';
+import { HUMAN_LANDING_MS, sportSlot, turnSummary, sportFinishCard, sportAdvice, sportProgress, sportOutcome } from './games/sportProgress.js';
+import { boardDarts, compute, gameById, ghostDarts, previousVisit } from './engine.js';
 import { R, SEGMENTS, buildBoard, dartLabel, value } from './board.js';
 import { sportCamera, cameraForBed, cameraForDart, dartInView } from './tv-camera.js';
 import { matchSheet } from './sync.js';
@@ -96,6 +96,13 @@ function tvTableHtml(game, s, flags, simple, view) {
   </table>`;
 }
 
+function sportVisit(game, stage, darts, flags, options) {
+  const shots = Array.from({ length: Math.max(darts.length, game.visitLimit?.(stage) ?? 3) }, (_, i) =>
+    sportSlot(game, stage, darts[i], i, !options.complete && !options.landing && i === darts.length));
+  return `<div class="turn nototal sport-shots">${shots.join('')}</div>
+    ${turnSummary(game, stage, flagSpan(flags, stage.current), options)}`;
+}
+
 function flashPanelHtml(flash, s, game, flags, fallbackDarts) {
   const n = typeof flash.text === 'number' ? flash.text : 0;
   const cls = flash.bust ? `bust${flash.noOut ? ' noout' : ''}` : n >= 180 ? 'max' : n >= 100 ? 'ton' : '';
@@ -111,7 +118,8 @@ function flashPanelHtml(flash, s, game, flags, fallbackDarts) {
     ${s.players.length > 1 ? `<div class="cast-flash-name">${flagSpan(flags, flash.player)}${esc(s.players[flash.player])}</div>` : ''}
     <div class="cast-flash-big">${esc(flash.text)}</div>
     ${chips}
-    <div class="cast-flash-sub">${esc(sub)}</div>
+    ${sub ? `<div class="cast-flash-sub">${esc(sub)}</div>` : ''}
+    ${flash.next ? `<div class="cast-flash-sub">${esc(flash.next)}</div>` : ''}
   </div>`;
 }
 
@@ -163,6 +171,7 @@ export function createTvReceiver({
   let payload = null;
   let boardUi = null;
   let prevState = null;
+  let landingWait = null;
   let focus = null;
   let focusTimer = null;
   let flash = null;
@@ -186,6 +195,7 @@ export function createTvReceiver({
 
   function clearTimers() {
     clearTimeout(focusTimer);
+    landingWait = null;
     focus = null;
     clearTimeout(flashTimer);
     clearTimeout(tvPeekTimer);
@@ -269,13 +279,35 @@ export function createTvReceiver({
     const s = compute(match);
     const warming = !!match.warmup;
     const w = warming ? match.warmup : null;
-    const review = !warming && !opts.endReviewed && game.reviewEnd?.(s);
+    const review = !warming && !opts.endReviewed && game.reviewBout?.(s);
     const same = seen.id === match.id;
     const logLen = match.log?.length ?? 0;
     const grew = same && logLen > seen.len;
     const shrank = same && logLen < seen.len;
     const lastEv = match.log?.at(-1);
+    const landed = landingWait && landingWait.id === match.id && landingWait.len === logLen;
+    if (landed && Date.now() < landingWait.until) return;
+    landingWait = null;
     const fresh = grew && lastEv?.t === 'dart';
+    const notice = fresh && !warming && opts.visitFlash !== false && game.dartNotice?.(s);
+    if (!landed && fresh && logLen === seen.len + 1 && !warming && game.kind !== 'arcade') {
+      const human = game.collection === 'world-of-sports' && lastEv.src !== 'bot' && prevState &&
+        (s.winner != null || review || (opts.visitFlash !== false && sportOutcome(game, prevState, s)?.flash));
+      const delay = human ? HUMAN_LANDING_MS
+        : opts.flight !== false ? botLanding(boardUi, prevState, s, lastEv, notice) : 0;
+      if (human) boardUi?.showDarts(withBoardCoords([...prevState.turn, lastEv]), 5, false, true);
+      if (human) {
+        const tray = root.querySelector('.cast-sport-visit');
+        const turn = [...prevState.turn, lastEv];
+        if (tray) tray.innerHTML = sportVisit(game, { ...prevState, ...game.landingState?.(prevState, lastEv, s), turn }, turn, flags, { landing: true, after: s });
+      }
+      if (delay) {
+        landingWait = { id: match.id, len: logLen, until: Date.now() + delay };
+        clearTimeout(focusTimer);
+        focusTimer = setTimeout(render, delay);
+        return;
+      }
+    }
 
     if (flash && (flash.id !== match.id || Date.now() >= flash.until)) flash = null;
     if (!same || grew || shrank || warming) {
@@ -284,12 +316,13 @@ export function createTvReceiver({
       if (focus) focusTimer = setTimeout(() => { focus = null; render(); }, focus.until - Date.now());
     }
     if (grew && !warming) {
-      const recap = focus?.finished && opts.visitFlash !== false && game.visitFeedback?.(prevState, s);
+      const recap = prevState && opts.visitFlash !== false && sportOutcome(game, prevState, s)?.flash;
       const nextFlash = recap || visitFlashFrom(game, prevState, s, opts.visitFlash !== false);
       flash = null;
       clearTimeout(flashTimer);
       if (nextFlash && !review) {
-        const until = focus?.finished ? focus.until : Date.now() + FLASH_MS;
+        const duration = recap?.duration ?? FLASH_MS;
+        const until = focus?.finished ? focus.until : Date.now() + duration;
         flash = { ...nextFlash, id: match.id, until };
         flashTimer = setTimeout(() => { flash = null; render(); }, until - Date.now());
       }
@@ -301,16 +334,14 @@ export function createTvReceiver({
 
     const prev = previousVisit(s);
     const inSlots = warming && w ? w.turn : s.turn;
-    const shownRaw = warming && w ? w.turn
-      : s.turn.length ? s.turn
-      : s.lastVisit?.darts ?? (s.bust != null || (game.collection === 'world-of-sports' && s.winner != null) ? prev?.darts : null) ?? s.turn;
+    const shownRaw = warming && w ? w.turn : boardDarts(s, prev, flash || review || opts.holdingDarts);
     const shown = opts.endReviewed ? [] : withBoardCoords(shownRaw);
     const total = inSlots.reduce((acc, d) => acc + value(d), 0);
     const left = s.winner != null || s.turnOver ? '' : tp(3 - s.turn.length, '{n} dart to throw', '{n} darts to throw');
     const noteText = s.note === 'BUST' ? t('Bust') : s.note === 'NO_OUT' ? t("Can't check out") : s.note;
     const came = i => (grew || shrank) && i >= seen.turn ? ' pop' : '';
     const slots = [0, 1, 2].map(i => inSlots[i]
-      ? `<div class="cast-slot${came(i)}"><b>${esc(dartLabel(inSlots[i]))}</b><small>${t('Dart {n}', { n: i + 1 })}</small></div>`
+      ? `<div class="cast-slot${came(i)}"><b>${esc(dartLabel(inSlots[i]))}</b><small>${esc(t('Dart {n}', { n: i + 1 }))}</small></div>`
       : `<div class="cast-slot empty${i === inSlots.length && s.winner == null && !s.turnOver ? ' next' : ''}"><b>–</b><small>${t('Dart {n}', { n: i + 1 })}</small></div>`).join('');
 
     const lastDarts = prev && prev.darts.map(dartLabel).join(' · ');
@@ -353,9 +384,13 @@ export function createTvReceiver({
 
     const titleText = game.tvTitle?.(s) ?? t(game.name);
     const sportCard = !warming && game.collection === 'world-of-sports';
+    const advice = sportAdvice(game, s, sportCard && coHints && !review && !flash && !focus && !match.bots?.[s.current]);
+    const suggested = opts.checkoutHighlight !== false ? advice?.target : null;
     const panelHtml = !sportCard && !warming && !flash && game.panel ? `<div class="cast-panel">${game.panel(review || s, null)}</div>` : '';
 
-    const visitHtml = `<div class="cast-visit">
+    const splitVisit = sportCard && s.winner == null && !review;
+    const visitHtml = splitVisit ? `<div class="cast-sport-visit">${sportVisit(game, flash?.stage ?? s, flash ? shownRaw : s.turn, flags,
+      { complete: !!flash, next: flash?.next, after: s, recap: flash, advice })}</div>` : `<div class="cast-visit">
       <div class="cast-visit-head"><span>${s.players.length > 1 && s.winner == null ? t("{name}'s visit", { name: esc(s.players[curIdx]) }) : t('This visit')}</span><span>${esc(left)}</span></div>
       <div class="cast-turn">${slots}<div class="cast-slot total${s.note ? ' bust' : ''}"><b>${esc(noteText || (game.showTotal === false ? '' : total))}</b><small>${s.note ? '' : t('Total')}</small></div></div>
       ${lastHtml}
@@ -369,8 +404,8 @@ export function createTvReceiver({
           <span class="cast-game-tag">· ${esc(titleText)}</span>
           <span class="cast-live-badge"><span class="cast-dot"></span>LIVE</span>
         </div>
-        ${sportCard ? sportProgress(game.id, review || (flash && focus?.finished && game.id === 'golf' ? focus.before : s), { game, flashing: !!flash }) : ''}
-        ${review ? panelHtml : flash ? flashPanelHtml(flash, s, game, flags, shownRaw) : sportCard ? (s.winner == null ? visitHtml : '') : `
+        ${sportCard ? sportProgress(game.id, review || flash?.stage || s, { game, advice, flashing: !!flash, inlineRecap: !!flash, guidanceInTray: !review && s.winner == null }) : ''}
+        ${review ? panelHtml : flash && !splitVisit ? flashPanelHtml(flash, s, game, flags, shownRaw) : sportCard ? (s.winner == null ? visitHtml : '') : `
           <div class="cast-hero${arrive ? ' arrive' : ''}${s.winner != null ? ' checkout-win' : ''}">
             ${heroHead ? `<div class="cast-hero-name">${heroHead}</div>` : ''}
             <div class="cast-hero-main">
@@ -382,7 +417,7 @@ export function createTvReceiver({
           ${panelHtml}
           ${s.winner == null ? visitHtml : ''}
         `}
-        ${banner}
+        ${sportCard && s.winner != null ? sportFinishCard(game, s, shownRaw, grew) : banner}
       `;
       const bigEl = leftEl.querySelector('.cast-hero-big');
       const nowBig = bigEl ? bigEl.textContent.trim() : null;
@@ -410,16 +445,19 @@ export function createTvReceiver({
 
     const camTagEl = root.querySelector('.cast-camtag');
     if (boardUi && !summary) {
-      const fly = opts.flight !== false;
-      const boardState = focus?.before ?? s;
-      boardUi.showDarts(focus && !opts.endReviewed ? withBoardCoords(focus.darts) : shown, won ? 8 : 5.5, fly, fresh);
+      const fly = opts.flight !== false && fresh && !landed;
+      const boardState = focus?.before ?? flash?.board ?? s;
+      const comparison = opts.ghostDarts && !warming && !focus && !flash && !review && !opts.holdingDarts
+        ? ghostDarts(game.id, s, prev) : [];
+      boardUi.showDarts(focus && !opts.endReviewed ? withBoardCoords(focus.darts) : shown, won ? 8 : 5.5,
+        fly, fresh && !landed, comparison);
       boardUi.showHighlights?.(won ? [] : game.highlights?.(boardState) ?? []);
 
       const target = won ? null : game.target?.(boardState) ?? null;
       const coOn = coHints && opts.checkoutHighlight !== false;
       const coTarget = !target ? game.checkoutTarget?.(s, { checkouts: coOn }) ?? null : null;
       const useCam = opts.tvCam !== false;
-      let tvCam = !warming && useCam ? (sports ? sportCamera(game, boardState) : game.tvCamera?.(boardState) ?? (target ? cameraForBed(target) : null)) : null;
+      let tvCam = !warming && useCam ? (sports ? sportCamera(game, boardState, suggested) : game.tvCamera?.(boardState) ?? (target ? cameraForBed(target) : null)) : null;
 
       if (tvPeek && (tvPeek.at !== logLen || Date.now() >= tvPeek.until || !tvCam)) {
         tvPeek = null;
@@ -451,7 +489,7 @@ export function createTvReceiver({
           : '';
       }
 
-      boardUi.showTarget(target ?? coTarget, {
+      boardUi.showTarget(suggested ?? target ?? coTarget, {
         zoom: !!target && !tvCam && !sports,
         viewBox: tvCam?.viewBox ?? null,
         glideMs: tvPeek ? 280 : tvCam?.finishing ? 540 : 380,
@@ -472,6 +510,7 @@ export function createTvReceiver({
       if (!next || typeof next !== 'object') return;
       payload = next;
       applyThemeAndLang(next.theme, next.lang);
+      globalThis.midnight?.apply(next.midnightHue, next.midnightVibrance, doc?.documentElement);
       render();
     },
     destroy() {

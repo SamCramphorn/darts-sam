@@ -12,6 +12,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
+import { sportIcon } from '../web/games/sportProgress.js';
 
 register('./tourscreen/hooks.mjs', import.meta.url);
 const body = { scrollTop: 0 };  // what the menu scrolls in
@@ -22,8 +23,8 @@ const S = await import('../web/screens/tournament.js');
 const app = await import('./tourscreen/app.mjs');
 const { text } = await import('./tourscreen/page.mjs');
 const { makeDraw } = await import('../web/tournament.js');
-const { newMatch, compute } = await import('../web/engine.js');
-const { LANGUAGES, getLang, setLang } = await import('../web/i18n.js');
+const { newMatch, compute, gameById, selectSetupGame } = await import('../web/engine.js');
+const { LANGUAGES, getLang, setLang, t } = await import('../web/i18n.js');
 const { data, store, loadPlayers } = app;
 
 const sam = { id: 1, name: 'Sam' }, phil = { id: 2, name: 'Phil' }, mum = { id: 3, name: 'Mum' }, dad = { id: 4, name: 'Dad' };
@@ -180,11 +181,44 @@ test('World of Sports cards follow the displayed names in each language', t => {
   for (const { id, locale } of LANGUAGES) {
     setLang(id, { persist: false });
     On.renderHome();
-    const names = Array.from(app.$app.innerHTML.matchAll(/data-game="[^"]+">\s*<b>([^<]+)<\/b>/g), m => m[1]);
+    const names = Array.from(app.$app.innerHTML.matchAll(/data-game="[^"]+">\s*<svg[^>]*>.*?<\/svg><b>([^<]+)<\/b>/gs), m => m[1]);
     assert.equal(names.length, 10, id);
     assert.deepEqual(names, [...names].sort(new Intl.Collator(locale).compare), id);
     assert.match(app.$app.innerHTML, /game-card on" data-game="golf"/);
   }
+});
+
+test('each selected sport has a translated origin and play example, separate from its short card', context => {
+  fresh();
+  const lang = getLang(), saved = structuredClone(app.setup);
+  context.after(() => {
+    setLang(lang, { persist: false });
+    Object.assign(app.setup, saved);
+    On.menu.gameGroup = null;
+  });
+  Object.assign(On.menu, { tab: 'matches', gameGroup: 'world-of-sports', rulesOpen: false });
+  for (const id of ['aussie-rules', 'baseball', 'bowling', 'curling', 'english-cricket', 'football-soccer', 'golf', 'petanque', 'snooker', 'sumo']) {
+    selectSetupGame(app.setup, id);
+    const game = gameById(id);
+    assert.equal(game.intro.length, 2);
+    for (const language of LANGUAGES) {
+      setLang(language.id, { persist: false });
+      if (language.id !== 'en') for (const line of game.intro) assert.notEqual(t(line), line, language.id + ' ' + id);
+    }
+    setLang('en', { persist: false });
+    On.renderHome();
+    const html = app.$app.innerHTML;
+    assert.equal(html.match(/class="sport-intro"/g)?.length, 1);
+    assert.ok(html.includes(`<h3>${t(game.name)}</h3>`), id);
+    assert.equal(html.match(/class="sport-icon"/g)?.length, 10);
+    assert.match(sportIcon(id), /aria-hidden="true"/);
+    assert.ok(html.includes(game.intro[0]), id);
+    assert.ok(html.includes(game.blurb), id);
+  }
+  assert.match(app.$app.innerHTML, /Every 20 points.*10 steps from the centre/);
+  Object.assign(app.setup.opts, { step: 30, edge: 5 });
+  On.renderHome();
+  assert.match(app.$app.innerHTML, /Every 30 points.*5 steps from the centre/);
 });
 
 test('menu: World of Sports is a collection entered from the top-level picker and has a back action', () => {
@@ -194,6 +228,8 @@ test('menu: World of Sports is a collection entered from the top-level picker an
   On.menu.gameGroup = null;
   On.renderHome();
   assert.match(app.$app.innerHTML, /data-gamegroup="world-of-sports"/);
+  assert.equal(app.$app.innerHTML.match(/class="sport-icon"/g)?.length, 1);
+  assert.equal(sportIcon('x01'), '');
   assert.doesNotMatch(app.$app.innerHTML, /data-groupback=/);
   assert.match(app.$app.innerHTML, /<p class="blurb muted small">Darts games inspired by sports from around the world\.<\/p>/);
   assert.doesNotMatch(app.$app.innerHTML, /Score the most points over four quarters/);
@@ -201,6 +237,7 @@ test('menu: World of Sports is a collection entered from the top-level picker an
   On.menu.gameGroup = 'world-of-sports';
   On.renderHome();
   assert.match(app.$app.innerHTML, /data-groupback="true"/);
+  assert.match(app.$app.innerHTML, /data-scroll-columns/);
   assert.match(app.$app.innerHTML, /data-game="football-soccer"/);
   assert.match(app.$app.innerHTML, /Score the most points over four quarters/);
   On.menu.gameGroup = null;

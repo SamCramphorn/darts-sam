@@ -52,10 +52,11 @@ class Link:
     account's data was written there (sync now); it may be called on the loop's thread."""
 
     def __init__(self, host: str, token: str, answer, hello, forgotten=lambda: None, changed=lambda: None,
-                 *, replay_camera=None):
+                 *, replay_camera=None, board_match=None):
         self.host, self.token = host, token
         self.answer, self.hello, self.forgotten, self.changed = answer, hello, forgotten, changed
         self.replay_camera = replay_camera
+        self.board_match = board_match
         self._recorder = None  # scoped to this link, separate from local scoring sockets
         self.connected = False
         self._ws = None
@@ -140,6 +141,10 @@ class Link:
             m = json.loads(text)
             if m["t"] == "changed":
                 self.changed()
+                return
+            if m["t"] == "board_match":
+                if self.board_match:
+                    self.board_match(m.get("id"), m.get("finished"))
                 return
             if m["t"] == "replay":
                 await self._replay(ws, m["command"])

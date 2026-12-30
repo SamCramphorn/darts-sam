@@ -9,8 +9,45 @@ import {
 } from '../web/cast.js';
 import { createTvReceiver, dartCoords, withBoardCoords } from '../web/cast-tv.js';
 import { R } from '../web/board.js';
+import { compute, newMatch } from '../web/engine.js';
 
 describe('Chromecast sender helpers', () => {
+  it('keeps a deliberately skipped visit after an automatic handoff', () => {
+    const match = newMatch('football-soccer', ['A', 'B'], {});
+    const dart = (seg, mult = 1) => ({ t: 'dart', seg, mult });
+    match.log = [dart(25), dart(20, 2), dart(1), { t: 'next', force: true }, dart(20, 2)];
+    const tv = compute(buildTvPayload({ match }).match);
+    assert.deepEqual(tv.goals, [2, 0]);
+    assert.equal(tv.current, 0);
+  });
+
+  it('counts pauses and expires timed Sumo on the same dart as the scorer', () => {
+    const match = newMatch('sumo', ['A', 'B'], { quickBout: true });
+    match.pauses = [[3500, 93500]];
+    match.log = [1, 2, 3, 94, 95, 96].map((sec, i) =>
+      ({ t: 'dart', seg: i < 3 ? 20 : 1, mult: 1, ts: sec * 1000 }));
+    const tv = () => compute(buildTvPayload({ match }).match);
+    assert.equal(tv().deadline, 151000);
+    assert.equal(tv().winner, null);
+    for (const sec of [100, 101, 102, 103, 104, 151])
+      match.log.push({ t: 'dart', seg: 1, mult: 1, ts: sec * 1000 });
+    assert.equal(tv().winner, 0);
+  });
+
+  it('shares the accent only for Midnight, including on the idle screen', () => {
+    const options = { theme: 'dark-blue', midnightHue: 0, midnightVibrance: 0 };
+    assert.equal(buildTvPayload(options).midnightVibrance, 0);
+    assert.equal(buildTvPayload({ ...options, theme: 'chalk' }).midnightVibrance, undefined);
+    assert.equal(buildTvPayload(options).midnightHue, 0);
+    assert.equal(buildTvPayload({ ...options, match: { players: [], log: [] } }).midnightHue, 0);
+    assert.equal(buildTvPayload({ ...options, theme: 'chalk' }).midnightHue, undefined);
+  });
+  it('passes a board hold and its release without a change to the match log', () => {
+    const match = { id: 'held', gameId: 'x01', players: ['Sam', 'Alex'], opts: {}, log: [] };
+    assert.equal(buildTvPayload({ match, opts: { holdingDarts: true } }).opts.holdingDarts, true);
+    assert.equal(buildTvPayload({ match }).opts.holdingDarts, false);
+  });
+
   it('validates and normalizes 8-character hex Cast Application IDs', () => {
     assert.equal(cleanCastAppId('a1b2c3d4'), 'A1B2C3D4');
     assert.equal(cleanCastAppId(' 00FF1234 '), '00FF1234');
@@ -138,7 +175,8 @@ describe('TV receiver helpers and rendering', () => {
     assert.equal(preserved.y, 101.2);
   });
 
-  it('renders standby when idle and active TV view when a match payload arrives', () => {
+  it('renders standby when idle and active TV view when a match payload arrives', t => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
     const classSet = new Set();
     const doc = {
       documentElement: {
@@ -196,7 +234,8 @@ describe('TV receiver helpers and rendering', () => {
     receiver.applyPayload(buildTvPayload({ match: golf }));
     golf.log.push({ t: 'dart', seg: 1, mult: 2, src: 'bot' });
     receiver.applyPayload(buildTvPayload({ match: golf }));
-    assert.match(parts['.cast-left'].innerHTML, /Hole-in-one!/);
+    assert.match(parts['.cast-left'].innerHTML, /sport-shots[\s\S]*Hole-in-one![\s\S]*turn-summary[\s\S]*Score recorded/);
+    assert.match(parts['.cast-left'].innerHTML, /Sam · Hole 2 · Aim at 2/);
     assert.match(parts['.cast-left'].innerHTML, /Hole 1 \/ 9.*Target 1/);
     for (let hole = 2; hole <= 9; hole++) {
       golf.log.push({ t: 'dart', seg: hole, mult: 2 }, { t: 'dart', seg: hole, mult: 2, src: 'bot' });
@@ -205,12 +244,36 @@ describe('TV receiver helpers and rendering', () => {
     assert.equal(parts['.cast-summary-wrap'].innerHTML, '');
     receiver.applyPayload(buildTvPayload({ match: golf, opts: { sportStats: true } }));
     assert.match(parts['.cast-summary-wrap'].innerHTML, /Match stats/);
+    const footy = { id: 'quarter', gameId: 'aussie-rules', players: ['Sam', 'Alex'], opts: {},
+      log: Array(5).fill({ t: 'dart', seg: 0, mult: 0 }) };
+    receiver.applyPayload(buildTvPayload({ match: footy }));
+    footy.log.push({ t: 'dart', seg: 20, mult: 1 });
+    receiver.applyPayload(buildTvPayload({ match: footy }));
+    assert.doesNotMatch(parts['.cast-left'].innerHTML, /Quarter time/);
+    t.mock.timers.tick(1000);
+    assert.match(parts['.cast-left'].innerHTML, /Quarter 1 \/ 4[\s\S]*Quarter time[\s\S]*Quarter 2 starts/);
+    const sumo = { id: 'bout', gameId: 'sumo', players: ['Jess', 'Sofia'], opts: { boutRounds: 8 },
+      log: Array(5).fill({ t: 'dart', seg: 20, mult: 1 }) };
+    receiver.applyPayload(buildTvPayload({ match: sumo }));
+    sumo.log.push({ t: 'dart', seg: 20, mult: 1 });
+    receiver.applyPayload(buildTvPayload({ match: sumo }));
+    t.mock.timers.tick(1000);
+    assert.match(parts['.cast-left'].innerHTML, /Round 1 \/ 8[\s\S]*60 · Steps \+3/);
+    assert.doesNotMatch(parts['.cast-left'].innerHTML, /This visit · 0 points/);
+    const push = { ...sumo, id: 'push', log: [{ t: 'dart', seg: 19, mult: 1 }] };
+    receiver.applyPayload(buildTvPayload({ match: push }));
+    assert.match(parts['.cast-left'].innerHTML, /Score 1\+ for next step[\s\S]*Try Single 20/);
+    receiver.applyPayload(buildTvPayload({ match: push, opts: { checkouts: false } }));
+    assert.doesNotMatch(parts['.cast-left'].innerHTML, /Try Single/);
     const curling = { id: 'ice', gameId: 'curling', players: ['Jack', 'Jill'], opts: { ends: 8 },
-      log: Array(6).fill({ t: 'dart', seg: 0, mult: 0 }) };
+      log: Array(5).fill({ t: 'dart', seg: 0, mult: 0 }) };
     receiver.applyPayload(buildTvPayload({ match: curling }));
+    curling.log.push({ t: 'dart', seg: 0, mult: 0 });
+    receiver.applyPayload(buildTvPayload({ match: curling }));
+    t.mock.timers.tick(1000);
     assert.match(parts['.cast-left'].innerHTML, /End 1 \/ 8.*End complete/);
     assert.match(parts['.cast-left'].innerHTML, /Blank end/);
-    receiver.applyPayload(buildTvPayload({ match: curling, opts: { endReviewed: true } }));
+    t.mock.timers.tick(3500);
     assert.match(parts['.cast-left'].innerHTML, /End 2 \/ 8.*6 stones left/);
     receiver.destroy();
   });

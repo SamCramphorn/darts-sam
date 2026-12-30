@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Camera ring · Midnight Golf</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--blue:#69caff;--line:#304154;--text:#e3edf7;--muted:#9eaec2}
+body{margin:0;background:#080c12;color:var(--text);font:14px/1.35 system-ui,sans-serif}
+button,select,input{font:inherit;color:inherit;accent-color:var(--blue);cursor:pointer}
+button,select{background:#141e2b;border:1px solid var(--line);border-radius:7px;padding:8px 13px}
+button:hover,select:hover{border-color:var(--blue)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid white;outline-offset:3px}
+button[aria-pressed=true],#play{background:#153446;border-color:var(--blue);color:#92dcff}
+header,footer,nav,.group,.chip,.row,.controls{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+header,footer{justify-content:space-between;padding:12px 2vw;background:#0e151f}
+header{border-bottom:1px solid var(--line)}
+header b{font-size:17px;letter-spacing:-.4px}
+small,.muted,footer{color:var(--muted)}
+small{display:block;font-size:12px}
+nav{gap:5px}
+main{padding:12px 0}
+#scene{position:relative;margin:auto;width:min(100%,calc((100dvh - 168px)*16/9));min-width:min(700px,100%);aspect-ratio:16/9;container-type:inline-size}
+#scene img{width:100%;display:block}
+.chip{background:none;border:0;padding:0;flex-wrap:nowrap;white-space:nowrap;font-size:14px;font-weight:500;gap:9px;justify-content:start}
+.ring{width:38px;height:38px;display:block;flex:none;overflow:visible}
+#live{position:absolute;top:1.8%;left:21.6%;height:6.1%;font-size:1.1cqw;gap:.67cqw;padding:0 .2cqw}
+#live .ring{width:2.97cqw;height:2.97cqw}
+#live:hover{background:#172230}
+#live:hover span{color:var(--blue)}
+#details{position:absolute;top:8.5%;left:14%;background:#111d2b;border:1px solid #40556f;border-radius:12px;padding:18px;box-shadow:0 15px 45px #0009;width:min(345px,84%);z-index:2}
+#details .ring{width:105px;height:105px;margin:10px auto}
+.row{justify-content:space-between;padding:9px 0;border-top:1px solid var(--line)}
+#details p{color:var(--muted);margin:.5em 0}
+#details button{float:right}
+#notice{position:absolute;left:45.3%;right:1.2%;bottom:2%;top:2%;background:#060c16eb;display:grid;place-content:center;text-align:center;font-size:1.9cqw}
+#notice b{color:#ffd166;font-size:3cqw}
+#compare{margin:auto;max-width:1040px;padding:12px 20px}
+#compare h2{margin:0 0 5px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:18px}
+.panel{background:#0e151f;border:1px solid var(--line);padding:18px;border-radius:12px}
+.panel h3{margin:0;color:var(--blue);font-weight:550}
+.big{height:144px;display:grid;place-content:center}
+.big .ring{width:108px;height:108px}
+.sample{padding:8px 0;border-top:1px solid #203040}
+.sample .chip{width:100%;padding-left:9px;border-radius:6px}
+.sample .chip:hover,.sample.current .chip{background:#19293b}
+footer{border-top:1px solid var(--line);font-size:13px}
+footer label{display:flex;align-items:center;gap:7px}
+#explain{color:var(--text);max-width:630px}
+#hint{font-size:12px;color:var(--muted);margin-top:4px}
+.spin,.ping{transform-origin:24px 24px}
+.spin{animation:rotate 1.4s linear infinite}
+.ping{animation:pulse .85s ease-out forwards}
+@keyframes rotate{to{transform:rotate(360deg)}}
+@keyframes pulse{from{transform:scale(.3);opacity:1}to{transform:scale(1.45);opacity:0}}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){.spin,.ping{animation:none}.ping{display:none}}
+@media(max-width:800px){header{justify-content:center}header div:first-child{display:none}.grid{gap:4px}.panel{padding:7px}.panel h3{font-size:13px}.sample .chip{padding:0;gap:3px;font-size:11px;white-space:normal;text-align:left}.big{height:100px}.big .ring{width:76px;height:76px}#compare{padding:5px}.sample{padding:6px 0}#details{left:2%}footer{margin-top:8px}button,select{padding:7px 9px}}
+</style>
+<header>
+  <div><b>Camera ring</b><small>Midnight Golf · Simulation</small></div>
+  <nav aria-label="Design">
+    <button data-view="0">A · Board</button><button data-view="1">B · Minimal</button><button data-view="2">C · Symbol</button><button data-view="3">Compare</button>
+  </nav>
+  <div class="controls"><select id="state" aria-label="Simulated event"></select><button id="play">▶ Replay visit</button></div>
+</header>
+<main>
+  <div id="scene">
+    <img id="screen" alt="Midnight Golf gameplay preview">
+    <div id="notice" hidden><b>PLEASE WAIT</b>Calibrating cameras. Keep the board clear.</div>
+    <button id="live" class="chip" aria-expanded="false" aria-controls="details" title="Inspect cameras"></button>
+    <div id="details" hidden></div>
+  </div>
+  <section id="compare" hidden>
+    <h2>One board, three designs</h2>
+    <div class="muted">Enlarged above, 38 px below. Select any example to see it in the game.</div>
+    <div class="grid" id="grid"></div>
+  </section>
+</main>
+<footer>
+  <div><div id="explain" aria-live="polite"></div><div id="hint">Click the ring for camera details. Use A, B, C or the arrow keys to compare.</div></div>
+  <div class="group"><label>Rig rotation <input id="angle" type="range" min="-60" max="60" step="5" value="0"><output id="degrees">0°</output></label>
+  <label><input type="checkbox" id="compact">Icon only</label></div>
+</footer>
+<script>
+const $=id=>document.getElementById(id);
+const events=[
+ ['Healthy','Ready','All three cameras are scoring normally.'],
+ ['Reduced agreement','Scoring','Camera 2 agrees on 81% of sightings. Play continues.'],
+ ['Remove darts','Remove darts','The centre turns amber while the cameras wait for takeout.'],
+ ['Partial removal','Removing','A hollow centre means the board is not clear yet.'],
+ ['Takeout confirmed','Board clear','One green ripple confirms removal. The next player can throw.'],
+ ['Camera moved','Check camera','A broken red arc identifies the camera requiring attention.'],
+ ['Calibration','Calibrating','Only the adjusting camera turns blue. The board warning stays prominent.'],
+ ['Paused','Paused','Camera scoring is paused. Manual entry is available.']
+];
+const variants=['A · Board','B · Minimal','C · Symbol'];
+let design=1,mode=1,angle=0,timer=null,replaying=false;
+const green='#55bd9c',amber='#ffbf58',red='#ff747e',blue='#62caff',grey='#69798e',ink='#c0cede';
+const monitoring=m=>m===1||(replaying&&m>=2&&m<=4);
+const colours=m=>[green,monitoring(m)?amber:({5:red,6:blue})[m]||green,green].map(c=>m===7?grey:c);
+const point=(a,r)=>[24+r*Math.sin(a*Math.PI/180),24-r*Math.cos(a*Math.PI/180)].map(x=>x.toFixed(2)).join(' ');
+const arc=(a,b,r=21)=>'M'+point(a,r)+' A'+r+' '+r+' 0 0 1 '+point(b,r);
+const circle=(r,stroke=ink,w=1.7,fill='none',cls='')=>`<circle class="${cls}" cx="24" cy="24" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="${w}"/>`;
+const path=(d,c=ink,w=2,cls='')=>`<path class="${cls}" d="${d}" stroke="${c}" stroke-width="${w}"/>`;
+function ring(v,m){
+ let outer=colours(m).map((c,i)=>{
+   let a=i*120+angle;
+   return c===red?[-36,0,36].map(k=>path(arc(a+k-10,a+k+10),c,5)).join(''):
+     path(arc(a-48,a+48),c,c===amber?5:4);
+ }).join('');
+ let tint=({2:amber,3:amber,4:green,5:red,6:blue,7:grey})[m]||ink;
+ let centre=circle(14.4,ink,1.65);
+ if(v===0){
+   for(let a=22.5;a<360;a+=45) centre+=path('M'+point(a,4)+' L'+point(a,14.3),'#94a6bb',1.25);
+   centre+=circle(9.8,ink,1.45);
+ }
+ if(v===1) centre+=circle(8.4,ink,1.9);
+ if(v===2) centre=circle(14,'#597189',1.25);
+ if(m===7) centre=path('M20 17V31 M28 17V31',ink,4);
+ else if(m===6) centre=circle(12,'#314e67',3)+path(arc(0,105,12),blue,3.5,'spin');
+ else if(v===2){
+   const glyph=['M16 24l5 5 11-11','M16 24l5 5 11-11','M24 32V16m-7 7 7-7 7 7','M16 24h1m6 0h1m6 0h1','M16 24l5 5 11-11','M24 16v10m0 6v.1'];
+   centre+=path(glyph[m],tint,3.6);
+ } else centre+=circle(m===2||m===3?4.9:3.2,tint,2,m===3?'#0b1018':tint);
+ if(m===4) centre+=circle(15,green,2.5,'none','ping');
+ return `<svg class="ring" viewBox="0 0 48 48" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${outer+centre}</svg>`;
+}
+function chip(v,m){return ring(v,m)+($('compact').checked?'':'<span>'+events[m][1]+'</span>')}
+function details(){
+ let labels=['Camera 1','Camera 2','Camera 3'], statuses=['97% agree',monitoring(mode)?'81% agree':({5:'Moved',6:'Calibrating'})[mode]||'95% agree','93% agree'];
+ $('details').innerHTML='<button id="close">Close</button><b>Camera status</b>'+ring(design,mode)+labels.map((l,i)=>{
+   let clock=((angle+120*i+360)%360)/30,mins=Math.round(clock*60);
+   return `<div class="row"><span>${l} · ${Math.floor(mins/60)||12}:${String(mins%60).padStart(2,'0')}</span><b style="color:${colours(mode)[i]}">${mode===7?'Paused':statuses[i]}</b></div>`
+ }).join('')+'<p>'+events[mode][2]+'</p>';
+ $('close').onclick=()=>{expand(false);$('live').focus()};
+}
+function expand(open){$('details').hidden=!open;$('live').setAttribute('aria-expanded',open);if(open)details()}
+function paint(){
+ document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.view===design));
+ $('state').value=mode;$('scene').hidden=design===3;$('compare').hidden=design!==3;
+ $('explain').textContent=events[mode][2];$('degrees').value=angle+'°';
+ if(design===3){
+   $('grid').innerHTML=variants.map((name,v)=>`<section class="panel"><h3>${name}</h3><div class="big">${ring(v,mode)}</div>`+
+    events.map(([label],m)=>`<div class="sample ${m===mode?'current':''}"><button class="chip" data-design="${v}" data-mode="${m}" aria-label="${name} · ${label}">${chip(v,m)}</button></div>`).join('')+'</section>').join('');
+ }else{
+   $('screen').src=[1,2,3,5,7].includes(mode)?'midnight-golf.png':'midnight-ready.png';
+   $('live').innerHTML=chip(design,mode);$('live').setAttribute('aria-label',events[mode][1]+'. Camera details');
+   $('notice').hidden=mode!==6;
+   if(!$('details').hidden)details();
+ }
+}
+function stop(){clearTimeout(timer);timer=null;replaying=false;$('play').textContent='▶ Replay visit'}
+function choose(v,m=mode){stop();expand(false);design=v;mode=m;paint()}
+events.forEach(([label],i)=>$('state').add(new Option(label,i)));
+$('state').onchange=()=>choose(design,+$('state').value);
+document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>choose(+b.dataset.view));
+$('grid').onclick=e=>{let b=e.target.closest('button');if(b)choose(+b.dataset.design,+b.dataset.mode)};
+$('live').onclick=()=>expand($('details').hidden);
+$('angle').oninput=e=>{angle=+e.target.value;paint()};
+$('compact').onchange=paint;
+$('play').onclick=()=>{
+ if(timer){stop();paint();return}
+ expand(false);replaying=true;$('play').textContent='■ Stop replay';
+ let steps=[[1,1900],[2,1800],[3,1200],[4,1650]];
+ function next(){if(!steps.length){stop();replaying=true;return}let [m,ms]=steps.shift();mode=m;paint();timer=setTimeout(next,ms)}
+ next();
+};
+document.onkeydown=e=>{
+ if(e.key==='Escape'){expand(false);return}
+ if(['INPUT','SELECT'].includes(e.target.tagName))return;
+ let k=e.key.toLowerCase();
+ if(['a','b','c'].includes(k))choose('abc'.indexOf(k));
+ if(k==='arrowright'||k==='arrowleft')choose(design,(mode+(k==='arrowright'?1:events.length-1))%events.length);
+};
+paint();
+</script>
+</html>

@@ -2,6 +2,7 @@
 // AGPL v3: see LICENSE and NOTICE, or https://github.com/SonicSamShop/darts-sam
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { inningsGuide } from './englishCricket.js';
 import { wedge } from '../board.js';
 import { getLang, t, tp } from '../i18n.js';
 import { teamRule, teamName } from '../teams.js';
@@ -27,7 +28,12 @@ export function scoringGuide(id, o = {}) {
       return t('Hit {bull} to win or steal possession. With the ball, aim for {goal}. First to {n} goals wins.', { bull: phrase(bull), goal: (fixed ? goal : phrase(goal)) + (o.bullGoal ? ' / ' + t('Inner bull') : ''), n: o.target ?? 5 });
     }
     case 'english-cricket':
-      return (o.allRuns ? t('Every point you throw while batting counts as a run.') : t('Each point above 40 in three darts scores one run. A total of 60 earns 20 runs.')) + ' ' + t('Take turns batting and bowling. The outer bull takes one wicket and the inner bull takes two. Swap roles at {n} wickets.', { n: o.wickets ?? 10 });
+      return [
+        o.cricketFormat && inningsGuide(o),
+        o.allRuns ? t('Every point you throw while batting counts as a run.') : t('Each point above 40 in three darts scores one run. A total of 60 earns 20 runs.'),
+        t('Take turns batting and bowling. The outer bull takes one wicket and the inner bull takes two. Swap roles at {n} wickets.', { n: o.wickets ?? 10 }),
+        o.cricketFormat && t('The chase ends as soon as the batting side takes the lead in the final innings.'),
+      ].filter(Boolean).join(' ');
     case 'baseball':
       return (o.directRuns ? t('Hit the inning number for 1 run with a single, 2 with a double or 3 with a treble.') : t('A single, double or treble moves runners 1, 2 or 3 bases. Each runner home scores one run. The inner bull brings everyone home, including you.'))
         + ' ' + (o.halfInning === 'darts' ? t('Switch sides after three darts, even if you hit every target.') : t('Keep batting until three misses. Each miss is an out.'));
@@ -105,7 +111,12 @@ export function sportRules(game, opts, players, reference) {
     items.push(`<li><b>${t('Teams · 2 v 2')}</b><p>${esc(teamRule(game.id, opts.teamMode, opts.balancedAmbrose))}</p>${names}</li>`);
   }
   for (const o of game.options) {
-    const value = opts[o.key] ?? o.default;
+    if (players && ['cricketFormat', 'cricketOvers'].includes(o.key) && !opts.cricketFormat) continue;
+    const value = opts[o.key] ?? (players && o.key === 'playLimit' ? 0 : o.default);
+    if (o.key === 'playLimit') {
+      if (value) items.push(`<li><b>${esc(t(o.label))}: ${esc(value)}</b><p>${esc(o.help(value, opts))}</p></li>`);
+      continue;
+    }
     if ((o.visible && !o.visible(opts)) || (o.house && value === o.default && o.key !== 'goalDouble')) continue;
     const label = o.zero && !value ? o.zero : o.choices?.find(([v]) => v === value)?.[1];
     const help = o.house && !explained.has(o.key) && o.help?.(value, opts);

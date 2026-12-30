@@ -25,17 +25,27 @@ function standing(stones) {
   return { win, counting, points: counting.length, empty: !best[0] && !best[1] };
 }
 
-// A blank end is two zeroes. An empty cell means that end is still to come.
+const lastSeat = s => (s.lead + s.players.length - 1) % s.players.length;
+const hammerLabel = s => t('Hammer · {name} throws last', { name: s.players[lastSeat(s)] });
+
+// Only settled ends count towards the total. A plus sign marks a live lead.
 export function endCard(s) {
+  const live = !s.reviewing && s.winner == null && !s.endScores[s.end - 1] ? standing(s.stones) : null;
   const ends = Array.from({ length: s.opts.ends ?? 8 }, (_, i) => i + 1);
   const rows = s.scores.map((total, side) => {
     const cells = ends.map(n => {
       const points = s.endScores[n - 1]?.[side];
       const current = n === s.end && s.winner == null;
+      if (current && live?.points && live.win === side) {
+        const label = t('{name} holding {n}', { name: sideName(s, side), n: live.points });
+        return `<td class="current holding" aria-label="${esc(label)}">+${live.points}</td>`;
+      }
       return `<td class="${current ? 'current ' : ''}${points ? 'scored' : ''}">${points ?? ''}</td>`;
     });
     const active = !s.reviewing && s.winner == null && sideOf(s, s.current) === side;
-    return `<tr class="side-${side}"><th scope="row">${active ? '▶ ' : ''}${esc(sideName(s, side))}</th>${cells.join('')}<td class="sum">${total}</td></tr>`;
+    const hammer = live && s.opts.hammer && sideOf(s, lastSeat(s)) === side
+      ? ` <svg class="curl-hammer" viewBox="0 0 20 20" role="img"><title>${esc(hammerLabel(s))}</title><path fill="currentColor" d="M1 5L6 1L17 12L13 16L9 12L3 19L0 16L7 9Z"/></svg>` : '';
+    return `<tr class="side-${side}${s.winner != null && s.winner >= 0 && sideOf(s, s.winner) === side ? ' won' : ''}"><th scope="row">${active ? '▶ ' : ''}${esc(sideName(s, side))}${hammer}</th>${cells.join('')}<td class="sum">${total}</td></tr>`;
   });
   return `<div class="sport-table curl-card"><table>
     <thead><tr><th>${t('Ends')}</th>${ends.map(n =>
@@ -44,11 +54,9 @@ export function endCard(s) {
 }
 
 function panel(s) {
-  const last = s.players[(s.lead + s.players.length - 1) % s.players.length];
-  const hammer = s.opts.hammer && s.winner == null ? t('Hammer · {name} throws last', { name: last }) : '';
-  const next = s.reviewing ? t('{name} to throw', { name: s.players[s.current] }) : '';
-  const order = [next, hammer].filter(Boolean).map(esc).join(' · ');
-  return house(s) + (order ? `<div class="curl-order">${order}</div>` : '');
+  const hammer = s.opts.hammer && s.winner == null
+    ? (s.reviewing ? t('Next end') + ' · ' : '') + hammerLabel(s) : '';
+  return house(s) + (hammer ? `<div class="curl-order">${esc(hammer)}</div>` : '');
 }
 
 function house(s) {
@@ -72,7 +80,7 @@ function house(s) {
       const radius = 24 + 20 * (4 - rank);
       const counts = counting.includes(stone);
       marks.push(`<g class="side-${side}" transform="translate(${(radius * Math.cos(angle)).toFixed(2)} ${(radius * Math.sin(angle)).toFixed(2)})">
-        <circle r="6" opacity="${complete && points && !counts ? .45 : 1}" fill="var(--team)" stroke="#12202a" stroke-width="2"/>
+        <circle r="6" opacity="${points && !counts ? .55 : 1}" fill="var(--team)" stroke="#12202a" stroke-width="2"/>
         ${counts ? '<circle r="8" fill="none" stroke="white" stroke-width="2"/>' : ''}
       </g>`);
       const label = stoneLabel(rank, seg);
@@ -93,6 +101,10 @@ export default {
   id: 'curling', name: 'Curling', kind: 'match', collection: 'world-of-sports',
   minPlayers: 2, maxPlayers: 2, showTotal: false,
   blurb: 'Get closer to the bull than your opponent. Each dart is a stone. Only one side can score each round.',
+  intro: [
+    'In this darts version of Scotland’s ice sport, the rings around the bull form the house. At its centre sits the button, your bullseye.',
+    'Each dart is a stone. If two of yours are closer than your opponent’s best, you score two. One well-placed reply can wipe out both points.',
+  ],
   options: [
     option('ends', 'Ends', [4, 8, 10], 8, 'Each round is called an end. Everyone throws three darts per end.', false),
     toggle('hammer', 'Hammer advantage', 'Throwing last lets you respond. Give the last throw next round to the side that did not score. A tie keeps the order.'),
@@ -139,12 +151,32 @@ export default {
     }
     recap(s, title, s.scores.join(' – '), points === 3, t('{name} to throw', { name: s.players[s.lead] }));
   },
+  landingState(before, dart, after) {
+    return { stones: before.end === after.end ? after.stones : after.lastHouse, lastVisitFeedback: after.recap };
+  },
+  shotLabel(s, dart) {
+    return t(['Out', 'Treble', 'Inner single', 'Outer bull', 'Inner bull'][rank(dart)]);
+  },
+  shotPrompt(s, { advice } = {}) {
+    const count = s.turn.filter(dart => rank(dart) > 0).length;
+    return { headline: advice?.headline || t('Hit the bull'),
+      note: [advice?.action, s.turn.length && t('In the house') + ' · ' + count + ' / 3'].filter(Boolean).join(' · ') };
+  },
+  advice(s) {
+    const other = s.stones[1 - sideOf(s, s.current)];
+    const best = Math.max(0, ...other.map(stone => stone.rank));
+    if (!best) return null;
+    if (best === 4) {
+      if (s.opts.takeout) return { key: 'takeout', targetFirst: true, action: t('Remove an opposing stone'),
+        route: [{ seg: 25, mult: 2 }] };
+      if (!standing(s.stones).points) return null;
+      return { key: 'tie', targetFirst: true, action: t('Match their closest stone'), route: [{ seg: 25, mult: 2 }] };
+    }
+    return { key: 'closer', targetFirst: true, action: t('Beat their closest stone'),
+      route: [{ seg: 25, mult: best === 3 ? 2 : 1 }] };
+  },
   result, visitFeedback, aim, hint: s => s.players[s.current] + ' · ' + t('Hit the bull'),
   summary: (s, i) => ({ big: s.scores[sideOf(s, i)], small: i === s.lead ? t('First') : t('Last') }),
-  reviewEnd(s) {
-    if (!s.lastHouse || s.winner != null || !s.lastVisit || s.stones.some(row => row.length)) return null;
-    return { ...s, end: s.end - 1, stones: s.lastHouse, reviewing: true };
-  },
   panel,
   highlights: () => [{ seg: 25, tone: 'goal' }],
   bot(s, skill, random) { return throwAt({ seg: 25, mult: 2 }, skill.finish, random); },

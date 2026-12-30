@@ -46,9 +46,13 @@ than its point does.
 **A dart added, or darts pulled out?** The tracker keeps a picture of the
 empty board and measures how much of the board now differs from it. Less than
 before means something came out: everything (a **takeout**), or one dart that
-fell or was pulled (**removed**). More means something went in.
+fell or was pulled (**removed**). More means something went in. The last few
+pictures of the empty board are kept, because the newest can be wrong (taken
+with darts or a person in it): matching any of them is a takeout. What may
+still differ is measured against the size of the darts thrown, and after a
+pull-out it is checked again as the picture settles.
 
-**Is it really a dart?** Three checks, each there because of a dart scored out
+**Is it really a dart?** Five checks, each there because of a dart scored out
 of thin air:
 
 - More than one camera must see it. A change in a single camera is the camera
@@ -57,6 +61,9 @@ of thin air:
   board, or a wire glinting, changes the pictures without adding anything.
 - The position must be near where at least one camera saw a tip. Lines through
   scraps cross anywhere.
+- It must stay put. A dart on its way in can be too small a change to count as
+  motion, and would be scored in the air.
+- One uncovered when others are pulled must not have been scored already.
 
 **Where is it?** (`detect.locate`) The point nearest all the cameras' lines.
 With three lines that don't agree, each camera is left out in turn and the
@@ -89,6 +96,39 @@ app over a WebSocket (`/ws`):
 ```
 
 `x` and `y` are millimetres from the bull, `x` to the right and `y` up.
+
+When a takeout schedules automatic calibration, the server sends
+`board_readiness` with state `waiting` before the takeout. The visit ends
+normally, but players should leave the board empty during the three seconds
+of settling and any camera adjustments. Each adjustment uses the frame the
+tracker checked. A dart-sized change on any camera cancels that adjustment.
+Updating the camera geometry preserves the tracker's empty-board picture.
+
+An early dart changes the state to `clear_board`. The tracker watches for
+its removal without scoring it or ending another visit. The server sends
+`ready` after removal or once the final camera check settles. The next
+player can then throw.
+
+### When the cameras adjust
+
+The camera settings switch **Smart camera recalibration** keeps the previous
+low-accuracy preference. A confirmed movement still schedules a check at
+takeout even with the switch off. The following limits apply only to
+adjustments prompted by disagreement between cameras.
+
+- Each camera must see at least 20 of the last 30 darts. Only visits with
+  new sightings count towards the three consecutive checks required.
+- Below 85% agreement, the camera indicator turns amber. Tap it to see
+  the percentage. Scoring continues.
+- During play, all three checks must show less than 70% agreement and
+  a mean tip offset vector longer than 12 mm. Errors in opposite directions
+  cancel out, which helps distinguish drift from scattered readings.
+- Otherwise, three checks below 85% allow a check after the scoring tab
+  confirms the match has ended. The board must settle after a takeout.
+  A new match or another throw cancels that opportunity.
+- Each camera gets at most one agreement-based attempt per match, with at
+  least ten minutes between attempts, including failures. The server keeps
+  this history in memory until it restarts.
 
 To see the app react without a camera, send a dart yourself while a game is
 on its screen:

@@ -41,28 +41,64 @@ export function totals(cards, count, bonus) {
   });
 }
 
+function rollTarget(s) {
+  if (blocked(s)) return t('No scoring hit fits the pins left');
+  const bed = target(s);
+  return bed.mult === 3 ? t('Treble {n}', { n: bed.seg })
+    : bed.mult === 2 ? t('Double {n}', { n: bed.seg })
+    : t(bed.part === 'in' ? 'Inner single' : 'Outer single') + ' ' + bed.seg;
+}
+
 function pinfall(s, d) {
   if (!d.mult) return 0;
   if (d.seg !== lane(s)) {
     const distance = Math.abs(SEGMENTS.indexOf(d.seg) - SEGMENTS.indexOf(lane(s)));
     if (!s.opts.neighbours || d.seg === 25 || (distance !== 1 && distance !== 19)) return 0;
   }
-  if (d.mult === 3) return 10;
-  if (d.mult === 2) return s.opts.easyPins ? 6 : 9;
-  return half(d) === 'in' ? (s.opts.easyPins ? 4 : 7) : 3;
+  return pinsForBed(s, d.mult, half(d));
 }
 
-function marks(row) {
+function pinsForBed(s, mult, part) {
+  if (mult === 3) return 10;
+  if (mult === 2) return s.opts.easyPins ? 6 : 9;
+  return part === 'in' ? (s.opts.easyPins ? 4 : 7) : 3;
+}
+
+// The engine may already have reset the rack for the next player or fill ball.
+// Only the last roll fell against the rack that was standing before this dart.
+export function rackAfter(before, after) {
+  const rolls = after.cards[cardOf(before, before.current)][before.round - 1] ?? after.rolls;
+  return { rolls, left: before.left - (rolls.at(-1) ?? 0) };
+}
+
+function rollMarks(row) {
   return row.map((n, i) => {
     const partial = (i === 1 && row[0] !== 10) || (i === 2 && row[0] === 10 && row[1] !== 10);
     if (partial && n + row[i - 1] === 10) return '/';
     return n === 10 ? 'X' : n || '–';
-  }).join(' ');
+  });
+}
+
+const marks = row => rollMarks(row).join(' ');
+
+function frameCell({ rolls, score, final, current }) {
+  const slots = rollMarks(rolls);
+  // A regular strike occupies the boxed second position. Fill balls stay in order.
+  if (!final && slots[0] === 'X') slots.unshift('');
+  const boxes = Array.from({ length: final ? 3 : 2 }, (_, i) => {
+    const mark = slots[i];
+    return `<span${mark === 'X' || mark === '/' ? ' class="clear"' : ''}>${mark ?? ''}</span>`;
+  });
+  return `<div class="bowl-frame${final ? ' fill' : ''}${current ? ' current' : ''}">${boxes.join('')}<strong>${score ?? ''}</strong></div>`;
 }
 
 export default {
   id: 'bowling', name: 'Ten-Pin Bowling', kind: 'match', collection: 'world-of-sports', showTotal: false, seeded: true,
   blurb: 'Knock down ten pins in two scoring darts. Clear all ten on the first for a strike or the second for a spare.',
+  intro: [
+    'On some electronic dartboards, you throw a dart to choose your bowling lane. All ten pins fit in a single numbered wedge.',
+    'Hit the treble with your first scoring dart for a strike. Leave pins standing and you have one more dart to clear them for a spare.',
+  ],
   options: [
     option('bowlFrames', 'Frames', [3, 5, 10], 10, 'Play three, five or ten frames.', false),
     option('laneMode', 'Lane selection', [['fixed', 'Fixed'], ['dart', 'First dart'], ['random', 'Random']], 'fixed',
@@ -97,14 +133,17 @@ export default {
     s.foul = false;
   },
   dart(s, d) {
+    if (s.turn.length === 1) s.shots = [];
     if (choosing(s)) {
       s.lane = d.mult && d.seg >= 1 && d.seg <= 20 ? d.seg : lane(s);
+      s.shots.push({ lane: s.lane });
       return;
     }
     const p = cardOf(s, s.current), row = s.rolls;
     const hit = pinfall(s, d);
     s.foul = hit > s.left && !s.opts.capPins;
     const down = s.foul ? 0 : Math.min(hit, s.left);
+    s.shots.push({ down, foul: s.foul, cleared: down === s.left });
     row.push(down);
     s.left -= down;
     const strike = row[0] === 10, spare = !strike && row[0] + row[1] === 10;
@@ -145,9 +184,45 @@ export default {
     recap(s, text, small, strike || spare);
   },
   out: (s, i) => !!s.extraRoll && i !== s.current,
-  aim, result, visitFeedback,
+  aim, result,
+  landingState(before, dart, after) {
+    return { ...rackAfter(before, after), shots: after.shots, lastVisitFeedback: this.visitFeedback(before, after) };
+  },
+  pullPreview(before, after, dart) {
+    return { ...this.landingState(before, dart, after), lane: before.lane };
+  },
+  shotLabel(s, dart, i) {
+    const shot = s.shots?.[i];
+    if (!shot) return '';
+    if (shot.lane) return t('Lane {n}', { n: shot.lane });
+    if (shot.foul) return t('Foul');
+    if (shot.cleared) return shot.down === 10 ? 'X · ' + t('Strike!') : '/ · ' + t('Spare!');
+    return pins(shot.down);
+  },
+  shotPrompt(s, { advice } = {}) {
+    if (choosing(s)) return { headline: aim(s), note: '' };
+    const headline = advice?.headline || rollTarget(s);
+    const note = [s.foul && t('Foul'), advice?.action, left(s)].filter(Boolean).join(' · ');
+    return { headline, note };
+  },
+  visitFeedback(before, after) {
+    const feedback = visitFeedback(before, after);
+    if (!feedback || after.winner != null) return feedback;
+    const name = after.players[after.current];
+    // With a lane selection dart, a bonus roll can start a fresh visit in the same frame.
+    const next = after.rolls.length ? name + ' · ' + t('Continue') + ' · ' + aim(after)
+      : before.round !== after.round ? name + ' · ' + frame(after) + ' · ' + aim(after)
+      : t('{name} to throw', { name });
+    const { rolls } = rackAfter(before, after);
+    const symbol = rolls[0] === 10 ? 'X' : rolls[0] + rolls[1] === 10 ? '/' : '';
+    return { ...feedback, next, text: symbol ? symbol + ' · ' + feedback.text : feedback.text };
+  },
   target: s => choosing(s) || blocked(s) ? null : target(s),
   visitLimit(s) {
+    if ((s.recapping || s.lastVisitFeedback) && s.shots?.length) {
+      if (s.opts.laneMode === 'dart') return s.shots[0].lane ? 3 : 1;
+      return Math.max(2, s.shots.length);
+    }
     if (s.rolls.length >= 2) return Math.min(3, s.turn.length + 1);
     return (s.rolls[0] === 10 || s.opts.laneMode === 'dart') ? 3 : 2;
   },
@@ -157,15 +232,18 @@ export default {
     const pending = bonuses(s) && row && row.length <= 2 && row.reduce((a, b) => a + b, 0) === 10;
     return { big: pending ? s.scores[i] + '…' : s.scores[i], small: row ? marks(row) : frame(s) };
   },
+  advice(s) {
+    if (choosing(s) || blocked(s) || s.rolls.length !== 1 || s.rolls[0] === 10) return null;
+    const bed = target(s);
+    const pins = pinsForBed(s, bed.mult, bed.part);
+    if (pins < s.left) return null;
+    return { key: 'spare', targetFirst: true, action: t('Go for a spare'), context: left(s), route: [bed] };
+  },
   prompt(s) {
     const name = s.players[s.current];
     if (choosing(s)) return { action: name + ' · ' + aim(s) };
-    const bed = target(s);
-    const tip = blocked(s) ? t('No scoring hit fits the pins left')
-      : bed.mult === 3 ? t('Treble {n}', { n: bed.seg })
-      : bed.mult === 2 ? t('Double {n}', { n: bed.seg })
-      : t(bed.part === 'in' ? 'Inner single' : 'Outer single') + ' ' + bed.seg;
-    return { action: [name, s.foul && t('Foul'), tip].filter(Boolean).join(' · '), note: left(s) };
+    const { headline, note } = this.shotPrompt(s);
+    return { action: name + ' · ' + headline, note };
   },
   hint(s) {
     const { action, note } = this.prompt(s);
@@ -173,17 +251,32 @@ export default {
   },
   panel(s) {
     const labels = s.lanes.map((_, i) => i + 1);
-    const rows = s.cards.map(cards => {
-      const sums = totals(cards, frames(s), bonuses(s));
-      return cards.map((row, i) => marks(row) + '\n' + (sums[i] ?? '…'));
+    const pending = [];
+    const scores = [];
+    const rows = s.cards.map((cards, player) => {
+      const active = s.winner == null && player === cardOf(s, s.current);
+      // Live rolls settle earlier bonuses without banking the unfinished frame.
+      const live = active && cards.length < s.round && s.rolls.length;
+      const played = live ? [...cards, s.rolls] : cards;
+      const sums = totals(played, frames(s), bonuses(s)).slice(0, cards.length);
+      pending[player] = sums.at(-1) === null;
+      scores[player] = sums.filter(n => n != null).at(-1) ?? 0;
+      return labels.map((label, i) => ({
+        rolls: played[i] ?? [], score: sums[i],
+        final: bonuses(s) && label === frames(s), current: active && label === s.round,
+      }));
     });
-    if (s.winner != null || choosing(s)) return scorecard(s, labels, rows);
-    const rack = [4, 3, 2, 1].map((n, i) => {
-      const start = [6, 3, 1, 0][i];
-      return Array.from({ length: n }, (_, j) => start + j < s.left ? '●' : '○').join(' ');
-    }).join('<br>');
-    return `<div class="sport-panel bowling-rack"><span>${aim(s)}${s.rolls.length ? ' · ' + marks(s.rolls) : ''}</span>
-      <b aria-hidden="true">${rack}</b></div>${scorecard(s, labels, rows)}`;
+    const card = scorecard({ ...s, scores, teamScores: scores }, labels, rows, 0, pending, frameCell);
+    if (s.winner != null || choosing(s)) return card;
+    const { rolls } = s;
+    // Draw the back row first, leaving the head pin at the bottom.
+    let standing = s.left;
+    const rack = [4, 3, 2, 1].map(n => {
+      const row = Array.from({ length: n }, () => standing-- > 0 ? '<i></i>' : '<i class="down"></i>');
+      return '<b>' + row.join('') + '</b>';
+    }).join('');
+    return `<div class="sport-panel bowling-rack"><span>${aim(s)}${rolls.length ? ' · ' + marks(rolls) : ''}</span>
+      <div class="bowling-pins" aria-hidden="true">${rack}</div></div>${card}`;
   },
   highlights(s) {
     if (choosing(s) || blocked(s)) return [];
