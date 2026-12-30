@@ -102,6 +102,7 @@ export function buildTvPayload({ match, flags = [], theme = 'chalk', midnightHue
       checkouts: opts.checkouts !== false,
       checkoutHighlight: opts.checkoutHighlight !== false,
       flight: opts.flight !== false,
+      ghostDarts: !!opts.ghostDarts,
       tvCam: opts.tvCam !== false,
       sportStats: !!opts.sportStats,
       endReviewed: !!opts.endReviewed,

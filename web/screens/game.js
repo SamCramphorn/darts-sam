@@ -9,7 +9,7 @@ import { botFocus, botLanding } from '../games/botFocus.js';
 import { HUMAN_LANDING_MS, sportIcon, sportSlot, turnSummary, sportFinishCard, sportAdvice, sportProgress, sportOutcome } from '../games/sportProgress.js';
 import { sportRules } from '../games/sportRules.js';
 import { teamName, won as playerWon } from '../teams.js';
-import { boardDarts, clock, compute, elapsed, gameById, previousVisit } from '../engine.js';
+import { boardDarts, clock, compute, elapsed, gameById, ghostDarts, ghostDartsOn, previousVisit } from '../engine.js';
 import { buildBoard, dartLabel, label, spoken, value } from '../board.js';
 import { rulesHtml, t, tp } from '../i18n.js';
 import { clipsFor, followVisit, replayDart, replayOffer, stopReplay } from '../replay.js';
@@ -530,6 +530,7 @@ function bounceBannerHtml() {
 }
 export function onBounce() {
   if (screen !== 'game' || !match || warmupActive(match) || pullWaiting() || botUp() || onlineWait()) return false;
+  if (turnWaiting() || (removal?.match === match && Date.now() < removal.until)) return false;
   const s = compute(match);
   if (s.winner != null || s.turnOver || s.turn.length >= 3) return false;
   bouncePrompt = { id: match.id, at: match.log.length, until: Date.now() + 12000 };
@@ -1327,10 +1328,55 @@ const freeAvgOn = () => settings.freeAvg !== false;
 const summaryView = () => ({ average: freeAvgOn() });
 const usingCamera = () => autoScoreOn() && (boardScoring() || phone.scoring());
 export const pullWaiting = () => !!pullWait && pullWait.id === match?.id && pullWait.at === match?.log.length && usingCamera();
+// Keep a walk-up from generating a bounce prompt. Never suppress a scored dart.
+// A keyboard handoff or a bot starting can release the visit before physical removal.
+const awaitingClear = new WeakSet();
+let removal = null;
+let removalTimer = 0;
+function removalNotice(message) {
+  removal = { match, message, until: Date.now() + 2200 };
+  clearTimeout(removalTimer);
+  removalTimer = setTimeout(() => {
+    removal = null;
+    if (screen === 'game' && match) showRemovalStatus(compute(match));
+  }, 2200);
+  showRemovalStatus();
+}
+function showRemovalStatus(s) {
+  const el = document.querySelector('.takeout-status');
+  if (!el) return;
+  const notice = removal?.match === match ? removal.message : '';
+  const keep = s?.winner == null && match?.gameId === 'golf' && !pullWaiting() && s?.turn.some(d => d.src === 'cam') && usingCamera();
+  el.textContent = notice || (pullWaiting() && !flash?.onPull ? t('Pull darts out to continue')
+    : keep ? t('Pull darts to keep this shot') : '');
+}
+
+// Only a camera event can confirm a clear board. Space, a disconnect and
+// the manual override also release holds, but are not physical takeouts.
+export function cameraRemoval(clear) {
+  if (!match || screen !== 'game' || warmupActive(match)) return;
+  const s = compute(match);
+  const active = !botUp(s) && !onlineWait(match, s) && s.winner == null && (s.turn.length || s.turnOver);
+  if (!active && !pullWaiting() && !onlineHolding(match) && !flash?.onPull && !awaitingClear.has(match)) return;
+  const dismissBounce = !!bouncePrompt;
+  bouncePrompt = null;
+  if (!clear) {
+    if (dismissBounce) renderGame();
+    removalNotice(t('Dart removed · Waiting for a clear board'));
+    return;
+  }
+  awaitingClear.delete(match);
+  onTakeout({ render: false });
+  if (active) push({ t: 'next' });
+  else renderGame();
+  removalNotice(t('✓ Board clear'));
+}
+
 export function onTakeout({ render = true } = {}) {
   const hadOnlineHold = connected && isOnlineMatch(match) && onlineHolding(match) && isMyOnlineTurn(match);
   const hadFlash = !!flash?.onPull;
   const hadPull = !!pullWait && pullWait.id === match?.id;
+  if (hadPull) removalNotice('');
   if (!hadFlash && !hadPull && !hadOnlineHold) return false;
   localEdit = null;
   bouncePrompt = null;
@@ -1897,8 +1943,11 @@ export function push(ev) {
   }
   const before = compute(match);
   if (before.winner != null || (before.chooser != null && ev.t !== 'nominate')) return;
+  if (ev.t === 'next' && usingCamera() && !ev._remote && ev.src !== 'bot') removalNotice('');
+  if (ev.t === 'dart' && ev.src !== 'bot') removal = null;
   if (ev.t === 'dart' && !ev._remote && (before.pendingHalfInning || before.pendingInnings)) return;
   if (ev.t === 'dart' && ev.src !== 'bot' && gameById(match.gameId).needsChoice?.(before)) return;
+  if (ev.t === 'dart' && ev.src === 'cam' && !ev._remote) awaitingClear.add(match);
   localEdit = null;
   bouncePrompt = null;
   if (isOnlineMatch(match) && !ev._remote) {
@@ -2670,7 +2719,7 @@ export function renderGame() {
   if (screen !== 'game' || !document.querySelector('.game')) {
     setScreen('game');
     $app.innerHTML = `<div class="game"><div class="arcade-stage" hidden></div><div class="side"></div>
-      <div class="boardwrap"><div class="dart-cams-stage" hidden></div><div class="board-stage"><div class="tvcam-tag" hidden></div><div class="tvpip" hidden><div class="tvpip-head"><span class="dot"></span><b>${t('Camera')}</b><button class="ghost" data-act="tvpip-off" title="${esc(t('Hide camera preview'))}" aria-label="${esc(t('Hide camera preview'))}">×</button></div><img alt="${esc(t('Live camera close-up'))}"></div><svg id="board"></svg><div class="pad"></div><div class="matchstats" hidden></div></div></div><div class="tvbar"></div></div><div class="game-rules-host"></div>`;
+      <div class="boardwrap"><div class="takeout-status" role="status"></div><div class="dart-cams-stage" hidden></div><div class="board-stage"><div class="tvcam-tag" hidden></div><div class="tvpip" hidden><div class="tvpip-head"><span class="dot"></span><b>${t('Camera')}</b><button class="ghost" data-act="tvpip-off" title="${esc(t('Hide camera preview'))}" aria-label="${esc(t('Hide camera preview'))}">×</button></div><img alt="${esc(t('Live camera close-up'))}"></div><svg id="board"></svg><div class="pad"></div><div class="matchstats" hidden></div></div></div><div class="tvbar"></div></div><div class="game-rules-host"></div>`;
     unmountArcade();
     const onPan = () => {
       tvPanned = true;
@@ -2795,10 +2844,7 @@ export function renderGame() {
     const sheet = matchSheet(match);
     statsBox.innerHTML = `${resultHtml(match, s, store, sheet)}<h2>${t('Match stats')}</h2>${summaryHtml(sheet)}`;
   } else statsBox.innerHTML = '';
-  // Play moves on with the third dart. The dart slots start again empty for the
-  // new visit; the board keeps the old darts marked until the next one lands,
-  // and the old visit is listed in small print under the slots.
-  // While a visit is kept up (above), its darts stay in the slots instead.
+  // The handoff keeps the outgoing visit visible. The next turn starts clear.
   const myId = match?.online?.myAccountId ?? account.account?.id ?? null;
   const onHold = isOnlineMatch(match) && onlineHolding(match);
   const onHoldMine = onHold && isMyOnlineTurn(match, s);
@@ -2819,6 +2865,7 @@ export function renderGame() {
   const boardWrap = document.querySelector('.boardwrap');
   const dartCamsEl = document.querySelector('.dart-cams-stage');
   if (boardWrap) boardWrap.classList.toggle('dart-cams-on', dartCamsOn);
+  showRemovalStatus(s);
   if (dartCamsEl) {
     dartCamsEl.toggleAttribute('hidden', !dartCamsOn);
     if (dartCamsOn) {
@@ -2939,10 +2986,12 @@ export function renderGame() {
     && s.players.length > 1 && !match.opts.practice
     ? `<p class="first-again muted small">${t('Who throws first: {how}', { how: esc(s.players[1]) })} <button class="link" data-act="rematch-ask">${t('Change')}</button></p>` : '';
   // the view options live in one "View" sheet: each says what it does, with its state after it
+  const ghosts = ghostDartsOn(settings, game.id);
   const viewOpts = [
     `<button class="ghost" data-act="simple" aria-pressed="${simple}">${onOff(t('Simple scoreboard'), simple)}</button>`,
     game.id === 'free' && `<button class="ghost" data-act="free-avg" aria-pressed="${freeAvgOn()}">${onOff(t('3-dart average'), freeAvgOn())}</button>`,
     canTv(game, s) && `<button class="ghost" data-act="tv" aria-pressed="${tv}">${onOff(t('TV view'), tv)}</button>`,
+    `<button class="ghost" data-act="ghost-darts" aria-pressed="${ghosts}">${onOff(t('Ghost darts'), ghosts)}<small>${t('After your first dart, show the previous visit in grey. Saved for this game.')}</small></button>`,
     tv && !pad && !summary && (game.tvCamera || game.target) && `<button class="ghost" data-act="tvcam" aria-pressed="${tvCamOn()}">${onOff(t('TV camera zoom'), tvCamOn())}</button>`,
     !simple && isOnline && !arcade && `<button class="ghost${dartCamsOn ? ' on' : ''}" data-act="online-dart-cams" aria-pressed="${dartCamsOn}">${onOff(t('Dart cams'), dartCamsOn)}</button>`,
     !simple && game.visit && `<button class="ghost" data-act="entry" aria-pressed="${!!pad}">${onOff(t('Type scores instead of keypad'), pad)}</button>`,
@@ -3230,7 +3279,10 @@ export function renderGame() {
   }
   Object.assign(seen, { id: match.id, len: match.log.length, throws: s.throws.length, turn: view.turn.length, current: view.current, targetKey: targetKey || null, pulling });
   const boardState = focus?.before ?? flash?.board ?? view;
-  gameBoard.ui.showDarts(focus?.darts ?? shown, sportFinish ? 8 : 5, botFlight && settings.flight !== false && !pad, fresh && !pad && (!landed || !!landingPreview));
+  const comparison = ghosts && !warming && !held && !onHold && !focus && !review && !flashing && !newEnd && !pad
+    ? ghostDarts(game.id, view, prev) : [];
+  gameBoard.ui.showDarts(focus?.darts ?? shown, sportFinish ? 8 : 5, botFlight && settings.flight !== false && !pad,
+    fresh && !pad && (!landed || !!landingPreview), comparison);
   gameBoard.ui.showHighlights?.(s.winner == null ? (game.highlights?.(boardState) ?? []) : []);
   const target = sportFinish ? null : game.target?.(boardState) ?? null;
   const framing = sports && !warming && !pad && !summary && (!tv || tvCamOn()) ? sportCamera(game, boardState, suggested) : null;

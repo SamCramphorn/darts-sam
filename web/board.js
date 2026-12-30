@@ -227,7 +227,8 @@ export function buildBoard(svg, onHit, { onPan } = {}) {  // leave onHit out for
   });
   svg.append(el('circle', { r: R.outer, class: 'b-green' }), el('circle', { r: R.bull, class: 'b-red' }));
   const highlights = el('g', { class: 'highlights' }), aimAt = el('g', {}), hits = el('g', {}), marks = el('g', {});  // arcade highlights + showTarget, under the darts
-  svg.append(highlights, aimAt, hits, marks);
+  const ghosts = el('g', { 'aria-hidden': 'true', 'pointer-events': 'none', fill: '#a1a1a1', opacity: .3 });
+  svg.append(highlights, aimAt, hits, ghosts, marks);
   // A bed {seg, mult, part?} as the outline(s) of it: a ring for each half of a single.
   const disc = r => `M0 ${-r}A${r} ${r} 0 1 1 0 ${r}A${r} ${r} 0 1 1 0 ${-r}Z`;
   const rings = t => t.mult === 3 ? [[R.tIn, R.tOut]] : t.mult === 2 ? [[R.dIn, R.dOut]]
@@ -385,7 +386,9 @@ export function buildBoard(svg, onHit, { onPan } = {}) {  // leave onHit out for
     // fly: show the last dart landing (a computer player's, see screens/game.js): a dart
     // comes in from in front of the board and its mark appears where it sticks.
     // Not for anyone who has asked their device for less movement.
-    showDarts(darts, r = 5, fly = false, fresh = false) {
+    showDarts(darts, r = 5, fly = false, fresh = false, previous = []) {
+      ghosts.replaceChildren(...previous.map(d =>
+        el('circle', { cx: d.x, cy: -d.y, r: r / 2, class: 'b-ghost' })));
       marks.replaceChildren(...darts.filter(d => d.x != null).map((d, i) =>
         el('circle', { cx: d.x, cy: -d.y, r, class: 'b-mark' + (i === darts.length - 1 ? ' last' : '') })));
       const last = darts.at(-1), mark = marks.lastChild, still = matchMedia?.('(prefers-reduced-motion: reduce)').matches;

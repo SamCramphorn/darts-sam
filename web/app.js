@@ -4,7 +4,7 @@
 
 import { teamSlots, setTeamSlots, teamSetup, multiBots, supportsTeams, teamModes } from './teams.js';
 import { GAMES } from './games/index.js';
-import { gameById, compute, pauseMatch, resumeMatch, selectSetupGame } from './engine.js';
+import { gameById, compute, ghostDartsOn, pauseMatch, resumeMatch, selectSetupGame } from './engine.js';
 import { createSync } from './sync.js';
 import { createUpdater } from './update.js';
 import { request } from './api.js';
@@ -50,7 +50,7 @@ import { onlineAct, onlineKeydown, onlineView, openOnline, renderOnline, showInv
 import { slipTapped } from './screens/earned.js';
 import {
   applyOnlineChat, applyOnlineCorrectReq, applyOnlineCorrectRes, applyOnlineError, applyOnlineEvent, applyOnlineReact, applyOnlineRematch, applyOnlineSnap, applyOnlineState,
-  askQuit, botThrow, botTimer, botUp, bustVisit, closeGameRules, closeQuit, confirmNewGame, endHold, finishWarmup, handleVoice,
+  askQuit, botThrow, botTimer, botUp, bustVisit, cameraRemoval, closeGameRules, closeQuit, confirmNewGame, endHold, finishWarmup, handleVoice,
   isOnlineMatch, localEditing, localGameAct, micState, noScore, numPad, onBounce, onlineGameAct, onlineHolding, onlineWait, onTakeout, padCommit, padKey, padQuick,
   gameBoard, startNextEnd, openGameRules, pullWaiting, push, renderGame, toggleArcadeBoard, toggleMatchStats, toggleRealtime, undo, unmountArcade, viewOptions
 } from './screens/game.js';
@@ -272,6 +272,7 @@ export function tvPayload(m = match) {
       checkouts: settings.checkouts !== false,
       checkoutHighlight: settings.checkoutHighlight !== false,
       flight: settings.flight !== false,
+      ghostDarts: !!m && ghostDartsOn(settings, m.gameId),
       tvCam: settings.tvCam !== false,
       endReviewed: !!m && gameBoard.reviewedEvent === m.log?.at(-1),
       holdingDarts: !!m && m === match && gameBoard.holdingDarts(),
@@ -849,7 +850,8 @@ function onBoardEvent(ev) {
   if (!autoScoreOn()) return;  // auto-scoring paused by the player
   if (botUp() || onlineWait()) {
     // Pulling darts out after a human visit still clears the visit's score during the bot's wait.
-    if (ev.type === 'takeout') onTakeout();
+    if (ev.type === 'takeout') cameraRemoval(true);
+    if (ev.type === 'removed') cameraRemoval(false);
     return;  // the computer or online opponent is throwing: nothing at the board is part of the game
   }
   if (ev.type === 'dart') {
@@ -863,21 +865,17 @@ function onBoardEvent(ev) {
     }
   }
   if (ev.type === 'bounce') return onBounce();
+  if (ev.type === 'removed') return cameraRemoval(false);
   // A takeout with no darts thrown is just someone touching the board.
   if (ev.type === 'takeout') {
     if (knockHold.list(gameKey()).length) { knockHold.deferTakeout(gameKey()); return renderGame(); }
-    runTakeout();
+    cameraRemoval(true);
   }
-}
-function runTakeout() {
-  const s = compute(match);
-  if (s.turn.length || s.turnOver) { onTakeout({ render: false }); push({ t: 'next' }); }
-  else onTakeout();
 }
 // The held darts count, in order, then a take-out that waited for them.
 function releaseHeldDarts() { for (const d of knockHold.release(gameKey())) push(d); heldDone(); }
 function heldDone() {
-  if (knockHold.takeoutDue(gameKey())) runTakeout();
+  if (knockHold.takeoutDue(gameKey())) cameraRemoval(true);
   else if (screen === 'game' && match) renderGame();
 }
 // What the game's camera chip and its status sheet show (camchip.js).
@@ -1937,6 +1935,13 @@ $app.addEventListener('click', e => {
       return renderGame();
     }
     case 'simple': settings.simple = settings.simple !== true; saveSettings(); return renderGame();
+    case 'ghost-darts': {
+      if (!match) return;
+      const id = match.gameId;
+      settings.ghostDarts = { ...settings.ghostDarts, [id]: !ghostDartsOn(settings, id) };
+      saveSettings();
+      return renderGame();
+    }
     case 'free-avg': settings.freeAvg = settings.freeAvg === false; saveSettings(); return renderGame();
     case 'tvcam': settings.tvCam = settings.tvCam === false; saveSettings(); return renderGame();
     case 'tvpip-off': settings.tvPip = false; saveSettings(); return renderGame();

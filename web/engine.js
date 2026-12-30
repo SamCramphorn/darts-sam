@@ -164,6 +164,20 @@ export function boardDarts(s, previous, holding = false) {
   return s.lastVisit?.darts ?? (s.bust != null || s.noOut != null || s.winner != null ? previous?.darts : null) ?? [];
 }
 
+// A viewing preference, independent of the match options and the score.
+export function ghostDartsOn(settings, id) {
+  return settings.ghostDarts?.[id] ?? (id === 'golf' || id === 'curling');
+}
+
+// Only compare real positions. A fresh turn must always start with a clear board.
+export function ghostDarts(id, s, previous) {
+  if (!previous || previous.typed || !s.turn.length || s.winner != null || s.turnOver) return [];
+  if (s.legStart === s.throws.length - s.turn.length) return [];
+  const sameRound = id === 'golf' || id === 'curling' || id === 'shanghai';
+  return previous.darts.filter(d => Number.isFinite(d.x) && Number.isFinite(d.y) &&
+    (!sameRound || d.round === s.round));
+}
+
 // Who throws after the current player. Games where players drop out (Killer)
 // say who with out(), and those are passed over.
 export function nextPlayer(game, s) {
@@ -185,6 +199,7 @@ function advance(game, s) {
     s.round++;
     s.newLeg = null;
     s.legsEnded++;
+    s.legStart = s.throws.length;
   } else {
     const next = nextPlayer(game, s);
     if (next <= s.current) s.round++;  // back round to the top of the order

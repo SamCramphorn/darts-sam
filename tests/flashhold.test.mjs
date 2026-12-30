@@ -27,6 +27,7 @@ const sideEl = fakeEl();
 const rulesHost = { ...fakeEl(), dataset: {} };
 const tvBarEl = fakeEl();
 const camTagEl = fakeEl();
+const takeoutStatus = fakeEl();
 const appEl = { innerHTML: '' };
 const state = {
   match: null,
@@ -48,7 +49,7 @@ globalThis.requestAnimationFrame = () => 0;
 globalThis.setInterval = () => 0;
 globalThis.document = {
   addEventListener: () => {},
-  querySelector: sel => (sel === '.quitask, .firstask' ? null : sel === '.game' ? gameEl : sel === '.side' ? sideEl : sel === '.game-rules-host' ? rulesHost : sel === '.tvbar' ? tvBarEl : sel === '.tvcam-tag' ? camTagEl : fakeEl()),
+  querySelector: sel => (sel === '.quitask, .firstask' ? null : sel === '.game' ? gameEl : sel === '.side' ? sideEl : sel === '.game-rules-host' ? rulesHost : sel === '.tvbar' ? tvBarEl : sel === '.tvcam-tag' ? camTagEl : sel === '.takeout-status' ? takeoutStatus : fakeEl()),
   querySelectorAll: () => [],
   getElementById: () => fakeEl(),
 };
@@ -177,6 +178,52 @@ function setupMatch(players, bots = null, gameId = 'x01', opts = { start: 501, o
 }
 
 const hasFlash = () => /class="vflash|turn-summary recap/.test(sideEl.innerHTML);
+
+test('Golf camera takeout keeps one or two darts, releases a full visit and never advances twice', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  appStub.__setCam(true, 2);
+  state.autoScore = true;
+  const dart = { t: 'dart', seg: 1, mult: 1, x: 20, y: 65, src: 'cam' };
+  try {
+    for (const n of [1, 2, 3]) {
+      const m = setupMatch(['Alice', 'Bob'], null, 'golf', { holes: 9 });
+      for (let i = 0; i < n; i++) game.push({ ...dart });
+      if (n < 3) assert.match(takeoutStatus.textContent, /Pull darts to keep/);
+      if (n === 2) {
+        game.cameraRemoval(false);
+        assert.match(takeoutStatus.textContent, /Waiting for a clear board/);
+        assert.equal(compute(m).current, 0);
+      }
+      game.cameraRemoval(true);
+      game.cameraRemoval(true);
+      assert.match(takeoutStatus.textContent, /Board clear/);
+      assert.equal(game.pullWaiting(), false);
+      assert.equal(compute(m).current, 1);
+      assert.equal(compute(m).throws.length, n);
+      assert.equal(m.log.length, n < 3 ? n + 1 : n);
+      assert.equal(game.onBounce(), false);
+      t.mock.timers.tick(5000);
+      assert.equal(takeoutStatus.textContent, '');
+      game.push({ ...dart });
+      assert.equal(compute(m).turn.length, 1);
+    }
+    const m = setupMatch(['Alice'], null, 'golf', { holes: 9 });
+    game.push({ ...dart });
+    game.push({ t: 'next' });
+    assert.doesNotMatch(takeoutStatus.textContent, /Board clear/);
+    assert.equal(game.onBounce(), false);
+    const afterKeyboard = m.log.length;
+    game.cameraRemoval(true);
+    assert.match(takeoutStatus.textContent, /Board clear/);
+    assert.equal(m.log.length, afterKeyboard);
+    t.mock.timers.tick(2500);
+    assert.equal(game.onBounce(), true);
+    assert.equal(compute(m).throws.length, 1);
+  } finally {
+    appStub.__setCam(false, 0);
+    state.autoScore = false;
+  }
+});
 
 test('camera scoring: score stays on screen past FLASH_MS until darts are pulled out (default on)', (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });

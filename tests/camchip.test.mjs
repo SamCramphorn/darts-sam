@@ -52,9 +52,9 @@ test('the sheet has a Cameras button, on the chip\'s own route to Cameras', () =
 
 test('no camera dart or takeout reaches the match while on Cameras', () => {
   const calls = [];
-  const onBoardEvent = new Function('screen', 'match', 'bull', 'labEvent', 'autoScoreOn', 'push', 'onTakeout', 'runTakeout', 'knockHold',
-    `${between('function onBoardEvent', 'function runTakeout')}; return onBoardEvent;`)(
-    'cameras', { id: 'm', log: [] }, null, null, () => true, () => calls.push('push'), () => calls.push('takeout'), () => calls.push('takeout'), null);
+  const onBoardEvent = new Function('screen', 'match', 'bull', 'labEvent', 'autoScoreOn', 'push', 'cameraRemoval', 'knockHold',
+    `${between('function onBoardEvent', 'function releaseHeldDarts')}; return onBoardEvent;`)(
+    'cameras', { id: 'm', log: [] }, null, null, () => true, () => calls.push('push'), () => calls.push('takeout'), null);
   onBoardEvent({ type: 'dart', seg: 20, mult: 3 });
   onBoardEvent({ type: 'takeout' });
   assert.deepEqual(calls, []);

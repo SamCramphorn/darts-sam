@@ -1,6 +1,8 @@
 {
   "version": "2.12",
   "unreleased": [
+    "Camera games confirm when the board is clear. In Golf, pull your darts to keep your shot after one or two throws.",
+    "Turn on Ghost darts in View to compare your throws with the previous visit. Golf and Curling start with it on.",
     "World of Sports now has sport icons, clearer setup, a highlighted next dart and easier-to-read scorecards in every theme.",
     "Dark Blue is now Midnight, with clearer menus, scoreboards and TV scores. Choose your accent colour and vibrance in Settings under Theme.",
     "World of Sports scorecards are easier to read, with goals and behinds in Aussie Rules totals and wins by runs, wickets or an innings in English Cricket.",

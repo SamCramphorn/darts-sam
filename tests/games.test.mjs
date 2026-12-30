@@ -8,6 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newMatch, compute, gameById, canStart, needsMore, elapsed, pauseMatch, resumeMatch, pausedBefore, clock, timeSpent, previousVisit } from '../web/engine.js';
 import { checkout } from '../web/games/x01.js';
+import { ghostDarts, ghostDartsOn } from '../web/engine.js';
 import { scoreAt, scoreTapAt, value, label, spoken, half, heatGrid, bullUp, bullFar } from '../web/board.js';
 import { GAMES, LISTED_GAMES } from '../web/games/index.js';
 import { targets as rcTargets } from '../web/games/rcheckout.js';
@@ -16,6 +17,26 @@ import { WARMUP_STEPS } from '../web/routine.js';
 const D = (seg, mult = 1) => ({ t: 'dart', seg, mult });
 const NEXT = { t: 'next' };
 const play = (id, players, opts, log) => compute({ ...newMatch(id, players, opts), log });
+
+test('ghost darts are per game, require a first throw and never invent positions', () => {
+  for (const game of GAMES) assert.equal(ghostDartsOn({}, game.id), ['golf', 'curling'].includes(game.id));
+  const settings = { ghostDarts: { golf: false, x01: true } };
+  assert.equal(ghostDartsOn(settings, 'golf'), false);
+  assert.equal(ghostDartsOn(settings, 'x01'), true);
+  assert.equal(ghostDartsOn(settings, 'curling'), true);
+  const hit = { ...D(1), x: 20, y: 65 };
+  function count(id, log) {
+    const s = play(id, ['A', 'B'], { start: 501, holes: 9, ends: 8 }, log);
+    return ghostDarts(id, s, previousVisit(s)).length;
+  }
+  assert.equal(count('golf', [hit, NEXT]), 0);
+  assert.equal(count('golf', [hit, NEXT, hit]), 1);
+  assert.equal(count('golf', [hit, NEXT, hit, NEXT, hit]), 0);
+  assert.equal(count('curling', Array(4).fill(hit)), 3);
+  assert.equal(count('curling', Array(7).fill(hit)), 0);
+  assert.equal(count('x01', [hit, D(20), NEXT, hit]), 1);
+  assert.equal(count('x01', [{ t: 'visit', total: 60 }, hit]), 0);
+});
 
 test('board geometry', () => {
   assert.deepEqual(scoreAt(0, 0), { seg: 25, mult: 2 });

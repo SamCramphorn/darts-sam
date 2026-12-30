@@ -10,7 +10,7 @@
 import { won } from './teams.js';
 import { botFocus, botLanding } from './games/botFocus.js';
 import { HUMAN_LANDING_MS, sportSlot, turnSummary, sportFinishCard, sportAdvice, sportProgress, sportOutcome } from './games/sportProgress.js';
-import { boardDarts, compute, gameById, previousVisit } from './engine.js';
+import { boardDarts, compute, gameById, ghostDarts, previousVisit } from './engine.js';
 import { R, SEGMENTS, buildBoard, dartLabel, value } from './board.js';
 import { sportCamera, cameraForBed, cameraForDart, dartInView } from './tv-camera.js';
 import { matchSheet } from './sync.js';
@@ -447,7 +447,10 @@ export function createTvReceiver({
     if (boardUi && !summary) {
       const fly = opts.flight !== false && fresh && !landed;
       const boardState = focus?.before ?? flash?.board ?? s;
-      boardUi.showDarts(focus && !opts.endReviewed ? withBoardCoords(focus.darts) : shown, won ? 8 : 5.5, fly, fresh && !landed);
+      const comparison = opts.ghostDarts && !warming && !focus && !flash && !review && !opts.holdingDarts
+        ? ghostDarts(game.id, s, prev) : [];
+      boardUi.showDarts(focus && !opts.endReviewed ? withBoardCoords(focus.darts) : shown, won ? 8 : 5.5,
+        fly, fresh && !landed, comparison);
       boardUi.showHighlights?.(won ? [] : game.highlights?.(boardState) ?? []);
 
       const target = won ? null : game.target?.(boardState) ?? null;
