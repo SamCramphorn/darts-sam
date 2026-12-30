@@ -376,7 +376,8 @@ select.plain { min-height: 48px; padding: 10px 36px 10px 14px; }  /* no label in
 .sport-intro { margin: 14px 0 6px; padding-left: 12px; border-left: 3px solid var(--accent); line-height: 1.4; }
 .sport-intro p { margin: 0; }
 .sport-intro p + p { margin-top: 6px; }
-.sport-intro p:first-child { color: var(--muted); }
+.sport-intro h3 { margin: 0 0 6px; }
+.sport-intro p:first-of-type { color: var(--muted); }
 .pick.rules-on .sport-intro { display: none; }
 /* home: Mode tabs */
 .home-tabs {
@@ -616,8 +617,26 @@ button.resume {
 .sports-reset { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; font-weight: 700; }
 .sports-options p { margin: 8px 0 16px; line-height: 1.4; }
 .house-options { margin-top: 14px; }
-.house-options .choices:not(.stepper) { flex-wrap: wrap; }
-.house-options .choices:not(.stepper) button { flex-basis: 90px; overflow-wrap: anywhere; }
+/* Shared sports setup keeps each theme's own controls and colours. */
+#app .home-body[data-list="world-of-sports"] :is(.sport-intro p, .game-card span, .setup p, .opt-help, .rules-box p, .rules-box li, .picked-player-meta) {
+  text-transform: none; letter-spacing: normal;
+}
+#app .sports-options [data-act="house-rules"] { width: 100%; text-align: left; min-height: 44px; }
+#app .sports-options > .opt:has(.choices:not(.stepper)),
+#app .house-options .opt:has(.choices > button:nth-child(4)) { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+#app .sports-options .choices:not(.stepper), #app .home-body[data-list="world-of-sports"] :is(.team-format, .team-modes) {
+  flex-wrap: wrap;
+}
+#app .sports-options .choices:not(.stepper) button,
+#app .home-body[data-list="world-of-sports"] :is(.team-format, .team-modes) button {
+  flex-basis: auto; max-width: 100%; overflow-wrap: anywhere;
+}
+#app .home-body[data-list="world-of-sports"] .picked-player { flex-wrap: wrap; }
+#app .home-body[data-list="world-of-sports"] .picked-player-main { flex-basis: 90px; }
+#app .home-body[data-list="world-of-sports"] .picked-player-actions { margin-left: auto; }
+@media (max-width: 1200px) {
+  #app .sports-options .opt { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+}
 .opt { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 10px; align-items: center; margin-bottom: 10px; }
 .opt > span { color: var(--muted); }
 /* An option's "?" (optLabelHelp in screens/home.js): a ring with a question mark in it, the same in every theme
@@ -941,6 +960,30 @@ svg.heat .b-num { fill: #d9dce3; }
   .side { gap: 8px; }
   .pcard .big { font-size: 46px; }
   .actions button { min-height: 54px; }
+}
+
+/* Only sports and the collection entry carry a pictogram. */
+.pick .game-card:has(> .sport-icon) {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center;
+  align-content: center; column-gap: 9px; text-align: left; overflow-wrap: anywhere;
+}
+.pick .sport-icon + b + span { grid-column: 1 / -1; }
+.pick .step-body:has(.game-group-heading) > h2 { display: none; }
+@media (orientation: landscape) and (min-width: 801px),
+       (orientation: portrait) and (min-width: 720px) and (min-height: 850px) {
+  .pick .game-group-heading + .games { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* Sports and Midnight keep Start in reach while long lists scroll independently. */
+  #app .home-body[data-scroll-columns] { overflow: hidden; padding-bottom: 0; }
+  #app .home-body[data-scroll-columns] > :is(.pick, .setup) {
+    overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+    padding: 3px 8px 8px 3px; scroll-padding-block: 6px;
+  }
+  #app .home-body[data-scroll-columns] > .setup > * { flex-shrink: 0; }
+  #app .home-body[data-scroll-columns] > .setup > :is(.start, .startnote, .spacer) { display: none; }
+  #app .home-body[data-scroll-columns] + .startbar { display: block; padding: 8px 0; }
+  #app .home-body[data-scroll-columns] + .startbar > :is(.start, .startnote) {
+    width: calc(50% - 14px); margin-left: auto; display: block;
+  }
 }
 
 /* ---------- game ---------- */
@@ -1499,6 +1542,16 @@ table.tv tr.win td.name { opacity: 1; background: var(--gold); }
 .top .title { display: flex; align-items: baseline; gap: 6px; }
 .top .title b { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .top .title .clock { flex: none; }
+
+.top .title > .sport-icon { flex: none; align-self: center; }
+@media (max-width: 600px) {
+  .top .title:has(> .sport-icon) { align-items: center; gap: 4px; }
+  .top .title > .sport-icon { width: 16px; height: 16px; }
+  .top .title > .sport-icon + b {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+    white-space: normal; line-height: 1.1; font-size: 14px;
+  }
+}
 .top.tight .title { flex: 0 1 auto; max-width: none; }
 .chip-ico { display: none; }
 .top.tight .conn .chip-ico { display: inline-block; vertical-align: middle; }
@@ -3798,6 +3851,19 @@ button.online-step:hover { border-color: var(--accent); color: var(--text); }
 .bowl-frame strong { grid-column: 1 / -1; font-size: 1.25em; min-height: 1.35em; }
 .bowl-frame .clear { color: var(--accent-ink, var(--accent)); font-weight: 900; }
 .bowl-frame.current { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+/* Keep the pins beside the frame where there is room. Scale the card
+   against its own column, including when the TV strip is visible. */
+@media (min-width: 801px) and (min-height: 651px) {
+  .sport-bowling:has(.stage-label + .bowling-rack) {
+    display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px;
+  }
+  .sport-bowling .stage-label { justify-content: start; gap: 12px; }
+  .sport-bowling .bowling-rack { justify-content: end; gap: 12px; }
+  .sport-bowling .sport-table { grid-column: 1 / -1; container-type: inline-size; }
+  .sport-bowling .sport-table table { font-size: clamp(13px, 3cqi, 18px); }
+  .sport-bowling .bowl-frame { font-size: 1em; }
+  .sport-bowling .bowl-frame strong { font-size: 1.12em; line-height: 1.5; }
+}
 .sport-panel { padding: 8px; border: 1px solid var(--line); border-radius: var(--round); }
 .bowling-rack { display: flex; justify-content: space-between; align-items: center; }
 .bowling-pins { flex: none; color: var(--accent-ink, var(--accent)); }
@@ -3906,7 +3972,10 @@ svg#board .b-hl-Black { stroke: #fff; }
   box-shadow: inset 3px 0 var(--team);
 }
 .boules-row.won { box-shadow: inset 0 0 0 2px var(--team); }
-.boules-row strong { overflow-wrap: anywhere; padding-left: 9px; font-weight: 500; }
+.boules-row strong {
+  overflow-wrap: anywhere; padding-left: 9px; font-weight: 500; line-height: 1.15;
+  text-transform: none; letter-spacing: normal;
+}
 .boules-row b { font-size: 1.4em; text-align: center; font-weight: 600; }
 .boules-rail, .boules-scale {
   display: grid; grid-template-columns: repeat(var(--holes), minmax(0, 1fr));
@@ -3931,6 +4000,9 @@ svg#board .b-hl-Black { stroke: #fff; }
   .boules-scale { margin-left: 25%; padding-block: 0; }
 }
 .jack-target svg { width: min(52%, 200px); flex: none; font-weight: 800; }
+@media (orientation: landscape) and (min-height: 601px) and (max-height: 800px) {
+  .side:has(.sport-shots) .jack-target svg { max-width: 150px; }
+}
 .jack-target div { overflow-wrap: anywhere; }
 .jack-target strong { color: var(--accent-ink, var(--accent)); }
 .golf-key { display: flex; gap: 8px; width: 100%; max-width: 340px; margin: 8px auto; padding: 8px; border-radius: var(--round); background: var(--panel2); }
@@ -3981,7 +4053,25 @@ svg#board .b-hl-Black { stroke: #fff; }
   #app .side .sport-shots .slot { min-height: 72px; padding-block: 3px; }
   #app .side:has(.sport-shots) .actions button { padding: 4px; font-size: 16px; }
 }
-.sport-shots .slot small { opacity: .9; }
+/* Use line style as well as colour to show which dart is due. Keep the
+   same box size when an empty slot becomes a correctable score. */
+:is(#app, #cast-root) .turn.sport-shots .slot small { opacity: 1; }
+:is(#app, #cast-root) .turn.sport-shots .slot.empty {
+  color: var(--muted); background: transparent; border: 1px dashed var(--line);
+}
+:is(#app, #cast-root) .turn.sport-shots .slot.empty.next {
+  color: var(--accent-ink, var(--accent)); border: 1px solid currentColor;
+  box-shadow: inset 0 0 0 1px currentColor;
+  background: color-mix(in srgb, currentColor 7%, var(--panel));
+}
+:is(#app, #cast-root) .turn.sport-shots .slot:not(.empty, .editing, .knock-held, :hover, :focus-visible) {
+  background: var(--panel2); border: 1px solid var(--line);
+}
+#app .game .side .sport-shots .slot.editing {
+  border: 1px solid var(--accent-ink, var(--accent));
+  box-shadow: inset 0 0 0 2px var(--panel), inset 0 0 0 4px var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, var(--panel));
+}
 /* Long translated countdowns can exceed the space reserved for a handoff. */
 #app .game .side:has(.sport-shots[data-handoff]) { overflow-y: auto; }
 .side:has(.sport-shots) .statusslot-in:has(.visithold ~ .bot-countdown) {
@@ -3994,10 +4084,24 @@ svg#board .b-hl-Black { stroke: #fff; }
 #app .side:has(.sport-shots) .actions:has(> .end) button {
   min-width: 0; padding-inline: 4px; overflow-wrap: anywhere;
 }
-.sport-tray.live.turn-summary { container-type: inline-size; padding: 12px 16px; gap: 6px; text-align: left; }
+.sport-tray.live.turn-summary {
+  container-type: inline-size; padding: 10px 12px; gap: 5px; text-align: left;
+  border: 0; border-top: 2px solid var(--line); border-radius: 0; background: transparent;
+}
+.sport-tray.live.turn-summary.transition { border-color: var(--gold); }
 .turn-summary .name { font-size: 1em; font-weight: 650; overflow-wrap: anywhere; }
 .turn-summary .sport-action { font: 800 clamp(22px, 6cqi, 36px)/1.1 var(--display); }
 .turn-summary .sport-note { font-size: 1em; line-height: 1.25; color: var(--text); }
+.side .turn-summary :is(.name, .sport-note) {
+  font-family: var(--font); text-transform: none; letter-spacing: normal; overflow-wrap: anywhere;
+}
+.side .turn-summary .name { color: var(--muted); }
+.side:has(.sport-shots) .actions .end:enabled { font-weight: 700; }
+.side:has(.sport-shots) .actions button:not(.primary, :hover, :focus-visible) { box-shadow: none; }
+@media (orientation: landscape) and (min-height: 601px) and (max-height: 800px) {
+  #app .game .side:has(.sport-shots) .actions button { font-size: 16px; padding-block: 6px; }
+  #app .game .side:has(.sport-shots) .kbd-hint { text-transform: none; letter-spacing: normal; }
+}
 @media (max-width: 800px), (max-height: 650px) {
   #app .side .sport-shots .slot { min-height: 54px; padding: 2px; }
   .sport-shots { gap: 5px; }
@@ -4108,6 +4212,25 @@ svg#board .b-hl-Black { stroke: #fff; }
 .game.tv .side:has(.sport-progress) .lastvisit { display: none; }
 .game.tv .side:has(.sport-progress) .statusslot { height: auto; }
 .game.tv .side:has(.sport-progress) .statusslot-in { position: static; }
+/* Budget for the TV totals before fit() scales the whole scoring column. */
+@media (orientation: landscape) and (min-height: 601px) and (max-height: 900px) {
+  #app .game.tv:has(.sport-shots) { gap: 8px; padding-block: 8px; }
+  #app .game.tv:has(.sport-shots) table.tv :is(th, td) { padding-block: 2px; }
+  #app .game.tv .side:has(.sport-shots) { gap: 5px; }
+  #app .game.tv .side:has(.sport-shots) .statusslot { min-height: 32px; }
+  #app .game.tv .side:has(.sport-shots) .turn-summary {
+    min-height: 100px; padding: 5px 8px; gap: 2px;
+  }
+  #app .game.tv .side:has(.sport-shots) .turn-summary .sport-action { font-size: clamp(22px, 5cqi, 30px); }
+  #app .game.tv .side:has(.sport-shots) .sport-progress { padding-block: 3px; }
+  #app .game.tv .side:has(.sport-shots) .sport-progress .sport-panel { padding-block: 0; }
+  #app .game.tv .side:has(.sport-shots) .sport-bowling { row-gap: 2px; }
+  #app .game.tv .side:has(.sport-shots) .sport-table :is(th, td) { padding-block: 2px; }
+  #app .game.tv .side .sport-shots .slot { min-height: 56px; padding-block: 2px; }
+  #app .game.tv .side:has(.sport-shots) .actions button { min-height: 44px; padding-block: 4px; }
+  #app .game.tv .side:has(.sport-shots) .baseball-panel { min-height: 0; padding-block: 0; }
+  #app .game.tv .side:has(.sport-shots) .baseball-diamond { height: 82px; transform: scale(.8); }
+}
 .sumo-ring { padding: 6px 0 0; }
 .sport-progress .stage-label { flex-wrap: wrap; row-gap: 2px; }
 .sport-progress .stage-label strong { color: var(--ink); }

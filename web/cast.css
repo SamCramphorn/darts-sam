@@ -641,6 +641,18 @@ svg#cast-board .b-hl-behind { fill: #38bdf8; stroke: #7dd3fc; }
   font-size: clamp(28px, 5.4vh, 58px);
 }
 
+/* A receiver has no scroll controls. Leave space for a wrapped visit
+   message alongside the sport diagram and the bottom score strip. */
+@media (max-height: 900px) {
+  .cast-stage:has(.cast-sport-visit) { row-gap: 1vh; }
+  .cast-stage:has(.cast-sport-visit) .cast-left, .cast-sport-visit { gap: 1vh; }
+  .cast-stage:has(.cast-sport-visit) .cast-tvbar table.tv :is(th, td) { padding-block: 2px; }
+  .cast-left:has(.cast-sport-visit) .sport-progress { padding-block: 2px; }
+  .cast-left:has(.cast-sport-visit) .sport-progress .sport-panel { padding-block: 0; }
+  .cast-sport-visit .sport-shots .slot { min-height: 52px; padding-block: 2px; }
+  .cast-sport-visit .turn-summary { min-height: 13vh; padding: 4px 8px; gap: 2px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cast-idle-ring, .cast-dot, .cast-hero.arrive, .cast-slot.pop, .cast-flash, .cast-banner {
     animation: none;

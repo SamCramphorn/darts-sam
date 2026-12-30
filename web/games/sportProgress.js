@@ -16,6 +16,26 @@ import { advicePrompt, esc } from './sports.js';
 
 export const HUMAN_LANDING_MS = 1000;
 
+// Shared by the World of Sports picker and match header in every theme.
+const sportPaths = {
+  'world-of-sports': 'M6 3h12v6a6 6 0 0 1-12 0z M6 5H2q0 7 5 7m11-7h4q0 7-5 7M12 15v5m-5 1h10',
+  'aussie-rules': 'M3 21C-1 8 12 0 21 3c3 9-5 22-18 18ZM8 16l8-8m-7 4 3 3m0-6 3 3',
+  baseball: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM5 5q8 7 0 14M19 5q-8 7 0 14',
+  bowling: 'M5 3q3-2 4 1c-3 7 5 8 1 17H4C0 12 8 10 5 3ZM5 9h4m13 7a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM16 14h.2m2.4 1h.2',
+  curling: 'M3 12q0-3 4-3h10q4 0 4 3v4q0 3-4 3H7q-4 0-4-3ZM3 14h18M8 5h7q2 0 2 4',
+  'english-cricket': 'M3 17 13 7l4 4L7 21zM15 9l6-6m0 15a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
+  'football-soccer': 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 7l5 4-2 5H9l-2-5zM12 7V2m5 9 5-1m-7 6 3 4m-9-4-3 4m1-9-5-1',
+  golf: 'M9 17V2l11 4-11 4m-4 5c-9 5 10 9 16 4q2-3-7-4',
+  petanque: 'M15 14a6 6 0 1 1-12 0 6 6 0 1 1 12 0ZM5 18l8-8m8-4a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
+  snooker: 'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0Zm-5 9a4 4 0 1 1-8 0 4 4 0 1 1 8 0Zm10 0a4 4 0 1 1-8 0 4 4 0 1 1 8 0Z',
+  sumo: 'M15 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM2 7l4 4 3-2h6l3 2 4-4M7 11l1 4h8l1-4M8 15l-5 2 2 5m11-7 5 2-2 5M8 15l4 4 4-4',
+};
+export function sportIcon(id) {
+  if (!Object.hasOwn(sportPaths, id)) return '';
+  return `<svg class="sport-icon" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="${sportPaths[id]}"/></svg>`;
+}
+
 // Team IDs can be in the opposite order to the seats. Ask each game's summary
 // for its representative seat rather than assuming the first thrower is Blue.
 function standings(game, s) {

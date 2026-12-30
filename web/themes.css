@@ -1675,22 +1675,16 @@ body:has(> #app > :is(.page, .site)) .install button.ghost { border-color: trans
 .t-dark-blue #app .sport-shots .slot {
   font: 600 clamp(18px, 2.6vmin, 22px)/1.2 var(--font);
 }
-.t-dark-blue #app .sport-shots .slot small { font-size: var(--sport-label); opacity: 1; }
-.t-dark-blue #app .sport-shots .slot:not(.editing, .empty, .knock-held) {
-  background: var(--panel2); border-style: solid;
-}
-.t-dark-blue #app .sport-shots .slot.empty { color: var(--muted); background: transparent; }
-.t-dark-blue #app .sport-shots .slot.next { color: var(--accent); border-color: currentColor; }
+.t-dark-blue #app .sport-shots .slot small { font-size: var(--sport-label); }
 .t-dark-blue #app .side:has(.sport-shots) .turn-summary {
-  background: transparent; border: 0; border-top: 1px solid var(--line);
-  box-shadow: none; border-radius: 0; padding-inline: 0;
+  border-top-width: 1px; padding-inline: 0;
 }
 .t-dark-blue #app .turn-summary .sport-action { font: 600 clamp(21px, 6cqi, 34px)/1.2 var(--font); }
 .t-dark-blue #app .turn-summary .sport-note { font: 400 var(--sport-label)/1.3 var(--font); }
 .t-dark-blue #app .side:has(.sport-shots) .actions button {
   border-width: 1px; font: 400 var(--sport-label)/1.2 var(--font);
 }
-.t-dark-blue #app .side:has(.sport-shots) .actions button:not(.primary, :hover) { background: var(--panel2); box-shadow: none; }
+.t-dark-blue #app .side:has(.sport-shots) .actions button:not(.primary, :hover) { background: var(--panel2); }
 .sport-keys { align-self: center; color: var(--muted); font-size: 15px; }
 .sport-keys summary { cursor: pointer; font-size: var(--sport-label); padding: 8px; }
 .sport-keys[open] { flex-basis: 100%; }
@@ -1701,16 +1695,7 @@ body:has(> #app > :is(.page, .site)) .install button.ghost { border-color: trans
 @media (min-width: 801px) and (min-height: 651px) {
   .t-dark-blue #app .side:has(.sport-shots) { gap: 12px; }
   .t-dark-blue #app .side:has(.sport-shots) .tools button.ghost { font-size: var(--sport-label); }
-  .t-dark-blue #app .sport-bowling:has(.stage-label + .bowling-rack) {
-    display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px;
-  }
-  .t-dark-blue #app .sport-bowling .stage-label { justify-content: start; gap: 14px; }
-  .t-dark-blue #app .sport-bowling .bowling-rack { justify-content: end; gap: 18px; font-weight: 400; }
-  .t-dark-blue #app .sport-bowling .sport-table { grid-column: 1 / -1; container-type: inline-size; }
-  .t-dark-blue #app .sport-bowling .sport-table table { font-size: clamp(13px, 3cqi, 18px); }
-  .t-dark-blue #app .sport-bowling .sport-table th { padding-block: 5px; }
-  .t-dark-blue #app .sport-bowling .bowl-frame { font-size: 1em; }
-  .t-dark-blue #app .sport-bowling .bowl-frame strong { font-size: 1.12em; line-height: 1.5; }
+  .t-dark-blue #app .sport-bowling .bowling-rack { font-weight: 400; }
 }
 .t-dark-blue .hint:not(:empty) {
   align-self: stretch; padding: 6px 10px; border: 1px solid color-mix(in srgb, var(--accent) 38%, transparent); border-radius: 4px;
@@ -1866,17 +1851,8 @@ html.t-dark-blue {
   transform: skewX(-6deg); border-radius: 4px; background: var(--panel);
   border: 1px solid var(--s-hair);
 }
-.t-dark-blue #app .home-body .game-card:has(svg) { grid-template-columns: auto minmax(0, 1fr); }
 .t-dark-blue #app .home-body .game-card svg { color: var(--muted); }
-.t-dark-blue .side .top .title > svg { flex: none; align-self: center; color: var(--accent); }
-@media (max-width: 600px) {
-  .t-dark-blue .side .top .title:has(> svg) { align-items: center; gap: 4px; }
-  .t-dark-blue .side .top .title > svg { width: 16px; height: 16px; }
-  .t-dark-blue .side .top .title > svg + b {
-    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
-    white-space: normal; line-height: 1.1; font-size: 14px;
-  }
-}
+.t-dark-blue .side .top .sport-icon { color: var(--accent); }
 .t-dark-blue #app .home-body .game-card span { grid-column: 1 / -1; }
 .t-dark-blue #app .home-body .game-card b {
   font-size: clamp(16px, 1.4vw, 19px); font-weight: 600; overflow-wrap: anywhere;
@@ -1889,7 +1865,6 @@ html.t-dark-blue {
   .t-dark-blue #app .home-body .game-card:hover::before { border-color: var(--accent); }
   .t-dark-blue #app .home-body .game-card:not(.on):hover :is(b, svg) { color: var(--text); }
 }
-.t-dark-blue #app .sport-intro { border-color: var(--night-edge); line-height: 1.45; }
 .t-dark-blue #app :is(.setup, .tour-body) .choices:not(.stepper) {
   background: var(--panel); border-radius: 5px; padding: 2px; gap: 2px; flex-wrap: wrap;
 }
@@ -1945,18 +1920,8 @@ html.t-dark-blue {
 .t-dark-blue #app .home-body .step-head b { font-size: 17px; }
 .t-dark-blue #app .page .start.primary { font-weight: 600; border-radius: 5px; }
 
-/* Long option lists should scroll without shrinking the controls or moving Start. */
 @media (orientation: landscape) and (min-width: 801px),
        (orientation: portrait) and (min-width: 720px) and (min-height: 850px) {
-  .t-dark-blue #app .home-body { overflow: hidden; padding-bottom: 0; }
-  .t-dark-blue #app .home-body > :is(.pick, .setup) {
-    overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
-    padding: 3px 8px 8px 3px; scroll-padding-block: 6px;
-  }
-  .t-dark-blue #app .home-body > .setup > * { flex-shrink: 0; }
-  .t-dark-blue #app .setup > :is(.start, .startnote, .spacer) { display: none; }
-  .t-dark-blue #app .startbar { display: block; padding-block: 8px; }
-  .t-dark-blue #app .startbar > :is(.start, .startnote) { width: calc(50% - 14px); margin-left: auto; display: block; }
   .t-dark-blue #app .home-body .opt { font-size: 15px; }
   .t-dark-blue #app .home-body .choices:not(.stepper) button { font-size: 15px; }
   .t-dark-blue #app .home-body .setup .step-body > h2 { font-size: 18px; }
@@ -2104,7 +2069,6 @@ html.t-dark-blue #app > .page:has(.home-body) .start.primary {
 html.t-dark-blue #app > .page .home-body :is(.step-body > h2, .game-group-heading .group, .sport-intro h3) {
   --play-label: var(--play-title); color: var(--text); border: 0; padding: 0;
 }
-.t-dark-blue #app .pick .step-body:has(.game-group-heading) > h2 { display: none; }
 .t-dark-blue #app .home-body .game-group-heading { align-items: center; margin-block: 4px 14px; }
 .t-dark-blue #app .home-body .game-group-heading button { color: var(--muted); }
 html.t-dark-blue #app > .page .home-body .home-tabs {
@@ -2144,7 +2108,7 @@ html.t-dark-blue #app .home-body .game-card.on span { color: var(--on-accent); }
 html.t-dark-blue #app .home-body .game-card svg { width: 24px; height: 24px; color: #c2d2e5; }
 html.t-dark-blue #app .home-body .game-card { text-wrap: pretty; color: #cfdaea; }
 html.t-dark-blue #app .home-body .sport-intro {
-  position: relative; isolation: isolate; border: 0; padding: 14px 0 0; margin-top: 20px;
+  position: relative; isolation: isolate; border: 0; padding: 14px 0 0; margin-top: 20px; line-height: 1.45;
 }
 .t-dark-blue #app .sport-intro h3 { margin: 0 0 10px; }
 .t-dark-blue #app .sport-intro h3::before {
@@ -2165,9 +2129,10 @@ html.t-dark-blue #app > .page .home-body :is(.how button.link, .sports-reset [da
   color: var(--accent); background: transparent; border: 0; text-decoration: underline; text-underline-offset: 4px;
 }
 html.t-dark-blue #app > .page .home-body .sports-options [data-act="house-rules"] {
-  width: 100%; text-align: left; padding-inline: 18px; margin-block: 6px;
+  padding-inline: 18px; margin-block: 6px;
 }
-.t-dark-blue #app .home-body .sports-options > .opt { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.t-dark-blue #app .home-body .sports-options > .opt { gap: 6px; }
+.t-dark-blue #app .home-body .sports-options > .opt:has(.stepper) { grid-template-columns: minmax(0, 1fr); }
 html.t-dark-blue #app > .page .home-body :is(.team-format, .sports-options > .opt .choices:not(.stepper)) {
   background: transparent; gap: 6px; padding: 0;
 }
@@ -2183,9 +2148,7 @@ html.t-dark-blue #app > .page .home-body .player-add-row .chip {
 html.t-dark-blue #app .home-body .picked-player-main b { font-size: clamp(16px, 1.2vw, 21px); }
 @media (min-width: 801px) and (orientation: landscape),
        (min-width: 720px) and (min-height: 850px) and (orientation: portrait) {
-  .t-dark-blue #app .home-body .game-group-heading + .games {
-    grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(6px, 1vh, 12px);
-  }
+  .t-dark-blue #app .home-body .game-group-heading + .games { gap: clamp(6px, 1vh, 12px); }
   html.t-dark-blue #app .home-body .game-group-heading + .games .game-card {
     min-height: clamp(52px, 7.6vh, 84px); padding: 6px clamp(12px, 1.25vw, 22px);
     column-gap: clamp(8px, 1vw, 16px);

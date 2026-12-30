@@ -5,6 +5,7 @@
 // The menu (Play): the game, its options and who is playing, a step each, with
 // How to play, the computer's level and everyone's 501 average.
 
+import { sportIcon } from '../games/sportProgress.js';
 import { sportRules, scoringGuide } from '../games/sportRules.js';
 import { teamSlots, teamName, teamSetup, multiBots, supportsTeams, teamModes, teamRule } from '../teams.js';
 import { GAMES } from '../games/index.js';
@@ -24,26 +25,6 @@ import {
   redraw, refreshStatus, screen, seats, setMatch, setScreen, setTotals, setsOf, settings,
   setup, statsPath, store, totals, updater
 } from '../app.js';
-
-// Shared by Midnight's game picker and match header.
-const sportPaths = {
-  'world-of-sports': 'M6 3h12v6a6 6 0 0 1-12 0z M6 5H2q0 7 5 7m11-7h4q0 7-5 7M12 15v5m-5 1h10',
-  'aussie-rules': 'M3 21C-1 8 12 0 21 3c3 9-5 22-18 18ZM8 16l8-8m-7 4 3 3m0-6 3 3',
-  baseball: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM5 5q8 7 0 14M19 5q-8 7 0 14',
-  bowling: 'M5 3q3-2 4 1c-3 7 5 8 1 17H4C0 12 8 10 5 3ZM5 9h4m13 7a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM16 14h.2m2.4 1h.2',
-  curling: 'M3 12q0-3 4-3h10q4 0 4 3v4q0 3-4 3H7q-4 0-4-3ZM3 14h18M8 5h7q2 0 2 4',
-  'english-cricket': 'M3 17 13 7l4 4L7 21zM15 9l6-6m0 15a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
-  'football-soccer': 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 7l5 4-2 5H9l-2-5zM12 7V2m5 9 5-1m-7 6 3 4m-9-4-3 4m1-9-5-1',
-  golf: 'M9 17V2l11 4-11 4m-4 5c-9 5 10 9 16 4q2-3-7-4',
-  petanque: 'M15 14a6 6 0 1 1-12 0 6 6 0 1 1 12 0ZM5 18l8-8m8-4a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
-  snooker: 'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0Zm-5 9a4 4 0 1 1-8 0 4 4 0 1 1 8 0Zm10 0a4 4 0 1 1-8 0 4 4 0 1 1 8 0Z',
-  sumo: 'M15 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM2 7l4 4 3-2h6l3 2 4-4M7 11l1 4h8l1-4M8 15l-5 2 2 5m11-7 5 2-2 5M8 15l4 4 4-4',
-};
-export function sportIcon(id) {
-  if (settings.theme !== 'dark-blue' || !sportPaths[id]) return '';
-  return `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none"
-    stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="${sportPaths[id]}"/></svg>`;
-}
 
 // Whether "Tournament" is on the menu (a computer's line and a phone's). On since 1.8.
 const TOURNAMENT_ON_MENU = true;
@@ -174,9 +155,10 @@ export function renderHome() {
   if (!menu.tab || (menu.tab === 'modes' && !hasModesTab)
       || (menu.tab === 'arcade' && !arcadeEnabled())) menu.tab = gameTab;
   const activeTab = menu.tab;
-  // Midnight's desktop columns scroll independently. Changing game resets only its setup.
-  const previous = settings.theme === 'dark-blue' && document.querySelector('.home-body');
+  // Sports and Midnight have independently scrolling desktop columns.
   const list = activeTab === 'matches' && menu.gameGroup ? menu.gameGroup : activeTab;
+  const scrollColumns = settings.theme === 'dark-blue' || list === 'world-of-sports';
+  const previous = scrollColumns && document.querySelector('.home-body');
   const sameList = previous?.dataset?.list === list;
   const pickScroll = sameList && previous.querySelector('.pick')?.scrollTop;
   const setupScroll = sameList && previous.dataset.gameId === game.id && previous.querySelector('.setup')?.scrollTop;
@@ -232,9 +214,8 @@ export function renderHome() {
     ? sportsDescription : t(game.blurb);
   // Keep the introduction with the selected game when the phone closes the grid.
   const intro = activeTab === 'matches' && menu.gameGroup === 'world-of-sports' && game.intro;
-  const introTitle = intro && settings.theme === 'dark-blue' ? `<h3>${esc(t(game.name))}</h3>` : '';
   const details = !showGameDetails ? '' : (intro
-    ? `<div class="sport-intro" aria-live="polite">${introTitle}<p>${esc(t(intro[0]))}</p><p>${esc(t(intro[1], game.introValues?.(setup.opts)))}</p></div>`
+    ? `<div class="sport-intro" aria-live="polite"><h3>${esc(t(game.name))}</h3><p>${esc(t(intro[0]))}</p><p>${esc(t(intro[1], game.introValues?.(setup.opts)))}</p></div>`
     : `<p class="blurb muted small">${gameDescription}</p>`) + howToPlay(game);
   const pickBody = activeTab === 'modes'
     ? `<div class="modes-panel">
@@ -247,7 +228,7 @@ export function renderHome() {
     ${pageHead('home')}
     ${account.guest ? `<p class="guestnote muted small">${t('Your games are kept on this device only. {signin} to keep them and see your stats.',
       { signin: `<button class="link" data-act="guest-signin">${t('Sign in')}</button>` })}</p>` : ''}
-    <div class="home-body ${activeTab === 'modes' ? 'modes-active' : ''}" data-list="${esc(list)}" data-game-id="${game.id}">
+    <div class="home-body ${activeTab === 'modes' ? 'modes-active' : ''}" data-list="${esc(list)}" data-game-id="${game.id}"${scrollColumns ? ' data-scroll-columns' : ''}>
     ${going ? `<div class="inprogress-bar"><h2>${t('In progress')}</h2><div class="inprogress">${going}</div></div>` : ''}
     <div class="home-tabs" role="tablist" aria-label="${esc(t('Play modes'))}">
       <button role="tab" aria-selected="${activeTab === 'matches'}" class="${activeTab === 'matches' ? 'on' : ''}" data-hometab="matches">${t('Matches')}</button>

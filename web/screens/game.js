@@ -6,7 +6,7 @@
 // view), every dart and Undo, the computer's throws, and quitting.
 
 import { botFocus, botLanding } from '../games/botFocus.js';
-import { HUMAN_LANDING_MS, sportSlot, turnSummary, sportFinishCard, sportAdvice, sportProgress, sportOutcome } from '../games/sportProgress.js';
+import { HUMAN_LANDING_MS, sportIcon, sportSlot, turnSummary, sportFinishCard, sportAdvice, sportProgress, sportOutcome } from '../games/sportProgress.js';
 import { sportRules } from '../games/sportRules.js';
 import { teamName, won as playerWon } from '../teams.js';
 import { boardDarts, clock, compute, elapsed, gameById, previousVisit } from '../engine.js';
@@ -30,7 +30,7 @@ import { renderLanding } from './landing.js';
 import { knockFlashing, knockedBanner } from './cameras.js';
 import { knockHold } from '../knockhold.js';
 import { boardAskBanner } from '../boardclaim.js';
-import { loadRules, menu, renderHome, sportIcon } from './home.js';
+import { loadRules, menu, renderHome } from './home.js';
 import { summaryHtml } from './stats.js';
 import { onMatchQuit, onMatchUndone, onMatchWon, openTournament, quitTerms } from './tournament.js';
 import { careerResultHtml, onCareerUndone, onCareerWon, openCareer } from './career.js';
