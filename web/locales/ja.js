@@ -2380,7 +2380,7 @@ export default {
   'Practice &amp; training': '練習＆トレーニング',
   'The code is open source under AGPL-3.0, and {repo}. See {compare}.': 'ソースコードは AGPL-3.0 のオープンソースで、{repo}。{compare}もご覧ください。',
   'the repository is on GitHub': 'リポジトリはGitHubで公開されています',
-  'how it compares with Autodarts and DartCounter': 'Autodarts・DartCounterとの比較',
+  'how it compares with other darts scorers': '他のダーツ採点アプリとの比較',
   'put away': '保管中',
   '{player} is still in {tournament}. Finish or abandon it first.': '{player} は現在「{tournament}」に参加中です。先に終了するか中断してください。',
   'build {n}': 'ビルド {n}',

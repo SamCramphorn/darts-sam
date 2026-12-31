@@ -326,7 +326,7 @@ export function renderLanding() {
         <p class="maker-line">${t('Built by Sam Cramphorn, a 40 average home casual darts player who is sick of paying for subscriptions!')}</p>
         <p>${t('The code is open source under AGPL-3.0, and {repo}. See {compare}.', {
           repo: `<a href="${SOURCE}" target="_blank" rel="noopener">${t('the repository is on GitHub')}</a>`,
-          compare: `<a href="compare.html">${t('how it compares with Autodarts and DartCounter')}</a>`,
+          compare: `<a href="compare.html">${t('how it compares with other darts scorers')}</a>`,
         })}</p>
       </div>
       <figure class="maker-photo"><img src="shots/sam.webp" alt="" width="900" height="1200" loading="lazy"></figure>

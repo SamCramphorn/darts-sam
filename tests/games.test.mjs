@@ -1547,6 +1547,26 @@ test('every game has its rules on web/rules.html, under its id, with each option
   }
 });
 
+test('the comparison page and the app agree on features and mobile scorer labels', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { compareTable, COMPARE_CHECKED } = await import('../web/screens/compare.js');
+  const page = await readFile(new URL('../web/compare.html', import.meta.url), 'utf8');
+  const table = page.match(/<table class="scorers"[^>]*>[\s\S]*?<\/table>/)[0];
+  const rows = html => [...html.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map(([, row]) =>
+    row.replace(/>\s+</g, '><').trim());
+  assert.deepEqual(rows(table), rows(compareTable()));
+  assert.match(table, /<th scope="row">Career Mode<\/th>\s*<td data-label="Darts S.A.M">[^<]*World Championship\*<\/td>/);
+  assert.match(table, /<th scope="row">Training feedback<\/th>\s*<td data-label="Darts S.A.M">[^<]*weaker doubles/);
+  for (const feature of ['voice activation', 'Zombie Siege (arcade)', 'data export']) {
+    assert.ok(table.includes(`${feature}*`), `missing upcoming feature: ${feature}`);
+  }
+  for (const html of [page, compareTable()]) assert.ok(html.includes('* Coming soon to Darts S.A.M.'));
+  assert.ok(page.includes(`>${COMPARE_CHECKED}</time>`));
+  assert.doesNotMatch(table, /<a\b|[£€]/);
+  assert.match(table, /<th scope="col">Scolia<\/th>/);
+  assert.match(page, /<details class="compare-sources">[\s\S]*?href="https:\/\/scoliadarts\.com\/scolia-home2\/"/);
+});
+
 test('every page of the site has the same links at its foot, the rules among them', async () => {
   const { readFile } = await import('node:fs/promises');
   const foot = async name => {

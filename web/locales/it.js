@@ -2381,7 +2381,7 @@ export default {
   'Practice &amp; training': 'Allenamento e pratica',
   'The code is open source under AGPL-3.0, and {repo}. See {compare}.': 'Il codice è open source sotto AGPL-3.0 ({repo}). Vedi {compare}.',
   'the repository is on GitHub': 'il repository è su GitHub',
-  'how it compares with Autodarts and DartCounter': 'il confronto con Autodarts e DartCounter',
+  'how it compares with other darts scorers': 'il confronto con altri segnapunti per freccette',
   'put away': 'riposte',
   '{player} is still in {tournament}. Finish or abandon it first.': '{player} è ancora in {tournament}. Terminalo o abbandonalo prima.',
   'build {n}': 'build {n}',
