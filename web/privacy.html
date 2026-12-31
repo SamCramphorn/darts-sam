@@ -30,7 +30,7 @@
     Google Play, which is the same site in its own window, and the desktop
     app you download to score with cameras.
   </p>
-  <p class="muted small">Last changed 19 December 2026.</p>
+  <p class="muted small">Last changed 30 December 2026.</p>
 
   <section>
     <h2>What is stored</h2>
@@ -64,6 +64,23 @@
         saw for the last few darts, including the cameras' pictures, and
         anything you type about what went wrong.
       </li>
+      <!-- OWNER APPROVAL NEEDED (playerBlock, accountSuspend, onlineRules): publish with the playerReports wording below.
+      <li>
+        <b>For Online play:</b> which players you have blocked, which version of the
+        rules you agreed to and when, and, if your account is suspended from Online
+        play, since when. The player you block is not told.
+      </li>
+      -->
+      <!-- OWNER APPROVAL NEEDED (playerReports): wording for reporting a player, in three places on this page and one in
+           faq.html, each marked like this. Publish all four, with a new "Last changed" date, before the feature is turned on.
+      <li>
+        <b>Reports about a player, only when someone presses Report in Online
+        play:</b> who reported whom, the reason chosen, anything typed with it,
+        the name used in the room, the room and its game, and up to 20 of the
+        room's latest chat messages. Messages from anyone else in the room are
+        kept without their name.
+      </li>
+      -->
       <li>
         <b>A picture of the board with an achievement, only if you say yes:</b>
         when a camera scores a dart that earns an achievement, the app can keep
@@ -79,6 +96,9 @@
         can be sent with your account when you sign in. They help us see which
         devices people use to start and keep playing. Download requests are counted
         by day and platform without tying those counts to an account.</li>
+      <!-- FOR THE OWNER'S APPROVAL: new, for the daily counts ("featureCounts", off until this is approved) -->
+      <li><b>Daily counts.</b> We count how often each day online invites, rooms and matches, Career and Zombie Siege are
+        used, given up or go wrong. A count is only a number: no account, name, device or address is kept with it.</li>
       <li><b>When you joined, each time you signed in, and when you last used the site.</b></li>
     </ul>
     <p>
@@ -103,7 +123,8 @@
       (saying which post or printed card it was on), that is recorded too.
       For people who allowed it, each game also counts
       the kind of game played, the number of players, whether a computer
-      opponent played, how it was scored and whether it was finished, but
+      <!-- FOR THE OWNER'S APPROVAL: "whether it was an online match" is new here -->
+      opponent played, how it was scored, whether it was an online match and whether it was finished, but
       never names or scores. Google keeps the detail for two months, and after
       that only totals; it is only ever seen added up. A cookie named <code>dartssam_analytics</code> keeps
       your answer for six months. If you say no, nothing is sent to Google.
@@ -123,7 +144,46 @@
       your report (deleted after 60 days), and, if you said yes to it, the one
       picture of the board kept with an achievement (above).
     </p>
-    <p>The app does not use the microphone. The caller's voice is made by your own device.</p>
+    <p>
+      <b>Voice scoring</b> uses the microphone, and only while you have it
+      switched on: your browser asks first whether the app may listen. Your
+      browser turns what you say into text. To do that, some browsers, Chrome
+      among them, send the sound to the browser's maker. The app gets only the
+      words, uses them as your score, and keeps neither the words nor the sound.
+      The caller's voice is made by your own device, or is a recording that
+      comes with the app.
+    </p>
+  </section>
+
+  <section>
+    <h2>Talking and showing your board in Online play</h2>
+    <p>
+      In an online room you can talk to the other players and share a camera.
+      Both are off until you press the button to talk (<b>Talk to</b> and their
+      name, or <b>Voice chat</b>), <b>Share camera</b> or <b>Board cam</b>, and your browser asks first before the app uses this
+      device's microphone or camera. The other players in the room hear and
+      see what you share until you switch it off or leave the room.
+    </p>
+    <p>
+      The sound and video go between your devices, encrypted, and the site does
+      not record or keep them. To connect, the devices ask a connection
+      service, Google's unless the site has set another, which sees their
+      internet addresses. The other players' devices learn yours too. Where the
+      devices can't reach each other directly, a relay may pass the encrypted
+      sound and video on.
+    </p>
+    <p>
+      <b>Dart close-ups</b> are off unless you turn them on. While they are on
+      and your cameras are scoring, the site gets a small picture of the board
+      for each dart you throw and shows it to the players in the room. The site
+      holds these pictures in memory only, never on a disk, and they are gone
+      when the room closes, if not before.
+    </p>
+    <p>
+      <b>Chat messages</b> go through the site to the players in the room. The
+      site holds the last 50 in memory until the room closes, and does not save
+      them with your account.
+    </p>
   </section>
 
   <section id="optional-email">
@@ -151,12 +211,28 @@
       to find out how well the automatic scoring works and where it goes
       wrong, so it can be improved.
     </p>
+    <p id="training">
+      <b>Pictures in problem reports are also used to train the part of the
+      app that finds darts.</b> For that, a report is copied from the site to
+      Darts S.A.M's own computer, and small pictures of the darts are cut out
+      of the cameras' pictures. The dart finder in the app was trained in part
+      on players' reports. Those copies are not on the site, so they are not
+      deleted automatically with the report after 60 days, or with your
+      account. If you don't want your pictures used this way, don't send a
+      report.
+    </p>
   </section>
 
   <section>
     <h2>For how long</h2>
     <p>
-      Problem reports are deleted after 60 days. Optional email details follow the rules above. Other account data is kept until
+      Problem reports are deleted from the site after 60 days (copies used for
+      training may be kept longer: see <a href="#training">Why</a>).
+      <!-- OWNER APPROVAL NEEDED (playerReports):
+      Reports about a player are deleted after 60 days too, or sooner if either
+      of the two deletes their account.
+      -->
+      Optional email details follow the rules above. Other account data is kept until
       you delete your account. If Darts S.A.M ever closes, everything it keeps is
       deleted. What is on your own computer stays there until you delete it.
     </p>
@@ -185,6 +261,12 @@
       Messaging apps can preview the game, match format and scoring method
       while the lobby is open. The preview leaves out player names and emails.
     </p>
+    <!-- OWNER APPROVAL NEEDED (playerReports):
+    <p>
+      Only site admins can read a report about a player. The app does not tell
+      the reported player, or anyone else in the room, that it was made.
+    </p>
+    -->
     <p>
       Sam Cramphorn and authorised site admins manage the site. Nothing is sold or passed to anyone
       else, apart from your address going to the email delivery company when
@@ -198,13 +280,26 @@
     </p>
   </section>
 
+  <!-- FOR SAM'S APPROVAL (dataExport): take "hidden" off when "Download my data" is turned on, and change the date at the top. -->
+  <section id="download" hidden>
+    <h2>Getting a copy</h2>
+    <p>In the app: <b>Settings → Account → Download my data</b>. You get one zip file with your profile, friends' names, games, stats, gear, settings, tournaments, leagues and photos; the pictures in problem reports are not in it.</p>
+  </section>
+
   <section id="delete">
     <h2>Deleting it</h2>
     <p>
       In the app: <b>Settings → Account → Delete my account</b>. That removes
-      your account, your games and stats, and your reports, straight away and
-      for good. It deletes the online copy only: if you linked a computer at
+      your account, your games and stats, and your reports from the site
+      straight away. It deletes the online copy only: if you linked a computer at
       home, everything kept on it stays there.
+    </p>
+    <p id="backups">
+      <b>Backups keep a copy for a while.</b> A backup of the site is made each
+      night, with its accounts, games and achievement pictures, but not problem
+      reports. The newest 14 are kept, so what you delete stays in backups for
+      about two weeks, until newer ones replace them. They are there to put the
+      site back after a fault.
     </p>
     <p>
       If you can't get into the app, email the address under Contact below, from
@@ -273,8 +368,8 @@
       reason and as long as above (problem reports for 60 days), and is seen
       only by Sam Cramphorn. To stop, switch it off in
       <b>Settings → Sharing</b> in the app. <b>Delete what has been sent</b>,
-      on the same page, removes all of it from Darts S.A.M straight away and
-      for good; your games on your own computer are not touched.
+      on the same page, removes all of it from the site straight away
+      (<a href="#backups">backups</a> keep a copy for a while); your games on your own computer are not touched.
     </p>
   </section>
 

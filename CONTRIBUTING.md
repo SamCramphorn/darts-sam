@@ -93,6 +93,30 @@ of its own:
 | `node --test tests/*.mjs` | Game rules, offline saving and syncing, stats, the caller's voice. |
 | `node --test tests/linkflow.test.mjs` | Linking to the online account from the home server's screens: what each choice sends. |
 
+### In a browser
+
+```bash
+npm run e2e
+```
+
+plays the app the way a person does, in a real browser: two people online (the
+throw for the bull, a match to its end, one left early), a match at home with a
+dart put right, a tournament, a career match, and the scoring buttons on a
+phone. It takes about three minutes and is not part of `python -m tests`: run it
+when you have changed how a match is set up, played or saved. One file alone:
+`node --test tests/e2e/local.e2e.mjs`.
+
+It needs no packages, only Python with the server's requirements
+(`E2E_PYTHON=/path/to/python` if that is not this copy's `.venv` or `python3`)
+and a Chromium (`CHROME=/path/to/chrome` if it finds none). Each file starts its
+own server on throwaway data, on a free port from 8830 to 8849 (`E2E_PORTS`),
+and nothing outside your computer can be reached. `E2E_SHOTS=<folder>` keeps
+pictures of a test that fails.
+
+A test of a fault that is known and not fixed yet is marked `known('ITS-NAME', …)`:
+it counts as "todo" and does not fail the run. When the fault is fixed the test
+says so; make it an ordinary `test(…)` then.
+
 A change to the camera code should come with a test that draws the case it
 fixes (`tests/test_vision.py` and `tests/test_calib.py` show how), and, if you
 have saved reports, a run of `python -m server.replay` to see that the darts

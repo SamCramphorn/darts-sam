@@ -316,11 +316,13 @@ def player_named(name: str) -> int:
     """The id of the player called this, made now if there is none."""
     name = _clean_name(name)
     with connect() as db:
-        row = db.execute("SELECT id FROM players WHERE name = ?", (name,)).fetchone()
-        if row:
-            return row["id"]
-        return db.execute("INSERT INTO players (name, created, chg) VALUES (?, ?, ?)",
-                          (name, now_ms(), _tick(db))).lastrowid
+        find = "SELECT id FROM players WHERE name = ?"
+        row = db.execute(find, (name,)).fetchone()
+        if not row:  # (another game of theirs, saved at the same moment, may add them first)
+            db.execute("INSERT INTO players (name, created, chg) VALUES (?, ?, ?) ON CONFLICT (name) DO NOTHING",
+                       (name, now_ms(), _tick(db)))
+            row = db.execute(find, (name,)).fetchone()
+        return row["id"]
 
 
 def rename_player(player_id: int, name: str) -> dict:
@@ -874,6 +876,14 @@ def export_match(match_id: str) -> dict | None:
         }
 
 
+def match_kind(match_id: str) -> str | None:
+    """"career" for a Career match, or else the game's id."""
+    with connect() as db:
+        row = db.execute("SELECT game_id, json_extract(opts, '$.career') IS NOT NULL AS career FROM matches WHERE id = ?",
+                         (match_id,)).fetchone()
+    return row and ("career" if row["career"] else row["game_id"])
+
+
 def delete_match(match_id: str) -> bool:
     """Throw away a game that was quit part-way, along with all its throws.
 
@@ -937,17 +947,30 @@ def recent_matches(limit: int = 20) -> list[dict]:
         return out
 
 
+# A dart that was really thrown by who it is down to. By name, not the standin column: host.py's tally reads
+# files not yet brought up to date.
+THROWN = ("COALESCE(src, '') NOT IN ('visit', 'bot') "
+          "AND player_id NOT IN (SELECT id FROM players WHERE name GLOB ?)")
+# A match saved from an online room (web/sync.js, pullOnlinePending): its id is the room's.
+ONLINE_COPY = "json_extract(opts, '$.onlineRoomId') = id"
+
+
 def total_darts() -> int:
     """Every dart on record, everyone's. A visit typed in as one number has no
     single darts to count (the same rule as a player's own stats), a computer
     player's darts were never thrown at all, and a stand-in's are counted where
     they were thrown."""
     with connect() as db:
-        # By name, not the standin column: host.py's tally reads files not yet brought up to date.
-        return db.execute(
-            "SELECT COUNT(*) FROM throws WHERE COALESCE(src, '') NOT IN ('visit', 'bot') "
-            "AND player_id NOT IN (SELECT id FROM players WHERE name GLOB ?)",
-            (STANDIN_NAME + "*~*~*",)).fetchone()[0]
+        return db.execute(f"SELECT COUNT(*) FROM throws WHERE {THROWN}", (STANDIN_NAME + "*~*~*",)).fetchone()[0]
+
+
+def online_darts() -> dict[str, int]:
+    """total_darts() for each online match here, by its id: every player's app saves the whole match under
+    the room's id, so whoever adds databases up can count it once (hoststore.tally)."""
+    with connect() as db:
+        return dict(db.execute(f"SELECT match_id, COUNT(*) FROM throws WHERE {THROWN} "
+                               f"AND match_id IN (SELECT id FROM matches WHERE {ONLINE_COPY}) GROUP BY match_id",
+                               (STANDIN_NAME + "*~*~*",)).fetchall())
 
 
 # ---------- stats ----------
@@ -1358,6 +1381,12 @@ def _at_double(left: int, seg: int, mult: int, k: int) -> bool:
     return 2 <= left <= 40 and left % 2 == 0
 
 
+def _whole(opts: dict, key: str, default: int) -> int:
+    """A saved game's option that must be a whole number, or its default: old and online games may hold anything."""
+    v = opts.get(key, default)
+    return v if type(v) is int else default
+
+
 def _c121(db, player_id: int, dart_set: str | None = None, board: str | None = None, *, loaded=None):
     """121 Checkout: solo players work through their own targets; with two or
     more players it is head-to-head on a shared target. Checkout rate is per
@@ -1367,8 +1396,8 @@ def _c121(db, player_id: int, dart_set: str | None = None, board: str | None = N
     played = False
     for m, ids, throws in (_matches(db, player_id, "c121", dart_set, board) if loaded is None else loaded):
         o = json.loads(m["opts"])
-        start, limit = o.get("start", 121), o.get("darts", 9)
-        inc, dec = o.get("inc", 1), o.get("dec", 0)
+        start, limit = _whole(o, "start", 121), _whole(o, "darts", 9)
+        inc, dec = _whole(o, "inc", 1), _whole(o, "dec", 0)
         h2h = len(ids) > 1
         target = start
         left = {p: start for p in ids}
@@ -1483,8 +1512,11 @@ def _rcheckout(db, player_id: int, dart_set: str | None = None, board: str | Non
     played = False
     for m, _ids, throws in (_matches(db, player_id, "rcheckout", dart_set, board) if loaded is None else loaded):
         o = json.loads(m["opts"])
-        limit, count = o.get("darts", 6), o.get("count", 10)
-        targets = _rc_targets(o.get("seed", 1), o.get("range", "low"), count)
+        limit, count = _whole(o, "darts", 6), _whole(o, "count", 10)
+        if not 1 <= count <= 1000:  # the game offers 10 and 20: a huge one would be worked out for ever
+            count = 10
+        rng_range = o.get("range")
+        targets = _rc_targets(_whole(o, "seed", 1), rng_range if isinstance(rng_range, str) else "low", count)
         i, used = 0, 0
         left = targets[0]
         for visit in _visits(throws):

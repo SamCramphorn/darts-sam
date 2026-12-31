@@ -29,13 +29,13 @@ function defaultNarrowPortrait() {
 function mapMediaError(err) {
   const name = err?.name || '';
   if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-    return t('Microphone or camera permission was denied.');
+    return t('Microphone or camera permission was denied. Allow it in your browser\'s settings, then press the button again.');
   }
   if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
     return t('No microphone or camera was found on this device.');
   }
   if (name === 'NotReadableError' || name === 'TrackStartError') {
-    return t('Camera is already in use.');
+    return t('The camera is already in use. Close the other app using it, then press the button again.');
   }
   return t('Could not access microphone or camera.');
 }
@@ -69,6 +69,8 @@ export function createRtcManager({
 } = {}) {
   let activeRoomId = null;
   let roomMemberIds = new Set();
+  let awayIds = new Set();  // members whose line is down: nothing sent now would reach them
+  let apartIds = new Set();  // members with a block between us (rooms.blocked): no connection to them again in this room
 
   let localAudioStream = null;
   let localAudioTrack = null;
@@ -80,6 +82,8 @@ export function createRtcManager({
   let localVideoTrack = null;
   let localVideo = false;
   let localSource = 'none'; // 'none' | 'cam' | 'multicam'
+  let camWanted = null;  // which camera to open: {facingMode} or {deviceId} (null: the browser's choice)
+  let camCount = 0;  // cameras on this device, known once one has been allowed
 
   let remoteAudioMuted = false;
   let autoplayBlocked = false;
@@ -238,7 +242,7 @@ export function createRtcManager({
   }
 
   function shouldConnectPeer(p) {
-    if (!activeRoomId || !isSupported()) return false;
+    if (!activeRoomId || !isSupported() || awayIds.has(p.accountId) || apartIds.has(p.accountId)) return false;
     return !!(localAudio || localVideo || p.audio || p.video);
   }
 
@@ -285,7 +289,6 @@ export function createRtcManager({
       el.autoplay = true;
       el.playsInline = true;
       el.muted = remoteAudioMuted;
-      el.dataset = el.dataset || {};
       el.dataset.rtcAudioPeer = p.accountId;
       host?.appendChild?.(el);
       p.audioEl = el;
@@ -334,7 +337,7 @@ export function createRtcManager({
 
   function ensurePeerConnection(peerId) {
     const p = ensurePeer(peerId);
-    if (p.pc || !isSupported() || !activeRoomId) return p.pc;
+    if (p.pc || !isSupported() || !activeRoomId || apartIds.has(peerId)) return p.pc;
     const myId = getAccountId?.() ?? '';
     p.polite = String(myId) < String(peerId);
 
@@ -369,7 +372,7 @@ export function createRtcManager({
     const onConnState = () => {
       p.connectionState = pc.connectionState || pc.iceConnectionState || 'new';
       if (pc.iceConnectionState === 'failed' || pc.connectionState === 'failed') {
-        error = t('Could not connect peer media — check your network or try again.');
+        error = t('Couldn\'t connect voice and video. The match carries on.');
       }
       notifyChange();
     };
@@ -533,7 +536,7 @@ export function createRtcManager({
       if (run !== multicamRun) return;
       multicamFails += 1;
       if (multicamFails >= MULTICAM_MAX_FAILS) {
-        stopLocalVideo({ emit: true, errorMsg: t('Board camera stream is unavailable.') });
+        stopLocalVideo({ emit: true, errorMsg: t('The board camera\'s picture isn\'t available. Check it on the Cameras screen, then press the button again.') });
         notifyChange();
         return;
       }
@@ -543,7 +546,7 @@ export function createRtcManager({
 
   async function acquireMultiCamStream() {
     if (!hasMultiCam?.() || typeof fetchFn !== 'function') {
-      error = t('Board camera stream is unavailable.');
+      error = t('The board camera\'s picture isn\'t available. Check it on the Cameras screen, then press the button again.');
       return null;
     }
     let status;
@@ -552,14 +555,14 @@ export function createRtcManager({
       if (!res?.ok) throw new Error('status failed');
       status = await res.json();
     } catch {
-      error = t('Board camera stream is unavailable.');
+      error = t('The board camera\'s picture isn\'t available. Check it on the Cameras screen, then press the button again.');
       return null;
     }
     const cams = Array.isArray(status?.cameras) ? status.cameras : [];
     const chosen = cams.find(c => c?.ok) ?? cams[0] ?? null;
     const camId = chosen?.id ?? chosen?.index ?? (chosen != null ? 0 : null);
     if (chosen == null || camId == null) {
-      error = t('Board camera stream is unavailable.');
+      error = t('The board camera\'s picture isn\'t available. Check it on the Cameras screen, then press the button again.');
       return null;
     }
     const canvas = createCanvas
@@ -572,13 +575,13 @@ export function createRtcManager({
         return c;
       })();
     if (!canvas || typeof canvas.captureStream !== 'function') {
-      error = t('Board camera stream is unavailable.');
+      error = t('The board camera\'s picture isn\'t available. Check it on the Cameras screen, then press the button again.');
       return null;
     }
     const stream = canvas.captureStream(1);
     const track = stream?.getVideoTracks?.()?.[0] ?? null;
     if (!track) {
-      error = t('Board camera stream is unavailable.');
+      error = t('The board camera\'s picture isn\'t available. Check it on the Cameras screen, then press the button again.');
       return null;
     }
     stopMultiCamLoop();
@@ -610,13 +613,14 @@ export function createRtcManager({
     }
     try {
       const stream = await mediaDevices.getUserMedia({
-        video: { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 15, max: 24 } },
+        video: { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 15, max: 24 }, ...camWanted },
       });
       const track = stream?.getVideoTracks?.()?.[0] ?? null;
       if (!track) {
         error = t('No microphone or camera was found on this device.');
         return null;
       }
+      try { camCount = (await mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput').length; } catch { camCount = 1; }
       return { stream, track };
     } catch (err) {
       error = mapMediaError(err);
@@ -712,8 +716,50 @@ export function createRtcManager({
     return !anyBlocked;
   }
 
-  async function toggleCamera(preferredSource = 'cam') {
+  // The next of this device's cameras. The one in use is stopped first: a phone rarely opens two.
+  async function otherCamera() {
+    if (!localVideo || localSource !== 'cam') return false;
+    const now = localVideoTrack?.getSettings?.().deviceId;
+    const all = (await mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+    if (all.length < 2) return false;
+    const next = all[(all.findIndex(d => d.deviceId === now) + 1) % all.length];
+    stopLocalVideo({ emit: true });
+    camWanted = { deviceId: { exact: next.deviceId } };
+    return toggleCamera('cam');
+  }
+
+  // Pictures received from a member so far. Standing still, nothing arrives, whatever the connection says of itself.
+  async function framesFrom(peerId) {
+    const pc = peers.get(peerId)?.pc;
+    if (!pc?.getStats) return 0;
+    let frames = 0;
+    try {
+      (await pc.getStats()).forEach(s => { if (s.type === 'inbound-rtp' && s.kind === 'video') frames += s.framesReceived ?? 0; });
+    } catch { /* just closed */ }
+    return frames;
+  }
+
+  // Look for another way through to a member, on the connection there is.
+  function retryPeer(peerId) {
     error = '';
+    const pc = peers.get(peerId)?.pc;
+    if (pc) { try { pc.restartIce?.(); } catch { /* closed */ } } else if (roomMemberIds.has(peerId)) syncLocalTracksToPeers();
+    notifyChange();
+  }
+
+  // This device's own line to the server came back: the server has forgotten what is on here, and what was
+  // said between the two devices meanwhile is lost.
+  function lineBack() {
+    if (!activeRoomId) return;
+    for (const p of peers.values()) closePeerConnection(p);
+    if (localAudio || localVideo) emitLocalState();
+    syncLocalTracksToPeers();
+  }
+
+  // rear: for a board, ask for the camera on a phone's back
+  async function toggleCamera(preferredSource = 'cam', { rear = false } = {}) {
+    error = '';
+    if (rear) camWanted ??= { facingMode: { ideal: 'environment' } };
     const target = preferredSource === 'multicam' ? 'multicam' : 'cam';
     if (localVideo && localSource === target) {
       stopLocalVideo({ emit: true });
@@ -803,6 +849,7 @@ export function createRtcManager({
     const myId = getAccountId?.() ?? null;
     if (!fromId || fromId === myId) return;
     roomMemberIds.add(fromId);
+    if (msg.apart) apartIds.add(fromId);  // what is up goes straight from device to device: only closing it here stops it
     const p = ensurePeer(fromId);
     p.audio = !!msg.audio;
     p.video = !!msg.video;
@@ -824,7 +871,7 @@ export function createRtcManager({
     if (!fromId || fromId === myId) return;
     roomMemberIds.add(fromId);
     const p = ensurePeer(fromId);
-    const pc = ensurePeerConnection(fromId);
+    let pc = ensurePeerConnection(fromId);
     if (!pc) return;
 
     if (msg.type === 'room.rtc.offer' || msg.type === 'room.rtc.answer') {
@@ -842,6 +889,12 @@ export function createRtcManager({
         if (offerCollision && p.polite && pc.signalingState !== 'stable') {
           await pc.setLocalDescription({ type: 'rollback' });
         }
+        await pc.setRemoteDescription(description);
+      } catch (e) {
+        // The other app was opened again: its offer doesn't fit the old connection, so a new one takes it.
+        if (description.type !== 'offer' || p.pc !== pc) throw e;
+        closePeerConnection(p);
+        pc = ensurePeerConnection(fromId);
         await pc.setRemoteDescription(description);
       } finally {
         p.isSettingRemoteAnswerPending = false;
@@ -882,10 +935,14 @@ export function createRtcManager({
       }
       activeRoomId = null;
       roomMemberIds = new Set();
+      awayIds = new Set();
+      apartIds = new Set();
+      camWanted = null;
       return;
     }
     if (activeRoomId !== null && activeRoomId !== room.id) {
       teardown();
+      apartIds = new Set();
     }
     activeRoomId = room.id;
     const myId = getAccountId?.() ?? null;
@@ -895,6 +952,8 @@ export function createRtcManager({
       if (cid && cid !== myId) nextMembers.add(cid);
     }
     roomMemberIds = nextMembers;
+    awayIds = new Set((room.seats ?? []).filter(s => s?.connected === false).map(s => s.controllerAccountId));
+    for (const p of peers.values()) if (awayIds.has(p.accountId) && p.pc) closePeerConnection(p);
 
     // Remove peers who left the room
     for (const [aid, p] of listEntries(peers)) {
@@ -1019,7 +1078,12 @@ export function createRtcManager({
     toggleMute,
     toggleRemoteAudioMuted,
     retryAutoplay,
+    get cameras() { return camCount; },
     toggleCamera,
+    otherCamera,
+    framesFrom,
+    retryPeer,
+    lineBack,
     switchCameraSource,
     toggleRemoteVideoCollapsed,
     handleSignal,

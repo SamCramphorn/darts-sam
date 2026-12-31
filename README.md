@@ -106,6 +106,7 @@ choose it on the computer running the app. You can also play by tapping the boar
 |---|---|
 | [Setting it up at home](docs/setup.md) | The cameras and computer to buy, running it from the code, the desktop apps, calibrating, using your cameras with the website. |
 | [Using the app](docs/using.md) | Players, stats, what happens when a dart is scored wrongly, backing up. |
+| [When something goes wrong](docs/troubleshooting.md) | Darts scored wrongly or not at all, cameras, signing in, updates. |
 | [How the cameras find the board](docs/calibration.md) | The automatic calibration, step by step, and using it by itself. |
 | [How a dart is found](docs/detection.md) | From a camera's picture to "treble 20", problem reports, and the numbers to tune. |
 | [How the code is laid out](docs/architecture.md) | Which file does what, and how a dart gets to the screen. |
@@ -135,13 +136,15 @@ on your own board ([what to tune](docs/detection.md#tuning)), and please
   marked by hand (four taps) is not corrected for it.
 - A dart only one camera can see (hidden behind earlier darts from the others)
   is not scored: tap it in on the board.
-- Bounce-outs are not detected (press Miss).
-- Stats count every dart saved, those of a game still in progress included. A
-  game ended with **Quit game** is thrown away, darts and all.
-- X01 is double out; its checkout hints follow the standard published chart.
-- With **Sound** on (Settings › In a game; off to begin with), scores are called
-  in the device's own voice: each visit's total, and each dart as well if **Call
-  each dart** is on. A device with no voice (most Linux PCs) stays quiet.
+- Not every bounce-out is noticed: if the app doesn't ask **Bounce-out?**, press
+  **Miss**.
+- Stats count every dart saved, those of a game still in progress included. **Quit
+  game** offers to save your results; unticked, the game is thrown away.
+- X01 is double out unless you change it; its checkout hints follow the standard published chart.
+- With **Voice caller** on (Settings › In game), scores are called aloud: each
+  visit's total, and each dart as well if **Call each dart** is on. English has a
+  built-in caller; other languages use the device's voice, so a device with none
+  (most Linux PCs) stays quiet.
 
 **Not yet tried:** the Windows app on a real PC, and real USB cameras on
 Windows; real USB cameras with the Linux app; a build signed by Apple; and

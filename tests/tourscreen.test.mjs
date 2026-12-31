@@ -325,7 +325,7 @@ test('tournament screen: Start waits for a number the server has just given to r
   assert.deepEqual(data.tournaments(), [], 'nothing is started under the number the bot no longer has');
   assert.ok(S.tourView.setup?.draw, 'and the draw stays as it was');
   assert.match(text(), /One moment: saving the new bots\./, 'and the screen says why Start did nothing');
-  assert.match(app.$app.innerHTML, /data-act="tour-start">Start<\/button><span class="tour-status" aria-live="polite">One moment: saving the new bots\.<\/span>/, 'in its status line, beside Start');
+  assert.match(app.$app.innerHTML, /data-act="tour-start">Start tournament<\/button><span class="tour-status" aria-live="polite">One moment: saving the new bots\.<\/span>/, 'in its status line, beside Start');
 
   loadPlayers();  // the sync is over: what the app does then (and no more: only a bot's number changed, which it draws nothing again for)
   S.tourRemapped([[made, numbered]]);
@@ -561,7 +561,7 @@ test('tournament screen: Draw puts the draw under the form with Redraw and Start
   S.tourAct('tour-draw', {});
   const html = app.$app.innerHTML, at = what => html.indexOf(what);
   assert.ok(at('class="bracket"') > 0 && at('class="bracket"') < at('data-act="tour-draw"'), 'the draw, then its buttons');
-  assert.deepEqual(acts().slice(-2), [['tour-draw', 'Redraw'], ['tour-start', 'Start']]);
+  assert.deepEqual(acts().slice(-2), [['tour-draw', 'Redraw'], ['tour-start', 'Start tournament']]);
   assert.equal(page.body.scrollTop, 700, 'not sent back to the top');
   assert.deepEqual(page.shown, { block: 'nearest' }, 'and Start, at the foot of the draw, is scrolled into view');
   // Drawn again by something else (a sync): it stays put. Redraw: shown again.
@@ -1043,4 +1043,25 @@ test('tournament screen: abandoning ends the tournament\'s open match, saved as 
   S.tourAct('tour-abandon-yes', {});
   assert.equal(data.tournament('T1').abandoned, true);
   assert.deepEqual(gameStub.quits, [true], 'the open match was ended with the ticked choice');
+});
+
+test('tournament screen: "Not here?" lets the other through, or puts the match off', async () => {
+  const t = going([sam, phil, mum, dad]);
+  const slot = i => data.tournament('T1').data.slots[i];
+  assert.equal(S.tourMarked(t), 0);
+  S.tourAct('tour-absent', { i: '0' });
+  assert.ok(acts().some(([act]) => act === 'tour-absent-later'));
+  S.tourAct('tour-absent-later', {});
+  assert.equal(S.tourMarked(data.tournament('T1')), 1, 'the other match is offered first');
+  assert.equal(slot(0).winner, null);
+  S.tourAct('tour-absent', { i: '1' });
+  const { a, b } = slot(1);
+  S.tourAct('tour-absent-yes', { id: String(a) });
+  assert.deepEqual([slot(1).winner, slot(1).how, slot(1).match, slot(2).b], [b, 'forfeit', null, b]);
+  assert.equal(S.tourMarked(data.tournament('T1')), 0, 'and the one put off comes round again');
+  S.tourAct('tour-absent', { i: '0' });
+  assert.ok(!acts().some(([act]) => act === 'tour-absent-later'), 'nothing else to play meanwhile');
+  S.tourAct('tour-absent-no', {});
+  assert.equal(slot(0).winner, null);
+  await settle();
 });

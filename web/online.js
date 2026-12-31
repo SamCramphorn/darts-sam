@@ -7,6 +7,7 @@
 // ECC Level M, Versions 1-8).
 
 import { gameById } from './engine.js';
+import { CURRENT_RULES } from './games/zombies.js';
 
 // ---------- constants & pure helpers ----------
 export const ONLINE_VISIT_HOLD_MS = 5000;
@@ -21,7 +22,7 @@ export const REACTION_PILLS = [
 
 export function canOnlineUndo(room, myAccountId, logLen = null) {
   if (!room || myAccountId == null) return false;
-  if (room.status !== 'playing') return false;
+  if (room.status !== 'playing' && room.status !== 'confirming') return false;  // (a winning dart can be a mis-tap too)
   if (room.pendingCorrection) return false;
   const seat = room.seats?.[room.turnSeat ?? 0];
   if (!seat || seat.controllerAccountId !== myAccountId) return false;
@@ -171,7 +172,7 @@ export function syncOnlineGameOpts(gameId, currentOpts = {}, { arcadeOn = false 
   if (game.id === 'zombies') {
     opts.pace = 'turn';
     opts.run = 'random'; // Online matches and rematches get their seed from the room server.
-    opts.rules = 1;
+    opts.rules = CURRENT_RULES;
   }
   return { game, opts };
 }
@@ -212,6 +213,7 @@ export function profileMetrics(profile) {
   return {
     average: Number.isFinite(p.avg_3d) ? p.avg_3d.toFixed(2) : '—',
     completion: total ? Math.round(100 * p.matches_done / total) + '%' : '—',
+    unfinished: count(p.matches_dnf) ? p.matches_dnf : '—',
     camera: Number.isFinite(p.cam_pct) ? Math.round(p.cam_pct) + '%' : '—',
     pace: Number.isFinite(p.turn_pace_s) ? Math.round(p.turn_pace_s) + ' s' : '—',
     tier: typeof p.career_tier === 'string' ? p.career_tier : null,
@@ -317,12 +319,43 @@ export function onlineEnd(room) {
   return room.winnerSeat != null && winner >= 0 ? { how: 'forfeit', winner } : { how: 'void' };
 }
 
+// A room's options are the other player's word, and the pages draw them as HTML: keep only what this
+// app's own setup offers. Anything else becomes the game's default, and unknown keys are dropped
+// (one named tournament or career would count here as this player's own).
+export function cleanRoomOpts(gameId, raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const o of gameById(gameId)?.options ?? []) {
+    const v = raw[o.key];
+    if (v == null) continue;
+    const offered = gameId === 'x01' && o.key === 'start' ? Number.isInteger(v) && v > 1 && v <= 1001  // (any usual start, offered here or not)
+      : o.choices ? o.choices.some(c => c[0] === v) : Number.isInteger(v) && v >= o.min && v <= o.max;
+    out[o.key] = offered ? v : o.default;
+  }
+  for (const [key, max] of [['seed', Number.MAX_SAFE_INTEGER], ['rules', 1000], ['playLimit', 100]]) {
+    if (out[key] == null && Number.isInteger(raw[key]) && raw[key] >= 0 && raw[key] <= max) out[key] = raw[key];
+  }
+  for (const key of ['quickBout', 'reachEdge']) if (typeof raw[key] === 'boolean') out[key] = raw[key];
+  if (['bull', 'random', 'host'].includes(raw.first)) out.first = raw.first;
+  if (SHOT_TIMER_CHOICES.includes(raw.shotTimer)) out.shotTimer = raw.shotTimer;
+  return out;
+}
+
+// The tournament's or league's match a room is for, as the host wrote it (it takes out any an app sends), or null.
+export function fixtureOf(raw) {
+  const f = raw?.fixture;
+  if (!f || !['tournament', 'league'].includes(f.kind) || typeof f.ref !== 'string' || !/^[\w-]{1,64}$/.test(f.ref) || !Number.isInteger(f.slot)) return null;
+  return { kind: f.kind, ref: f.ref, slot: f.slot };
+}
+
 // Convert a server/rooms.py room snapshot into an engine.js-compatible match.
 export function roomToMatch(room, myAccountId = null) {
   const seats = Array.isArray(room?.seats) ? room.seats : [];
   const gameId = room?.gameId || 'x01';
   const game = gameById(gameId);
-  const opts = { ...(room?.opts ?? {}) };
+  const opts = cleanRoomOpts(gameId, room?.opts);
+  const fixture = fixtureOf(room?.opts);
+  if (fixture) opts.fixture = fixture;  // (the way back to it, and a league's rules in the room)
   if (gameId === 'football-soccer') {
     if (!opts.goalMode && opts.goalDouble) opts.goalMode = 'fixed';
     // Both clients must draw the same doubles, including after a reconnect.
@@ -341,6 +374,8 @@ export function roomToMatch(room, myAccountId = null) {
       if (opts[o.key] == null) opts[o.key] = o.key === 'playLimit' ? 0 : o.default;
     }
   }
+  // A room with no balance version is from before there was a second one: said here, before initOpts stamps the current one.
+  if (gameId === 'zombies' && opts.rules == null) opts.rules = 1;
   if (gameId === 'english-cricket') {
     // Rebuild the engine limit from the room’s selected overs.
     if (opts.cricketFormat) Object.assign(opts, game.initOpts(opts));
@@ -350,10 +385,7 @@ export function roomToMatch(room, myAccountId = null) {
       if (opts[k] == null) opts[k] = v;
     }
   }
-  if (gameId === 'zombies') {
-    opts.pace = 'turn';
-    if (opts.rules == null) opts.rules = 1;
-  }
+  if (gameId === 'zombies') opts.pace = 'turn';
   const log = Array.isArray(room.log) ? room.log.map(ev => ({ ...ev })) : [];
   return {
     id: room.id,
@@ -364,7 +396,7 @@ export function roomToMatch(room, myAccountId = null) {
     darts: seats.map(() => null),
     opts,
     log,
-    started: room.created ?? room.createdAt ?? Date.now(),
+    started: room.started ?? room.created ?? room.createdAt ?? Date.now(),
     seq: room.seq ?? 0,
     online: {
       roomId: room.id,
@@ -380,6 +412,7 @@ export function roomToMatch(room, myAccountId = null) {
       holdUntil: room.holdUntil ?? null,
       visitStart: room.visitStart ?? log.length,
       prevVisit: room.prevVisit ? { ...room.prevVisit } : null,
+      legDone: room.legDone ?? null,
       pendingCorrection: room.pendingCorrection ? { ...room.pendingCorrection } : null,
       rematch: room.rematch ? { ...room.rematch, votes: [...(room.rematch.votes ?? [])] } : null,
     },
@@ -390,22 +423,23 @@ export function roomToMatch(room, myAccountId = null) {
 export function sanitizeEv(ev) {
   if (!ev || typeof ev !== 'object') throw new Error('Event must be an object.');
   const kind = ev.t;
+  const when = Number.isInteger(ev.ts) && ev.ts >= 0 ? { ts: ev.ts } : {};
   if (kind === 'dart') {
     const out = { t: 'dart', seg: ev.seg, mult: ev.mult };
     if (typeof ev.x === 'number' && Number.isFinite(ev.x)) out.x = ev.x;
     if (typeof ev.y === 'number' && Number.isFinite(ev.y)) out.y = ev.y;
-    if (Number.isInteger(ev.ts) && ev.ts >= 0) out.ts = ev.ts;
+    Object.assign(out, when);
     if (typeof ev.src === 'string' && ev.src.length <= 16) out.src = ev.src;
     return out;
   }
   if (kind === 'next') {
-    const out = { t: 'next' };
+    const out = { t: 'next', ...when };
     if (typeof ev.force === 'boolean') out.force = ev.force;
     return out;
   }
-  if (kind === 'bust') return { t: 'bust' };
+  if (kind === 'bust') return { t: 'bust', ...when };
   if (kind === 'visit') {
-    const out = { t: 'visit', total: ev.total };
+    const out = { t: 'visit', total: ev.total, ...when };
     if (Number.isInteger(ev.darts)) out.darts = ev.darts;
     return out;
   }
@@ -730,14 +764,44 @@ export function qrSvg(text, { label = 'QR code' } = {}) {
 // ---------- stateful online room client ----------
 const SUB_STATUSES = new Set(['lobby', 'playing', 'confirming', 'finished']);
 
-export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onRoom, onEvent, onError, onCorrectReq, onCorrectRes, onReact, onChat, onRematch, onPresence, onFriends, onInvite, onInviteDeclined, onRtcState, onRtcSignal, onSnap } = {}) {
+const aboutDarts = err => !/^(invalid_rtc|invalid_target|invalid_reaction|invalid_chat|chat_too_long|room_closed|bull_dart)$/.test(err.code ?? '')
+  && !(err.code === 'rate_limited' && /messages|media|reacting/.test(err.detail ?? ''));
+
+// The site's times are by its own clock, and this device's may be minutes out: what arrives with the site's
+// time (now) has its deadlines moved to ours, once, as it comes in.
+export function onOurClock(msg) {
+  if (!msg || !Number.isFinite(msg.now)) return msg;
+  const by = Date.now() - msg.now;
+  const { now, ...out } = msg;
+  const move = (o, key) => (Number.isFinite(o?.[key]) ? { ...o, [key]: o[key] + by } : o);
+  const moveRoom = r => r && {
+    ...move(move(r, 'holdUntil'), 'started'),
+    ...(r.pendingCorrection ? { pendingCorrection: move(r.pendingCorrection, 'expiresAt') } : {}),
+    ...(Array.isArray(r.seats) ? { seats: r.seats.map(s => move(s, 'graceUntil')) } : {}),
+  };
+  for (const key of ['room', 'newRoom']) if (out[key]) out[key] = moveRoom(out[key]);
+  return move(move(out, 'holdUntil'), 'expiresAt');
+}
+
+const LEAVE_AGAIN_MS = 3000;
+
+export function createOnlineClient({ api: ask, wsSend, getAccountId, uploadFetch, onRoom, onEvent, onError, onCorrectReq, onCorrectRes, onReact, onChat, onRematch, onPresence, onFriends, onInvite, onInviteDeclined, onInvites, onCupReady, onAccount, onRtcState, onRtcSignal, onSnap, onDropped } = {}) {
+  const api = ask && (async (...a) => onOurClock(await ask(...a)));
   let room = null;
   let friends = null;
   let inFlight = false;
   let pendingAct = null;
+  // What was entered while an answer is still out, in order: one goes to the site at a time, each worked out
+  // against the match as it stands when its turn comes. {type, ev, index, roomId, send}
+  let waiting = [];
+  let sendingSince = 0;
   let opSeq = 0;
   let error = '';
   let notice = '';
+  let noticeVars;
+  let invites = [];  // the bell's: {roomId, code, from, gameId, opts, sentAt, gone?: 'started' | 'closed'}
+  const setInvites = next => { invites = next; onInvites?.(); };
+  const dropInvite = roomId => { if (invites.some(i => i.roomId === roomId)) setInvites(invites.filter(i => i.roomId !== roomId)); };
   let chat = [];
   let chatRoomId = null;
   let chatUnread = 0;
@@ -875,6 +939,53 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
     }
   };
 
+  const sending = () => inFlight || !!pendingAct || waiting.length > 0;
+
+  // send() answers true (sent), false (the line is down: keep it) or null (it no longer fits the match).
+  function flushWaiting() {
+    while (waiting.length && !inFlight && !pendingAct) {
+      const next = waiting[0];
+      const went = room?.id === next.roomId ? next.send() : null;
+      if (went === false) return;
+      if (went === null) return dropWaiting();
+      waiting.shift();
+    }
+  }
+
+  function dropWaiting() {
+    const lost = waiting.filter(w => w.type === 'room.act').map(w => w.ev);
+    waiting = [];
+    if (lost.length) onDropped?.(lost);
+  }
+
+  // Enter a dart, an undo or an edit now, or as soon as those before it are answered. False: not entered.
+  function enter(type, { ev = null, index = null, send }) {
+    if (!room) return false;
+    if (!sending()) sendingSince = Date.now();
+    else if (type === 'room.undo' && index == null && waiting.at(-1)?.type === 'room.act') {
+      waiting.pop();  // never left this device
+      return true;
+    }
+    const item = { type, ev, index, roomId: room.id, send };
+    if (!sending()) return item.send() === true;
+    waiting.push(item);
+    flushWaiting();
+    return true;
+  }
+
+  // The log as it will be once everything entered here has been answered.
+  function aheadLog(log) {
+    if (!sending()) return log;
+    const out = [...log];
+    for (const w of [...(pendingAct ? [pendingAct] : []), ...waiting]) {
+      if (w.roomId !== room?.id) continue;
+      if (w.type === 'room.act') out.push(w.ev);
+      else if (w.type === 'room.edit') { if (w.index < out.length) out[w.index] = w.ev; if (w.cut) out.length = w.index + 1; }
+      else out.splice(w.index ?? out.length - 1, 1);
+    }
+    return out;
+  }
+
   async function createRoom({ gameId = 'x01', opts = {}, displayName, inputMode } = {}) {
     error = '';
     notice = '';
@@ -903,12 +1014,14 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
     syncChatFromRoom(room);
     syncSnapsFromRoom(room);
     subscribe(room);
+    if (room) dropInvite(room.id);  // answered
     onRoom?.(room, { kind: 'join' });
     return room;
   }
 
   async function activeRoom() {
     const res = await api('/rooms/active', 'GET');
+    if (leaving.has(res?.room?.id)) return null;
     return res?.room ?? null;
   }
 
@@ -928,12 +1041,68 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
     return res;
   }
 
+  // What to tell this player about an abandoned room: a translation key and what fills it in (noticeVars).
+  // Rooms ended before the server kept who left (leftBy) get the nameless wording.
   function abandonedNotice(ended, previous) {
-    const winner = ended.seats?.[ended.winnerSeat]?.controllerAccountId;
-    if (winner && winner === getAccountId?.()) return 'Won by forfeit';
-    if (ended.winnerSeat == null && previous?.seats?.length === 2 && previous.gameId !== 'zombies'
-        && ['playing', 'confirming'].includes(previous.status)) return 'Match void';
-    return 'The host closed the room.';
+    const seats = ended.seats ?? [];
+    const me = getAccountId?.();
+    const winner = seats[ended.winnerSeat]?.controllerAccountId;
+    const won = !!winner && winner === me;
+    noticeVars = undefined;
+    const by = ended.opts?.closed?.by;  // a tournament's match, settled from outside its room
+    if (by === 'cancel') return 'The organiser cancelled this tournament.';
+    if (by === 'award') return 'The organiser decided this match.';
+    if (by === 'withdrew') return 'One of the players withdrew from this tournament.';
+    if (by === 'gone') return 'Won by forfeit';
+    if (ended.leftBy) {
+      const mine = ended.leftBy === me;
+      const away = ended.leftHow === 'timeout';
+      // the other side of the story: who left, or (to the one who left) who they were playing
+      const other = seats.find(s => mine ? s.controllerAccountId !== me : s.controllerAccountId === ended.leftBy);
+      noticeVars = { name: other?.displayName ?? '' };
+      // only a two-player, two-account match can be won by the other leaving (server/rooms.py _abandon),
+      // and only a game with legs has a Leg 1 to speak of
+      const counted = seats.length === 2 && new Set(seats.map(s => s.controllerAccountId)).size === 2
+        && ended.gameId !== 'zombies' && !!gameById(ended.gameId)?.options?.some(o => o.key === 'legs');
+      if (mine) {
+        if (winner) return away ? 'You were away too long, so {name} ended the match and won.' : 'You left the match. {name} wins.';
+        if (!counted) return away ? 'You were away too long and the match ended. Nobody wins.' : 'You left the match. Nobody wins.';
+        return away ? 'You were away too long before Leg 1 ended, so nobody wins.' : 'You left before Leg 1 ended, so nobody wins.';
+      }
+      if (won) return away ? '{name} did not come back. You win.' : '{name} left the match. You win.';
+      if (!counted) return '{name} left the match, so it ended. Nobody wins.';
+      return away ? '{name} did not come back before Leg 1 ended, so nobody wins.' : '{name} left before Leg 1 ended, so nobody wins.';
+    }
+    if (won) return 'Won by forfeit';
+    const underWay = previous
+      ? previous.seats?.length === 2 && previous.gameId !== 'zombies' && ['playing', 'confirming'].includes(previous.status)
+      : (ended.log?.length ?? 0) > 0;
+    if (ended.winnerSeat == null && underWay) return 'Match void';
+    return 'This room has closed.';
+  }
+
+  // How the app is told a room was abandoned. left: somebody walked out of (or missed) a match,
+  // with the line that goes under the title (screens/leftask.js).
+  function abandonedMeta(ended, previous, roomId) {
+    const early = !!ended.bull && !ended.bull.done;  // over before a match dart: nothing counts
+    const meta = { abandoned: true, roomId, notice: abandonedNotice(ended, previous), noticeVars, seats: ended.seats };
+    if (ended.opts?.fixture?.kind === 'league') meta.league = ended;  // its own words (screens/leagueroom.js)
+    if (ended.leftBy) {
+      const me = getAccountId?.();
+      meta.left = {
+        gameId: ended.gameId,
+        opts: ended.opts,
+        line: early ? 'No match dart was thrown, so nothing counts.'
+          : ended.leftBy === me ? 'It counts as a match you left unfinished.'
+          : ended.seats?.[ended.winnerSeat]?.controllerAccountId === me ? 'The win counts, and so do the darts you threw.'
+            : 'The darts you threw still count in your stats.',
+      };
+    } else if (ended.opts?.closed && ended.opts.fixture?.kind === 'tournament') {  // settled by the organiser: who is through, and the way back
+      const { winner } = ended.opts.closed;
+      meta.closed = true;
+      meta.left = { gameId: ended.gameId, opts: ended.opts, line: winner ? '{name} goes through.' : '', lineVars: { name: winner } };
+    }
+    return meta;
   }
 
   async function loadRoom(roomId) {
@@ -943,12 +1112,13 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
     inFlight = false;
     pendingAct = null;
     if (room?.status === 'abandoned') {
-      notice = abandonedNotice(room);
+      const meta = abandonedMeta(room, undefined, roomId);
+      notice = meta.notice;
       room = null;
       resetChat(null);
       resetRtcPeers();
       resetVisitSnaps();
-      onRoom?.(null, { abandoned: true, roomId, notice });
+      onRoom?.(null, meta);
       return null;
     }
     syncRtcFromRoom(room);
@@ -989,12 +1159,29 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
     return room;
   }
 
+  // A leave is asked for until the site has answered: until then the match goes on there, and nobody is told.
+  const leaving = new Map();  // room id -> the account that left it
+  async function askLeave(id) {
+    if (!leaving.has(id)) leaving.set(id, getAccountId?.() ?? null);
+    try {
+      const res = await api(`/rooms/${encodeURIComponent(id)}/leave`, 'POST');
+      leaving.delete(id);
+      return res;
+    } catch (e) {
+      if (e?.signedOut || (e?.status && e.status < 500)) leaving.delete(id);  // answered: not in it (any more)
+      else setTimeout(() => {
+        if (leaving.get(id) === (getAccountId?.() ?? null)) askLeave(id).catch(() => {}); else leaving.delete(id);
+      }, LEAVE_AGAIN_MS).unref?.();
+      throw e;
+    }
+  }
+
   async function leaveRoom() {
     if (!room) return null;
     const id = room.id;
     error = '';
     try {
-      const res = await api(`/rooms/${encodeURIComponent(id)}/leave`, 'POST');
+      const res = await askLeave(id);
       room = null;
       inFlight = false;
       pendingAct = null;
@@ -1013,6 +1200,21 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
       onRoom?.(null, { kind: 'leave', roomId: id });
       throw e;
     }
+  }
+
+  // Away from the end of a finished match: nobody waits for this player's rematch. (The match is over: nothing is lost.)
+  let leftEnded = null;
+  let leftConfirming = null;  // left before its result was confirmed: only a match that goes on (the last dart undone) brings them back
+  function leaveEnded() {
+    if (room?.status === 'confirming') leftConfirming = room.id;
+    if (room?.status !== 'finished' || leftEnded === room.id) return;
+    leftEnded = room.id;
+    Promise.resolve(api(`/rooms/${encodeURIComponent(room.id)}/leave`, 'POST')).catch(() => {});
+  }
+  function backToEnded() {
+    if (!room || leftEnded !== room.id) return;
+    leftEnded = null;
+    subscribe(room);
   }
 
   function setReady(ready) {
@@ -1058,7 +1260,8 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
     return true;
   }
 
-  function sendEdit({ baseSeq, index, ev, turnEnd, nextSeat = null, finished = false, winnerSeat = null, holdMs = 0 } = {}) {
+  // cut: the darts entered after this one in its visit go, as it now ends the visit.
+  function sendEdit({ baseSeq, index, ev, cut = false, turnEnd, nextSeat = null, finished = false, winnerSeat = null, holdMs = 0 } = {}) {
     if (!room || inFlight) return false;
     const cleanEv = sanitizeEv(ev);
     const payload = {
@@ -1069,6 +1272,7 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
       index,
       ev: cleanEv,
     };
+    if (cut) payload.cut = true;
     if (typeof turnEnd === 'boolean') payload.turnEnd = turnEnd;
     if (nextSeat != null) payload.nextSeat = nextSeat;
     if (finished) payload.finished = true;
@@ -1086,7 +1290,7 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
     return !!wsSend?.({ type: 'room.handoff', roomId: room.id });
   }
 
-  function sendCorrectReq({ index, ev, nextSeat = null, finished = false, winnerSeat = null } = {}) {
+  function sendCorrectReq({ index, ev, cut = false, nextSeat = null, finished = false, winnerSeat = null } = {}) {
     if (!room) return false;
     const payload = {
       type: 'room.correct.req',
@@ -1095,6 +1299,7 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
       index,
       ev: ev == null ? null : sanitizeEv(ev),
     };
+    if (cut) payload.cut = true;
     if (nextSeat != null) payload.nextSeat = nextSeat;
     if (finished) payload.finished = true;
     if (winnerSeat != null) payload.winnerSeat = winnerSeat;
@@ -1147,7 +1352,8 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
 
   let claiming = null;
   async function claimForfeit(roomId) {
-    if (!roomId || room?.id !== roomId || room.status !== 'playing' || claiming === roomId) return;
+    const throwing = room?.status === 'lobby' && !!room.bull && !room.bull.done;
+    if (!roomId || room?.id !== roomId || (room.status !== 'playing' && !throwing) || claiming === roomId) return;
     claiming = roomId;
     try {
       const res = await api(`/rooms/${encodeURIComponent(roomId)}/forfeit`, 'POST');
@@ -1163,12 +1369,18 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
     }
   }
 
-  function sendConfirm({ seq, winnerSeat = null } = {}) {
-    if (!room) return false;
+  // My one dart of this round of the throw-off for the bull (screens/bulloff.js).
+  function sendBullDart(ev) {
+    if (room?.status !== 'lobby' || !room.bull || room.bull.done) return false;
+    return !!wsSend?.({ type: 'room.bull.dart', roomId: room.id, round: room.bull.round, ev });
+  }
+
+  function sendConfirm({ seq, winnerSeat = null, roomId = room?.id } = {}) {
+    if (!roomId) return false;
     return !!wsSend?.({
       type: 'room.confirm',
-      roomId: room.id,
-      seq: seq ?? room.seq ?? 0,
+      roomId,
+      seq: seq ?? room?.seq ?? 0,
       winnerSeat: winnerSeat ?? null,
     });
   }
@@ -1238,7 +1450,18 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
   async function declineInvite(roomId) {
     if (!roomId) return false;
     await api(`/rooms/${encodeURIComponent(roomId)}/invite/decline`, 'POST');
+    dropInvite(roomId);
     return true;
+  }
+
+  // The invites that can still be answered. A host without them, or signed out: none.
+  async function loadInvites() {
+    try {
+      const res = await api('/invites', 'GET');
+      setInvites((res?.invites ?? []).filter(i => normalizeCode(i?.code) && i.from?.nickname));
+    } catch (e) {
+      if (e?.status === 401 || e?.status === 404) setInvites([]);
+    }
   }
 
   async function loadProfile(accountId) {
@@ -1297,7 +1520,7 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
   }
 
   function onWsOpen() {
-    if (room) subscribe(room);
+    if (room && room.id !== leftEnded) subscribe(room);
   }
 
   function onWsClose() {
@@ -1305,7 +1528,14 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
   }
 
   function onWsMessage(msg) {
+    const known = onMessage(onOurClock(msg));
+    if (waiting.length) flushWaiting();
+    return known;
+  }
+
+  function onMessage(msg) {
     if (!msg || typeof msg !== 'object') return false;
+    if (leaving.has(msg.roomId ?? msg.room?.id) && String(msg.type).startsWith('room.')) return true;  // left, as far as we are concerned
     if (msg.type === 'pong') return true;
     if (msg.type === 'invite') {
       const code = normalizeCode(msg.code);
@@ -1314,8 +1544,25 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
       }
       return true;
     }
+    if (msg.type === 'invite-gone') {
+      // kept, marked: the list may be open, and nothing moves under a finger (screens/invites.js)
+      setInvites(invites.map(i => i.roomId === msg.roomId ? { ...i, gone: msg.why } : i));
+      return true;
+    }
+    if (msg.type === 'cup-ready') {  // a tournament match of ours can be played (screens/onlinetour.js)
+      onCupReady?.(msg);
+      return true;
+    }
+    if (msg.type === 'account') {  // suspended from online play, or let back in
+      onAccount?.();
+      return true;
+    }
     if (msg.type === 'invite-declined') {
       if (msg.from?.nickname) onInviteDeclined?.({ name: msg.from.nickname });
+      return true;
+    }
+    if (msg.type === 'friends') {  // a request to us, or our own accepted: the list here is old
+      loadFriends().catch(() => {});
       return true;
     }
     if (msg.type === 'presence') {
@@ -1324,18 +1571,28 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
       onPresence?.(msg, friends);
       return true;
     }
+    if ((msg.type === 'room.state' || msg.type === 'room.resync') && msg.room && msg.room.id === leftConfirming && room?.id !== leftConfirming
+      && ['confirming', 'finished'].includes(msg.room.status)) {
+      if (msg.room.status === 'finished') {
+        leftConfirming = null;
+        Promise.resolve(api(`/rooms/${encodeURIComponent(msg.room.id)}/leave`, 'POST')).catch(() => {});  // (as leaveEnded)
+        if (!room) onRoom?.(null, { kind: 'over', roomId: msg.room.id });
+      }
+      return true;
+    }
     if (msg.type === 'room.state') {
       inFlight = false;
       if (msg.room?.status === 'abandoned') {
         if (!room || msg.room.id !== room.id) return true;
         const wasId = room.id;
-        notice = abandonedNotice(msg.room, room);
+        const meta = abandonedMeta(msg.room, room, wasId);
+        notice = meta.notice;
         room = null;
         pendingAct = null;
         resetChat(null);
         resetRtcPeers();
         resetVisitSnaps();
-        onRoom?.(null, { abandoned: true, roomId: wasId, notice });
+        onRoom?.(null, meta);
         return true;
       }
       room = msg.room ?? null;
@@ -1484,6 +1741,7 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
             votes: Array.isArray(msg.votes) ? [...msg.votes] : [],
             needed: msg.needed ?? 2,
             declined: !!msg.declined,
+            gone: !!msg.gone,
             fromSeat: msg.fromSeat ?? null,
             fromAccountId: msg.fromAccountId ?? null,
           },
@@ -1525,8 +1783,10 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
       return true;
     }
     if (msg.type === 'room.err') {
+      if (!aboutDarts(msg)) { onError?.(msg); return true; }  // chat, voice, a reaction: the darts on their way stand
       inFlight = false;
       pendingAct = null;
+      waiting = [];  // they followed on from the one refused, and the player is told
       error = msg.detail || msg.code || 'Room error';
       onError?.(msg);
       return true;
@@ -1536,6 +1796,7 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
 
   function clear() {
     room = null;
+    waiting = [];
     inFlight = false;
     pendingAct = null;
     error = '';
@@ -1550,8 +1811,14 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
     get friends() { return friends; },
     get inFlight() { return inFlight; },
     get pendingAct() { return pendingAct; },
+    get sending() { return sending(); },
+    get sendingSince() { return sending() ? sendingSince : 0; },
+    get undoing() { return pendingAct?.type === 'room.undo' || waiting.some(w => w.type === 'room.undo'); },
+    enter,
+    aheadLog,
     get error() { return error; },
     get notice() { return notice; },
+    get noticeVars() { return noticeVars; },
     get chat() { return chat; },
     get chatUnread() { return chatUnread; },
     get chatOpen() { return chatOpen; },
@@ -1568,6 +1835,9 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
     startRoom,
     leaveRoom,
     leaveRoomById,
+    leaveEnded,
+    get leftConfirming() { return leftConfirming; },
+    backToEnded,
     addLocalSeat,
     removeLocalSeat,
     setReady,
@@ -1584,6 +1854,7 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
     sendInputMode,
     sendLeg,
     claimForfeit,
+    sendBullDart,
     sendConfirm,
     sendRematch,
     sendRtcState,
@@ -1593,6 +1864,8 @@ export function createOnlineClient({ api, wsSend, getAccountId, uploadFetch, onR
     uploadDartSnap,
     inviteFriend,
     declineInvite,
+    loadInvites,
+    get invites() { return invites; },
     loadProfile,
     loadFriends,
     rotateFriendCode,

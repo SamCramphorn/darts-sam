@@ -25,10 +25,12 @@ import re
 import secrets
 import shutil
 import sqlite3
+import threading
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import db, insight
+from . import db, fixtures, insight, leagues, tournaments
+from .featurecounts import COUNTS
 
 SESSION_MS = 90 * 24 * 3600 * 1000  # signed in for 90 days
 NICKNAME_MAX = 24
@@ -38,6 +40,7 @@ CODE_MS = 10 * 60 * 1000  # a pairing code works for ten minutes
 EMAIL_MS = 15 * 60 * 1000  # so does the code in a sign-in email, with a little longer for the post
 EMAIL_AGAIN_MS = 60 * 1000  # one email a minute to an address
 EMAIL_TRIES = 5  # wrong codes before a new email is needed
+EMAIL_WRONG_A_DAY = 20  # wrong codes for one address in 24 hours, over all its emails; after that only the emails' links work
 APP_EVENTS = ("open", "correction", "calibrated", "report", "asked", "phone-check", "phone-game")
 # what an app may record; the rest is the host's to say. From the phone camera: "asked" (it asked which bed),
 # "phone-check" (the board was found but looked too dark, small or steep), "phone-game" (a game it scored darts in).
@@ -46,12 +49,15 @@ REPORT_ROOM = 2**30  # bytes of problem reports kept per account
 INSTALL_REPORT_ROOM = 400 * 2**20  # ...per install, which anyone can make without signing in; was 200 MB, before reports grew
 INSTALLS_REPORT_ROOM = 4 * 2**30   # ...and for all the installs together
 INSTALLS_A_DAY = 200  # new installs in any 24 hours
+EVENTS_MOST, INSTALL_EVENTS_MOST = 20_000, 5000  # events kept of one account, and of one install; more are dropped
+FEEDBACK_MOST = 500  # messages kept of one account (or install)
 DAY_MS = 24 * 3600 * 1000
 REPORT_ID = re.compile(r"^[\w-]+$")
 ROOM_ID = re.compile(r"^[0-9a-f]{16}$")
-ROOM_LOG_MAX = 64 * 1024
+ROOM_LOG_MAX = 1024 * 1024  # about 13,000 darts; was 64 KB, which a 501 match to 6 legs could fill
 ROOM_OPTS_MAX = 8 * 1024
 ROOM_IDLE_MS = 30 * 60 * 1000
+ROOM_STALE_MS = DAY_MS  # a match under way with nothing happening in it for this long is over
 ROOM_RETENTION_MS = 7 * 24 * 3600 * 1000
 ACTIVE_ROOM_STATUSES = ("lobby", "playing", "confirming")
 _UNSET = object()
@@ -61,6 +67,10 @@ CREATE TABLE IF NOT EXISTS download_counts (
   day INTEGER NOT NULL, platform TEXT NOT NULL, requests INTEGER NOT NULL,
   PRIMARY KEY(day, platform)
 );
+CREATE TABLE IF NOT EXISTS feature_counts (  -- featurecounts.py: no more than how often, nothing of who
+  day INTEGER NOT NULL, what TEXT NOT NULL, n INTEGER NOT NULL,
+  PRIMARY KEY(day, what)
+);
 CREATE TABLE IF NOT EXISTS accounts (
   id        TEXT PRIMARY KEY,            -- 16 random hex characters; also its folder's name
   sub       TEXT NOT NULL UNIQUE,        -- Google's number for the person's account, "apple:" and Apple's, or email_sub()
@@ -68,12 +78,23 @@ CREATE TABLE IF NOT EXISTS accounts (
   created   INTEGER NOT NULL,
   last_seen INTEGER NOT NULL,
   agreed    INTEGER NOT NULL,            -- when they signed up, which is when they agreed
-  admin     INTEGER NOT NULL DEFAULT 0
+  admin     INTEGER NOT NULL DEFAULT 0,
+  suspended INTEGER,                     -- since when it may not play online (onlinesafety.py; NULL: it may)
+  rules     TEXT,                        -- the version of the rules for online play they said yes to
+  rules_at  INTEGER                      -- and when
 );
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,           -- SHA-256 of the cookie; the cookie itself is not kept
   account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   expires    INTEGER NOT NULL
+);
+-- Only the TV has the device secret. The QR link can approve, never collect.
+CREATE TABLE IF NOT EXISTS tv_logins (
+  device_hash TEXT PRIMARY KEY,
+  scan_hash TEXT NOT NULL UNIQUE,
+  number TEXT NOT NULL,
+  expires INTEGER NOT NULL,
+  approved_by TEXT REFERENCES sessions(token_hash) ON DELETE CASCADE
 );
 -- The computer a person's cameras are plugged into ("helper"), one per account.
 CREATE TABLE IF NOT EXISTS helpers (
@@ -155,7 +176,12 @@ CREATE TABLE IF NOT EXISTS online_matches (
   synced_accounts_json TEXT NOT NULL DEFAULT '[]',
   created              INTEGER NOT NULL,
   updated              INTEGER NOT NULL,
-  recorded             INTEGER NOT NULL DEFAULT 0  -- 1 once account_profiles/online_wins counted this room
+  recorded             INTEGER NOT NULL DEFAULT 0, -- 1 once account_profiles/online_wins counted this room
+  left_by              TEXT,                 -- account that abandoned a match under way (NULL otherwise)
+  left_how             TEXT,                 -- 'left' | 'timeout' (forfeit claimed after the grace time)
+  bull_json            TEXT,                 -- the closest-to-bull throw-off before the first leg (NULL: none)
+  visit_json           TEXT,                 -- {start, prev, next}: rooms.py's visit under way, for a restart of the site
+  started              INTEGER               -- when its match began (NULL: with the room, as a rematch does)
 );
 CREATE INDEX IF NOT EXISTS online_matches_status ON online_matches(status, updated);
 CREATE INDEX IF NOT EXISTS online_matches_host ON online_matches(host_id, status);
@@ -181,6 +207,15 @@ CREATE TABLE IF NOT EXISTS room_legs (
   digest TEXT NOT NULL,
   PRIMARY KEY (room_id, account_id)
 );
+-- Invites to a room, until they are answered or the room starts or closes (rooms.py).
+CREATE TABLE IF NOT EXISTS room_invites (
+  id         INTEGER PRIMARY KEY,            -- the newest has the highest
+  room_id    TEXT NOT NULL REFERENCES online_matches(id) ON DELETE CASCADE,
+  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,  -- who is invited
+  from_id    TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  sent       INTEGER NOT NULL,
+  UNIQUE (room_id, account_id)
+);
 -- Rotatable 6-char friend codes (zero email/sub exposure).
 CREATE TABLE IF NOT EXISTS friend_codes (
   account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
@@ -200,8 +235,43 @@ CREATE INDEX IF NOT EXISTS friendships_b ON friendships(b_id, status);
 """
 
 
+# A room's options reach the other player's page: only plain values, never text that could be markup.
+OPT_KEY = re.compile(r"[A-Za-z][A-Za-z0-9]{0,31}")
+OPT_WORD = re.compile(r"[A-Za-z0-9_-]{0,32}")
+OPT_NUMBER_MAX = 2**53  # what a browser holds exactly
+
+
+def plain_opt(key: str, v) -> bool:
+    """Is this one room option a plain name with a switch, a number or one plain word?"""
+    if not OPT_KEY.fullmatch(key):
+        return False
+    if v is None or isinstance(v, bool):
+        return True
+    if isinstance(v, (int, float)):
+        return -OPT_NUMBER_MAX <= v <= OPT_NUMBER_MAX  # (never true of NaN)
+    return isinstance(v, str) and OPT_WORD.fullmatch(v) is not None
+
+
+def plain_opts(opts: dict) -> dict:
+    """A room's options as they may be passed on. The site's own marks on a tournament's or league's room
+    (fixtures.py) are groups of plain values, but for the winner's name: text like any player's name, escaped where
+    it is shown. A room's host can't send a group (rooms.validate_opts)."""
+    out = {k: v for k, v in opts.items() if plain_opt(k, v)}
+    for mark in ("fixture", "closed"):
+        if isinstance(opts.get(mark), dict):
+            out[mark] = {k: v for k, v in opts[mark].items()
+                         if plain_opt(k, v) or (mark, k) == ("closed", "winner") and isinstance(v, str)}
+    return out
+
+
+def whole_characters(text: str) -> str:
+    """The text without halves of a character (a lone surrogate, as when an emoji is cut in two): JSON can
+    carry one, UTF-8 cannot, so one kept here would fail every answer it is part of."""
+    return re.sub(r"[\ud800-\udfff]", "", text)
+
+
 def clean_nickname(text: str) -> str:
-    name = " ".join(text.split())[:NICKNAME_MAX].strip()
+    name = " ".join(whole_characters(text).split())[:NICKNAME_MAX].strip()
     if not name:
         raise ValueError("Choose a nickname.")
     return name
@@ -231,7 +301,8 @@ def _hash(token: str) -> str:
 
 
 def _account(row) -> dict | None:
-    return row and {"id": row["id"], "nickname": row["nickname"], "admin": bool(row["admin"]), "created": row["created"]}
+    return row and {"id": row["id"], "nickname": row["nickname"], "admin": bool(row["admin"]), "created": row["created"],
+                    **({"suspended": True} if row["suspended"] else {}), **({"rules": row["rules"]} if row["rules"] else {})}
 
 
 
@@ -259,19 +330,41 @@ def device_type(agent, touch=False):
     return "Unknown"
 
 
+class Gone(Exception):
+    """The account was deleted while something of its was being done."""
+
+
 class Store:
     def __init__(self, folder: Path):
         self.folder = Path(folder)
         self.folder.mkdir(parents=True, exist_ok=True)
+        self.counting = False  # whether count() counts: host.create turns it on (featurecounts.py)
+        self._held: sqlite3.Connection | None = None  # see hold()
         self._prepared: set[Path] = set()  # account files brought up to date since this started
-        self._played_cache: dict[Path, tuple[tuple, tuple]] = {}  # path -> (sig, (all_g, all_d, max_f, max_t))
+        self._files = threading.Lock()  # held while an account's file is made or taken away
+        shutil.rmtree(self.folder / "deleted", ignore_errors=True)  # (left there if the site was stopped half way)
+        self._wrong_codes: dict[str, list[int]] = {}  # email_sub -> when wrong codes were typed for it (a restart forgives)
+        self._played_cache: dict[Path, tuple[tuple, tuple]] = {}  # path -> (sig, (all_g, all_d, max_f, max_t, online copies))
         with self.connect() as c:
             c.execute("PRAGMA journal_mode = WAL")
             c.executescript(SCHEMA)
+            c.executescript(fixtures.SCHEMA + tournaments.SCHEMA + leagues.SCHEMA)
             if "holder" not in [r["name"] for r in c.execute("PRAGMA table_info(helpers)")]:
                 c.execute("ALTER TABLE helpers ADD COLUMN holder INTEGER")
+            account_cols = [r["name"] for r in c.execute("PRAGMA table_info(accounts)")]
+            for col, kind in (("suspended", "INTEGER"), ("rules", "TEXT"), ("rules_at", "INTEGER")):
+                if col not in account_cols:
+                    c.execute(f"ALTER TABLE accounts ADD COLUMN {col} {kind}")
             if "recorded" not in [r["name"] for r in c.execute("PRAGMA table_info(online_matches)")]:
                 c.execute("ALTER TABLE online_matches ADD COLUMN recorded INTEGER NOT NULL DEFAULT 0")
+            if "gone" not in [r["name"] for r in c.execute("PRAGMA table_info(tournament_entrants)")]:
+                c.execute("ALTER TABLE tournament_entrants ADD COLUMN gone TEXT")
+            room_cols = [r["name"] for r in c.execute("PRAGMA table_info(online_matches)")]
+            for col in ("left_by", "left_how", "bull_json", "visit_json"):
+                if col not in room_cols:
+                    c.execute(f"ALTER TABLE online_matches ADD COLUMN {col} TEXT")
+            if "started" not in room_cols:
+                c.execute("ALTER TABLE online_matches ADD COLUMN started INTEGER")
 
     @contextmanager
     def connect(self):
@@ -284,10 +377,29 @@ class Store:
         finally:
             c.close()
 
+    def hold(self):
+        """Keep one idle connection open while the site runs (host.py). SQLite folds its log
+        into host.db and deletes it whenever the last connection closes; with connect() opening
+        one for each piece of work, that was several times a dart: 6.7 forced disk writes
+        each, now 2.7 (tools/load_test.py costs).
+        What a commit has written is as safe as before."""
+        if self._held is None:
+            self._held = sqlite3.connect(self.folder / "host.db", timeout=10, check_same_thread=False)
+            self._held.execute("SELECT 1 FROM accounts LIMIT 1").fetchall()  # it only counts as open once it has read
+
+    def release(self):
+        if self._held is not None:
+            self._held.close()
+            self._held = None
+
     # ---------- accounts ----------
     def account_by_sub(self, sub: str) -> dict | None:
         with self.connect() as c:
             return _account(c.execute("SELECT * FROM accounts WHERE sub = ?", (sub,)).fetchone())
+
+    def account_exists(self, account_id: str) -> bool:
+        with self.connect() as c:
+            return c.execute("SELECT 1 FROM accounts WHERE id = ?", (account_id,)).fetchone() is not None
 
     def create_account(self, sub: str, nickname: str, admin: bool) -> dict:
         now, account_id = db.now_ms(), secrets.token_hex(8)
@@ -295,6 +407,11 @@ class Store:
             c.execute("INSERT INTO accounts (id, sub, nickname, created, last_seen, agreed, admin) VALUES (?,?,?,?,?,?,?)",
                       (account_id, sub, clean_nickname(nickname), now, now, now, int(admin)))
         return self.account_by_sub(sub)
+
+    def is_admin(self, account_id: str) -> bool:
+        with self.connect() as c:
+            row = c.execute("SELECT admin FROM accounts WHERE id = ?", (account_id,)).fetchone()
+        return bool(row and row["admin"])
 
     def seen(self, account_id: str, admin: bool):
         with self.connect() as c:
@@ -312,40 +429,82 @@ class Store:
         path = self.folder / "accounts" / account_id / "darts.db"
         if not path.is_file():
             return None
-        if path not in self._prepared:
-            db.prepare(path)
-            self._prepared.add(path)
-        return path
+        try:
+            return self.account_db(account_id)
+        except Gone:
+            return None
 
     def account_db(self, account_id: str) -> Path:
         """The account's own database of players and games, made on first use.
         One made by an older version is brought up to date (new tables and
-        columns) the first time it is used after a restart."""
+        columns) the first time it is used after a restart. Gone for an account
+        that is deleted: a file made for it now would never be counted or removed."""
         if not ACCOUNT_ID.match(account_id):
             raise ValueError("not an account id")
         path = self.folder / "accounts" / account_id / "darts.db"
         if path not in self._prepared:
-            db.prepare(path)
-            self._prepared.add(path)
+            with self._files:
+                if not self.account_exists(account_id):
+                    raise Gone
+                if path not in self._prepared:
+                    db.prepare(path)
+                    self._prepared.add(path)
         return path
 
-    def delete_account(self, account_id: str):
+    def suspend(self, account_id: str, on: bool) -> bool:
+        """Keep the account out of online play, or let it back in. False: no such account, or an admin's."""
+        with self.connect() as c:
+            return c.execute("UPDATE accounts SET suspended = CASE WHEN ? THEN COALESCE(suspended, ?) END WHERE id = ? AND NOT (? AND admin)",
+                             (on, db.now_ms(), account_id, on)).rowcount == 1
+
+    def suspended_accounts(self) -> list[dict]:
+        with self.connect() as c:
+            return [dict(r) for r in c.execute(
+                "SELECT id, nickname, suspended FROM accounts WHERE suspended IS NOT NULL ORDER BY suspended DESC, id")]
+
+    def agree_rules(self, account_id: str, version: str):
+        with self.connect() as c:
+            c.execute("UPDATE accounts SET rules = ?, rules_at = ? WHERE id = ?", (version, db.now_ms(), account_id))
+
+    def delete_account(self, account_id: str) -> list[str]:
+        """Gives back the ids of rooms closed because of it (see tournaments.account_gone, leagues.account_gone)."""
         if not ACCOUNT_ID.match(account_id):
             raise ValueError("not an account id")
         with self.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            closed = tournaments.account_gone(c, account_id) + leagues.account_gone(c, account_id)
+            # a match it made the room for passes to somebody else in it, who may not have it in their history yet
+            for row in c.execute("SELECT id, seats_json FROM online_matches WHERE host_id = ? AND log_json != '[]'",
+                                 (account_id,)).fetchall():
+                for aid in (s.get("controllerAccountId") for s in _json_list(row["seats_json"]) if isinstance(s, dict)):
+                    if aid != account_id and c.execute("SELECT 1 FROM accounts WHERE id = ?", (aid,)).fetchone():
+                        c.execute("UPDATE online_matches SET host_id = ? WHERE id = ?", (aid, row["id"]))
+                        break
             c.execute("DELETE FROM accounts WHERE id = ?", (account_id,))  # everything of its goes with it
-        shutil.rmtree(self.folder / "accounts" / account_id, ignore_errors=True)
+        # Moved away first, in one go: a game being saved can't put a file back while they are removed.
+        files, gone = self.folder / "accounts" / account_id, self.folder / "deleted" / account_id
+        with self._files:
+            self._prepared.discard(files / "darts.db")
+            if files.exists():
+                gone.parent.mkdir(exist_ok=True)
+                files.rename(gone)
+        shutil.rmtree(gone, ignore_errors=True)
         shutil.rmtree(self.folder / "reports" / account_id, ignore_errors=True)
+        return closed
 
     def tally(self) -> dict:
         """What everyone here has played between them: darts thrown, games begun and accounts made.
         Three totals and nothing about anyone: the welcome page shows them. Guests' games count too."""
         darts = 0
         games: set = set()  # an online match sits in both players' accounts under one id
+        online: dict[str, int] = {}  # ...with both players' darts: the fullest copy counts, once
         for path in (self.folder / "accounts").glob("*/darts.db"):
             try:
                 with db.at(path):
-                    darts += db.total_darts()
+                    all_darts, copies = db.total_darts(), db.online_darts()
+                    darts += all_darts - sum(copies.values())
+                    for room, n in copies.items():
+                        online[room] = max(n, online.get(room, 0))
                     with db.connect() as c:
                         games.update(r[0] for r in c.execute("SELECT id FROM matches"))
             except sqlite3.Error:
@@ -353,7 +512,7 @@ class Store:
         with self.connect() as c:
             users = c.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]
             guests, thrown = c.execute("SELECT COUNT(*), COALESCE(SUM(darts), 0) FROM guest_games").fetchone()
-        return {"darts": darts + thrown, "games": len(games) + guests, "users": users}
+        return {"darts": darts + sum(online.values()) + thrown, "games": len(games) + guests, "users": users}
 
     def add_guest_game(self, game: str, legs: int, darts: int):
         with self.connect() as c:
@@ -362,20 +521,37 @@ class Store:
     def played(self, now_ms: int) -> dict:
         """Games finished and darts thrown, by the signed in and by guests, today (UTC), in the
         last 7 days and ever: {"signed_in"|"guests": {"today"|"week"|"all": (games, darts)}}.
-        Darts are counted as in tally(); a dart with no time on it counts only in "all"."""
+        Darts are counted as in tally(); a dart with no time on it counts only in "all".
+        An online match, saved whole in each of its players' accounts, counts once."""
         today = now_ms - now_ms % 86_400_000
         week = now_ms - 7 * 86_400_000
         signed = {"today": [0, 0], "week": [0, 0], "all": [0, 0]}
+        online: dict[str, tuple] = {}  # room id -> (first finished, darts today, this week, ever), its copies put together
+
+        def add(finished: int | None, d_today: int, d_week: int, d_all: int, sign: int):
+            for span, since, darts in (("today", today, d_today), ("week", week, d_week), ("all", 0, d_all)):
+                signed[span][0] += sign * (finished is not None and finished >= since)
+                signed[span][1] += sign * darts
+
+        def once(copies):
+            """Takes an account's online matches back out of the sums; they go in once at the end."""
+            for room, *copy in copies:
+                add(*copy, -1)
+                f, *darts = online.get(room, (None, 0, 0, 0))
+                online[room] = (min((x for x in (f, copy[0]) if x is not None), default=None),
+                                *map(max, darts, copy[1:]))
+
         for path in (self.folder / "accounts").glob("*/darts.db"):
             sig = insight.db_sig(path)
             if sig is None:
                 continue
             hit = self._played_cache.get(path)
             if hit is not None and hit[0] == sig:
-                all_g, all_d, max_f, max_t = hit[1]
+                all_g, all_d, max_f, max_t, copies = hit[1]
                 if (max_f is None or max_f < week) and (max_t is None or max_t < week):
                     signed["all"][0] += all_g
                     signed["all"][1] += all_d
+                    once((room, f, 0, 0, d) for room, f, d in copies)
                     continue
             try:
                 with db.at(path), db.connect() as c:
@@ -387,15 +563,22 @@ class Store:
                         "SELECT COALESCE(SUM(ts >= ?), 0), COALESCE(SUM(ts >= ?), 0), "
                         "COUNT(*), MAX(ts) FROM throws WHERE COALESCE(src, '') NOT IN ('visit', 'bot')",
                         (today, week)).fetchone()
+                    copies = c.execute(
+                        "SELECT m.id, m.finished, COALESCE(SUM(t.ts >= ?), 0), COALESCE(SUM(t.ts >= ?), 0), COUNT(t.id) "
+                        "FROM matches m LEFT JOIN throws t ON t.match_id = m.id AND COALESCE(t.src, '') NOT IN ('visit', 'bot') "
+                        "WHERE json_extract(m.opts, '$.onlineRoomId') = m.id GROUP BY m.id", (today, week)).fetchall()
             except sqlite3.Error:
                 continue  # an account being deleted as it is counted
-            self._played_cache[path] = (sig, (g_all, d_all, max_f, max_t))
+            self._played_cache[path] = (sig, (g_all, d_all, max_f, max_t, [(r[0], r[1], r[4]) for r in copies]))
             signed["today"][0] += g_today
             signed["today"][1] += d_today
             signed["week"][0] += g_week
             signed["week"][1] += d_week
             signed["all"][0] += g_all
             signed["all"][1] += d_all
+            once(tuple(r) for r in copies)
+        for match in online.values():
+            add(*match, 1)
         with self.connect() as c:
             gt, gdt, gw, gdw, ga, gda = c.execute(
                 "SELECT COALESCE(SUM(ts >= ?), 0), COALESCE(SUM(CASE WHEN ts >= ? THEN darts ELSE 0 END), 0), "
@@ -420,7 +603,7 @@ class Store:
             cal: dict[str, list[int]] = {}  # account_id -> [helper_calibrated, phone_found]
             for r in c.execute("SELECT account_id, detail FROM events WHERE kind = 'calibrated'"):
                 detail = json.loads(r["detail"])
-                if not detail.get("ok"):
+                if not isinstance(detail, dict) or not detail.get("ok"):
                     continue
                 pair = cal.setdefault(r["account_id"], [0, 0])
                 pair[1 if detail.get("how") == "phone" else 0] += 1
@@ -433,6 +616,28 @@ class Store:
             c.execute("""INSERT INTO download_counts VALUES (?, ?, 1)
                          ON CONFLICT(day, platform) DO UPDATE SET requests=requests+1""",
                       (db.now_ms() // DAY_MS, platform))
+
+    def count(self, what: str, c=None, n: int = 1):
+        """One more `what` today (a name in featurecounts.COUNTS), when counting is on. c: the caller's
+        connection, when it is in the middle of writing. Counting never gets in the way of what is counted."""
+        if not self.counting or n < 1 or what not in COUNTS:
+            return
+        if c is None:
+            try:
+                with self.connect() as own:
+                    return self.count(what, own, n)
+            except sqlite3.Error:
+                return
+        c.execute("INSERT INTO feature_counts VALUES (?, ?, ?) ON CONFLICT(day, what) DO UPDATE SET n = n + excluded.n",
+                  (db.now_ms() // DAY_MS, what, n))
+
+    def feature_counts(self, now_ms: int) -> dict[str, tuple[int, int, int]]:
+        """{what: (today, the last 7 days, ever)} for what has been counted."""
+        today = now_ms // DAY_MS
+        with self.connect() as c:
+            return {r[0]: tuple(r[1:]) for r in c.execute(
+                "SELECT what, SUM(CASE WHEN day = ? THEN n ELSE 0 END), SUM(CASE WHEN day > ? THEN n ELSE 0 END), SUM(n) "
+                "FROM feature_counts GROUP BY what", (today, today - 7))}
 
     def downloads(self):
         with self.connect() as c:
@@ -493,6 +698,53 @@ class Store:
         with self.connect() as c:
             c.execute("DELETE FROM sessions WHERE token_hash = ?", (_hash(token),))
 
+    # ---------- signing a TV in from a phone ----------
+    def start_tv(self) -> dict:
+        secret, scan = secrets.token_urlsafe(32), secrets.token_urlsafe(24)
+        number = f"{secrets.randbelow(10**6):06d}"
+        now = db.now_ms()
+        with self.connect() as c:
+            c.execute("DELETE FROM tv_logins WHERE expires <= ?", (now,))
+            c.execute("INSERT INTO tv_logins (device_hash, scan_hash, number, expires) VALUES (?,?,?,?)",
+                      (_hash(secret), _hash(scan), number, now + CODE_MS))
+        return dict(secret=secret, scan=scan, number=number, seconds=CODE_MS // 1000)
+
+    def tv_number(self, scan: str) -> str | None:
+        with self.connect() as c:
+            row = c.execute("SELECT number FROM tv_logins WHERE scan_hash=? AND expires>? AND approved_by IS NULL",
+                            (_hash(scan), db.now_ms())).fetchone()
+            return row and row["number"]
+
+    def approve_tv(self, scan: str, number: str, token: str, account_id: str) -> bool:
+        with self.connect() as c:
+            now = db.now_ms()
+            return c.execute("""UPDATE tv_logins SET approved_by=?
+                WHERE scan_hash=? AND number=? AND expires>? AND approved_by IS NULL
+                AND EXISTS (SELECT 1 FROM sessions WHERE token_hash=? AND account_id=? AND expires>?)""",
+                (_hash(token), _hash(scan), number, now, _hash(token), account_id, now)).rowcount == 1
+
+    def cancel_tv(self, secret: str):
+        with self.connect() as c:
+            c.execute("DELETE FROM tv_logins WHERE device_hash=?", (_hash(secret),))
+
+    def tv_account(self, secret: str, collect=False) -> dict | None:
+        """None if gone, {} while waiting. Claim once, only while the approving session is live."""
+        with self.connect() as c:
+            if collect:
+                c.execute("BEGIN IMMEDIATE")
+            now = db.now_ms()
+            row = c.execute("""SELECT t.approved_by, a.* FROM tv_logins t
+                LEFT JOIN sessions s ON s.token_hash=t.approved_by AND s.expires>?
+                LEFT JOIN accounts a ON a.id=s.account_id
+                WHERE t.device_hash=? AND t.expires>?""", (now, _hash(secret), now)).fetchone()
+            if not row or (row["approved_by"] and not row["id"]):
+                return None
+            if not row["approved_by"]:
+                return {}
+            if collect:
+                c.execute("DELETE FROM tv_logins WHERE device_hash=?", (_hash(secret),))
+            return _account(row)
+
     # ---------- signing in by email ----------
     def email_code(self, sub: str, admin: bool) -> dict | None:
         """A code to type and a token for the link, for an email about to be
@@ -515,10 +767,16 @@ class Store:
         """The code was typed: {"sub", "admin"} if it is the one sent, and it
         is used up. After EMAIL_TRIES wrong ones it stops working."""
         with self.connect() as c:
+            c.execute("BEGIN IMMEDIATE")  # tries sent at once are counted one by one
+            if self.codes_spent(sub):
+                return None
             row = c.execute("SELECT * FROM email_codes WHERE sub = ? AND expires > ?", (sub, db.now_ms())).fetchone()
             if row is None:
                 return None
             if row["code_hash"] != _hash(sub + "".join(ch for ch in code if ch.isdigit())):
+                if len(self._wrong_codes) > 10_000:
+                    self._wrong_codes = {s: t for s, t in self._wrong_codes.items() if t[-1] > db.now_ms() - DAY_MS}
+                self._wrong_codes.setdefault(sub, []).append(db.now_ms())
                 if row["tries"] + 1 >= EMAIL_TRIES:
                     c.execute("DELETE FROM email_codes WHERE sub = ?", (sub,))
                 else:
@@ -526,6 +784,13 @@ class Store:
                 return None
             c.execute("DELETE FROM email_codes WHERE sub = ?", (sub,))
             return {"sub": sub, "admin": bool(row["admin"])}
+
+    def codes_spent(self, sub: str) -> bool:
+        """Too many wrong codes today for this address. A new email a minute would
+        otherwise give someone guessing fresh tries for ever. The link still works,
+        so the address's owner is not kept out."""
+        recent = [t for t in self._wrong_codes.get(sub, ()) if t > db.now_ms() - DAY_MS]
+        return len(recent) >= EMAIL_WRONG_A_DAY
 
     def use_email_link(self, token: str) -> dict | None:
         """The link in the email was opened: the same, by its token."""
@@ -665,18 +930,26 @@ class Store:
     # ---------- what the trial records ----------
     def add_events(self, account_id: str, events: list) -> int:
         """Events sent by the app. Unknown kinds, oversized details and anything
-        past the first 50 are dropped quietly. Returns how many were kept."""
+        past the first 50 are dropped quietly, as are all once the account has
+        its most. Returns how many were kept."""
         rows = []
         for e in events if isinstance(events, list) else []:
             if len(rows) == EVENTS_AT_ONCE:
                 break
             if not isinstance(e, dict) or e.get("kind") not in APP_EVENTS:
                 continue
-            detail = json.dumps(e.get("detail") or {})
-            ts = e.get("ts")
+            detail, ts = e.get("detail") or {}, e.get("ts")
+            if not isinstance(detail, dict):  # the admin pages read its fields
+                continue
+            detail = json.dumps(detail)
             if len(detail) <= DETAIL_MAX:
-                rows.append((account_id, ts if isinstance(ts, int) else db.now_ms(), e["kind"], detail))
+                in_range = isinstance(ts, int) and 0 <= ts < 2**53  # (SQLite can't hold any whole number)
+                rows.append((account_id, ts if in_range else db.now_ms(), e["kind"], detail))
         with self.connect() as c:
+            who = c.execute("SELECT sub FROM accounts WHERE id = ?", (account_id,)).fetchone()
+            most = INSTALL_EVENTS_MOST if who and who["sub"].startswith("install:") else EVENTS_MOST
+            kept = c.execute("SELECT COUNT(*) FROM events WHERE account_id = ?", (account_id,)).fetchone()[0]
+            rows = rows[:max(0, most - kept)]
             c.executemany("INSERT INTO events (account_id, ts, kind, detail) VALUES (?,?,?,?)", rows)
         return len(rows)
 
@@ -701,6 +974,8 @@ class Store:
         if not text:
             raise ValueError("Type what you want to say first.")
         with self.connect() as c:
+            if c.execute("SELECT COUNT(*) FROM feedback WHERE account_id = ?", (account_id,)).fetchone()[0] >= FEEDBACK_MOST:
+                raise ValueError("You have sent as many messages as can be kept here.")
             c.execute("INSERT INTO feedback (account_id, ts, text, detail) VALUES (?,?,?,?)",
                       (account_id, db.now_ms(), text, json.dumps(detail or {})[:DETAIL_MAX * 2]))
 
@@ -759,15 +1034,16 @@ class Store:
         return len(old)
 
     # ---------- online rooms ----------
-    def create_room(self, host_id: str, game_id: str, opts: dict, seats: list[dict]) -> dict:
-        """Create a new online room in 'lobby' status with a 16-hex id and unique 6-char code."""
+    def create_room(self, host_id: str, game_id: str, opts: dict, seats: list[dict], fixture: tuple | None = None) -> dict:
+        """Create a new online room in 'lobby' status with a 16-hex id and unique 6-char code.
+        fixture: the (kind, ref, slot) it is opened for, linked to it in the same transaction, with no code."""
         opts_json = json.dumps(opts, separators=(",", ":"))
         if len(opts_json.encode("utf-8")) > ROOM_OPTS_MAX:
             raise ValueError("Room options are too large.")
         seats_json = json.dumps(seats, separators=(",", ":"))
         room_id, now = secrets.token_hex(8), db.now_ms()
         with self.connect() as c:
-            while True:
+            while fixture is None:
                 code = "".join(secrets.choice(CODE_LETTERS) for _ in range(6))
                 if not c.execute("SELECT 1 FROM online_matches WHERE code = ?", (code,)).fetchone():
                     break
@@ -775,8 +1051,11 @@ class Store:
                          (id, code, host_id, status, game_id, opts_json, seats_json, log_json,
                           seq, turn_seat, winner_seat, synced_accounts_json, created, updated)
                          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                      (room_id, code, host_id, "lobby", game_id, opts_json, seats_json, "[]",
+                      (room_id, code if fixture is None else None, host_id, "lobby", game_id, opts_json, seats_json, "[]",
                        0, 0, None, "[]", now, now))
+            if fixture is not None:
+                c.execute("INSERT INTO room_fixtures (room_id, kind, ref, slot) VALUES (?,?,?,?)", (room_id, *fixture))
+            self.count("room.opened", c)
             return _room(c.execute("SELECT * FROM online_matches WHERE id = ?", (room_id,)).fetchone())
 
     def room(self, room_id: str) -> dict | None:
@@ -784,6 +1063,13 @@ class Store:
             return None
         with self.connect() as c:
             return _room(c.execute("SELECT * FROM online_matches WHERE id = ?", (room_id,)).fetchone())
+
+    def bull_held(self, room_id: str) -> dict:
+        """The darts of the throw-off round in progress, by account: nobody sees them until both are in."""
+        with self.connect() as c:
+            row = c.execute("SELECT bull_json FROM online_matches WHERE id = ?", (room_id,)).fetchone()
+        bull = _json(row["bull_json"]) if row and row["bull_json"] else {}
+        return bull.get("held") or {}
 
     def room_by_code(self, code: str) -> dict | None:
         cleaned = clean_code(code) if isinstance(code, str) else ""
@@ -793,20 +1079,26 @@ class Store:
             return _room(c.execute("SELECT * FROM online_matches WHERE code = ?", (cleaned,)).fetchone())
 
     def active_room_for(self, account_id: str) -> dict | None:
-        """The active room ('lobby', 'playing', 'confirming') this account hosts or has a seat in."""
+        """The active room ('lobby', 'playing', 'confirming') this account hosts or has a seat in.
+        The lobby of a fixture they have not opened is not theirs yet (_held_by)."""
         placeholders = ",".join("?" for _ in ACTIVE_ROOM_STATUSES)
         with self.connect() as c:
-            row = c.execute(f"SELECT * FROM online_matches WHERE host_id = ? AND status IN ({placeholders}) ORDER BY updated DESC LIMIT 1",
-                            (account_id, *ACTIVE_ROOM_STATUSES)).fetchone()
-            if row is not None:
-                return _room(row)
-            rows = c.execute(f"SELECT * FROM online_matches WHERE status IN ({placeholders}) ORDER BY updated DESC",
-                             ACTIVE_ROOM_STATUSES).fetchall()
-            for r in rows:
-                for seat in _json_list(r["seats_json"]):
-                    if isinstance(seat, dict) and seat.get("controllerAccountId") == account_id:
-                        return _room(r)
+            for row in c.execute(f"""SELECT * FROM online_matches WHERE status IN ({placeholders})
+                                     AND (host_id = ? OR instr(seats_json, ?)) ORDER BY host_id = ? DESC, updated DESC""",
+                                 (*ACTIVE_ROOM_STATUSES, account_id, account_id, account_id)):
+                if account_id in _held_by(row):
+                    return _room(row)
         return None
+
+    def rooms_held(self) -> dict[str, set]:
+        """{account: the ids of the active rooms it is in}, as active_room_for would find them: one look for everyone."""
+        held = {}
+        with self.connect() as c:
+            for row in c.execute("""SELECT id, status, host_id, opts_json, seats_json FROM online_matches
+                                    WHERE status IN ('lobby','playing','confirming')"""):
+                for aid in _held_by(row):
+                    held.setdefault(aid, set()).add(row["id"])
+        return held
 
     def cache_career(self, account_id: str, holder: int | None, settings):
         """Cache only an allowlisted tier label for the account player (web/career.js TIERS)."""
@@ -904,7 +1196,7 @@ class Store:
                          ON CONFLICT(winner,loser) DO UPDATE SET wins=wins+1""", (winner, loser, winner, loser))
 
     def update_room(self, room_id: str, *, status=_UNSET, code=_UNSET, opts=_UNSET, seats=_UNSET,
-                    log=_UNSET, seq=_UNSET, turn_seat=_UNSET, winner_seat=_UNSET, updated=_UNSET, quitter=None) -> dict | None:
+                    log=_UNSET, seq=_UNSET, turn_seat=_UNSET, winner_seat=_UNSET, updated=_UNSET, quitter=None, left_how="left", left_by=None, bull=_UNSET, started=_UNSET) -> dict | None:
         """Update selected columns of a room and return the updated record (or None if missing)."""
         if not isinstance(room_id, str) or not ROOM_ID.match(room_id):
             return None
@@ -939,6 +1231,16 @@ class Store:
         if winner_seat is not _UNSET:
             sets.append("winner_seat = ?")
             params.append(winner_seat)
+        # left_by alone: somebody left before a match dart, which is not counted as unfinished (no quitter)
+        if quitter is not None or left_by is not None:
+            sets += ["left_by = ?", "left_how = ?"]
+            params += [quitter or left_by, left_how]
+        if bull is not _UNSET:
+            sets.append("bull_json = ?")
+            params.append(None if bull is None else json.dumps(bull, separators=(",", ":")))
+        if started is not _UNSET:
+            sets.append("started = ?")
+            params.append(started)
         sets.append("updated = ?")
         params.append(db.now_ms() if updated is _UNSET else updated)
         params.append(room_id)
@@ -952,28 +1254,93 @@ class Store:
             cur = c.execute(f"UPDATE online_matches SET {', '.join(sets)} WHERE id = ?", params)
             if cur.rowcount == 0:
                 return None
-            room = _room(c.execute("SELECT * FROM online_matches WHERE id = ?", (room_id,)).fetchone())
+            row = c.execute("SELECT * FROM online_matches WHERE id = ?", (room_id,)).fetchone()
+            room = _room(row)
             if record:
                 self._record_result(c, room, quitter)
+            if status == "abandoned":
+                self.count("room.closed" if quitter is None else "match.timeout" if left_how == "timeout" else "match.left", c)
+                if quitter is not None and room["winnerSeat"] is None:
+                    self.count("match.void", c)
+            elif status in ("finished", "disputed"):
+                self.count(f"match.{status}", c)
+            if status in ("finished", "abandoned", "disputed"):
+                fixtures.ended(c, row, quitter)  # a tournament's or league's match: its result moves on here
             return room
 
     def expire_rooms(self, now_ms: int | None = None, idle_ms: int = ROOM_IDLE_MS,
-                     retention_ms: int = ROOM_RETENTION_MS) -> dict:
-        """Abandon lobbies idle past idle_ms (freeing their join code) and delete ended rooms past retention_ms."""
+                     retention_ms: int = ROOM_RETENTION_MS, stale_ms: int = ROOM_STALE_MS) -> dict:
+        """Abandon lobbies idle past idle_ms (freeing their join code) and matches idle past stale_ms (nobody
+        wins and nobody is marked as leaving; a fixture's is still to play), and delete ended rooms past retention_ms."""
         now = db.now_ms() if now_ms is None else now_ms
         idle_cutoff = now - idle_ms
         retention_cutoff = now - retention_ms
         with self.connect() as c:
-            idle_rows = c.execute("SELECT id FROM online_matches WHERE status = 'lobby' AND updated < ?",
-                                  (idle_cutoff,)).fetchall()
+            idle = "((status = 'lobby' AND updated < ?) OR (status = 'playing' AND updated < ?))"
+            cutoffs = (idle_cutoff, now - stale_ms)
+            idle_rows = c.execute(f"SELECT id FROM online_matches WHERE {idle}", cutoffs).fetchall()
             abandoned = [r["id"] for r in idle_rows]
             if abandoned:
-                c.execute("UPDATE online_matches SET status = 'abandoned', code = NULL, updated = ? "
-                          "WHERE status = 'lobby' AND updated < ?", (now, idle_cutoff))
+                c.execute(f"UPDATE online_matches SET status = 'abandoned', code = NULL, updated = ? WHERE {idle}",
+                          (now, *cutoffs))
+                self.count("room.expired", c, len(abandoned))
             deleted = c.execute("DELETE FROM online_matches "
                                 "WHERE status IN ('finished', 'abandoned', 'disputed') AND updated < ?",
                                 (retention_cutoff,)).rowcount
         return {"abandoned": abandoned, "deleted": deleted}
+
+    # ---------- invites to a room ----------
+    def add_invite(self, room_id: str, account_id: str, from_id: str) -> bool:
+        """False if one to the room was already waiting: this takes its place, as the newest."""
+        with self.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            waiting = c.execute("DELETE FROM room_invites WHERE room_id = ? AND account_id = ?", (room_id, account_id)).rowcount
+            c.execute("INSERT INTO room_invites (room_id, account_id, from_id, sent) VALUES (?,?,?,?)",
+                      (room_id, account_id, from_id, db.now_ms()))
+        return not waiting
+
+    def take_invite(self, room_id: str, account_id: str) -> str | None:
+        """Answered, or no longer of use. Gives back who sent it (None: there was none)."""
+        with self.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            row = c.execute("SELECT id, from_id FROM room_invites WHERE room_id = ? AND account_id = ?", (room_id, account_id)).fetchone()
+            if row:
+                c.execute("DELETE FROM room_invites WHERE id = ?", (row["id"],))
+        return row["from_id"] if row else None
+
+    def invites_to(self, account_id: str) -> list[dict]:
+        """Newest first."""
+        with self.connect() as c:
+            return [dict(r) for r in c.execute(
+                "SELECT i.room_id, i.from_id, i.sent, a.nickname FROM room_invites i JOIN accounts a ON a.id = i.from_id "
+                "WHERE i.account_id = ? ORDER BY i.id DESC", (account_id,))]
+
+    def end_invites(self, room_id: str, sender: str | None = None) -> list[str]:
+        """Takes back a room's invites (sender: only theirs). Gives back who had one."""
+        with self.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            rows = c.execute("SELECT id, account_id FROM room_invites WHERE room_id = ? AND ? IN ('', from_id) ORDER BY id",
+                             (room_id, sender or "")).fetchall()
+            c.executemany("DELETE FROM room_invites WHERE id = ?", [(r["id"],) for r in rows])
+        return [r["account_id"] for r in rows]
+
+    def keep_visit(self, room_id: str, visit: dict):
+        with self.connect() as c:
+            c.execute("UPDATE online_matches SET visit_json = ? WHERE id = ?",
+                      (json.dumps(visit, separators=(",", ":")), room_id))
+
+    def rooms_under_way(self) -> list[tuple[dict, dict | None]]:
+        """Every active room, each with the visit kept for it (None: nothing kept)."""
+        placeholders = ",".join("?" for _ in ACTIVE_ROOM_STATUSES)
+        with self.connect() as c:
+            rows = c.execute(f"SELECT * FROM online_matches WHERE status IN ({placeholders})", ACTIVE_ROOM_STATUSES).fetchall()
+        return [(_room(r), _json(r["visit_json"]) if r["visit_json"] else None) for r in rows]
+
+    def confirming_rooms(self, before_ms: int) -> list[str]:
+        """Ids of the rooms that have waited for a confirmation since before before_ms."""
+        with self.connect() as c:
+            return [r["id"] for r in c.execute(
+                "SELECT id FROM online_matches WHERE status = 'confirming' AND updated < ?", (before_ms,))]
 
     def pending_rooms_for(self, account_id: str, now_ms: int | None = None,
                           retention_ms: int = ROOM_RETENTION_MS) -> list[dict]:
@@ -1070,6 +1437,17 @@ class Store:
             row = c.execute("SELECT * FROM friendships WHERE a_id = ? AND b_id = ?", (a_id, b_id)).fetchone()
             return dict(row) if row is not None else None
 
+    def blocks_among(self, ids) -> set[frozenset]:
+        """The pairs of these accounts with a block between them, whichever of the two made it."""
+        ids = sorted({i for i in ids if i})
+        if len(ids) < 2:
+            return set()
+        some = ",".join("?" * len(ids))
+        with self.connect() as c:
+            return {frozenset((r["a_id"], r["b_id"])) for r in c.execute(
+                f"SELECT a_id, b_id FROM friendships WHERE status = 'blocked' AND a_id IN ({some}) AND b_id IN ({some})",
+                (*ids, *ids))}
+
     def are_friends(self, id1: str, id2: str) -> bool:
         rel = self.friendship(id1, id2)
         return bool(rel and rel["status"] == "accepted")
@@ -1142,12 +1520,14 @@ class Store:
                             "UPDATE friendships SET status = 'accepted', updated = ? WHERE a_id = ? AND b_id = ?",
                             (now, a_id, b_id),
                         )
+                        self.count("friend.accepted", c)
                         return ("accepted", target_id)
                     return ("pending", target_id)
             c.execute(
                 "INSERT INTO friendships (a_id, b_id, requester_id, status, updated) VALUES (?,?,?,?,?)",
                 (a_id, b_id, requester_id, "pending", now),
             )
+            self.count("friend.requested", c)
             return ("pending", target_id)
 
     def accept_friend(self, account_id: str, other_id: str) -> bool:
@@ -1160,6 +1540,7 @@ class Store:
                 "WHERE a_id = ? AND b_id = ? AND status = 'pending' AND requester_id != ?",
                 (db.now_ms(), a_id, b_id, account_id),
             )
+            self.count("friend.accepted", c, cur.rowcount)
             return cur.rowcount == 1
 
     def decline_friend(self, account_id: str, other_id: str) -> bool:
@@ -1171,6 +1552,7 @@ class Store:
                 "DELETE FROM friendships WHERE a_id = ? AND b_id = ? AND status = 'pending'",
                 (a_id, b_id),
             )
+            self.count("friend.declined", c, cur.rowcount)
             return cur.rowcount == 1
 
     def block_friend(self, account_id: str, other_id: str) -> bool:
@@ -1207,6 +1589,15 @@ class Store:
             return cur.rowcount == 1
 
 
+def _held_by(row) -> set:
+    """The accounts an active room's row counts as being in. The host puts both players of a fixture in its
+    lobby without asking them, so there only those who have opened it (RoomsHub._on_sub) are held by it."""
+    seats = [s for s in _json_list(row["seats_json"]) if isinstance(s, dict)]
+    if row["status"] == "lobby" and "fixture" in _json(row["opts_json"]):
+        return {s.get("controllerAccountId") for s in seats if s.get("entered")}
+    return {row["host_id"], *(s.get("controllerAccountId") for s in seats)}
+
+
 def _room(row) -> dict | None:
     if row is None:
         return None
@@ -1216,16 +1607,29 @@ def _room(row) -> dict | None:
         "hostId": row["host_id"],
         "status": row["status"],
         "gameId": row["game_id"],
-        "opts": _json(row["opts_json"]),
+        "opts": plain_opts(_json(row["opts_json"])),  # (rooms made before options were checked)
         "seats": _json_list(row["seats_json"]),
         "log": _json_list(row["log_json"]),
         "seq": row["seq"],
         "turnSeat": row["turn_seat"],
         "winnerSeat": row["winner_seat"],
+        "leftBy": row["left_by"],
+        "leftHow": row["left_how"],
+        "bull": _bull_public(row["bull_json"]),
         "syncedAccounts": _json_list(row["synced_accounts_json"]),
         "created": row["created"],
+        "started": row["started"],
         "updated": row["updated"],
     }
+
+
+def _bull_public(text: str | None) -> dict | None:
+    """The throw-off without the darts still hidden: only who has thrown this round."""
+    if not text:
+        return None
+    bull = _json(text)
+    held = bull.pop("held", {})
+    return {**bull, "thrown": sorted(held)}
 
 
 def _json(text: str):

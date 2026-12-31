@@ -6,7 +6,7 @@
 // reload and a sign-in, and only ever claimed by Connect.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { KEEP_MS, claimPairCode, dropPairCode, keepPairCode, keptPairCode, pairCodeIn } from '../web/pairkeep.js';
+import { KEEP_MS, claimPairCode, cupCodeIn, dropGoing, dropPairCode, keepGoing, keepPairCode, keptGoing, keptPairCode, leagueCodeIn, pageIn, pairCodeIn, roomCodeIn } from '../web/pairkeep.js';
 
 const memory = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k), m }; };
 const T0 = 1_000_000;
@@ -74,4 +74,28 @@ test('opening a link never claims: only pairkeep.js names the claim route, and o
   const cams = readFileSync('web/screens/cameras.js', 'utf8');
   assert.equal(cams.match(/claimPairCode\(/g).length, 1, 'one caller');
   assert.match(cams.match(/export async function pairCameras[\s\S]*?claimPairCode\(/)[0], /pairCameras/);
+});
+
+test('where they were going is kept through signing up, apart from a pair code', () => {
+  assert.equal(roomCodeIn('#/online/join/spm-qm5'), 'SPMQM5');
+  assert.equal(roomCodeIn('#/online/join/SPMQM5'), 'SPMQM5');
+  for (const bad of ['#/online', '#/online/room/SPMQM5', '#/online/join/SPM', undefined]) assert.equal(roomCodeIn(bad), '');
+  const tab = memory();
+  keepPairCode(tab, 'ABC234', T0);
+  assert.equal(cupCodeIn('#/tournament/join/abc234'), 'ABC234');
+  keepGoing(tab, { cup: 'ABC234' }, T0);
+  assert.deepEqual(keptGoing(tab, T0), { screen: 'tournament', cup: { view: 'join', code: 'ABC234' } });
+  keepGoing(tab, { league: leagueCodeIn('#/league/join/abc234') }, T0);
+  assert.deepEqual(keptGoing(tab, T0), { screen: 'tournament', league: { view: 'join', code: 'ABC234' } });
+  keepGoing(tab, { page: 'cups' }, T0);
+  assert.deepEqual(keptGoing(tab, T0), { screen: 'tournament', cup: { view: 'list' } });
+  keepGoing(tab, { room: 'SPMQM5' }, T0);  // the latest is the one
+  assert.deepEqual(keptGoing(tab, T0 + 5 * 60 * 1000), { screen: 'online', joinCode: 'SPMQM5' });
+  assert.equal(keptGoing(tab, T0 + KEEP_MS), null, 'only for so long');
+  assert.deepEqual(['#/online', '#/tournament/online', '#/tournament/online/7', '#/online/join/SPMQM5', '#/tournament', ''].map(pageIn), ['online', 'cups', 'cups', '', '', '']);
+  keepGoing(tab, { page: 'online' }, T0);
+  assert.deepEqual(keptGoing(tab, T0), { screen: 'online' });
+  dropGoing(tab);
+  assert.equal(keptGoing(tab, T0), null);
+  assert.equal(keptPairCode(tab, T0), 'ABC234');
 });

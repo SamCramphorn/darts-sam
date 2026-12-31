@@ -9,6 +9,7 @@ and reloads itself when they differ (web/update.js).
 """
 import hashlib
 import mimetypes
+import time
 from pathlib import Path
 from typing import Callable
 
@@ -37,8 +38,8 @@ class Compress(GZipMiddleware):
         super().__init__(app, minimum_size=500, compresslevel=6, **kwargs)
 
     async def __call__(self, scope, receive, send):
-        # Desktop apps and MP4 replays are big and packed already: sent as they are, with their length.
-        if scope["type"] == "http" and scope["path"].startswith(("/downloads/", "/api/replay/")):
+        # Desktop apps, MP4 replays and an account's data (a zip) are big and packed already: sent as they are, with their length.
+        if scope["type"] == "http" and scope["path"].startswith(("/downloads/", "/api/replay/", "/api/me/export")):
             return await self.app(scope, receive, send)
         await super().__call__(scope, receive, send)
 
@@ -85,6 +86,21 @@ def web_version(folder: Path) -> str:
             st = p.stat()
             h.update(f"{p.relative_to(folder).as_posix()}:{st.st_size}:{st.st_mtime_ns}\n".encode())
     return h.hexdigest()[:12]
+
+
+STAMP_SECONDS = 5.0
+_stamps: dict[Path, tuple[float, str]] = {}  # folder -> when its stamp was worked out, and the stamp
+
+
+def web_stamp(folder: Path) -> str:
+    """web_version for the hosted site, worked out at most every 5 seconds: it looks at 1,600
+    files (0.1 s, with everyone else waiting), and after a restart every open app asks at once.
+    New files are noticed that much later."""
+    kept = _stamps.get(folder)
+    if kept is None or time.monotonic() - kept[0] >= STAMP_SECONDS:
+        stamp = web_version(folder)
+        kept = _stamps[folder] = (time.monotonic(), stamp)
+    return kept[1]
 
 
 class WebFiles(StaticFiles):

@@ -83,7 +83,7 @@ export async function load(url, ctx, next) {
       connected: 'true',
       dartsFor: 'id => globalThis.__hubTestState.activeDartId',
       dartsName: 'id => globalThis.__hubTestState.darts.find(d => d.id === id)?.name ?? "?"',
-      data: '{ waitingGames: () => 0, sheet: () => null, quitMatch: () => {}, sync: async () => true }',
+      data: '{ waitingGames: () => 0, waitingSheets: () => globalThis.__hubTestState.waiting ?? [], sheet: () => null, quitMatch: () => {}, sync: async () => true }',
       esc: 's => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")',
       fit: '() => {}',
       grams: 'g => g == null ? "" : g + "g"',
@@ -384,6 +384,29 @@ test('Stats screen renders Aussie Rules tiles, X01 start-score filter pills, and
   assert.equal(statsView.x01Start, null);
 });
 
+test('Stats screen shows markup kept in an old saved game as text, in every list and on its scoresheet', async () => {
+  // an online game saved before the site checked a room's options; the first visit is a bust, so its start is what is left too
+  const bad = '"><x-pwn>';
+  const old = x01Match('old', 1000, 2000, [[0, 1, 1100, 1, [203, 203, 203]], [0, 2, 1200, 0, null, 60, 3]], { opts: { start: bad, out: 'double' } });
+  const fine = x01Match('fine', 3000, 4000, [[0, 1, 3100, 0, null, 120, 3]]);
+  state.screen = 'players';
+  Object.assign(statsView, { player: 1, game: 'x01', x01Start: null, drill: [] });
+  state.statsPayload = { player: { id: 1, name: 'Sam' }, game: 'x01', set: null, board: null, darts: 9, misses: 0, trebles: 3, doubles: 0,
+    bulls: 0, since: 1000, played_ms: 2000, games: [], detail: null, matches: [old, fine], segments: [], recent: [], gear: [], boards: [] };
+  await renderPlayers(1);
+  const views = [[], ...['average', 'bestLeg', 't180', 'checkout', 'first9'].map(key => [{ v: 'tile', key }]), [{ v: 'numbers' }], [{ v: 'number', seg: 20 }],
+    [{ v: 'matches', name: 'X01' }], [{ v: 'rival', key: 'n:Alex', opponent: 'Alex' }], [{ v: 'match', id: 'old' }]];
+  let shown = 0;
+  for (const drill of views) {
+    statsView.drill = drill;
+    drawPlayers();
+    assert.doesNotMatch(appEl.innerHTML, /<x-pwn/, JSON.stringify(drill));
+    shown += appEl.innerHTML.includes('&lt;x-pwn');
+  }
+  assert.ok(shown >= 4, `the old game's start was only met on ${shown} pages`);  // (or this proves nothing)
+  statsView.drill = [];
+});
+
 test('Doubles history lists both opponents and credits the partner of the scorer', () => {
   const m = { id: 'pairs', game: 'football-soccer', opts: { teams: [1, 0, 1, 0] },
     players: ['Jo', 'Lee', 'Pat', 'Kim'], me: 2, winner: 0, started: 1, finished: 2, visits: [] };
@@ -392,4 +415,24 @@ test('Doubles history lists both opponents and credits the partner of the scorer
   assert.equal(summary.recent[0].opp, 'Lee & Kim');
   assert.equal(summary.recent[0].res, 'W');
   assert.equal(summarizeHubStats([{ ...m, me: 3 }]).recent[0].res, 'L');
+});
+
+test('a guest on Home: no name picked for them, and the games they finished here', () => {
+  const was = { ...state.setup };
+  state.account.guest = true;
+  state.setup.players = [];
+  state.waiting = [
+    { ids: [-1, -2], sheet: x01Match('g1', 1000, 2000, [], { players: ['Guest', 'Ben'], winner: 1 }) },
+    { ids: [-1], sheet: x01Match('g2', 3000, null, [], { players: ['Guest'], winner: null }) },
+  ];
+  try {
+    renderHub();
+    assert.doesNotMatch(appEl.innerHTML, /hub-player-band|hub-monogram|No recent matches/);
+    assert.match(appEl.innerHTML, /data-id="g1"[\s\S]*Guest vs Ben[\s\S]*Ben won/);
+    assert.doesNotMatch(appEl.innerHTML, /data-id="g2"/, 'one left unfinished is not listed');
+  } finally {
+    state.account.guest = false;
+    state.setup.players = was.players;
+    delete state.waiting;
+  }
 });

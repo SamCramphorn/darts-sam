@@ -13,7 +13,7 @@ import { adopt, countGuestGame, seatGuest } from './guestplay.js';
 import { createTracker } from './track.js';
 import { CALLER_PACKS, CALLER_PREFIX, createVoice } from './voice.js';
 import { createSpeech } from './speech.js';
-import { getLang, initLang, langPickerHtml, localeFor, setLang, speechLangFor, t, tp } from './i18n.js';
+import { getLang, initLang, langPickerHtml, langReady, localeFor, onLangLoaded, setLang, speechLangFor, t, tp } from './i18n.js';
 import { createSfx } from './sfx.js';
 import { buildTvPayload, createCast } from './cast.js';
 import { flagCodeFor, flagHtmlFor } from './flags.js';
@@ -22,11 +22,13 @@ import { saveCheckout, shareMatchCard } from './sharecard.js';
 import { WARMUP_STEPS } from './routine.js';
 import { botLevel } from './bot.js';
 import { createPhoneUi } from './phoneui.js';
+import { keepFocusIn } from './focus.js';
+import { announce } from './announce.js';
 import { camerasAligned, cameraRing, camChipLabel, camStatusSheet, closeViewSheet, openViewSheet, viewSheetTap } from './camchip.js';
 import { omni, omniControl, omniLabel, omniLive, paintOmni } from './omni.js';
 import { createBoardClaim } from './boardclaim.js';
 import { knockHold } from './knockhold.js';
-import { keepPairCode, keptPairCode, pairCodeIn } from './pairkeep.js';
+import { cupCodeIn, dropGoing, keepGoing, keepPairCode, keptGoing, keptPairCode, leagueCodeIn, pairCodeIn, roomCodeIn, tvScanIn } from './pairkeep.js';
 import { deleteShared, loadShare, openDetail, setShare, share, sharing } from './screens/sharing.js';
 import { accountDo, acct, emailPreferences, sendFeedback } from './screens/accountpanel.js';
 import {
@@ -35,24 +37,31 @@ import {
 } from './screens/cameras.js';
 import { askUnlink, linkHooks, linkPair, openChoice } from './screens/linkflow.js';
 import { appleSignIn, facebookSignIn, landing, mailTo, renderLanding, sendCode, signIn } from './screens/landing.js';
+import { approveTv } from './screens/tvlogin.js';
 import {
-  addDarts, addPlayer, changeDarts, removePlayer, renamePlayer, roster, saveDarts
+  addDarts, addPlayer, changeDarts, nameGuest, removePlayer, renamePlayer, roster, saveDarts
 } from './screens/playerspanel.js';
 import { closeSection, listShown, openSection, renderSettings, sectShown, settingsView } from './screens/settings.js';
 import { boardAct } from './screens/boardspanel.js';
 import { loadRelease } from './screens/release.js';
 import { deep, deleteMatchAct, drawPlayers, exportStatsCsv, renderPlayers, renderSheet, sheet, statsData, statsView } from './screens/stats.js';
-import { avgAsked, careerEnabled, followSuggestion, limitLineup, loadAverages, loadRules, loadTotals, menu, onlineEnabled, renderHome, switchHomeTab, tabOfGame, warmupPlayer } from './screens/home.js';
+import { avgAsked, careerEnabled, featureOn, followSuggestion, limitLineup, loadAverages, loadRules, loadTotals, menu, cupsEnabled, onlineEnabled, onlineFeature, renderHome, switchHomeTab, tabOfGame, warmupPlayer } from './screens/home.js';
 import { closeHubSheet, hubAct, hubResetCache, renderHub } from './screens/hub.js';
 import { createOnlineClient, parseOnlineHash } from './online.js';
 import { createRtcManager } from './rtc.js';
-import { onlineAct, onlineKeydown, onlineView, openOnline, renderOnline, showInviteDeclined, showOnlineInvite } from './screens/online.js';
+import { leftOpen, openLeft } from './screens/leftask.js';
+import {
+  agreeRules, bulloffDart, bulloffEnd, bulloffHolding, bulloffLive, bulloffRefused, bulloffRoom, bulloffShowing, careerAct, careerRemapped, careerView, cupNews, cupReady, cupView, friendsChanged, holdBullResult, inBull,
+  inviteClosed, leagueAct, leagueEvent, leagueNews, leagueOver, leagueView, linkView, loadCupNews, loadLeagueNews, onlineAct, onlineKeydown, onlineView, onPart, openBlock, openCareer, openCups, openInvites, openLeagues, openOnline,
+  openPlayerReport, partHere, partsReady, refreshCallStrip, refreshInvites, renderCareer, renderOnline, reportEndedButton, roomEnded, showInviteDeclined, showOnlineInvite
+} from './gated.js';
 import { slipTapped } from './screens/earned.js';
 import {
-  applyOnlineChat, applyOnlineCorrectReq, applyOnlineCorrectRes, applyOnlineError, applyOnlineEvent, applyOnlineReact, applyOnlineRematch, applyOnlineSnap, applyOnlineState,
-  askQuit, botThrow, botTimer, botUp, bustVisit, cameraPhase, cameraReadiness, cameraRemoval, cameraWaitMessage, syncHelperReadiness, closeGameRules, closeQuit, confirmNewGame, endHold, finishWarmup, handleVoice,
+  applyOnlineChat, applyOnlineCorrectReq, applyOnlineCorrectRes, applyOnlineDropped, applyOnlineError, applyOnlineEvent, applyOnlineReact, applyOnlineRematch, applyOnlineSnap, applyOnlineState,
+  askQuit, botThrow, botTimer, botUp, bustVisit, cameraPhase, cameraReadiness, cameraRemoval, cameraWaitMessage, syncHelperReadiness, closeGameRules, closeQuit, confirmNewGame, endHold, finishWarmup, handleVoice, leaveQuit,
   isOnlineMatch, localEditing, localGameAct, micState, noScore, numPad, onBounce, onlineGameAct, onlineHolding, onlineWait, onTakeout, padCommit, padKey, padQuick,
-  gameBoard, startNextEnd, openGameRules, pullWaiting, push, renderGame, showGameToast, toggleArcadeBoard, toggleMatchStats, toggleRealtime, undo, unmountArcade, viewOptions
+  entryMode, gridDart, gridRing, setEntry, startTurnNow, usingPad,
+  gameBoard, typeDart, typesDarts, startNextEnd, openGameRules, pullWaiting, push, renderGame, showGameToast, toggleArcadeBoard, toggleMatchStats, toggleRealtime, undo, unmountArcade, viewOptions, canTv, pauseSiege, toggleStreet3d
 } from './screens/game.js';
 import {
   askFirst, bull, bullDart, bullRandom, bullStart, closeBull, closeFirst, dropBull, homePlay, playRemapped, renderBull, startMatch
@@ -60,7 +69,6 @@ import {
 import { reportProblem } from './screens/report.js';
 import { labEvent, renderAccuracy } from './screens/accuracy.js';
 import { openTournament, renderTournament, tourAct, tourRemapped, tourView } from './screens/tournament.js';
-import { careerAct, careerRemapped, careerView, openCareer, renderCareer } from './screens/career.js';
 import { onLiveSnapshot, publishLive, renderOverlay } from './screens/overlay.js';
 import { challengePlay, challengeScore, demo, reminder, practicePlay, shareChallenge } from './practice.js';
 import { featureTour, finishWelcome, nameDue, renderWelcome, welcomeDue, welcomeForm, welcomeNamed } from './screens/welcome.js';
@@ -78,6 +86,7 @@ export const store = {
   },
 };
 // This tab's own storage (what a pair link brought, pairkeep.js); none if the browser refuses it.
+export const goStore = (() => { try { return localStorage; } catch { return { getItem: () => null, setItem() {}, removeItem() {} }; } })();
 export const pairStore = (() => { try { return sessionStorage; } catch { return { getItem: () => null, setItem() {}, removeItem() {} }; } })();
 navigator.storage?.persist?.().catch(() => {});  // ask the browser not to clear it when space runs short
 // Scoring with this phone's own camera (Beta): its screen is a sheet of its own (phoneui.js).
@@ -119,7 +128,7 @@ export const account = createAccount({ request: call, store, onChange: () => {
   if (!account.account && rtcReady) rtc.syncRoom(null);
   // Signed in where they played as a guest: their "Guest" takes the account's name before anything is sent.
   if (account.account && adopt({ account, store, data })) loadPlayers();
-  if (account.locked) redraw(renderLanding); else if (screen === 'landing') begin();
+  if (account.locked) { if (screen !== 'opening') redraw(renderLanding); } else if (screen === 'landing') begin();
   refreshStatus();
 } });
 // The trial's notes on how the app is used (see track.js): the hosted version's
@@ -135,7 +144,7 @@ export const Machine = () => account.hosted ? 'The server' : 'The computer';
 
 export let match = store.get('match', null);
 // for screens/home.js, screens/game.js, screens/start.js. A game that is over and done with (or given up) leaves the streaming overlay too.
-export const setMatch = v => { match = v; if (!v) { publishLive({ active: false }); publishTv(); } };
+export const setMatch = v => { if (v && !isOnlineMatch(v)) online?.leaveEnded(); match = v; if (screen === 'game') keepOwn(); if (!v) { publishLive({ active: false }); publishTv(); } };
 // The people who play: [{id, name}]. The computer's players are kept apart, so that no list of
 // players has them in it: [{id, name, bot: its level}] (see "computer players" below).
 export let players = [];
@@ -160,7 +169,12 @@ initLang(settings.lang);
 export let totals = store.get('totals', null);  // {darts, reports}: everything on the server, as it last said
 export const setTotals = v => { totals = v; };  // for screens/home.js
 export let boardClaim = null;  // one board owner (boardclaim.js); made with the live line below
-export let screen = match ? 'game' : 'home';
+export let screen = match ? 'game' : 'home';  // ('opening' while the first one waits for something: nothing else draws until it is up)
+// The match this window last had on its game screen, and whose device it was then: its own until it is over, on
+// whatever screen the window is (savedMatch, below).
+let own = null;
+function keepOwn() { own = match && { id: match.id, owner: store.get('owner', null) }; }
+keepOwn();
 export const setScreen = v => {
   if (v !== screen) document.getElementById?.('online-incoming')?.remove();
   // Cameras opened from a game offers the way back to it (kept through the accuracy test, a step off Cameras).
@@ -168,6 +182,8 @@ export const setScreen = v => {
   else if (v !== 'cameras' && v !== 'accuracy') camScreen.fromGame = null;
   if (screen === 'cameras' && v !== 'cameras') camScreen.guided = false;
   screen = v;
+  if (v === 'home' || v === 'online') online?.leaveEnded();
+  else if (v === 'game') { online?.backToEnded(); keepOwn(); }
   if (v !== 'overlay') {
     document.documentElement?.classList?.remove('obs-overlay');
     document.body?.classList?.remove('obs-overlay');
@@ -178,16 +194,20 @@ export const setScreen = v => {
   counted();
   wakeCameras();
   syncBoardClaim();
+  if (rtcReady) setTimeout(refreshCallStrip);  // (once the page is drawn)
 };  // for screens/*.js: each sets its own
+let elsewhere = null;  // the id of a match another window of this browser is playing: its clock is not this one's to stop
 function syncMatchClock() {
   if (!match) return;
+  if (screen === 'game') elsewhere = null;
+  else if (match.id === elsewhere) return;
   if (screen === 'game' ? resumeMatch(match) : pauseMatch(match)) store.set('match', match);
 }
 // The cameras rest after a while unused (standby, on the Cameras screen). A game,
 // or the Cameras screen, keeps them awake, and wakes them if they are resting.
 let woke = 0;
 function wakeCameras() {
-  if (!['game', 'bull', 'cameras', 'accuracy'].includes(screen) || Date.now() - woke < 50000) return;
+  if (!(['game', 'bull', 'cameras', 'accuracy'].includes(screen) || (screen === 'online' && bulloffLive())) || Date.now() - woke < 50000) return;
   woke = Date.now();
   api('/cameras/wake', 'POST', undefined, 5000).catch(() => {});
 }
@@ -207,13 +227,14 @@ function counted() {
         : screen === 'players' ? tab('/stats', statsView.tab, 'stats')
         : screen === 'settings' ? tab('/settings', settingsView.tab)
         : screen === 'online' ? '/online'
+        : screen === 'tournament' && leagueView.on ? '/leagues'
         : ({ landing: '/', welcome: '/first-time', home: '/menu', sheet: '/scoresheet' })[screen] ?? `/${screen}`);
     } catch { /* counting never gets in the way */ }
   });
 }
 // Tell it when a game starts or ends (window.dartsEvent, web/consent.js: only for people who
 // allowed it): which game, how many players, whether the computer played, how darts were
-// scored, and whether it was finished or left. Never a name, an id or a score. Each is sent
+// scored, whether it was an online match, and whether it was finished or left. Never a name, an id or a score. Each is sent
 // once per game, so an undone winning dart thrown again is not a second end.
 const eventsSent = new Set();
 export function gameEvent(name, outcome) {
@@ -227,10 +248,29 @@ export function gameEvent(name, outcome) {
       players: match.players.length,
       computer: match.bots?.some(b => b != null) ? 'yes' : 'no',
       scoring: boardScoring() ? 'cameras' : phone.scoring() ? 'phone' : 'typed',
+      online: match.online?.roomId ? 'yes' : 'no',
       ...(outcome ? { outcome } : {}),
     });
   } catch { /* counting never gets in the way */ }
 }
+// Something went wrong here: the site is told in which part of the app, as one of a few fixed names
+// and nothing else (server/featurecounts.py), only where it counts these and never for a guest, whom
+// the privacy page promises less. Once each per visit.
+const errorsSent = new Set();
+export function countError(where) {
+  if (!account.counting || !account.account) return;
+  where ??= match?.online?.roomId || screen === 'online' ? 'online' : match?.opts?.career || screen === 'career' ? 'career'
+    : match?.gameId === 'zombies' ? 'zombies' : 'other';
+  if (errorsSent.has(where)) return;
+  errorsSent.add(where);
+  call('/api/count', 'POST', { what: `error.${where}` }).catch(() => {});
+}
+addEventListener('error', () => countError());
+// (a refusal by the server, no network, or the browser not allowing sound or the like is no fault of the app's)
+addEventListener('unhandledrejection', ({ reason: r }) => {
+  if (r instanceof Error && r.name !== 'AbortError' && r.name !== 'NotAllowedError' && !r.status && !r.unreached
+    && !/fetch|network|load failed/i.test(r.message)) countError();
+});
 export const MAX_PLAYERS = 6;
 
 // ---------- themes ----------
@@ -400,7 +440,70 @@ export function randomOrder(ids) {
 // (renumbered: the game in progress is saved whole after every dart, queueSync below. When the server numbers one of
 // its players, the saved copy has the new number at once and this one is picked up from it there and then, not
 // when the sync is over: a dart thrown in between would save the old number back, and the game could never be sent.)
-export const data = createSync({ store, api, changed: synced, renumbered: () => { match = store.get('match', null); } });
+export const data = createSync({ store, api, changed: synced, renumbered: (old, id) => {
+  match = savedMatch();
+  if (match?.playerIds?.includes(old)) match.playerIds = match.playerIds.map(p => p === old ? id : p);
+} });
+// The match as saved on this device, which all windows of this browser share. One with an unfinished match of its own
+// (own, above) keeps it, on any screen, when another has saved a different match since, or let go of one; and of the
+// same match, it takes the copy with the latest dart. (Not once somebody else has signed in: it was not theirs.)
+// A match that was quit, in whichever window, is nobody's: kept, its next dart would bring it back, on the server too.
+export const markQuit = id => store.set('quitMatches', [...store.get('quitMatches', []).filter(x => x !== id), id].slice(-20));
+const wasQuit = m => !!m && store.get('quitMatches', []).includes(m.id);
+// The match here, quit in another window: let go of, and its game screen left as that window left it. (An online one
+// is ended by the site.) Whether it was.
+function dropQuit() {
+  const was = match;
+  if (was?.online || !wasQuit(was)) return false;
+  if (store.get('match', null)?.id === was.id) store.set('match', null);
+  match = null;
+  match = savedMatch();  // (another started there since)
+  elsewhere = match?.id ?? null;
+  if (screen === 'game') leaveQuit(was); else drawMenu();
+  return true;
+}
+// Asked before a dart is added or a match is saved, should this window not have heard. (Left a moment later: whoever
+// asks may still be reading the match.)
+export function quitElsewhere() {
+  if (match?.online || !wasQuit(match)) return false;
+  setTimeout(dropQuit);
+  return true;
+}
+const unfinished = m => (m.online ? !['finished', 'disputed'].includes(m.online.status) : compute(m).winner == null);
+function savedMatch() {
+  const kept = store.get('match', null), saved = wasQuit(kept) ? null : kept;
+  // (an online match changes only as the site says, and the one here knows what is not saved: a rematch asked for)
+  if (match?.online && saved?.id === match.id) return match;
+  const mine = match && own?.id === match.id && unfinished(match) && (own.owner == null || own.owner === store.get('owner', null))
+    && !wasQuit(match);
+  if (!match || (screen !== 'game' && !mine)) return saved;
+  return saved?.id === match.id && (saved.seq ?? 0) >= (match.seq ?? 0) ? saved : match;
+}
+// Another window has saved a match, or let go of one: heard at once, so that a dart thrown here goes on top of its
+// darts, and the menu and the bracket lead back to the match being played.
+addEventListener('storage', e => {
+  if (e.key !== 'match' && e.key !== 'quitMatches') return;
+  if (screen === 'game' && dropQuit()) return;
+  const was = match, now = savedMatch();
+  if (screen === 'game' && was) {
+    if (!now || was.online || now === was || (now.seq ?? 0) === (was.seq ?? 0)) return;
+    match = now;
+    // (not where drawing sets something going, a bot's throw or an arcade game's clock: the other window sees to those)
+    if (!match.bots?.some(b => b != null) && gameById(match.gameId)?.kind !== 'arcade') renderGame();
+    return;
+  }
+  if (was && now === was) return;  // this window's own match, kept
+  match = now;
+  elsewhere = match?.id ?? null;
+  if (was?.id === match?.id || (match && compute(match).winner != null)) return;
+  drawMenu();
+});
+// The screens that lead back to the match being played.
+function drawMenu() {
+  const draw = { home: renderHome, tournament: renderTournament }[screen];
+  if (!draw) return;
+  if (redrawHeld()) later = { screen, draw: () => redraw(draw) }; else redraw(draw);
+}
 export function saveSetup() {
   setup.players = limitLineup(setup.players ?? []);
   data.saveSetting('setup', setup);
@@ -474,7 +577,7 @@ export function guestGameWon(s) {
   countGuestGame({ account, store, match, s, send: body => call('/api/guest/game', 'POST', body).catch(() => {}) });
 }
 export function queueSync() {
-  if (!match?.id) return;
+  if (!match?.id || quitElsewhere()) return;
   match.seq = (match.seq || 0) + 1;
   store.set('match', match);
   if (match.online) return;
@@ -506,7 +609,7 @@ function synced({ remapped, pulled, sent, tournaments }) {
   initLang(settings.lang);
   voice?.setLang?.(getLang());
   speech?.setLang?.(speechLangFor(getLang()));
-  match = store.get('match', null);
+  match = savedMatch();
   for (const [old, id] of remapped) {
     for (const key of ['practiceResults', 'dailyDoubles']) {
       const results = store.get(key, []);
@@ -658,18 +761,109 @@ export function wsSend(msg) {
     return false;
   }
 }
+// The match stays behind the dialog, closed to darts, until one of its buttons is pressed. It is
+// still the saved match, so a reload loads the room again and asks again.
+function showLeft({ roomId, notice, noticeVars, left, league }) {
+  bulloffEnd();
+  const held = isOnlineMatch(match) && match.online.roomId === roomId;
+  if (held) match.online.status = 'abandoned';
+  if (leftOpen()) return;  // (a reconnect loads the room again: it is already asking)
+  if (league) {  // its league says what it means, and is the one way on
+    const over = leagueOver(league, held ? match : null, t(notice, noticeVars));
+    openLeft({ ...over, next: t('Back to the league'), only: true, report: reportEndedButton() }, {
+      onReport: openPlayerReport,
+      onNew: async () => {
+        await onlineAct('online-back');
+        openLeagues({ view: 'one', id: league.opts.fixture.ref });
+        mark(true);
+      },
+    });
+    return say(over.title);
+  }
+  const { gameId, opts } = left;
+  const title = t(notice, noticeVars);
+  const leave = async () => {
+    await onlineAct('online-back');
+    document.querySelector('.online-tabs [role="tab"]')?.focus();
+  };
+  const cup = opts?.fixture?.kind === 'tournament' ? opts.fixture.ref : null;
+  openLeft({ title, line: left.line ? t(left.line, left.lineVars) : '', report: reportEndedButton(), ...(cup ? { next: t('Back to the tournament') } : {}) }, {
+    onReport: openPlayerReport,
+    onBack: leave,
+    onNew: async () => {
+      if (cup) {  // its players are set: the tournament says whether it is played again
+        await onlineAct('online-back');
+        openCups({ view: 'one', id: cup });
+        return mark(true);
+      }
+      await leave();  // (it puts the wizard back to its first step, so the rules are filled in after)
+      Object.assign(onlineView, { hubTab: 'create', wizardStep: 2, gameId, opts: { ...opts } });
+      openOnline();
+    },
+  });
+  say(title);
+}
+// The others are waiting on another screen's player: the throw-off or the match opens by itself, once.
+// Whoever then walks away from it is left where they go. A game open at home is asked about first.
+let called = '';
+function calledTo(room, what, open) {
+  if (called === what || ['landing', 'welcome', 'overlay'].includes(screen)) return;
+  called = what;
+  if (screen === 'online' || (screen === 'game' && isOnlineMatch(match))) return;
+  const go = () => { if (online.room?.id === room.id) { open(); mark(true); } };
+  if (match && !isOnlineMatch(match)) confirmNewGame(go);
+  else go();
+}
+// A match under way in the room takes the place of what is on screen, but a game open at home is asked about first, once.
+// Kept, it stays, and the Online page has the way back to the room.
+function openRoomMatch(room, kind) {
+  if (match && !isOnlineMatch(match) && compute(match).winner == null) {
+    if (!['playing', 'confirming'].includes(room.status)) return data.sync(true);  // over without them: only the history's
+    if (called === `${room.id}:start` || ['landing', 'welcome', 'overlay'].includes(screen)) return;
+    called = `${room.id}:start`;
+    return confirmNewGame(() => {
+      if (online.room?.id !== room.id) return;
+      applyOnlineState(online.room, 'load');
+      renderGame();
+      mark(true);
+    });
+  }
+  applyOnlineState(room, kind);
+  if (room.status === 'playing' && !room.log?.length) calledTo(room, `${room.id}:start`, renderGame);
+}
+// A tournament match became ready, or was played: the bell, Home and Play say what waits now.
+async function cupsNow() {
+  if (!await loadCupNews()) return;
+  refreshBell();
+  refreshInvites();
+  if (screen === 'hub') renderHub();
+  else if (screen === 'home' && !redrawHeld()) renderHome();
+}
 export const online = createOnlineClient({
   api,
   wsSend,
   getAccountId: () => account.account?.id ?? null,
   onRoom: (room, meta) => {
+    const thrown = !!meta?.abandoned && bulloffShowing(meta.roomId);  // (asked before the call ends: that draws the page again)
     if (rtcReady) rtc.syncRoom(meta?.abandoned ? null : room);
+    if (!room) {  // over, or left
+      onlineView.activeRoom = null;
+      data.sync(true);  // into the history now, not at the next look
+      cupsNow();
+    }
     if (meta?.abandoned) {
+      roomEnded(meta.roomId, meta.seats);
+      if (isOnlineMatch(match) && match.online.roomId === meta.roomId) gameEvent('game_end', 'left');  // (told once: not after its end)
+      // Somebody left the match this device holds: keep the score on screen until they answer.
+      // (settled by a tournament's organiser: those waiting in its room are told too)
+      if ((meta.left || meta.league) && (thrown || (meta.closed && screen === 'online') || (isOnlineMatch(match) && match.online.roomId === meta.roomId))) return showLeft(meta);
+      bulloffEnd();
       if (isOnlineMatch(match)) {
+        if (store.get('match', null)?.id === match.id) store.set('match', null);  // (not another window's)
         setMatch(null);
-        store.set('match', null);
       }
-      onlineView.notice = meta.notice || 'The host closed the room.';
+      onlineView.notice = meta.notice || 'This room has closed.';
+      onlineView.noticeVars = meta.noticeVars;
       if (screen === 'online' || screen === 'game') { renderOnline(); mark(); }
       return;
     }
@@ -678,12 +872,19 @@ export const online = createOnlineClient({
       return;
     }
     if (room.status === 'playing' || room.status === 'confirming' || room.status === 'finished' || room.status === 'disputed') {
-      applyOnlineState(room);
-    } else if (screen === 'online') {
-      renderOnline();
+      if (bulloffHolding(room.id)) return;  // the throw-off's result is still up
+      if (room.status === 'playing' && room.bull?.done && bulloffShowing(room.id)) {
+        return holdBullResult(room, () => { if (online.room?.id === room.id) openRoomMatch(online.room); });
+      }
+      openRoomMatch(room, meta?.kind);
+    } else {
+      bulloffRoom(room);
+      if (screen === 'online') renderOnline();
+      if (inBull(room)) calledTo(room, `${room.id}:${room.bull.round}`, renderOnline);
     }
   },
   onEvent: msg => applyOnlineEvent(msg),
+  onDropped: evs => applyOnlineDropped(evs),
   onCorrectReq: msg => applyOnlineCorrectReq(msg),
   onCorrectRes: msg => applyOnlineCorrectRes(msg),
   onReact: msg => applyOnlineReact(msg),
@@ -692,18 +893,32 @@ export const online = createOnlineClient({
       online.markChatRead();
       return;
     }
+    const m = online.chat.at(-1);
+    if (m && m.fromAccountId !== account.account?.id && (screen === 'online' || screen === 'game' && settings.simple !== true)) announce(`${m.fromName || t('Player')}: ${m.text}`);
     if (screen === 'online') renderOnline();
     else if (screen === 'game') applyOnlineChat(msg);
   },
   onRematch: msg => applyOnlineRematch(msg),
-  onPresence: () => { if (screen === 'online') renderOnline(); },
-  onInvite: showOnlineInvite,
-  onInviteDeclined: showInviteDeclined,
-  onFriends: () => { if (screen === 'online') renderOnline(); },
+  onPresence: msg => {
+    // somebody not on the list yet: they have just said yes
+    if (online.friends && !online.friends.accepted?.some(f => f.accountId === msg?.accountId)) online.loadFriends().catch(() => {});
+    if (screen === 'online') renderOnline();
+  },
+  onInvite: invite => showOnlineInvite(invite),
+  onInvites: () => { refreshBell(); refreshInvites(); },
+  onInviteDeclined: msg => showInviteDeclined(msg),
+  onCupReady: msg => { cupReady(msg); cupsNow(); },
+  onAccount: () => { account.load().then(() => { if (screen === 'online') renderOnline(); }); },
+  onFriends: () => {
+    if (!friendsChanged()) return;
+    if (bellShown()) online.loadInvites();  // (blocked or removed: their invite goes)
+    if (screen === 'online') renderOnline();
+  },
   onRtcState: msg => { if (rtcReady) rtc.handlePeerState(msg); },
   onRtcSignal: msg => { if (rtcReady) rtc.handleSignal(msg); },
   onSnap: msg => applyOnlineSnap(msg),
   onError: msg => {
+    if (msg?.code === 'bull_dart') return bulloffRefused();
     if (screen === 'online') {
       onlineView.error = msg?.detail || '';
       renderOnline();
@@ -720,6 +935,7 @@ export const rtc = createRtcManager({
   onChange: () => {
     if (screen === 'online') renderOnline();
     else if (screen === 'game' && match) renderGame();
+    refreshCallStrip();
   },
   onSpeaking: () => rtc.syncSpeakingDom($app),
 });
@@ -733,7 +949,7 @@ boardClaim = createBoardClaim({
   onDecline: () => { if (screen === 'game' && match) { setAutoScore(false); renderGame(); } },
 });
 export function syncBoardClaim() {
-  const where = screen === 'game' ? !!match : screen === 'bull' ? !!bull : screen === 'accuracy';
+  const where = screen === 'game' ? !!match : screen === 'bull' ? !!bull : screen === 'online' ? bulloffLive() : screen === 'accuracy';
   boardClaim?.sync(where && boardScoring() && autoScoreOn());
   if (screen === 'game' && match && boardScoring()) {
     boardClaim?.matchState(String(match.id ?? match.started), compute(match).winner != null);
@@ -767,6 +983,10 @@ function connect() {
     refreshStatus();
     data.sync(true);
     online.onWsOpen();
+    if (rtcReady) rtc.lineBack();
+    if (bellShown()) online.loadInvites();
+    loadLeagueNews();
+    cupsNow();
     if (isOnlineMatch(match) && !online.room) online.loadRoom(match.online.roomId).catch(() => {});
     if (screen === 'game' && isOnlineMatch(match)) renderGame();
   };
@@ -843,12 +1063,16 @@ function connect() {
       if (ev.owner && settings.visitVideo !== false && screen === 'game' && match) renderGame();
       return;
     }
+    if (ev.type === 'league') return leagueEvent(ev);
     if (ev.type === 'live') return onLiveSnapshot(ev.state);
     if (ev.type === 'takeout' && ev.low_agreement) {
       for (const cam of knocked.cams) cam.agreement = ev.low_agreement[cam.id];
       refreshStatus();
     }
-    if (ev.type === 'pong' || ev.type === 'invite' || ev.type === 'invite-declined' || ev.type === 'presence' || ev.type?.startsWith('room.')) return online.onWsMessage(ev);
+    if (ev.type === 'pong' || ev.type === 'invite' || ev.type === 'invite-declined' || ev.type === 'invite-gone' || ev.type === 'presence' || ev.type === 'friends' || ev.type === 'cup-ready' || ev.type === 'account' || ev.type?.startsWith('room.')) {
+      if (ev.type === 'invite' && bellShown()) online.loadInvites();
+      return online.onWsMessage(ev);
+    }
     onBoardEvent(ev);
   };
 }
@@ -861,6 +1085,7 @@ const setAutoScore = on => { store.set('scoringPaused', on ? null : gameKey()); 
 function onBoardEvent(ev) {
   if (screen === 'accuracy') return labEvent(ev);
   if (screen === 'bull' && bull) { if (ev.type === 'dart') bullDart({ seg: ev.seg, mult: ev.mult, x: ev.x, y: ev.y }); return; }
+  if (screen === 'online' && bulloffLive()) { if (ev.type === 'dart') bulloffDart({ seg: ev.seg, mult: ev.mult, x: ev.x, y: ev.y }); return; }
   if (screen !== 'game' || !match) return;
   if (!autoScoreOn()) return;  // auto-scoring paused by the player
   if (botUp() || onlineWait()) {
@@ -927,12 +1152,13 @@ export function refreshStatus() {
     n.title = full;
     if (n.tagName === 'BUTTON') n.setAttribute('aria-pressed', String(active));
     if (chip) {
-      const warn = !active && (!connected || helperLinked || !!omni.ip);
+      const guest = !cams && account.guest && !omni.ip;  // (they never open the live line, so nothing of theirs is offline)
+      const warn = !active && !guest && (!connected || helperLinked || !!omni.ip);
       n.classList.toggle('warn', warn);
       const mobText = active ? (cams ? tp(cameraCount, '{n} Cam', '{n} Cams') : t('Phone cam'))
-        : !connected ? t('Offline') : helperLinked ? t('Calib') : t('Manual');
+        : guest ? t('Manual') : !connected ? t('Offline') : helperLinked ? t('Calib') : t('Manual');
       const deskText = active ? (cams ? tp(cameraCount, '{n} Cam Ready', '{n} Cams Ready') : t('Phone cam ready'))
-        : !connected ? t('Cameras offline') : helperLinked ? t('Needs calibration') : t('Manual scoring');
+        : guest ? t('Manual scoring') : !connected ? t('Cameras offline') : helperLinked ? t('Needs calibration') : t('Manual scoring');
       const mEl = n.querySelector('.cam-m');
       const dEl = n.querySelector('.cam-d');
       if (mEl) mEl.textContent = omni.ip ? 'Omni · ' + status : mobText;
@@ -1119,7 +1345,7 @@ function place() {
   }
   if (screen === 'online') {
     if (onlineView.joinCode) { at.joinCode = onlineView.joinCode; url = `#/online/join/${onlineView.joinCode}`; }
-    else if (online.room?.id) { at.roomId = online.room.id; url = `#/online/room/${online.room.id}`; }
+    else if (online.room?.id ?? onlineView.roomId) { at.roomId = online.room?.id ?? onlineView.roomId; url = `#/online/room/${at.roomId}`; }
     else url = '#/online';
   }
   if (screen === 'sheet') {
@@ -1138,6 +1364,14 @@ function place() {
   if (screen === 'cameras') url = '#/cameras';
   if (screen === 'accuracy') url = '#/accuracy';
   if (screen === 'tournament') { at.tourId = tourView.id; at.tourPast = tourView.past; url = '#/tournament'; }
+  if (screen === 'tournament' && cupView.on) {
+    at.cup = { view: cupView.view, id: cupView.id, code: cupView.code };
+    url = cupView.view === 'join' ? `#/tournament/join/${cupView.code}` : `#/tournament/online${cupView.id ? `/${cupView.id}` : ''}`;
+  }
+  if (screen === 'tournament' && leagueView.on) {
+    at.league = { view: leagueView.view, id: leagueView.id, code: leagueView.code };
+    url = leagueView.view === 'join' ? `#/league/join/${leagueView.code}` : `#/league${leagueView.id ? `/${leagueView.id}` : ''}`;
+  }
   if (screen === 'career') { at.careerPlayer = careerView.player; url = '#/career'; }
   if (screen === 'overlay') url = location.hash || '#/overlay';
   return [at, '', url];
@@ -1165,6 +1399,10 @@ function fromHash() {
   if (a === 'cameras' && !b) return { screen: 'cameras' };
   if (a === 'accuracy' && !b) return { screen: 'accuracy' };
   if (a === 'tournament' && !b) return { screen: 'tournament' };
+  if (a === 'tournament' && b === 'online') return { screen: 'tournament', cup: { view: parts[2] ? 'one' : 'list', id: parts[2] ?? null } };
+  if (a === 'tournament' && b === 'join' && /^[A-Za-z0-9]{6}$/.test(parts[2] ?? '')) return { screen: 'tournament', cup: { view: 'join', code: parts[2].toUpperCase() } };
+  if (a === 'league' && b === 'join' && /^[A-Za-z0-9]{6}$/.test(parts[2] ?? '')) return { screen: 'tournament', league: { view: 'join', code: parts[2].toUpperCase() } };
+  if (a === 'league') return { screen: 'tournament', league: { view: b && b !== 'join' ? 'one' : 'list', id: b && b !== 'join' ? b : null } };
   if (a === 'career' && !b) return { screen: 'career' };
   if (a === 'start' && !b) return { screen: 'start' };
   // the link the cameras' computer shows when pairing: Cameras with its code filled in
@@ -1195,6 +1433,8 @@ function show(at) {
   // (the cameras were once a tab of the settings: a history entry from then still finds them)
   if (at.screen === 'cameras' || (at.screen === 'settings' && at.settingsTab === 'cams')) return renderCameras();
   if (at.screen === 'accuracy') return renderAccuracy();
+  if (at.screen === 'tournament' && at.cup && (cupsEnabled() || linkView(at.cup.view))) return openCups(at.cup);
+  if (at.screen === 'tournament' && at.league && (onlineFeature('onlineLeagues') || linkView(at.league.view))) return openLeagues(at.league);
   if (at.screen === 'tournament') return openTournament(at.tourId ?? null, !!at.tourPast);
   if (at.screen === 'career') return careerEnabled() ? openCareer(at.careerPlayer ?? null) : renderHome();
   if (at.screen === 'overlay') return renderOverlay();
@@ -1212,16 +1452,15 @@ function goBack() {
   if (depth) history.back(); else goHome();
 }
 addEventListener('popstate', e => {
-  roster.removeArmed = roster.adding = false;
+  roster.removeArmed = roster.adding = roster.naming = false;
   roster.formError = '';
   roster.dartsForm = roster.dartsError = null;
   closeFirst();
   closeQuit();
   dropBull();
-  if (e.state?.screen) { depth = e.state.depth ?? 0; return show(e.state); }
+  if (e.state?.screen) { depth = e.state.depth ?? 0; return withParts(e.state, show); }
   depth++;  // an address typed in by hand: a new entry with nothing riding along
-  show(fromHash());
-  mark();
+  withParts(fromHash(), at => { show(at); mark(); });
 });
 // Starting up: carry on from the history entry if there is one (a reload).
 // Opened afresh, the menu goes underneath whatever the address asks for, and
@@ -1235,15 +1474,27 @@ export function begin() {
   if (!pairing.code) pairing.code = keptPairCode(pairStore, Date.now());  // from a pair link before signing in
   // "Sign in" on the site's pages arrives as #signin: the sign-in page, for someone who would
   // otherwise be let straight in to play without an account.
-  if (location.hash === '#signin' && account.guest) {
-    try { history.replaceState(null, '', location.pathname + location.search); } catch { /* left as it is */ }
-    return account.ask();
+  const tv = location.hash === '#/tv-login' && account.features.includes('tvLogin');
+  if ((location.hash === '#signin' || tv) && account.guest && !account.locked) {
+    if (!tv) try { history.replaceState(null, '', location.pathname + location.search); } catch { /* left as it is */ }
+    account.ask();
+    if (screen === 'opening') renderLanding();
+    return;
   }
   if (account.locked) return renderLanding();
   // A guest with nobody on the list: "Guest" is there and picked, so the first game is one tap away.
   if (seatGuest({ account, players, setup, data, store, name: t('Guest') })) { loadPlayers(); saveSetup(); }
+  // where they were going before they signed in (a friend's invite, a tournament's link): straight there, with no
+  // question about cameras on the way. Only a name still owed comes first.
+  const going = account.hosted && account.account && !nameDue() ? keptGoing(goStore, Date.now()) : null;
+  if (going) {
+    store.set('newcomer', null);
+    dropGoing(goStore);
+    if (going.screen === 'tvApproval' && account.features.includes('tvLogin')) return approveTv(going.scan);
+    return open(going);
+  }
   if (welcomeDue() || nameDue()) return renderWelcome();
-  if (history.state?.screen) { depth = history.state.depth ?? 0; return show(history.state); }
+  if (history.state?.screen) { depth = history.state.depth ?? 0; return withParts(history.state, show); }
   let want = fromHash();
   // a code kept from a pair link (signed in since, perhaps by a way that left the address): on to Cameras with it
   if (want.screen === 'hub' && account.hosted && pairing.code) want = { screen: 'cameras' };
@@ -1270,12 +1521,38 @@ const camerasReady = () => account.hosted ? Promise.resolve(true)
 export function open(want) {
   if (account.locked) return renderLanding();
   if ((want.screen === 'hub' || want.screen === 'home') && match && challengeScore(location.hash) == null) want = { screen: 'game', id: match.id };
-  screen = 'hub';
-  mark();
-  if (want.screen === 'hub') return renderHub();
-  show(want);
-  mark(true);
+  return withParts(want, at => {
+    screen = 'hub';
+    mark();
+    if (at.screen === 'hub') return renderHub();
+    show(at);
+    mark(true);
+  });
 }
+// Go to a place once the parts of the app it needs are here (gated.js): those that are switched on, and those
+// the place itself or the saved match asks for. An address inside a part that can't be had gives the home screen.
+function withParts(at, go) {
+  const inOnline = at.screen === 'online' || !!at.cup || !!at.league || !!at.roomId || isOnlineMatch(match), parts = [];
+  if (inOnline || featureOn('online')) parts.push('online');
+  if (featureOn('career') || match?.opts?.career || Object.keys(settings.careers ?? {}).length) parts.push('career');
+  const due = partsReady(parts);
+  if (!due) return go(at);
+  if (!$app.innerHTML) screen = 'opening';
+  due.then(() => {
+    if (account.locked) return renderLanding();
+    if (inOnline && !partHere('online')) return renderHub();
+    go(at);
+  });
+}
+// A part that came later (a switch turned on since the app was opened): the menus show it.
+onPart(part => {
+  if (part === 'online' && connected) {  // what the line asks for as it opens, had this been here
+    if (bellShown()) online.loadInvites();
+    loadLeagueNews();
+    cupsNow();
+  }
+  if (screen === 'hub') redraw(renderHub); else if (screen === 'home') redraw(renderHome); else if (screen === 'tournament') redraw(renderTournament);
+});
 
 export function icon(d) {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -1291,7 +1568,15 @@ const PLACES = [  // [where, its name, its name where room is short, its picture
   ['tournament', 'Tournaments', 'Cups', icon('<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3"/>')],
   ['players', 'Stats', 'Stats', icon('<path d="M5 20V10M12 20V4M19 20v-7"/>')],
 ];
+let langAsked = null;  // the language picked last: one picked before it that arrives later is not put on
 export function applyLang(nextId, { persist = true, render = true } = {}) {
+  // Not fetched yet: this screen stays as it is until it is here (or can't be had: onLangLoaded draws it when it can).
+  langAsked = nextId;
+  const words = langReady(nextId);
+  if (words) return words.then(() => { if (langAsked === nextId) putLang(nextId, { persist, render }); });
+  putLang(nextId, { persist, render });
+}
+function putLang(nextId, { persist, render }) {
   const next = setLang(nextId);
   voice?.setLang?.(next);
   speech?.setLang?.(speechLangFor(next));
@@ -1310,7 +1595,10 @@ export function applyLang(nextId, { persist = true, render = true } = {}) {
     saveSettings();
   }
   publishTv();
-  if (!render) return;
+  if (render) drawInLang();
+}
+// The screen that is up, drawn again in the language in use.
+function drawInLang() {
   if (screen === 'settings') return renderSettings();
   if (screen === 'welcome') return renderWelcome();
   if (screen === 'landing') return renderLanding();
@@ -1341,25 +1629,47 @@ const sideNav = on => `<aside class="side-nav" aria-label="Darts S.A.M">
   <div class="side-links">${navPlaces().map(([id, name, short, pic]) =>
     `<button class="side-item ${id === on ? 'on' : ''}" data-nav="${id}"${id === on ? ' aria-current="page"' : ''}>${pic}<span class="desk-lbl">${t(name)}</span><span class="tab-lbl">${t(name)}</span></button>`).join('')}</div>
   <div class="side-foot">
-    <button class="side-util cams conn shell-cam ${on === 'cameras' ? 'on' : ''}" data-nav="cameras" aria-label="${esc(t('Cameras'))}">
+    ${bellHtml(true)}
+    <button class="side-util cams conn shell-cam ${on === 'cameras' ? 'on' : ''}" data-nav="cameras"${on === 'cameras' ? ' aria-current="page"' : ''} aria-label="${esc(t('Cameras'))}">
       <span class="side-util-left"><span class="cam-pip" aria-hidden="true"></span><span class="desk-only cam-d">${t('Cameras')}</span><span class="tab-only cam-m">${t('Cams')}</span></span>
       <span class="desk-only" aria-hidden="true">›</span>
     </button>
     ${castButtonHtml()}
-    <button class="side-util ${on === 'settings' ? 'on' : ''}" data-nav="settings" aria-label="${esc(t('Settings'))}">
+    <button class="side-util ${on === 'settings' ? 'on' : ''}" data-nav="settings"${on === 'settings' ? ' aria-current="page"' : ''} aria-label="${esc(t('Settings'))}">
       <span class="side-util-left">${GEAR_ICO}<span>${t('Settings')}</span></span>
     </button>
     ${account.guest ? `<button class="side-util guest-in" data-act="guest-signin"><span class="side-util-left"><span>${t('Sign in')}</span></span></button>` : ''}
   </div>
 </aside>`;
 // The top and the bottom of a screen: `on` is the place it belongs to.
+// The bell: invites that can still be answered, on every screen with the header (never a guest or the home server).
+const bellShown = () => onlineFeature('inviteBell') && !!account.hosted && !!account.account;
+const bellCount = () => online.invites.filter(i => !i.gone).length + leagueNews().length + cupNews().length;
+const bellBadge = n => n ? `<span class="online-tab-badge" aria-hidden="true">${n > 9 ? '9+' : n}</span>` : '';
+const BELL_ICO = icon('<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>');
+function bellHtml(side) {
+  if (!bellShown()) return '';
+  const n = bellCount();
+  return `<button class="${side ? 'side-util' : 'shell-icon-btn'} bell-btn" data-act="online-bell" aria-label="${esc(t('Invites ({n})', { n }))}">${
+    side ? `<span class="side-util-left">${BELL_ICO}<span>${t('Invites')}</span></span>` : BELL_ICO}${bellBadge(n)}</button>`;
+}
+// Only the count changes: the screen is not drawn again for it.
+export function refreshBell() {
+  const n = bellCount();
+  for (const el of $app.querySelectorAll?.('.bell-btn') ?? []) {
+    el.setAttribute('aria-label', t('Invites ({n})', { n }));
+    el.querySelector('.online-tab-badge')?.remove();
+    el.insertAdjacentHTML('beforeend', bellBadge(n));
+  }
+}
 export const pageHead = on => `${sideNav(on)}<header class="row head">
   <button class="brand-btn" data-nav="hub" aria-label="${esc(t('Darts S.A.M Home'))}"><span class="brand-name">Darts S.A.M${BRAND_DART}</span></button>
   <span class="spacer"></span>
   <div class="top-actions">
-    <button class="cam-chip conn shell-cam ${on === 'cameras' ? 'on' : ''}" data-nav="cameras" aria-label="${esc(t('Cameras'))}"><span class="cam-pip" aria-hidden="true"></span><span class="cam-m">${t('Cams')}</span></button>
+    <button class="cam-chip conn shell-cam ${on === 'cameras' ? 'on' : ''}" data-nav="cameras"${on === 'cameras' ? ' aria-current="page"' : ''} aria-label="${esc(t('Cameras'))}"><span class="cam-pip" aria-hidden="true"></span><span class="chip-ico">${CAM_ICO}</span><span class="cam-m">${t('Cams')}</span></button>
+    ${bellHtml(false)}
     ${castButtonHtml()}
-    <button class="shell-icon-btn ${on === 'settings' ? 'on' : ''}" data-nav="settings" aria-label="${esc(t('Settings'))}">${GEAR_ICO}</button>
+    <button class="shell-icon-btn ${on === 'settings' ? 'on' : ''}" data-nav="settings"${on === 'settings' ? ' aria-current="page"' : ''} aria-label="${esc(t('Settings'))}">${GEAR_ICO}</button>
     ${account.guest ? `<button class="primary guest-in" data-act="guest-signin">${t('Sign in')}</button>` : ''}
   </div>
 </header>`;
@@ -1395,17 +1705,23 @@ function landmarks() {
   }
   if ($app.querySelector('h1')) return;
   const name = screen === 'game' ? gameById(match?.gameId)?.name : SCREEN_NAMES[screen];
-  $app.insertAdjacentHTML('afterbegin', `<h1 class="sr-only">${esc(name ? t(name) : 'Darts S.A.M')}</h1>`);
+  const h1 = `<h1 class="sr-only">${esc(name ? t(name) : 'Darts S.A.M')}</h1>`;
+  const head = $app.querySelector('.page > header.head');  // after the menus: whoever is put on it (focus.js) goes on to what the screen has
+  if (head?.insertAdjacentHTML) head.insertAdjacentHTML('afterend', h1); else $app.insertAdjacentHTML('afterbegin', h1);
 }
-if (globalThis.MutationObserver) new MutationObserver(landmarks).observe($app, { childList: true });
+if (globalThis.MutationObserver) {
+  new MutationObserver(landmarks).observe($app, { childList: true });
+  keepFocusIn($app, () => [screen, $app.querySelector('[data-view]')?.dataset.view]);  // (after the heading above is there)
+}
 
 // Preserve keyboard focus across full screen re-renders (Settings switches, radios, tabs, accordions).
-const FOCUS_ATTRS = ['data-stab', 'data-hometab', 'data-tab', 'data-sopen', 'data-lang', 'data-theme', 'data-flag', 'data-set'];
+const FOCUS_ATTRS = ['data-stab', 'data-hometab', 'data-tab', 'data-sopen', 'data-lang', 'data-theme', 'data-flag', 'data-set', 'data-ring', 'data-bed'];
 const SWITCH_ATTRS = [
   'data-sfx', 'data-atmosphere', 'data-checkouts', 'data-checkouthighlight', 'data-achievements', 'data-photos',
   'data-advanceafterthree', 'data-visitflash', 'data-flashhold', 'data-simple', 'data-flight', 'data-botpullwait', 'data-voice',
   'data-visit-video', 'data-tvpip', 'data-eachdart',
 ];
+const ACT_ATTRS = ['data-game', 'data-dir', 'data-val', 'data-tier', 'data-step', 'data-name', 'data-seat', 'data-entry'];
 const cssEsc = v => String(v).replace(/["\\]/g, '\\$&');
 export function focusSelectorFor(el) {
   if (!el) return null;
@@ -1424,8 +1740,13 @@ export function focusSelectorFor(el) {
       const ctab = el.getAttribute('data-ctab');
       if (ctab != null) return `[data-act="${cssEsc(act)}"][data-ctab="${cssEsc(ctab)}"]`;
       const key = el.getAttribute('data-key');
-      if (key != null) return `[data-act="${cssEsc(act)}"][data-key="${cssEsc(key)}"]`;
-      return `[data-act="${cssEsc(act)}"]`;
+      let sel = `[data-act="${cssEsc(act)}"]`;
+      if (key != null) sel += `[data-key="${cssEsc(key)}"]`;
+      for (const attr of ACT_ATTRS) {  // several buttons share the act (or the key) and differ in these
+        const v = el.getAttribute(attr);
+        if (v != null) sel += `[${attr}="${cssEsc(v)}"]`;
+      }
+      return sel;
     }
     const id = el.getAttribute('id');
     return id ? `#${cssEsc(id)}` : null;
@@ -1536,10 +1857,11 @@ $app.addEventListener('click', e => {
   if (d.act !== 'addplayer' && d.act !== 'rename' && d.act !== 'remove') roster.formError = '';
   if (!/darts$/.test(d.act ?? '')) roster.dartsError = null;
   if (d.act !== 'addplayer') roster.adding = d.act === 'newplayer';
+  if (d.act !== 'guest-name-save') roster.naming = d.act === 'guest-name';
   if (d.act?.startsWith('online-chat') || d.act?.startsWith('online-rtc')) {
     return screen === 'game' ? onlineGameAct(d.act, d) : onlineAct(d.act, d);
   }
-  if (d.act?.startsWith('online-edit') || d.act?.startsWith('online-correct') || d.act?.startsWith('online-react') || d.act?.startsWith('online-rematch') || d.act === 'online-dart-cams') {
+  if (d.act?.startsWith('online-edit') || d.act?.startsWith('online-correct') || d.act?.startsWith('online-react') || d.act?.startsWith('online-rematch') || d.act?.startsWith('online-dart-')) {
     return onlineGameAct(d.act, d);
   }
   if (d.act?.startsWith('local-edit') || d.act === 'local-fix-open' || d.act === 'bounce-miss' || d.act === 'bounce-ignore') {
@@ -1556,6 +1878,10 @@ $app.addEventListener('click', e => {
       goPlay: () => { menu.gameGroup = null; renderHome(); mark(true); },
     });
   }
+  if (d.act === 'online-bell') return openInvites(b);
+  if (d.act === 'online-report') return openPlayerReport(b);
+  if (d.act === 'online-block') return openBlock(b);
+  if (d.act === 'online-rules-agree') return agreeRules();
   if (d.act?.startsWith('online-')) return onlineAct(d.act, d);
   if (d.hometab) {
     if (switchHomeTab(d.hometab)) saveSetup();
@@ -1735,8 +2061,15 @@ $app.addEventListener('click', e => {
   if (d.key === 'cancel') { numPad.ask = null; numPad.value = ''; return renderGame(); }
   if (d.key) return padKey(d.key);
   if (d.quick !== undefined) return padQuick(+d.quick);
+  if (d.ring) return keepFocus(() => gridRing(+d.ring), focusSelectorFor(b));
+  if (d.bed) return keepFocus(() => gridDart(+d.bed), focusSelectorFor(b));
   if (d.fin) return padCommit(numPad.ask.total, +d.fin);
-  if (d.lang) { keepFocus(() => applyLang(d.lang), focusSelectorFor(b)); say(t('One hundred and eighty')); return mark(); }
+  if (d.lang) {
+    const heard = () => { say(t('One hundred and eighty')); mark(); };
+    const words = keepFocus(() => applyLang(d.lang), focusSelectorFor(b));
+    if (words) words.then(heard); else heard();
+    return;
+  }
   if (d.resetAccent !== undefined) {
     delete settings.midnightHue;
     delete settings.midnightVibrance;
@@ -1845,6 +2178,8 @@ $app.addEventListener('click', e => {
       renderHome();
       return $app.querySelector('[data-act="warmup-toggle"]')?.focus({ preventScroll: true });
     case 'addplayer': return addPlayer();
+    case 'guest-name': return renderHome();
+    case 'guest-name-save': return nameGuest();
     case 'newplayer':
       if (screen !== 'settings') { menu.step = 'players'; return renderHome(); }
       roster.open = roster.dartsForm = null;
@@ -1947,11 +2282,8 @@ $app.addEventListener('click', e => {
     case 'welcome-nocam': return finishWelcome(false);
     case 'cam-phone': camScreen.step = 'phone'; camScreen.note = ''; renderCameras().then(() => document.getElementById('cam-address')?.focus()); return;
     case 'undo': numPad.value = ''; numPad.ask = null; numPad.error = ''; return undo();
-    case 'entry':
-      settings.entry = settings.entry === 'pad' ? 'board' : 'pad';
-      numPad.value = ''; numPad.ask = null; numPad.error = '';
-      saveSettings();
-      return renderGame();
+    case 'entry': return keepFocus(() => setEntry(d.entry ?? (entryMode() === 'total' ? 'board' : 'total')), focusSelectorFor(b));
+    case 'turn-now': return startTurnNow();
     case 'matchstats': return toggleMatchStats();
     case 'export-csv': return exportStatsCsv();
     case 'skip-replay':
@@ -1967,7 +2299,7 @@ $app.addEventListener('click', e => {
     case 'save-checkout': return saveCheckout(match);
     case 'sharecard': return shareMatchCard(match);
     case 'tv': {
-      const curTv = settings.view === 'tv' || (settings.view == null && settings.entry !== 'pad' && (boardScoring() || phone.scoring()));
+      const curTv = settings.view === 'tv' || (settings.view == null && entryMode() === 'board' && (boardScoring() || phone.scoring()));
       settings.view = curTv ? 'cards' : 'tv';
       saveSettings();
       return renderGame();
@@ -2014,7 +2346,7 @@ $app.addEventListener('click', e => {
       renderGame();
       return mark();
     }
-    case 'view-open': return openViewSheet($app, viewOptions());
+    case 'view-open': pauseSiege(); return openViewSheet($app, viewOptions());
     case 'view-close': return void viewSheetTap($app, e.target);
     case 'game-rules': return openGameRules();
     case 'game-rules-close': return closeGameRules(e.target);
@@ -2048,6 +2380,7 @@ $app.addEventListener('click', e => {
     case 'holdgo': return isOnlineMatch(match) && onlineHolding(match) ? online.sendHandoff() : endHold();
     case 'rt-toggle': return toggleRealtime();
     case 'arcade-board': return toggleArcadeBoard();
+    case 'arcade-gfx': return toggleStreet3d();
     case 'next-end': return startNextEnd();
     case 'botgo': return botUp() ? (clearTimeout(botTimer), onTakeout({ render: false }), botThrow()) : undefined;
     case 'next':
@@ -2062,7 +2395,7 @@ $app.addEventListener('click', e => {
       if (gameById(match.gameId).canKeep?.(compute(match))) return push({ t: 'next', force: true });
       if (compute(match).lastVisit?.auto) {
         if (d.emptyVisit === String(match.log.length)) return noScore();
-        return;
+        return startTurnNow();
       }
       return push({ t: 'next' });
     case 'reset': return resetDetection();
@@ -2091,7 +2424,12 @@ $app.addEventListener('click', e => {
     case 'facebook': return facebookSignIn();
     case 'download': return location.assign('download.html');
     case 'guest-play': return account.play();    // "Play without signing in", or back from the sign-in page
-    case 'guest-signin': return account.ask();   // a guest wants to sign in: the sign-in page
+    case 'guest-signin': {   // a guest wants to sign in: the sign-in page, and back to where they asked
+      const to = screen === 'online' ? (onlineView.joinCode && !inviteClosed('room', onlineView.joinCode) ? { room: onlineView.joinCode } : { page: 'online' })
+        : screen === 'tournament' && cupView.on ? (cupView.view === 'join' && !inviteClosed('cup', cupView.code) ? { cup: cupView.code } : { page: 'cups' }) : null;
+      if (to) keepGoing(goStore, to, Date.now());
+      return account.ask();
+    }
     case 'land-home': return scrollTo({ top: 0, behavior: 'smooth' });
     case 'land-top': if (account.front) return location.assign(account.app);  // signing in is at the app's address
       return document.getElementById('signin').scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -2116,6 +2454,7 @@ $app.addEventListener('click', e => {
     case 'share-delete-no': sharing.deleting = false; return keepFocus(renderSettings, '[data-act="share-delete"]');
     case 'share-delete-yes': return deleteShared();
   }
+  if (d.act?.startsWith('league-')) return leagueAct(d.act, d);
   if (d.act?.startsWith('tour-')) return tourAct(d.act, d);
   if (d.act?.startsWith('career-')) return careerAct(d.act, d);
 });
@@ -2247,6 +2586,7 @@ $app.addEventListener('keydown', e => {
   }
   if (e.key !== 'Enter') return;
   if (e.target.id === 'newplayer') addPlayer();
+  if (e.target.id === 'guestname') nameGuest();
   if (e.target.dataset.rename) renamePlayer(+e.target.dataset.rename);
   if (['dname', 'dgrams', 'dbrand', 'dnotes'].includes(e.target.id)) e.target.closest('.pform').querySelector('.primary').click();
   if (['bbrand', 'bmodel', 'bnotes'].includes(e.target.id)) boardAct('saveboard');
@@ -2315,11 +2655,12 @@ document.addEventListener('keydown', e => {
   if (document.querySelector('.modal')) return;  // a dialog is up: the game's keys wait
   const game = gameById(match.gameId);
   const s = compute(match);
-  const pad = !!game.visit && settings.entry === 'pad';
+  const pad = usingPad(game) && !typesDarts(game);
   const wait = botUp(s) || onlineWait(match, s);
   const k = e.key.toLowerCase();
   if (e.ctrlKey && k === 'z') { e.preventDefault(); return undo(); }
   if (e.ctrlKey) return;
+  if (typeDart(e, s)) return e.preventDefault();
   if (pad && s.winner == null && !wait) {
     if (/^[0-9]$/.test(e.key) && !numPad.ask) { e.preventDefault(); return padKey(e.key); }
     if (e.key === 'Backspace' && !numPad.ask) { e.preventDefault(); return padKey('back'); }
@@ -2358,19 +2699,16 @@ document.addEventListener('keydown', e => {
     if (gameById(match.gameId).canKeep?.(s)) return push({ t: 'next', force: true });
     if (!s.lastVisit?.auto) return push({ t: 'next' });
   }
-  if (k === 't' && s.players.length <= 2) {
+  if (k === 't' && (e.shiftKey || pad) && canTv(game, s)) {  // (T alone begins a treble: T20)
     e.preventDefault();
-    const curTv = settings.view === 'tv' || (settings.view == null && settings.entry !== 'pad' && (boardScoring() || phone.scoring()));
+    const curTv = settings.view === 'tv' || (settings.view == null && entryMode() === 'board' && (boardScoring() || phone.scoring()));
     settings.view = curTv ? 'cards' : 'tv';
     saveSettings();
     return renderGame();
   }
   if (k === 'p' && game.visit) {
     e.preventDefault();
-    settings.entry = settings.entry === 'pad' ? 'board' : 'pad';
-    numPad.value = ''; numPad.ask = null; numPad.error = '';
-    saveSettings();
-    return renderGame();
+    return setEntry(entryMode() === 'total' ? 'board' : 'total');
   }
   if (k === 's') {
     e.preventDefault();
@@ -2394,15 +2732,40 @@ connect();
 // A pair link's code is kept for 10 minutes (pairkeep.js), so signing in, which may leave the page, doesn't lose it.
 const linkedCode = pairCodeIn(location.hash);
 if (linkedCode) keepPairCode(pairStore, linkedCode, Date.now());
+const linkedCup = cupCodeIn(location.hash);
+if (linkedCup) keepGoing(goStore, { cup: linkedCup }, Date.now());
+const linkedLeague = leagueCodeIn(location.hash);
+if (linkedLeague) keepGoing(goStore, { league: linkedLeague }, Date.now());
+const linkedRoom = roomCodeIn(location.hash);
+if (linkedRoom) keepGoing(goStore, { room: linkedRoom }, Date.now());
+const tvScan = tvScanIn(location.hash);
+if (tvScan) {
+  keepGoing(goStore, { tv: tvScan }, Date.now());
+  history.replaceState(null, '', '#signin');
+}
 const mailLink = location.hash.match(/^#\/in\/([\w-]+)$/)?.[1];
 if (mailLink) try { history.replaceState(null, '', '#/'); } catch { location.hash = '#/'; }
 // Is this the hosted version, and is anyone signed in? (The server at home has no such thing.)
-const asked = account.load().then(() => {
+const known = account.features.join();
+// What is on has changed since last time: the menus drawn meanwhile show it.
+const featuresKnown = () => {
+  if (account.features.join() === known) return;
+  if (screen === 'hub') redraw(renderHub); else if (screen === 'home') redraw(renderHome);
+};
+// The question can be lost on the way: it is asked again until it is answered.
+const askWho = first => account.load().then(() => {
+  if (!account.known) setTimeout(askWho, 3000);
+  if (!first && !account.known) return;
+  // Online was drawn before the answer: its address again, now that who is signed in is known.
+  if (screen === 'online' && !account.locked) show(history.state?.screen === 'online' ? history.state : fromHash());
+  // the match was opened as nobody's, and took no darts
+  if (!first && account.account && isOnlineMatch(match)) online.loadRoom(match.online.roomId).catch(() => {});
   if (!account.hosted) {
     loadRelease();
-    call('/api/status', 'GET', undefined, 3000).then(s => { if (s?.settings?.cast_app_id) cast.init(s.settings.cast_app_id); }).catch(() => {});
+    call('/api/status', 'GET', undefined, 3000).then(s => { account.setFeatures(s?.features); featuresKnown(); if (s?.settings?.cast_app_id) cast.init(s.settings.cast_app_id); }).catch(() => {});
     return loadShare();
   }
+  featuresKnown();
   if (account.castAppId) cast.init(account.castAppId);
   tracker.track('open', openDetail());
   tracker.flush();
@@ -2411,16 +2774,28 @@ const asked = account.load().then(() => {
   if (screen === 'cameras') renderCameras();   // theirs are reached through the site
   if (mailLink && !account.account) signIn('email/link', { token: mailLink });
 });
+const asked = askWho(true);
 // The very first time at an address there is nothing to say whether it opens on
 // the welcome page or the menu: wait for the answer, though not for long.
-if (account.undecided) Promise.race([asked, new Promise(done => setTimeout(done, 1500))]).then(begin);
+// A language other than English is waited for too (i18n.js), so that the app doesn't open in English first.
+onLangLoaded(() => { redraw(drawInLang); publishTv(); });
+const words = langReady();
+const within = (what, ms) => what && Promise.race([what, new Promise(done => setTimeout(done, ms))]);
+// Even returning devices need the current session and feature list before showing a QR or approving one.
+const tvLink = tvScan || location.hash === '#/tv-login' || keptGoing(goStore, Date.now())?.screen === 'tvApproval';
+const waits = [tvLink ? asked : within(account.undecided && asked, 1500), within(words, 4000)].filter(Boolean);
+if (waits.length) { screen = 'opening'; Promise.all(waits).then(begin); }
 else begin();
 
 // Sync on opening, whenever the server or the network comes back, and when the
 // app is brought to the front. Anything still queued is retried every so often.
 data.sync(true);
 addEventListener('online', () => data.sync(true));
-document.addEventListener('visibilitychange', () => { if (!document.hidden) data.sync(true); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  dropQuit();  // (a browser may put a window out of sight to sleep: what happened meanwhile was not heard)
+  data.sync(true);
+});
 
 // ---------- keep the screen on ----------
 // A phone or tablet scoring a game shouldn't dim and lock between throws. The

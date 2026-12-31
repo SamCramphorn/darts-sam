@@ -195,7 +195,8 @@ flights still fool it now and then, which is what **Report** and
 
 - A dart only one camera can see (hidden behind earlier darts from the others)
   is not scored: enter it by tapping the board.
-- Bounce-outs are not detected (press Miss).
+- Not every bounce-out is noticed: if the app doesn't ask **Bounce-out?**, press
+  **Miss**.
 
 Reports with the pictures and the right answer are the most useful thing to
 send: see [CONTRIBUTING.md](../CONTRIBUTING.md).

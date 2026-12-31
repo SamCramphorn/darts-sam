@@ -19,6 +19,7 @@ page on some other website could still reach it through the owner's browser:
 Extra names (a reverse proxy, say) can be allowed under "hosts" in config.json.
 """
 import ipaddress
+import json
 from urllib.parse import urlsplit
 
 HOME_ENDINGS = (".local", ".lan", ".home", ".home.arpa", ".internal")
@@ -52,6 +53,11 @@ def own_origin(origin: str | None, host: str) -> bool:
     return not origin or urlsplit(origin).netloc.lower() == host.strip().lower()
 
 
+# What somebody sees who opened this computer by a name it doesn't know.
+NOT_HERE = json.dumps({"detail": "Darts S.A.M doesn't answer to this address. Use the computer's IP address or a name "
+                                 'ending .local, or add this name under "hosts" in config.json.'}).encode()
+
+
 class LocalOnly:
     """ASGI middleware. extra() gives names allowed besides the usual home ones."""
 
@@ -71,4 +77,4 @@ class LocalOnly:
         if scope["type"] == "websocket":
             return await send({"type": "websocket.close", "code": 1008})
         await send({"type": "http.response.start", "status": 403, "headers": [(b"content-type", b"application/json")]})
-        await send({"type": "http.response.body", "body": b'{"detail":"Not from this server."}'})
+        await send({"type": "http.response.body", "body": NOT_HERE})

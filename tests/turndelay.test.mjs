@@ -17,12 +17,13 @@ globalThis.__turnDelayState = state;
 globalThis.matchMedia = () => ({ matches: false });
 globalThis.requestAnimationFrame = () => 0;
 globalThis.setInterval = () => 0;  // game.js has a top-level match clock interval that would keep Node from exiting
-const fakeEl = () => ({ innerHTML: '', textContent: '', hidden: false, classList: { toggle() {}, add() {}, remove() {} }, toggleAttribute() {}, addEventListener() {}, setAttribute() {} });
+const fakeEl = () => ({ innerHTML: '', textContent: '', hidden: false, classList: { toggle() {}, add() {}, remove() {} }, toggleAttribute() {}, addEventListener() {}, setAttribute() {}, prepend() {} });
 globalThis.document = {
   addEventListener: () => {},
   querySelector: () => fakeEl(),
   querySelectorAll: () => [],
   getElementById: () => fakeEl(),
+  createElement: () => fakeEl(),
 };
 
 const loader = `
@@ -98,6 +99,7 @@ export async function load(url, ctx, next) {
   const code = names.map(n => {
     if (n === 'WARMUP_STEPS') return 'export const WARMUP_STEPS = [];';
     if (n === 'menu') return 'export const menu = {};';
+    if (n === 'phoneScoringEnabled') return 'export const phoneScoringEnabled = () => !!globalThis.__turnDelayState.phoneScoring;';
     if (n === 'knockHold') return 'export const knockHold = { list: () => [] };';
     if (n === 'bases') return 'export const bases = null;';
     if (n === 'photoAsk') return 'export const photoAsk = null;';
@@ -208,4 +210,59 @@ test('two or more players: turnHold setting configures or disables the delay', (
 
   delete state.settings.turnHold;
   t.mock.timers.reset();
+});
+
+test('phoneScoring: a press in the pause ends it and counts; a double tap, a camera dart and End turn do not', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  state.phoneScoring = true;
+  state.storeData.set('entryMode', 'darts');
+  try {
+    const m = newMatch('x01', ['Sam', 'Alex'], { start: 501, out: 'double' });
+    setCurrentMatch(m);
+    const visit = () => { for (const bed of [20, 1, 5]) game.gridDart(bed); };
+    visit();
+    assert.equal(compute(m).current, 1);
+    game.gridDart(5);
+    assert.equal(m.log.length, 3, 'the second tap of a double tap');
+    t.mock.timers.tick(500);
+    game.push({ t: 'dart', seg: 20, mult: 1, src: 'cam' });
+    game.push({ t: 'next' });
+    assert.equal(m.log.length, 3, 'neither scores, and End turn starts the turn');
+    game.gridRing(3);
+    game.gridDart(20);
+    game.gridDart(20);
+    assert.deepEqual(compute(m).turn.map(d => [d.seg, d.mult]), [[20, 3], [20, 1]], 'Treble is for one dart');
+    game.gridDart(50);
+    assert.equal(compute(m).current, 0);
+    t.mock.timers.tick(500);
+    game.gridDart(25);
+    assert.deepEqual(compute(m).turn.map(d => [d.seg, d.mult]), [[25, 1]], 'a press well into the pause counts');
+  } finally {
+    state.phoneScoring = false;
+    state.storeData.delete('entryMode');
+  }
+});
+
+test('phoneScoring: Enter with nothing typed ends the pause and is not a score of 0; off, the kept choice is ignored', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  state.phoneScoring = true;
+  state.storeData.set('entryMode', 'total');
+  try {
+    const m = newMatch('x01', ['Sam', 'Alex'], { start: 501, out: 'double' });
+    setCurrentMatch(m);
+    game.padQuick(60);
+    game.padQuick(60);
+    assert.equal(m.log.length, 1, 'the second tap of a double tap');
+    t.mock.timers.tick(500);
+    game.padKey('enter');
+    assert.equal(m.log.length, 1);
+    game.padQuick(45);
+    assert.deepEqual(compute(m).score, [441, 456]);
+    assert.equal(game.entryMode(), 'total');
+    state.phoneScoring = false;
+    assert.equal(game.entryMode(), 'board');
+  } finally {
+    state.phoneScoring = false;
+    state.storeData.delete('entryMode');
+  }
 });

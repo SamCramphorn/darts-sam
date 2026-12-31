@@ -17,7 +17,8 @@ const fakeEl = () => {
       remove(c) { classes.delete(c); },
       contains(c) { return classes.has(c); },
     },
-    toggleAttribute() {}, addEventListener() {}, setAttribute() {},
+    toggleAttribute(k, on) { if (k === 'hidden') this.hidden = !!on; }, addEventListener() {}, setAttribute() {},
+    insertAdjacentHTML(_at, html) { this.innerHTML += html; }, append(el) { this.appended = el; },
     querySelector: () => fakeEl(),
   };
 };
@@ -28,6 +29,9 @@ const rulesHost = { ...fakeEl(), dataset: {} };
 const tvBarEl = fakeEl();
 const camTagEl = fakeEl();
 const takeoutStatus = fakeEl();
+const asksEl = fakeEl();
+const stageParts = new Map();
+const stageEl = { ...fakeEl(), querySelector: sel => stageParts.get(sel) ?? stageParts.set(sel, fakeEl()).get(sel) };
 const appEl = { innerHTML: '' };
 const state = {
   match: null,
@@ -41,6 +45,10 @@ const state = {
   said: [],
   arcadeUpdates: [],
   arcadeSfx: [],
+  listeners: {},
+  events: [],
+  clicks: [],
+  quit: [],
 };
 
 globalThis.__flashHoldState = state;
@@ -48,8 +56,11 @@ globalThis.matchMedia = () => ({ matches: false });
 globalThis.requestAnimationFrame = () => 0;
 globalThis.setInterval = () => 0;
 globalThis.document = {
-  addEventListener: () => {},
-  querySelector: sel => (sel === '.quitask, .firstask' ? null : sel === '.game' ? gameEl : sel === '.side' ? sideEl : sel === '.game-rules-host' ? rulesHost : sel === '.tvbar' ? tvBarEl : sel === '.tvcam-tag' ? camTagEl : sel === '.takeout-status' ? takeoutStatus : fakeEl()),
+  hidden: false,
+  addEventListener: (type, fn) => { (state.listeners[type] ??= []).push(fn); if (type === 'click') state.clicks.push(fn); },
+  querySelector: sel => (sel === '.quitask, .firstask' ? null : sel === '.game' ? gameEl : sel === '.side' ? sideEl : sel === '.game-rules-host' ? rulesHost : sel === '.tvbar' ? tvBarEl : sel === '.tvcam-tag' ? camTagEl : sel === '.takeout-status' ? takeoutStatus : sel === '.arcade-stage' ? stageEl : sel === '.arcade-asks' ? asksEl : fakeEl()),
+  body: { appendChild: el => el },
+  createElement: () => ({ ...fakeEl(), remove() {}, querySelector: sel => (sel === '.primary' ? { focus() {} } : null) }),
   querySelectorAll: () => [],
   getElementById: () => fakeEl(),
 };
@@ -80,7 +91,7 @@ export async function load(url, ctx, next) {
   if (spec === '../arcade/zombies-stage.js') {
     return {
       format: 'module',
-      source: 'export const createZombiesStage = () => ({ mount() {}, unmount() {}, update(view, opts) { globalThis.__flashHoldState.arcadeUpdates.push({ wave: view.wave, zombies: view.zombies.map(z => ({ id: z.id, y: z.y })), advanceEvents: [...(view.advanceEvents ?? [])], grew: opts.grew, shrank: opts.shrank, newEvents: [...(opts.newEvents ?? [])] }); } });',
+      source: 'export const createZombiesStage = () => ({ mount() {}, unmount() {}, patchLive() {}, update(view, opts) { globalThis.__flashHoldState.arcadeUpdates.push({ wave: view.wave, zombies: view.zombies.map(z => ({ id: z.id, y: z.y })), advanceEvents: [...(view.advanceEvents ?? [])], rt: opts.rt, grew: opts.grew, shrank: opts.shrank, newEvents: [...(opts.newEvents ?? [])] }); } });',
       shortCircuit: true,
     };
   }
@@ -111,21 +122,23 @@ export async function load(url, ctx, next) {
       careerOpt: '() => false',
       connected: 'false',
       dartsName: '() => ""',
-      data: '{ saveMatch() {} }',
+      data: '{ saveMatch() {}, sync() {}, quitMatch(m) { globalThis.__flashHoldState.quit.push(m.id); } }',
       esc: 's => String(s)',
       fit: '() => {}',
       flagHtml: '() => ""',
+      gameEvent: '(...e) => { globalThis.__flashHoldState.events.push(e); }',
       goHome: '() => {}',
       icon: '() => ""',
       mark: '() => {}',
       match: 'undefined',
+      online: '{ sendLeg() {}, sendConfirm() {} }',
       phone: '{ scoring: () => globalThis.__flashHoldState.phoneScoring }',
       queueSync: '() => {}',
       refreshStatus: '() => {}',
       say: 'text => { globalThis.__flashHoldState.said.push(text); }',
       sayBanter: '() => {}',
       screen: '"game"',
-      setMatch: 'm => { globalThis.__flashHoldState.match = m; }',
+      setMatch: 'm => { globalThis.__flashHoldState.match = m; match = m; }',
       setScreen: 's => { globalThis.__flashHoldState.screen = s; }',
       setsOf: '() => []',
       settings: 'globalThis.__flashHoldState.settings',
@@ -137,6 +150,7 @@ export async function load(url, ctx, next) {
     };
     const code = names.map(n => {
       if (n === 'match') return 'export let match = null; export function __setMatch(m) { match = m; }';
+      if (n === 'screen') return 'export let screen = "game"; export function __setScreen(v) { screen = v; }';
       if (n === 'connected') return 'export let connected = false; export function __setCam(c, n) { connected = c; cameraCount = n; }';
       if (n === 'cameraCount') return 'export let cameraCount = 0;';
       return 'export const ' + n + ' = ' + (map[n] ?? '(() => {})') + ';';
@@ -148,6 +162,7 @@ export async function load(url, ctx, next) {
     if (n === 'menu') return 'export const menu = {};';
     if (n === 'knockHold') return 'export const knockHold = { list: () => [] };';
     if (n === 'bases') return 'export const bases = null;';
+    if (n === 'roomToMatch') return 'export const roomToMatch = (...a) => globalThis.__flashHoldState.roomToMatch(...a);';
     if (n === 'photoAsk') return 'export const photoAsk = null;';
     if (n === 'achievementsOn' || n === 'photosOn') return 'export const ' + n + ' = () => false;';
     if (n === 'earnedLine' || n === 'slipHtml' || n === 'summaryHtml' || n === 'quitTerms') return 'export const ' + n + ' = () => "";';
@@ -1197,6 +1212,42 @@ test('zombies turn-based camera Dart 3 holds pre-advance wave/highlights until t
 });
 
 // The Total box beside the three dart slots (L23): only where a visit's sum means something.
+test('zombies in real time: a game the clock ends is told as finished, like one a dart ends', async t => {
+  const m = setupMatch(['Sam'], null, 'zombies', { diff: 'nightmare', pace: 'realtime', mode: 'coop', seed: 12345 });
+  state.arcadeUpdates = [];
+  game.renderGame();  // (brings in the stage's stand-ins)
+  for (let i = 0; i < 500 && !state.arcadeUpdates.length; i++) await new Promise(done => setTimeout(done, 10));
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  state.events = [];
+  game.renderGame();
+  game.push({ t: 'dart', seg: 0, mult: 0 });  // (starts the clock)
+  for (let s = 0; s < 3600 && compute(m).winner == null; s++) t.mock.timers.tick(1000);
+  assert.notEqual(compute(m).winner, null);
+  assert.equal(m.log.at(-1).t, 'tick', 'the clock ended it');
+  assert.deepEqual(state.events, [['game_end', 'finished']]);
+});
+
+test('an online match is told as started when its room begins, and not again on a reconnect or a reload', async () => {
+  state.roomToMatch = (await import('../web/online.js')).roomToMatch;
+  const seats = ['a', 'b'].map((id, seat) => ({ seat, controllerAccountId: id, displayName: id }));
+  const room = { id: 'r1', status: 'playing', gameId: 'x01', opts: { start: 501 }, seats, log: [], seq: 0 };
+  const get = game.applyOnlineState;
+  appStub.__setMatch(null);
+  state.events = [];
+  get({ ...room, status: 'lobby' });
+  assert.deepEqual(state.events, []);
+  get(room);
+  assert.deepEqual(state.events, [['game_start']]);
+  get(room);  // (a reconnect; after a reload the match kept on the device says the same)
+  const dart = { t: 'dart', seg: 20, mult: 1 };
+  get({ ...room, log: [dart], seq: 1 });
+  appStub.__setMatch(null);
+  get({ ...room, log: [dart], seq: 1 });  // (opened part-way on another screen)
+  assert.equal(state.events.length, 1);
+  get({ ...room, id: 'r2' });  // a rematch is a match of its own
+  assert.equal(state.events.length, 2);
+});
+
 test('Total box: shown in X01 and Count-Up, left out where the sum means nothing', () => {
   appStub.__setCam(false, 0);
   delete state.settings.entry;
@@ -1284,6 +1335,29 @@ test('local tap-slot edit: fix Dart 1 mid-visit or during camera pullWait withou
   appStub.__setCam(false, 0);
 });
 
+test('an edit stays open when a sync gives the app a fresh copy of the match, and closes when its dart is gone', () => {
+  appStub.__setCam(false, 0);
+  const m = setupMatch(['Sam'], null, 'x01', { start: 501, out: 'double' });
+  for (const mult of [3, 3, 1]) game.push({ t: 'dart', seg: mult === 1 ? 5 : 20, mult, src: 'tap' });
+  const fresh = () => { const copy = structuredClone(appStub.match); appStub.__setMatch(copy); game.renderGame(); return copy; };
+  game.localGameAct('local-fix-open');
+  fresh();
+  assert.ok(sideEl.innerHTML.includes('Fix last visit:'), 'the picker is still up');
+  game.localGameAct('local-edit-slot', { idx: '2', slot: '3' });
+  const copy = fresh();
+  assert.equal(game.localEditing(), true);
+  game.commitLocalBoardEdit({ seg: 20, mult: 3, x: 0, y: 103 });
+  assert.equal(copy.log.length, 3);
+  assert.equal(compute(copy).score[0], 501 - 180);
+
+  game.localGameAct('local-edit-slot', { idx: '2', slot: '3' });
+  appStub.__setMatch({ ...copy, log: copy.log.slice(0, 2) });  // undone in another window
+  game.renderGame();
+  assert.equal(game.localEditing(), false);
+  setupMatch(['Sam']);
+  assert.notEqual(m, copy);
+});
+
 test('local Fix last visit and bounce-out confirmation prompt', () => {
   appStub.__setCam(false, 0);
   const m = setupMatch(['Sam'], null, 'x01', { start: 501, out: 'double' });
@@ -1345,6 +1419,181 @@ test('botPullWait setting: off by default; when on with camera, bot waits until 
   delete state.settings.botPullWait;
   delete state.settings.botHold;
   appStub.__setCam(false, 0);
+});
+
+const siege = (log = [], opts = {}) => {
+  appStub.__setCam(false, 0);
+  state.autoScore = false;
+  const m = setupMatch(['Ann'], null, 'zombies', { diff: 'normal', pace: 'realtime', seed: 5, ...opts });
+  m.log = log;
+  game.renderGame();
+  return m;
+};
+const tick = (dt, ts = 1) => ({ t: 'tick', dt, ts });
+const missed = (ts = 1) => ({ t: 'dart', seg: 0, mult: 0, ts });
+
+test('real-time siege: Undo takes back the dart, not the waves before or after it', () => {
+  const m = siege([tick(1.5), missed(), tick(16), missed(), tick(2)]);
+  const { wave, clock } = compute(m);
+  assert.ok(wave > 1);
+  game.undo();
+  assert.equal(compute(m).shots[0], 1);
+  assert.equal(compute(m).clock, clock);
+  assert.equal(compute(m).wave, wave);
+  game.undo();
+  assert.equal(compute(m).shots[0], 0);
+  assert.equal(compute(m).clock, clock);
+  game.undo();  // no dart left: nothing happens
+  assert.equal(compute(m).clock, clock);
+});
+
+test('real-time siege: an undo while the clock runs still reaches the stage as an undo', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  const m = siege([tick(1.5), missed(), missed()]);
+  game.toggleRealtime();
+  for (let i = 0; i < 10; i++) t.mock.timers.tick(100);
+  game.undo();
+  assert.deepEqual(m.log.map(e => e.t), ['tick', 'dart', 'tick']);
+  assert.equal(state.arcadeUpdates.at(-1).shrank, true);
+  game.unmountArcade();
+});
+
+test('real-time siege: Undo after the fall goes back to the moment of the last dart', () => {
+  const m = siege([tick(1.5), missed()]);
+  while (compute(m).winner == null) m.log.push(tick(5));
+  game.undo();
+  assert.equal(compute(m).winner, null);
+  assert.deepEqual(m.log, [tick(1.5)]);
+});
+
+test('real-time siege: hidden, reloaded or left for the menu, no time is given back; after the last two it waits for Resume', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  state.arcadeUpdates = [];
+  const m = siege([tick(1.5), missed()]);
+  const run = ms => { for (; ms > 0; ms -= 100) t.mock.timers.tick(100); };
+  const badge = () => state.arcadeUpdates.at(-1).rt;
+  assert.equal(badge().paused, true);  // as after a reload
+  game.toggleRealtime();
+  run(3000);
+  assert.equal(compute(m).clock, 1.5);
+  document.hidden = true;
+  for (const fn of state.listeners.visibilitychange) fn();
+  document.hidden = false;
+  assert.equal(compute(m).clock, 4.5);
+  assert.equal(compute(state.storeData.get('match')).clock, 4.5);
+  run(2000);
+  appStub.__setScreen('home');
+  game.unmountArcade();
+  assert.equal(compute(m).clock, 6.5);
+  run(5000);
+  appStub.__setScreen('game');
+  game.renderGame();
+  assert.equal(badge().paused, true);
+  run(1000);
+  assert.equal(compute(m).clock, 6.5);
+  game.unmountArcade();
+});
+
+test('real-time siege: a dart sets a paused siege going again, whatever paused it', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  const m = siege([tick(1.5), missed()]);
+  const badge = () => state.arcadeUpdates.at(-1).rt;
+  const pauses = { reload() {}, pause: game.toggleRealtime, undo: game.undo, 'view or quit': game.pauseSiege };
+  for (const [name, pause] of Object.entries(pauses)) {
+    pause();
+    assert.equal(badge().paused, true, name);
+    const { clock } = compute(m);
+    game.push({ t: 'dart', seg: 0, mult: 0 });
+    assert.equal(badge().paused, false, name);
+    for (let i = 0; i < 10; i++) t.mock.timers.tick(100);
+    game.push({ t: 'dart', seg: 0, mult: 0 });
+    assert.ok(compute(m).clock > clock, name);
+  }
+  game.unmountArcade();
+});
+
+test('real-time siege: without a camera the street waits while the darts are pulled, or until the next dart', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  const miss = () => game.push({ t: 'dart', seg: 0, mult: 0 });
+  const rt = () => state.arcadeUpdates.at(-1).rt;
+  const wait = s => { for (let i = 0; i < s * 10; i++) t.mock.timers.tick(100); };
+  const m = siege([tick(1.5)]);
+  miss(); miss();
+  assert.equal(rt().waiting, false);
+  miss();
+  assert.equal(rt().waiting, true);
+  const { clock } = compute(m);
+  wait(9);
+  miss();  // back early
+  assert.equal(compute(m).clock, clock);
+  assert.equal(rt().active, true);
+  miss(); miss();
+  wait(9.9);
+  assert.equal(rt().active, false);
+  wait(2);
+  assert.equal(rt().active, true);
+  const held = compute(m).clock;
+  miss();
+  assert.ok(compute(m).clock - held > 1 && compute(m).clock - held < 2.5);
+  game.unmountArcade();
+});
+
+test('a siege asks about a bounce-out over the street, and has View and Quit in its bar', () => {
+  stageParts.clear();
+  const m = siege([missed(2)], { pace: 'turn', seed: 6 });
+  assert.match(stageEl.querySelector('.zs-top-r').innerHTML, /data-act="view-open"[\s\S]*data-act="quit"/);
+  assert.equal(stageEl.querySelector('.zs-top').appended, stageEl.querySelector('.zs-chopper-banner'));
+  assert.equal(asksEl.hidden, true);
+  assert.equal(game.onBounce(), true);
+  assert.match(asksEl.innerHTML, /data-act="bounce-miss"/);
+  assert.equal(asksEl.hidden, false);
+  game.push({ t: 'dart', seg: 0, mult: 0 });
+  assert.equal(asksEl.hidden, true);
+  assert.equal(m.log.length, 2);
+  assert.match(game.viewOptions(), /data-act="tv"/);
+  assert.doesNotMatch(game.viewOptions(), /data-act="simple"/);
+  for (const act of ['arcade-board', 'arcade-gfx', 'sfx-toggle', 'quit']) assert.match(game.viewOptions(), new RegExp(`data-act="${act}"`));  // a phone's bar leaves these out
+  game.unmountArcade();
+});
+
+test('real-time siege: the street waits while it asks about a bounce-out, until the answer or its time is up', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  const rt = () => state.arcadeUpdates.at(-1).rt;
+  const wait = s => { for (let i = 0; i < s * 10; i++) t.mock.timers.tick(100); };
+  const m = siege([tick(1.5), missed()]);
+  const clock = () => compute(m).clock;
+  game.toggleRealtime();
+  wait(1);
+  assert.equal(game.onBounce(), true);
+  assert.equal(rt().waiting, true);
+  wait(5);
+  game.localGameAct('bounce-miss');
+  assert.ok(clock() > 2.3 && clock() < 2.7, `${clock()}`);  // the second before it, none of the five
+  assert.equal(rt().active, true);
+  assert.equal(game.onBounce(), true);
+  wait(5);
+  game.localGameAct('bounce-ignore');
+  assert.equal(rt().active, true);
+  assert.equal(game.onBounce(), true);
+  wait(12.2);  // nobody answers
+  assert.equal(asksEl.hidden, true);
+  assert.equal(rt().active, true);
+  wait(1);
+  game.push({ t: 'dart', seg: 0, mult: 0 });
+  assert.ok(clock() > 3.3 && clock() < 4.1, `${clock()}`);
+  game.unmountArcade();
+});
+
+test('the TV view is offered to four in a siege, two elsewhere', () => {
+  const canTv = (id, n) => game.canTv(gameById(id), { players: Array(n).fill('A') });
+  assert.deepEqual([canTv('zombies', 4), canTv('x01', 2), canTv('x01', 3)], [true, true, false]);
+});
+
+test('a quiet siege tick does not carry the last wave event on', () => {
+  const m = siege([tick(15)]);
+  assert.ok(compute(m).advanceEvents.length);
+  m.log.push(tick(0.2));
+  assert.deepEqual(compute(m).advanceEvents, []);
 });
 
 test('Zombie Siege TV strip shows shared health and all four co-op players', () => {
@@ -2051,4 +2300,25 @@ test('a hosted helper reconnect restores readiness while the browser stays conne
     appStub.__setCam(false, 0);
     state.autoScore = false;
   }
+});
+
+test('"Quit & start new game" quits the game it asked about, and no other that has taken its place', () => {
+  const answer = () => { for (const fn of state.clicks) fn({ target: { closest: sel => (sel === '.quitask [data-quit]' ? { dataset: { quit: 'yes' } } : null) } }); };
+  let started = 0;
+  const ask = () => { state.quit = []; started = 0; game.confirmNewGame(() => { started++; }); };
+  const mine = setupMatch(['A', 'B']);
+  ask();
+  answer();
+  assert.deepEqual([state.quit, started], [[mine.id], 1]);
+  setupMatch(['A', 'B']);
+  ask();
+  setupMatch(['C', 'D']);  // another window's game, taken up here while the question was open
+  answer();
+  assert.deepEqual([state.quit, started], [[], 0]);
+  const open = setupMatch(['A', 'B'], null, 'x01', { start: 101, out: 'straight', legs: 1, sets: 1 });
+  ask();
+  const D = (seg, mult) => ({ t: 'dart', seg, mult, ts: 1 });
+  appStub.__setMatch({ ...open, log: [D(20, 3), D(20, 2), D(1, 1)] });  // won meanwhile in the other window
+  answer();
+  assert.deepEqual([state.quit, started], [[], 0], 'a finished result is not thrown away');
 });

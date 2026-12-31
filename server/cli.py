@@ -206,10 +206,16 @@ def _cmd_status(args, client: ServerClient) -> int:
 
 
 def _cmd_cameras_probe(args) -> int:
-    from . import cameras, camlist
+    from . import cameras, camlist, features
 
+    try:
+        config = json.loads((paths.HOME / "config.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        config = {}
+    camlist.choose_names(config, "cameraIds" in features.home(config))  # the names the server gives them
     found = cameras.discover(max_index=args.max_index)
     camlist.identify(found)
+    camlist.settle(config)
     rows = [{"index": i, "name": camlist.name(i), "label": camlist.label(camlist.name(i))} for i in found]
     if args.json:
         return _dump_json({"usb": rows})

@@ -23,14 +23,16 @@ class Rejected(Exception):
 
 def check_google(credential: str, client_id: str) -> dict:
     """Who a sign-in token is for: {"sub": Google's number for the account,
-    "email": its address, "name": the person's first name}. Raises Rejected
+    "email": its address if Google has checked it is theirs (it decides admins),
+    else "", "name": the person's first name}. Raises Rejected
     unless Google signed it, for this app (client_id), and it has not run out."""
     # imported here so that everything else in the host can be tested without it installed
     from google.auth.transport import requests
     from google.oauth2 import id_token
     try:
         claims = id_token.verify_oauth2_token(credential, requests.Request(), client_id)
-        return {"sub": claims["sub"], "email": claims.get("email", ""),
+        verified = claims.get("email_verified") in (True, "true")
+        return {"sub": claims["sub"], "email": claims.get("email", "") if verified else "",
                 "name": claims.get("given_name") or claims.get("name") or ""}
     except Exception as e:  # badly formed, wrong app, expired, Google unreachable
         raise Rejected(str(e))

@@ -18,12 +18,20 @@ import { t } from '../i18n.js';
 // really happened is typed in afterwards and added to the saved report.
 // The report lies over the game, which carries on underneath.
 let reportBox = null;
+// What a report says of the game. Never who is playing: the players are "Player 1",
+// "Player 2" (as in server/reportsync.py, and never translated), and the names people
+// type for their teams are left out.
+export function aboutGame(match, s) {
+  const { teamNames, ...opts } = match.opts ?? {};
+  return { match: match.id, game: match.gameId, opts, players: s.players.map((_, i) => `Player ${i + 1}`), throwing: s.current,
+    log: match.log.slice(-9) };
+}
 function closeReport() { reportBox?.remove(); reportBox = null; }
 export async function reportProblem() {
   closeReport();
   if (phone.scoring() && !(connected && cameraCount > 0)) {  // this phone's own camera: it makes and sends the report itself
     const s = compute(match);
-    return phone.report({ match: match.id, game: match.gameId, opts: match.opts, players: s.players, throwing: s.current, log: match.log.slice(-9) });
+    return phone.report(aboutGame(match, s));
   }
   const box = reportBox = document.body.appendChild(document.createElement('div'));
   box.className = 'report';
@@ -34,10 +42,9 @@ export async function reportProblem() {
   let r;
   try {
     r = await api('/reports', 'POST', { app: {
-      match: match.id, game: match.gameId, opts: match.opts, players: s.players, throwing: s.current,
+      ...aboutGame(match, s),
       visit: s.turn.map(named),
       lastVisit: prev && !prev.typed ? { player: prev.player, bust: !!prev.bust, darts: prev.darts.map(named) } : null,
-      log: match.log.slice(-9),
     } }, 30000);
   } catch (err) {
     if (reportBox !== box) return;

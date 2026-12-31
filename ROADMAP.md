@@ -128,7 +128,7 @@ When an autonomous agent picks up work from this roadmap:
 - **Autonomy:** `safe`
 
 ### `ONL-06` — Ephemeral Board Snapshots (v1.5 Opt-In Verification)
-- **Status:** `[ ]`
+- **Status:** `[~]`
 - **Goal & Player Value:** Provide lightweight visual proof on 140+ visits, checkouts, or disputes without DartCounter's freezing video streams or any server disk bloat.
 - **Scope & Key Files:** `server/rooms.py` (in-memory JPEG ring buffer ≤ 80 KB, max 12/room, 1/10s rate limit, 30m TTL / purge on end), `server/host.py` (`POST /api/rooms/{id}/snap`, `GET /api/rooms/{id}/snap/{snapId}`), `web/screens/game.js` (non-modal `📷` pill in `.lastvisit` + lightbox; suppressed in `Simple mode`), `tests/test_online.py`.
 - **Acceptance Criteria:**
@@ -192,6 +192,23 @@ When an autonomous agent picks up work from this roadmap:
 - **Dependencies:** `ONL-10`
 - **Autonomy:** `safe`
 
+### `ONL-17` — Closest to the Bull for the First Throw in Online Matches
+- **Status:** `[~]`
+- **Goal & Player Value:** Online, the first seat always throws first. Let the players settle it with a bull-off, as local games do (Sam's 2.4 hand-try, 2026-12-30).
+- **Scope & Key Files:** `server/rooms.py` (`start_room` sets `turn_seat=0`; a bull-off step refereed by the server), `web/screens/online.js` (choice in the room setup: first seat, random or closest to the bull), `web/online.js`, reuse of the local bull-off (`web/screens/start.js`, `web/board.js`), translations, `tests/test_online.py`.
+- **Acceptance Criteria:** tests cover each choice, a tie thrown again, a disconnect during the bull-off, and typed as well as camera darts; both players see who won it and that player throws first.
+- **Dependencies:** `ONL-05`
+- **Autonomy:** `safe`
+
+### `ONL-18` — Bell Icon and Missed Invites
+- **Status:** `[~]`
+- **Goal & Player Value:** An invite is a 30-second banner on the home and Online screens only; anywhere else it is lost. A bell in the app keeps it until it expires (Sam's 2.4 hand-try, 2026-12-30).
+- **Scope & Key Files:** `server/rooms.py`, `server/host.py` (pending invites a signed-in player can fetch), `web/online.js`, `web/screens/online.js`, `web/app.js` (bell with a count, behind the Online gate), translations, `tests/test_online.py`.
+- **Left for later:** alerts while the app is closed (needs a push service).
+- **Acceptance Criteria:** tests show an invite sent during a match or while away waits under the bell, goes when the room closes, starts or it is answered, and never shows a blocked player's invite.
+- **Dependencies:** `SOC-03`
+- **Autonomy:** `safe`
+
 ### `ONL-15` — 3-Dart Live Camera Close-Up View (Hero Stage + Compact Board)
 - **Status:** `[x]`
 - **Goal & Player Value:** Give online players with cameras a TV-broadcast 3-dart close-up view showing all 3 darts of the current visit zoomed directly onto their actual `(x, y)` camera positions on the board, taking visual precedence over a compact reference dartboard, and shared live with the opponent.
@@ -221,7 +238,7 @@ When an autonomous agent picks up work from this roadmap:
 - **Autonomy:** `safe`
 
 ### `CAR-02` — Opponent Voice Re-Recording & Audio Pack Swap
-- **Status:** `[ ]`
+- **Status:** `[!]` waits on Sam picking voices by ear. `tools/gen_career_qwen.py` makes 14 synthetic regional voices on this machine (weights tagged Apache-2.0, research R2.4-007)
 - **Goal & Player Value:** Replace the placeholder opponent banter recordings with Sam's redone voice clips so Career matches feel authentic and broadcast-grade.
 - **Scope & Key Files:** `web/banter.js`, opponent audio asset directory, `web/sw.js` (if filenames change).
 - **Acceptance Criteria:**
@@ -275,7 +292,7 @@ When an autonomous agent picks up work from this roadmap:
 - **Autonomy:** `safe`
 
 ### `ZMB-03` — Rules Page, 4-Locale Translations & Co-op Balance Sim Tuning
-- **Status:** `[ ]`
+- **Status:** `[~]`
 - **Goal & Player Value:** Complete Zombie Siege rules documentation and translations (`de`, `it`, `nl`, `ja`) and tune the provisional v1 wave/escalation curve using `sim/zombies-sim.mjs` (fixing Lvl 6–10 compression and 4P Midnight pacing).
 - **Scope & Key Files:** `sim/zombies-sim.mjs` (add 2P/4P co-op simulation), `web/games/zombies.js` (`t()` strings + tuned balance table), `web/rules.html`, `web/locales/{de,it,nl,ja}.js`, `tests/i18n.test.mjs`, `tests/games.test.mjs`.
 - **Acceptance Criteria:**
@@ -320,7 +337,7 @@ See the [collection roadmap and design checks](docs/world-of-sports-roadmap.md) 
 - Compare the trial with a clear board in Golf and Curling. Clear comparisons when the hole, end or target changes. Check undo, bot turns and TV views before deciding whether to offer the feature.
 
 ### `CAM-01` — Real-Board Camera Knock Test & Threshold Tuning
-- **Status:** `[ ]`
+- **Status:** `[!]` waits on Sam: the knock tests were skipped on 2026-12-09 (phase 2.1), so the thresholds are still the first guesses
 - **Goal & Player Value:** Calibrate `MOVED_FRAC` / `MOVED_DEG` against real camera knocks (empty board + darts in/out) so knocked cameras are caught reliably without false alarms.
 - **Scope & Key Files:** `server/camhealth.py` (`MOVED_FRAC`, `MOVED_DEG`), `~/darts-server.log` (`grep -a 'camera health'`).
 - **Acceptance Criteria:**
@@ -384,7 +401,7 @@ See the [collection roadmap and design checks](docs/world-of-sports-roadmap.md) 
 - **Autonomy:** `safe`
 
 ### `CAM-04` — Windows/Mac Stable USB Camera Identity Selection
-- **Status:** `[ ]`
+- **Status:** `[~]` built and tested here first; Sam then tries it on a real Windows PC and Mac. The library is already chosen and shipped on Windows
 - **Goal & Player Value:** Prevent USB camera order swaps on Windows and macOS installs (matching Linux port/identity stability).
 - **Scope & Key Files:** `server/camhealth.py`, `requirements*.txt` (`cv2-enumerate-cameras` selected by Sam 2026-12-08 for Windows/Mac USB camera identity).
 - **Acceptance Criteria:**
@@ -403,7 +420,7 @@ See the [collection roadmap and design checks](docs/world-of-sports-roadmap.md) 
 - **Autonomy:** `safe`
 
 ### `UX-02` — Multi-Board QR & Online Bracket Sync for Tournaments
-- **Status:** `[ ]`
+- **Status:** `[~]`
 - **Goal & Player Value:** Undercut AutoDarts Plus (paywalled private tournaments) and match DartCounter's best pub feature: let multiple boards join a shared tournament bracket via QR code and auto-report match results.
 - **Scope & Key Files:** `server/hoststore.py` (`online_tournaments`), `server/host.py` (`/api/tournaments/*`), `web/screens/tournament.js` (QR join + live bracket sync + launch match into Online room), `tests/test_online.py`.
 - **Acceptance Criteria:**
@@ -423,7 +440,7 @@ See the [collection roadmap and design checks](docs/world-of-sports-roadmap.md) 
 - **Autonomy:** `safe`
 
 ### `SYNC-01` — Account Sync Between a Paired Home Server and the Hosted Account
-- **Status:** `[ ]`
+- **Status:** `[x]` closed as phase 2.10 on 2026-12-15, widened by Sam to every household player
 - **Goal & Player Value:** One set of stats and gear for a player who uses both the home server (desktop app) and app.dartssam.co.uk. Pairing links the two.
 - **Scope & Key Files:** `server/link.py`, `server/host.py`, `server/hoststore.py`, `server/db.py`, `web/sync.js`, `web/screens/cameras.js`, `web/privacy.html`, `docs/setup.md`.
 - **Decisions:** at pairing, ask which local player is the account holder and whether to upload games already played; sync that player's matches and gear both ways, offline first; other household players stay local; disconnecting keeps both copies.
@@ -447,7 +464,7 @@ See the [collection roadmap and design checks](docs/world-of-sports-roadmap.md) 
 ## Play Pro
 
 ### `PRO-01` — Play Pro: Play Against Famous Pro Matches Dart for Dart
-- **Status:** `[ ]`
+- **Status:** `[!]` waits on Sam: no open source of dart-by-dart records was found (research R2.4-009, 2026-12-30). Records start in 2024 at the earliest in the one source checked, so older famous matches are not covered. Real throws need a licence or written permission
 - **Goal & Player Value:** Pick a famous match (e.g. Taylor v van Barneveld, 2007 PDC World Final) and play it against a pro who throws the same darts they threw that day.
 - **Scope:** results and match data for the top 16 players in the world over the past 20 or so years of PDC play; a match picker; an opponent that replays the recorded darts.
 - **Research first (not yet checked):** which matches have dart-by-dart or visit-by-visit records, and from what source; whether that data, player names and likenesses may be used in a free app. Full dart-by-dart records are expected to be missing for many matches, especially older ones. Decide then what to do for those (visit totals only, hand transcription from footage, or leave the match out). Never present invented darts as the real ones (rule L3).

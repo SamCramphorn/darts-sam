@@ -22,6 +22,8 @@ import {
   canOnlineUndo,
   canRequestCorrection,
   cleanChatText,
+  cleanRoomOpts,
+  fixtureOf,
   createOnlineClient,
   emptyVisitSnaps,
   focusCropUrlFor,
@@ -49,6 +51,7 @@ import {
 } from '../web/online.js';
 import { DEFAULT_ICE_SERVERS, createRtcManager } from '../web/rtc.js';
 import { compute, gameById } from '../web/engine.js';
+import { GAMES } from '../web/games/index.js';
 import { createSync } from '../web/sync.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -279,7 +282,7 @@ test('createOnlineClient lifecycle, inFlight recovery, sequence-gap resync, and 
   // Host abandonment clears active room and sets notice.
   client.onWsMessage({ type: 'room.state', room: { ...baseRoom, status: 'abandoned', code: null } });
   assert.equal(client.room, null);
-  assert.equal(client.notice, 'The host closed the room.');
+  assert.equal(client.notice, 'This room has closed.');
   assert.equal(roomEvents.at(-1).meta.abandoned, true);
 
   // Join & leave work cleanly.
@@ -352,6 +355,47 @@ test('service worker FILES manifest includes online.js and screens/online.js', (
   const sw = readFileSync(join(ROOT, 'web/sw.js'), 'utf8');
   assert.ok(sw.includes("'online.js'"), 'sw.js lists online.js');
   assert.ok(sw.includes("'screens/online.js'"), 'sw.js lists screens/online.js');
+});
+
+test("a room's options are cleaned: no text of the host's reaches the page", () => {
+  const html = '<img src=x onerror=alert(1)>';
+  for (const game of GAMES) {
+    for (const bad of [html, { toString: 1 }, [html], 1e9, -5, NaN]) {
+      const opts = Object.fromEntries((game.options ?? []).map(o => [o.key, bad]));
+      const room = { id: 'r', gameId: game.id, seats: [{ displayName: 'Ann' }, { displayName: 'Bob' }], log: [], created: 1,
+        opts: { ...opts, seed: bad, first: bad, shotTimer: bad, rules: bad, playLimit: bad, quickBout: bad, teams: bad, tournament: { id: 1 }, career: { proCountry: html } } };
+      const m = roomToMatch(room);
+      assert.ok(!JSON.stringify(m.opts).includes('<'), `${game.id}: ${JSON.stringify(m.opts)}`);
+      assert.deepEqual(['teams', 'tournament', 'career'].filter(k => k in m.opts), [], game.id);
+      for (const o of game.options ?? []) {
+        const v = m.opts[o.key];
+        assert.ok(o.choices ? o.choices.some(c => c[0] === v) : v >= o.min && v <= o.max, `${game.id} ${o.key}: ${v}`);
+      }
+      compute(m);
+    }
+    // what the app's own setup sends comes through untouched
+    const { opts: sent } = syncOnlineGameOpts(game.id, {}, { arcadeOn: true });
+    const kept = cleanRoomOpts(game.id, { ...sent, seed: 7, first: 'bull' });
+    assert.deepEqual([kept.seed, kept.first, kept.shotTimer], [7, 'bull', 0]);
+    for (const o of game.options ?? []) assert.equal(kept[o.key], sent[o.key] ?? undefined, `${game.id} ${o.key}`);
+  }
+  assert.equal(cleanRoomOpts('x01', { start: 301, legs: 5, maxDarts: 45 }).maxDarts, 45);
+  assert.deepEqual(cleanRoomOpts('x01', null), {});
+});
+
+test("a tournament's match keeps the way back to it, and nothing else the room says of it", () => {
+  const room = fixture => ({ id: 'r', gameId: 'x01', seats: [{ displayName: 'Ann' }, { displayName: 'Bob' }], log: [], created: 1, opts: { start: 301, fixture } });
+  const mark = { kind: 'tournament', ref: 'cup_1-a', slot: 2 };
+  assert.deepEqual(roomToMatch(room({ ...mark, round: 0, rounds: 2, note: '<b>x</b>' })).opts.fixture, mark);
+  for (const bad of [undefined, null, 'cup', { ...mark, kind: 'other' }, { ...mark, ref: '"><img src=x>' }, { ...mark, ref: 7 }, { ...mark, slot: '2' }]) {
+    assert.ok(!('fixture' in roomToMatch(room(bad)).opts), JSON.stringify(bad));
+  }
+});
+
+test('Zombie Siege is not offered for online play, even with the arcade switched on', () => {
+  const src = readFileSync(join(ROOT, 'web/screens/online.js'), 'utf8');
+  assert.doesNotMatch(src, /arcadeEnabled|g\.kind === 'arcade'/);
+  assert.match(src, /arcadeOn: false/);
 });
 
 test('roomToMatch prefers room.created timestamp over createdAt', () => {
@@ -433,6 +477,40 @@ test('createOnlineClient opId retry on reconnect, pendingAct clearing, sendConfi
   assert.equal(client.room.status, 'disputed');
   assert.equal(client.room.winnerSeat, null);
   assert.equal(roomEvents.at(-1).meta.kind, 'dispute');
+});
+
+test('an online game is filed by account: same names, a new name, and a namesake at home', async () => {
+  const kept = new Map(), matches = new Map(), acked = [], settings = {};
+  const store = { get: (k, d) => (kept.has(k) ? JSON.parse(kept.get(k)) ?? d : d), set: (k, v) => kept.set(k, JSON.stringify(v)) };
+  const people = [{ id: 1, name: 'Sam' }, { id: 2, name: 'Bob' }];  // me, and my brother
+  let me = { id: 'me', nickname: 'Sam' }, rooms = [];
+  const api = async (path, method = 'GET', body) => {
+    if (path === '/me') return { hosted: true, account: me };
+    if (path === '/players' && method === 'GET') return [...people];
+    if (path === '/players') { people.push({ id: people.length + 1, name: body.name }); return people.at(-1); }
+    if (path === '/settings') return { ...settings };
+    if (path.startsWith('/settings/')) { settings[path.split('/')[2]] = body.value; return { ok: true }; }
+    if (path === '/rooms/pending') return { rooms: rooms.filter(r => !acked.includes(r.id)) };
+    if (path.startsWith('/matches/')) { matches.set(path.split('/')[2], body); return { ok: true }; }
+    if (path.endsWith('/ack')) { acked.push(path.split('/')[2]); return { ok: true }; }
+    return [];
+  };
+  const room = (id, ...seats) => ({
+    id, gameId: 'x01', status: 'finished', opts: { start: 40 }, seq: 1, created: 1, winnerSeat: 0, log: [{ t: 'dart', seg: 20, mult: 2, ts: 2 }],
+    seats: seats.map(([controllerAccountId, displayName, isGuest = false], seat) => ({ seat, controllerAccountId, displayName, isGuest })),
+  });
+  const data = createSync({ store, api });
+  const file = async (...r) => { rooms = r; assert.equal(await data.sync(true), true); return r.map(x => matches.get(x.id).players); };
+  // the host is another Sam: my own player is in my seat, the second
+  assert.deepEqual(await file(room('r1', ['sam2', 'Sam'], ['me', 'Sam'])), [[3, 1]]);
+  // a Bob met online is not my brother, and keeps his player when met again, whatever he is called then
+  assert.deepEqual(await file(room('r2', ['me', 'Sam'], ['bob', 'Bob']), room('r3', ['bob', 'Bobby'], ['me', 'Sam'])), [[1, 4], [4, 1]]);
+  // my brother beside me at my own board is himself
+  assert.deepEqual(await file(room('r4', ['me', 'Sam'], ['me', 'Bob', true])), [[1, 2]]);
+  // renamed since the app was opened: the room still has the old name
+  people[0].name = 'Sammy'; me = { id: 'me', nickname: 'Sammy' };
+  assert.deepEqual(await file(room('r5', ['me', 'Sam'], ['bob', 'Bob'])), [[1, 4]]);
+  assert.deepEqual(settings.onlinePlayers, { sam2: 3, bob: 4 });
 });
 
 test('createSync pullOnlinePending hydrates players first, persists finished match, acks, refreshes recent, and handles 404', async () => {
@@ -1135,11 +1213,11 @@ test('ONL-09: syncOnlineGameOpts validates defaults, enforces zombies turn-based
   const zOff = syncOnlineGameOpts('zombies', { pace: 'realtime' }, { arcadeOn: false });
   assert.equal(zOff.game.id, 'x01');
 
-  // Zombies with arcadeOn forces pace: 'turn' and rules: 1
+  // Zombies with arcadeOn forces pace: 'turn' and the current rules
   const zOn = syncOnlineGameOpts('zombies', { run: 'daily', pace: 'realtime', diff: 'hardcore' }, { arcadeOn: true });
   assert.equal(zOn.game.id, 'zombies');
   assert.equal(zOn.opts.pace, 'turn');
-  assert.equal(zOn.opts.rules, 1);
+  assert.equal(zOn.opts.rules, 4);
   assert.equal(zOn.opts.diff, 'hardcore');
   assert.equal(zOn.opts.run, 'random');
 });
@@ -1409,9 +1487,10 @@ test('createRtcManager: opt-in mic/cam, Perfect Negotiation glare, Multi-Cam fal
       getElementById(id) { return id === 'rtc-audio-host' ? host : null; },
       createElement(tag) {
         if (tag === 'audio') {
+          const data = {};  // (as in a browser: dataset can be filled, never assigned)
           return {
             tagName: 'AUDIO', autoplay: false, playsInline: false, muted: false, srcObject: null,
-            dataset: {}, paused: false, removed: false, playCalls: 0, shouldRejectPlay: false,
+            get dataset() { return data; }, paused: false, removed: false, playCalls: 0, shouldRejectPlay: false,
             play() { this.playCalls++; return this.shouldRejectPlay ? Promise.reject(new Error('NotAllowedError')) : Promise.resolve(); },
             pause() { this.paused = true; },
             remove() { this.removed = true; },
@@ -1583,7 +1662,23 @@ test('createRtcManager: opt-in mic/cam, Perfect Negotiation glare, Multi-Cam fal
   // ICE failed sets graceful network error
   pc.iceConnectionState = 'failed';
   pc.oniceconnectionstatechange();
-  assert.equal(rtc.error, 'Could not connect peer media — check your network or try again.');
+  assert.equal(rtc.error, 'Couldn\'t connect voice and video. The match carries on.');
+
+  // A block between the two: the call that is up closes at once, though our own mic is still on, and nothing opens it again
+  const made = MockPC.instances.length;
+  assert.equal(pc.closed, false);
+  rtc.handlePeerState({ roomId: 'r1', fromAccountId: 'acc-2', audio: false, video: false, source: 'none', apart: true });
+  assert.equal(pc.closed, true);
+  assert.equal(rtc.localState.audio, true);
+  const both = { id: 'r1', seats: [{ controllerAccountId: 'acc-1' }, { controllerAccountId: 'acc-2' }] };
+  rtc.syncRoom({ ...both, rtcPeers: {} });
+  rtc.syncRoom({ ...both, rtcPeers: { 'acc-2': { audio: true, video: true, source: 'cam' } } });
+  rtc.handlePeerState({ roomId: 'r1', fromAccountId: 'acc-2', audio: true, video: false, source: 'none' });
+  await rtc.handleSignal({ type: 'room.rtc.offer', roomId: 'r1', fromAccountId: 'acc-2', sdp: 'v=0-late' });
+  rtc.lineBack();
+  rtc.retryPeer('acc-2');
+  await rtc.toggleCamera('cam');
+  assert.equal(MockPC.instances.length, made);
 
   // syncRoom(newRoom) tears down old tracks & PC
   rtc.syncRoom({ id: 'r2', seats: [{ controllerAccountId: 'acc-1' }, { controllerAccountId: 'acc-2' }], rtcPeers: {} });
@@ -1637,7 +1732,7 @@ test('createRtcManager: opt-in mic/cam, Perfect Negotiation glare, Multi-Cam fal
   await new Promise(r => setTimeout(r, 80));
   assert.equal(rtcMulti.localState.video, false);
   assert.equal(mockCanvasTrack.stopped, true);
-  assert.equal(rtcMulti.error, 'Board camera stream is unavailable.');
+  assert.equal(rtcMulti.error, 'The board camera\'s picture isn\'t available. Check it on the Cameras screen, then press the button again.');
   rtcMulti.teardown();
 
   // 3. Graceful fallback error messages (HTTPS, NotAllowedError, NotFoundError, NotReadableError)
@@ -1650,9 +1745,9 @@ test('createRtcManager: opt-in mic/cam, Perfect Negotiation glare, Multi-Cam fal
   assert.equal(rtcInsecure.error, 'Voice and camera require a secure (HTTPS) connection.');
 
   for (const [errName, expectedMsg] of [
-    ['NotAllowedError', 'Microphone or camera permission was denied.'],
+    ['NotAllowedError', 'Microphone or camera permission was denied. Allow it in your browser\'s settings, then press the button again.'],
     ['NotFoundError', 'No microphone or camera was found on this device.'],
-    ['NotReadableError', 'Camera is already in use.'],
+    ['NotReadableError', 'The camera is already in use. Close the other app using it, then press the button again.'],
   ]) {
     const rtcErr = createRtcManager({
       online: fakeOnline, getAccountId: () => 'acc-1', RTCPeerConnectionCtor: MockPC,
@@ -1955,4 +2050,64 @@ test('English Cricket rooms share format settings and preserve old innings rules
   assert.equal(room({ cricketFormat: 'traditional' }).playLimit, 0);
   assert.equal(room({ batTwice: true }).cricketFormat, undefined);
   assert.equal(room({ batTwice: true }).batTwice, true);
+});
+
+test("a room's match keeps which tournament or league it is for, and nothing else unknown", () => {
+  const seats = [{ controllerAccountId: 'a', displayName: 'Ada' }, { controllerAccountId: 'b', displayName: 'Bob' }];
+  const optsOf = opts => roomToMatch({ id: 'r1', gameId: 'x01', opts: { start: 301, ...opts }, seats, log: [] }, 'a').opts;
+  const fixture = { kind: 'league', ref: 'l_1', slot: 3 };
+  assert.deepEqual(optsOf({ fixture: { ...fixture, round: 2, extra: '<b>' } }).fixture, fixture);
+  assert.equal(optsOf({ tournament: { id: 1 } }).tournament, undefined);
+  for (const bad of [null, 'x', { ...fixture, kind: 'career' }, { ...fixture, ref: '"><b>' }, { ...fixture, slot: '3' }]) {
+    assert.equal(fixtureOf({ fixture: bad }), null);
+    assert.equal(optsOf({ fixture: bad }).fixture, undefined);
+  }
+});
+test("the site's times are read by this device's clock, however wrong it is", async () => {
+  const site = Date.now() + 180000;  // three minutes ahead of us
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1000, `${a - b} ms out`);
+  const seats = [{ seat: 0, controllerAccountId: 'a1' }, { seat: 1, controllerAccountId: 'a2', connected: false, graceUntil: site + 120000 }];
+  const room = { id: 'r1', status: 'playing', seq: 0, log: [], seats, turnSeat: 0, holdUntil: site + 5000 };
+  const client = createOnlineClient({ api: async () => ({ room, now: site }), wsSend: () => true, getAccountId: () => 'a1' });
+  await client.loadRoom('r1');
+  near(client.room.seats[1].graceUntil, Date.now() + 120000);
+  near(client.room.holdUntil, Date.now() + 5000);
+  client.onWsMessage({ type: 'room.ev', roomId: 'r1', seq: 1, ev: { t: 'next' }, turnSeat: 1, holdUntil: site + 3000, now: site });
+  near(client.room.holdUntil, Date.now() + 3000);
+  client.onWsMessage({ type: 'room.correct.req', roomId: 'r1', reqId: 'q', index: 0, expiresAt: site + 15000, now: site });
+  near(client.room.pendingCorrection.expiresAt, Date.now() + 15000);
+  assert.equal(room.holdUntil, site + 5000);  // (what came in is left as it was)
+});
+test('a leave the site has not heard is asked for again, and the room stays left meanwhile', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const room = { id: 'r1', status: 'playing', seq: 0, log: [], seats: [], turnSeat: 0 };
+  let down = false, asked = 0, me = 'a1';
+  const client = createOnlineClient({
+    api: async url => {
+      if (!url.endsWith('/leave')) return { room };
+      asked += 1;
+      if (down) throw new Error('Failed to fetch');
+      return { room: { ...room, status: 'abandoned' } };
+    },
+    wsSend: () => true, getAccountId: () => me,
+  });
+  const tick = async () => { t.mock.timers.tick(3000); for (let i = 0; i < 5; i++) await Promise.resolve(); };
+  await client.loadRoom('r1');
+  down = true;
+  await assert.rejects(client.leaveRoom());
+  client.onWsMessage({ type: 'room.state', room });
+  assert.equal(client.room, null);
+  await tick();
+  down = false;
+  await tick();
+  assert.equal(asked, 3);
+  await tick();
+  assert.equal(asked, 3);  // answered: that is the end of it
+  // nor is it asked for in somebody else's name
+  await client.loadRoom('r1');
+  down = true;
+  await assert.rejects(client.leaveRoom());
+  me = 'a2';
+  await tick();
+  assert.equal(asked, 4);
 });

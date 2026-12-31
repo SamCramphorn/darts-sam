@@ -217,7 +217,7 @@ export function linkPanel() {
   const who = !i.everyone ? `<p><b>${t('Choose who syncs')}</b></p><p class="muted">${t('This computer is connected. Say who is who between the players here and your account, and every player will sync.')}</p>`
     : `<p><b>${t('Every player on this computer syncs with your account')}</b></p><p class="muted">${syncedWhen(i)}</p>`;
   return box(`${who}
-    <p class="muted">${t(i.connected ? 'Connected to your online account' : 'Paired with your online account · not connected right now')}</p>
+    <p class="muted">${t(i.connected ? 'Connected to your online account' : 'Paired with your online account · not connected right now. Check this computer\'s internet connection; it reconnects by itself.')}</p>
     <div class="row">${chooseButton(i)}${unlinkButton()}${warn()}</div>`);
 }
 // The same steps on the Cameras screen, as one row under the cameras.
@@ -227,6 +227,6 @@ export function linkRow() {
   if (i.code) return `<div class="row camlink">${codeLine(i)}</div>`;
   if (!i.paired) return `<div class="row camlink"><span class="dim">${t('Use these cameras at {site}', { site: site() })}</span>
       <button data-act="link-pair">${t('Connect to your account')}</button>${warn()}</div>`;
-  return `<div class="row camlink"><span class="dim">${t(i.connected ? 'Connected to your online account' : 'Paired with your online account · not connected right now')}${i.everyone ? ` · ${t('Every player on this computer syncs with your account')} · ${syncedWhen(i)}` : ''}</span>
+  return `<div class="row camlink"><span class="dim">${t(i.connected ? 'Connected to your online account' : 'Paired with your online account · not connected right now. Check this computer\'s internet connection; it reconnects by itself.')}${i.everyone ? ` · ${t('Every player on this computer syncs with your account')} · ${syncedWhen(i)}` : ''}</span>
       <span class="row">${chooseButton(i)}${unlinkButton()}</span>${warn()}</div>`;
 }

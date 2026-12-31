@@ -13,5 +13,7 @@
   "ice_servers": [],
   "review": {"email": "", "code": ""},
   "admins": ["you@example.com"],
+  "features": [],
+  "strict_csp": false,
   "dev": false
 }

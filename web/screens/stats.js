@@ -130,8 +130,12 @@ export async function renderPlayers(id = statsView.player) {
 export const pct = (n, of) => of ? (n / of * 100).toFixed(1) + '%' : '–';
 // A tile with somewhere to go (`to`, a level of `drill`) can be tapped.
 export const opens = to => to ? ` data-drill="${esc(JSON.stringify(to))}"` : '';
+// ...and by the keyboard. A line of a table or a list is tapped anywhere, but the button (for the keyboard and a
+// screen reader) is what its first cell says: a line that was one itself would no longer be a line of a table.
+export const KEYS = ' role="button" tabindex="0"';
+export const opener = (attrs, html) => attrs ? `<span${KEYS}${attrs}>${html}</span>` : html;
 const tile = (label, value, to) =>
-  `<div class="tile ${to ? 'tap' : ''}"${opens(to)}><b>${value ?? '–'}</b><span>${label}</span></div>`;
+  `<div class="tile ${to ? 'tap' : ''}"${opens(to)}${to ? KEYS : ''}><b>${value ?? '–'}</b><span>${label}</span></div>`;
 const gameTiles = (id, d, to) => (GAME_TILES[id] ?? []).map(([name, key, unit = '', note]) => {
   const extra = note?.(d);
   return tile(t(name) + (extra ? ` <span class="nb">${extra}</span>` : ''), d[key] == null ? null : d[key] + unit, to);
@@ -165,7 +169,7 @@ function x01ChartsHtml(x) {
       <div class="chart-head"><span>${t('3-dart average · {scope}', { scope })}</span>
         <b class="chart-delta ${dCls}" title="${esc(t('The later half of these figures against the earlier half'))}"><small>${t('Trend')}</small> ${ptsList.length >= 2 ? `${sign}${trend.delta.toFixed(1)}` : '–'}</b></div>
       <div class="trend-scales" role="group" aria-label="${esc(t('3-dart average grouping'))}">${TREND_SCALES.map(([id, name]) =>
-        `<button type="button" class="${trend.by === id ? 'on' : ''}" data-trend="${id}">${t(name)}</button>`).join('')}</div>
+        `<button type="button" class="${trend.by === id ? 'on' : ''}" aria-pressed="${trend.by === id}" data-trend="${id}">${t(name)}</button>`).join('')}</div>
       <div class="trend-wrap">
         <svg class="trend-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(t('3-dart average trend'))}">
           <line class="trend-ref" x1="${padX}" y1="${refY}" x2="${W - padX}" y2="${refY}"/>
@@ -187,7 +191,7 @@ function x01ChartsHtml(x) {
     <div class="chart-head"><span>${t('Visit scoring breakdown')}</span><span class="muted small">${tp(visitCount, '{n} visit', '{n} visits')}</span></div>
     <div class="bars">${brackets.map(b => {
       const to = b.key && b.count ? { v: 'tile', key: b.key } : null;
-      return `<div class="barrow ${to ? 'tap' : ''}"${opens(to)}>
+      return `<div class="barrow ${to ? 'tap' : ''}"${opens(to)}${to ? KEYS : ''}>
         <span class="barlbl">${b.label}</span>
         <span class="bartrack"><i class="barfill ${b.tone}" style="width:${b.count ? Math.max(4, b.width).toFixed(1) : 0}%"></i></span>
         <span class="barval"><b>${b.count}</b> <small>${b.pct.toFixed(0)}%</small></span>
@@ -255,7 +259,7 @@ function x01StartFilterHtml(starts, active) {
   if (starts.length <= 1) return '';
   const opts = [[null, t('All')], ...starts.map(n => [n, String(n)])];
   return `<div class="trend-scales x01-start-filter" role="group" aria-label="${esc(t('X01 start score'))}">${opts.map(([val, lbl]) =>
-    `<button type="button" class="${active === val ? 'on' : ''}" data-x01start="${val == null ? '' : val}">${esc(lbl)}</button>`).join('')}</div>`;
+    `<button type="button" class="${active === val ? 'on' : ''}" aria-pressed="${active === val}" data-x01start="${val == null ? '' : esc(val)}">${esc(lbl)}</button>`).join('')}</div>`;
 }
 
 function h2hHtml(matches) {
@@ -345,12 +349,12 @@ const LISTS = {
     ['when', 'When', v => when(v.ts), v => v.ts],
     ['score', 'Scored', v => scoredText(v, v.score), v => v.score],
     ['darts', 'Darts', dartsText],
-    ['left', 'Left', v => `${v.before} → ${v.after}`, v => v.before],
-    ['leg', 'Leg', v => `${v.m.opts.start ?? 501} ${against(v.m)}`, null, 'wide'],
+    ['left', 'Left', v => esc(`${v.before} → ${v.after}`), v => v.before],
+    ['leg', 'Leg', v => `${esc(v.m.opts.start ?? 501)} ${against(v.m)}`, null, 'wide'],
   ] },
   legs: { open: l => ({ v: 'match', id: l.m.id, leg: l.n }), cols: [
     ['when', 'When', l => when(l.when), l => l.when],
-    ['game', 'Game', l => `${l.start} ${t(l.dbl ? 'double' : 'straight')} out${l.of > 1 ? ` · ${t('leg {n} of {of}', { n: l.n, of: l.of })}` : ''}`, null, 'wide'],
+    ['game', 'Game', l => `${esc(l.start)} ${t(l.dbl ? 'double' : 'straight')} out${l.of > 1 ? ` · ${t('leg {n} of {of}', { n: l.n, of: l.of })}` : ''}`, null, 'wide'],
     ['vs', 'Against', l => l.solo ? t('Solo') : others(l.m)],
     ['result', 'Result', l => !l.finished ? `<span class="muted">${t('Not finished')}</span>` : l.won ? `<b>${t('Won')}</b>` : t('Lost')],
     ['darts', 'Darts', l => l.darts, l => l.darts],
@@ -404,9 +408,10 @@ function listHtml(kind, rows, top) {
   rows = [...rows].sort(order(sort));  // lines that tie stay newest (or biggest) first
   if (by !== sort || !desc) rows.sort((a, b) => order(by)(a, b) * (desc ? 1 : -1));
   return `<table class="plain"><thead><tr>${cols.map(([id, name, , sorts, cls = '']) =>
-    `<th class="${cls} ${id === by ? 'sorted' : ''}"${sorts ? ` data-sort="${id}"` : ''}>${t(name)}${id === by ? (desc ? ' ↓' : ' ↑') : ''}</th>`).join('')}</tr></thead>
-    ${rows.slice(0, MOST).map(r => `<tr${opens(open(r))}>${cols.map(([, , cell, , cls = '']) =>
-      `<td class="${cls}">${cell(r)}</td>`).join('')}</tr>`).join('')}</table>
+    `<th class="sorts ${cls} ${id === by ? 'sorted' : ''}"${sorts ? ` data-sort="${id}"` : ''}${id === by ? ` aria-sort="${desc ? 'descending' : 'ascending'}"` : ''}>${
+      opener(sorts ? ` data-sort="${id}"` : '', `${t(name)}${id === by ? `<span aria-hidden="true">${desc ? ' ↓' : ' ↑'}</span>` : ''}`)}</th>`).join('')}</tr></thead>
+    ${rows.slice(0, MOST).map(r => `<tr${opens(open(r))}>${cols.map(([, , cell, , cls = ''], i) =>
+      `<td class="${cls}">${i ? cell(r) : opener(opens(open(r)), cell(r))}</td>`).join('')}</tr>`).join('')}</table>
     ${rows.length > MOST ? `<p class="muted small">${t('The first {most} of {total} are shown.', { most: MOST, total: rows.length })}</p>` : ''}`;
 }
 // One game, visit by visit: a line per round, everyone side by side. An X01
@@ -433,7 +438,7 @@ function savedGamesHtml(matches) {
         ? `<button class="danger" data-act="match-del-go" data-id="${esc(m.id)}" ${matchDelBusy ? 'disabled' : ''}>${t('Delete')}</button> <button class="ghost" data-act="match-del-cancel" ${matchDelBusy ? 'disabled' : ''}>${t('Cancel')}</button>`
         : `<button class="ghost" data-act="match-del-arm" data-id="${esc(m.id)}">${t('Delete')}</button>`;
       return `<tr${opens({ v: 'match', id: m.id })}>
-        <td>${when(m.finished ?? m.started)}</td>
+        <td>${opener(opens({ v: 'match', id: m.id }), when(m.finished ?? m.started))}</td>
         <td>${matchTitle(m)}${!isFinished(m) ? ` <span class="muted small">· ${t('not finished')}</span>` : ''}</td>
         <td>${myDarts(m)}</td>
         <td class="num match-del-cell">${act}</td>
@@ -484,7 +489,7 @@ function matchHtml(m, top) {
     if (!v) return `<td colspan="${wide}"></td>`;
     const cls = v.i === top.at ? 'at' : '';
     if (legs) return `<td class="${cls}">${scoredText(v, v.score)} <span class="muted small">${dartsText(v)}</span></td>
-      <td class="${cls} ${v.checkout ? 'out' : ''}">${v.after}</td>`;
+      <td class="${cls} ${v.checkout ? 'out' : ''}">${esc(v.after)}</td>`;
     const total = game?.showTotal === false ? '' : ` <span class="muted small">${v.bust ? t('bust') : `= ${v.total}`}</span>`;
     return `<td class="${cls}">${v.darts ? dartsText(v) + total : `<b>${v.total}</b> <span class="muted small">${t('typed')}</span>`}</td>`;
   };
@@ -537,7 +542,7 @@ function drillView(st, top) {
   return m ? { title: matchTitle(m), html: () => matchHtml(m, top) } : null;
 }
 
-const matchTitle = m => `${esc(t(m.name))}${m.game === 'x01' ? ` ${m.opts.start ?? 501}` : ''}`;
+const matchTitle = m => `${esc(t(m.name))}${m.game === 'x01' ? ` ${esc(m.opts.start ?? 501)}` : ''}`;
 function drawDrill(st, old) {
   let views;
   // Whatever can no longer be found (the stats changed underneath) is left behind.
@@ -593,14 +598,14 @@ export function drawPlayers() {
     ${h2hHtml(deep(st).matches)}</div>
     <div class="p-games">${st.games.length ? `<div class="row games-head"><h2>${t('Finished games')}</h2>${deep(st).matches.length ? `<button class="ghost export-csv" data-act="export-csv" title="${esc(t('Download filtered visit history as CSV'))}">${t('Export CSV')}</button>` : ''}</div>
     <table class="plain"><tr><th>${t('Game')}</th><th>${t('Played')}</th><th>${t('Won (2+ players)')}</th><th>${t('Average time')}</th><th>${t('Quickest')}</th><th class="wide">${t('Total time')}</th></tr>${st.games.map(g =>
-      `<tr${opens(gamesOf(g.game))}><td>${esc(t(g.game))}</td><td>${g.played}</td><td>${g.won}</td>
+      `<tr${opens(gamesOf(g.game))}><td>${opener(opens(gamesOf(g.game)), esc(t(g.game)))}</td><td>${g.played}</td><td>${g.won}</td>
        <td>${g.avg_ms != null ? clock(g.avg_ms) : '–'}</td><td>${g.best_ms != null ? clock(g.best_ms) : '–'}</td>
        <td class="wide">${g.total_ms ? timeSpent(g.total_ms) : '–'}</td></tr>`).join('')}</table>`
       : `<p class="muted">${t('No finished games yet.')}</p>`}${savedGamesHtml(deep(st).matches)}${gearHtml(st, game)}${boardsHtml(st, game, !!gearHtml(st, game))}</div>
     <div class="p-board">${st.recent.length ? `<h2>${t('Heat map')} · ${game ? `${t(game.name)}, ` : ''}${
       st.recent.length === 1 ? t('1 dart') : st.recent.length < 5000 ? t('{n} darts', { n: st.recent.length }) : t('last {n} darts', { n: st.recent.length })}</h2>
     <div class="row heatmode">${HEAT_MODES.map(([id, name]) =>
-      `<button class="${heatMode() === id ? 'on' : ''}" data-heatmode="${id}">${t(name)}</button>`).join('')}</div>
+      `<button class="${heatMode() === id ? 'on' : ''}" aria-pressed="${heatMode() === id}" data-heatmode="${id}">${t(name)}</button>`).join('')}</div>
     <div class="statboard"><svg id="statboard"></svg></div>
     ${heatMode() === 'dots' ? `<div class="heatkey"><span>${t('Each dot is one dart')}</span></div>`
       : `<div class="heatkey"><span>${t('Fewer darts')}</span><i></i><span>${t('More')}</span></div>`}`
@@ -623,7 +628,7 @@ export function drawPlayers() {
         ...boards.map(b => [b.id, b.retired ? t('{name} (put away)', { name: boardName(b, boards) }) : boardName(b, boards)])].map(([id, name]) => `<option value="${esc(id)}" ${id === (statsView.board ?? '') ? 'selected' : ''}>${
         esc(name)}</option>`).join('')}</select></label>` : ''}</div>
     <div class="row tabs">${STAT_TABS.map(([id, name]) =>
-      `<button class="${lit(id) ? 'on' : ''}" data-tab="${id}">${t(name)}</button>`).join('')}</div>
+      `<button class="${lit(id) ? 'on' : ''}" aria-pressed="${lit(id)}" data-tab="${id}">${t(name)}</button>`).join('')}</div>
     ${old}<div class="fill panes tab-${tab}">${message || panes()}</div>
     ${pageFoot('players')}
   </div>`;
@@ -761,7 +766,7 @@ function sideTable({ title, head, rows, side, group, at, attr, what, game, brief
   return `<h2>${title}${game ? ` · ${t(game.name)}` : ''}</h2>
     <table class="plain"><tr><th>${head}</th><th>${t('Darts thrown')}</th><th>${t('Games')}</th>${figs.map(([h]) => `<th>${t(h)}</th>`).join('')}<th class="wide">${t('Won (2+ players)')}</th>
       <th class="wide">${t('First used')}</th><th class="wide">${t('Last used')}</th></tr>${rows.map(r =>
-      `<tr${r.id ? ` ${attr}="${esc(r.id)}"` : ''} class="${r.id && r.id === at ? 'at' : ''}"><td>${r.label}</td><td>${r.darts.toLocaleString(loc)}</td><td>${r.games}</td>${figs.map(f => `<td>${cell(r, f)}</td>`).join('')}
+      `<tr${r.id ? ` ${attr}="${esc(r.id)}"` : ''} class="${r.id && r.id === at ? 'at' : ''}"><td>${opener(r.id ? ` ${attr}="${esc(r.id)}" aria-pressed="${r.id === at}"` : '', r.label)}</td><td>${r.darts.toLocaleString(loc)}</td><td>${r.games}</td>${figs.map(f => `<td>${cell(r, f)}</td>`).join('')}
        <td class="wide">${r.won}</td><td class="wide">${day(r.first)}</td><td class="wide">${day(r.last)}</td></tr>`).join('')}</table>
     ${short.length ? `<p class="muted small">${short.join(' ')}</p>` : ''}
     ${brief ? `<p class="muted small">${what === 'board' ? t('"Not yet" as for the darts above. Tap a board to see its stats on their own.') : t('"Not yet" as for the darts above. Tap a set to see its stats on their own.')}</p>` : `<p class="muted small">${what === 'board'

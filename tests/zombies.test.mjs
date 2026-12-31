@@ -4,6 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { compute, gameById, newMatch } from '../web/engine.js';
 import { isFinished, statsCsv } from '../web/stats.js';
 import { matchBody, matchSheet } from '../web/sync.js';
@@ -20,7 +21,7 @@ function make(players = ['Sam'], opts = { diff: 'normal', pace: 'turn', seed: 12
 
 test('newMatch stamps rules and seed via initOpts without mutating on replay', () => {
   const m = newMatch('zombies', ['Sam'], { diff: 'normal' });
-  assert.equal(m.opts.rules, 1);
+  assert.equal(m.opts.rules, 4);
   assert.equal(typeof m.opts.seed, 'number');
   const s1 = compute(m);
   const s2 = compute(m);
@@ -64,8 +65,8 @@ test('undo across dart 3 wave advance and across game over restores exact prior 
   assert.equal(gameById('zombies').result(undone), null);
 });
 
-test('co-op round-based day/night cycle gives every player the same phase per round', () => {
-  const m = make(['Sam', 'Alex', 'Jo'], { diff: 'casual', seed: 7 });
+test('before rules 4 a co-op day goes by rounds: every player gets the same phase per round', () => {
+  const m = make(['Sam', 'Alex', 'Jo'], { diff: 'casual', seed: 7, rules: 3 });
   // Visit 1 (Sam, round 1): Morning
   assert.equal(compute(m).dayTime, 'Morning');
   // Visit 2 (Alex, round 1): still Morning
@@ -86,6 +87,18 @@ test('co-op round-based day/night cycle gives every player the same phase per ro
   assert.equal(s.current, 0);
   assert.equal(s.round, 2);
   assert.equal(s.dayTime, 'Midday');
+});
+
+test('turn-based, the days go by waves, so the helicopter comes as soon for four players as for one', () => {
+  for (const names of [['A'], ['A', 'B', 'C', 'D']]) {
+    const m = make(names, { diff: 'casual', pace: 'turn', goal: 'extract3', seed: 7 });
+    for (let i = 0; i < 200 && !compute(m).chopper && compute(m).winner == null; i++) {
+      const z = [...compute(m).zombies].sort((a, b) => b.y - a.y)[0];
+      m.log.push(z ? D(z.seq ? z.seq[z.prog] : z.seg, 3) : D(0, 0));
+    }
+    const s = compute(m);
+    assert.deepEqual([s.chopper, s.day, s.dayTime, s.wave], [true, 4, 'Morning', 13], `${names.length} players`);
+  }
 });
 
 test('direct hit kills zombie, awards score, and never collides numbers across zombies & items', () => {
@@ -339,25 +352,25 @@ test('real-time pace moves zombies continuously via tick, ramps speed, supports 
   // previewTick must not mutate source state
   const prev = game.previewTick(s0, 3);
   assert.equal(s0.zombies[0].y, 0);
-  assert.ok(prev.state.zombies[0].y > 10);
+  assert.ok(prev.state.zombies[0].y > 7);
   assert.equal(prev.significant, false);
 
   // Logging a tick advances zombies smoothly and deterministically
   m.log.push({ t: 'tick', dt: 4, ts: 5000 });
   const s1 = compute(m);
-  assert.ok(s1.zombies[0].y > 14);
+  assert.ok(s1.zombies[0].y > 9);
   assert.equal(s1.wave, 1);
 
-  // Killing the last zombie on screen awards speed-clear (+15) and shortens next wave timer to 1.2s
+  // Killing the last zombie on screen awards speed-clear (+15) and shortens next wave timer to 5s
   const z0 = s1.zombies[0];
   m.log.push(D(z0.seg, 3, 6000));
   const sClear = compute(m);
   assert.equal(sClear.zombies.length, 0);
-  assert.equal(sClear.nextWaveIn, 1.2);
+  assert.equal(sClear.nextWaveIn, 5);
   assert.ok(sClear.lastEvents.some(e => e.type === 'speed-clear'));
 
-  // 1.5s tick spawns Wave 2 and ramps speedMult above 1.0x
-  m.log.push({ t: 'tick', dt: 1.5, ts: 7500 });
+  // 5.5s tick spawns Wave 2 and ramps speedMult above 1.0x
+  m.log.push({ t: 'tick', dt: 5.5, ts: 7500 });
   const s2 = compute(m);
   assert.equal(s2.wave, 2);
   assert.ok(s2.speedMult > 1);
@@ -499,4 +512,51 @@ test('Daily uses the local calendar date at creation, including across replay af
   assert.equal(daily().opts.seed, 20260110);
   assert.deepEqual(compute(m), before);
   assert.equal(make(['A'], { run: 'daily', seed: 123 }).opts.seed, 123);
+});
+
+test('a game saved under rules 1 replays with its own balance table', () => {
+  const run = rules => compute(make(['A'], { diff: 'normal', ...(rules ? { rules } : {}) }, MISS3));
+  const speed = s => s.zombies[0].speed;
+  assert.equal(speed(run(1)), 18);
+  assert.equal(speed(run()), 20);
+  const unstamped = make(['A'], { diff: 'normal' }, MISS3);
+  delete unstamped.opts.rules;
+  assert.equal(speed(compute(unstamped)), 18);
+});
+
+test('the scoreboard and the TV say wave, health and what to aim for, and light every kind of target', () => {
+  const g = gameById('zombies');
+  const s = { ...compute(make()), hp: 4, wave: 6, zombies: [
+    { type: 'walker', seg: 14, y: 40 }, { type: 'boss', seq: [6, 2], prog: 0, y: 10 }, { type: 'tank', seg: 13, y: 60 }] };
+  assert.match(g.hint(s), /^Aim for 13, 14 or 6 ·/);
+  assert.equal(g.summary(s, 0).small, 'Wave 6 · 4/8 HP · 0 kills');
+  assert.equal(g.summary({ ...s, players: ['A', 'B'], kills: [1, 2] }, 1).small, `Wave 6 · 4/8 HP · Team ${s.score}`);
+  const css = readFileSync(new URL('../web/cast.css', import.meta.url), 'utf8');
+  for (const tone of ['enemy', 'urgent', 'boss', 'item', 'barrel', 'bull']) assert.match(css, new RegExp(`#cast-board \\.b-hl-${tone} \\{ fill`));
+});
+
+// The kinds, numbers and lanes met, wave by wave, by someone who shoots everything and by someone who only stops what is about to break in.
+function dealt(seed, all, diff, rules = 4) {
+  const m = make(['A'], { run: 'daily', diff, seed, rules }), met = {};
+  for (let i = 0; i < 400; i++) {
+    const s = compute(m);
+    if (s.winner != null || s.wave > 25) break;
+    met[s.wave] ??= s.zombies.filter(z => z.wave === s.wave).map(z => [z.spawnIdx, z.type]);
+    const z = [...s.zombies].sort((a, b) => b.y - a.y).find(e => all || (e.type !== 'boss' && e.y + 2 * e.speed >= 100));
+    m.log.push(z ? D(z.seq ? z.seq[z.prog] : z.seg, 3) : NEXT);
+  }
+  return met;
+}
+const parted = rules => {
+  let days = 0;
+  for (const diff of ['casual', 'normal', 'hardcore']) for (let seed = 20261201; seed <= 20261231; seed++) {
+    const a = dealt(seed, true, diff, rules), b = dealt(seed, false, diff, rules);
+    // (a full street turns some away, so only those both met are compared)
+    if (Object.keys(a).some(w => b[w] && a[w].some(([i, type]) => b[w].some(([j, other]) => i === j && type !== other)))) days++;
+  }
+  return days;
+};
+test('Daily: everyone meets the same kinds of zombie, however they play', () => {
+  assert.equal(parted(4), 0);
+  assert.ok(parted(2) > 20, 'older sieges keep the waves they were played with');
 });

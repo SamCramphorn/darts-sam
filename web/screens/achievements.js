@@ -8,7 +8,7 @@
 import { ACHIEVEMENTS, GROUPS, byId, timeline, totalOf, visitOf } from '../achievements.js';
 import { connected, esc, loadStats, nameOf, machine, screen, statsPath } from '../app.js';
 import { badge, gamesHere, photoUrl } from './earned.js';
-import { drawPlayers, opens, statsData, statsView } from './stats.js';
+import { drawPlayers, KEYS, opens, statsData, statsView } from './stats.js';
 import { localeFor, t, tAchGroup, tAchHow, tAchName } from '../i18n.js';
 
 // ---------- the Achievements tab ----------
@@ -62,7 +62,7 @@ export function achievementsPane(game) {
     const hidden = a.secret && !g;
     const far = !g && a.need > 1 ? ` · ${t('{val} of {need}', { val: a.value(total).toLocaleString(loc), need: a.need.toLocaleString(loc) })}` : '';
     return `<li class="${g ? 'held' : 'not'}"${g ? opens({ v: 'achievement', id: a.id }) : ''}>${badge(a, 44, !!g, hidden)}
-      <span><b>${hidden ? t('A surprise') : esc(tAchName(a))}</b><small>${hidden ? t('You will know it when you throw it') : esc(tAchHow(a)) + far}</small></span>
+      <span${g ? KEYS + opens({ v: 'achievement', id: a.id }) : ''}><b>${hidden ? t('A surprise') : esc(tAchName(a))}</b><small>${hidden ? t('You will know it when you throw it') : esc(tAchHow(a)) + far}</small></span>
       ${g ? `<time>${dayOf(g.at)}</time>` : ''}</li>`;
   };
   const groups = GROUPS.map(name => {

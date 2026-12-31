@@ -13,7 +13,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from server import app as home, db, report, reportsync, share, syncdata
+from server import app as home, db, host, report, reportsync, share, syncdata
 from tests.test_link import free_port, start_host
 
 
@@ -87,6 +87,10 @@ def main():
             assert share.call(site + "/api/install/matches/m1", tok, "PUT", game(1, [7, 3]))[1]["saved"] is False  # nothing newer
             assert share.call(site + "/api/install/matches/m3", tok, "PUT", game(1, [3, 3]))[0] == 400
             assert share.call(site + "/api/install/matches/m3", tok, "PUT", game(1, list(range(13))))[0] == 413
+            most, host.INSTALL_MOST = host.INSTALL_MOST, 0  # one whose games fill its room can't add more
+            assert share.call(site + "/api/install/matches/m3", tok, "PUT", game(1, [3]))[0] == 507
+            host.INSTALL_MOST = most
+            assert most < host.ACCOUNT_MOST  # anyone can make an install without signing in
             with db.at(store.account_db(acc)):
                 assert sorted(p["name"] for p in db.list_players()) == ["Player 3", "Player 7"]
                 assert db.match("m1")["players"] == ["Player 7", "Player 3"]

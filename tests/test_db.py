@@ -7,6 +7,8 @@
   python -m tests.test_db
 """
 import tempfile
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from server import db
@@ -333,6 +335,27 @@ def main():
         assert db.save_match("o2", m2)
         assert db.stats(sam["id"], "c121")["detail"] == {"rate": 100.0, "co_hit": 1, "co_darts": 1, "made": 1, "highest": 61, "avg_darts": 6.0}
 
+        # text, or a senseless number, saved as an option (an online game of an older app): the figures are those of the default
+        odd_db = Path(tmp) / "oddopts" / "darts.db"
+        db.prepare(odd_db)
+        with db.at(odd_db):
+            games = []
+            def detail(game, throws, opts):  # each game is a new player's only one
+                odd = db.add_player(f"Odd {len(games)}")["id"]
+                games.append(odd)
+                assert db.save_match(f"odd{odd}", match(1, [odd], throws, winner=0, game=game, opts=opts))
+                return db.stats(odd, game)["detail"]
+            for game, throws, keys in (("c121", co2, ("start", "darts", "inc", "dec")), ("rcheckout", rc, ("darts", "count", "seed"))):
+                usual = detail(game, throws, {"x": 1})  # (none of its own: every default)
+                assert usual, game
+                for key in keys:
+                    for bad in ("121", "abc", None, True, 1.5, [1]):
+                        assert detail(game, throws, {key: bad}) == usual, (game, key, bad)
+            for bad in ([1], {"a": 1}, None, 5, "abc"):
+                assert detail("rcheckout", rc, {"range": bad}) == usual, bad
+            for bad in (0, -3, 2**53):
+                assert detail("rcheckout", rc, {"count": bad}) == usual, bad
+
         # 10 rounds of 121 (6 darts at a double each -> 60 chances, not 10) and head-to-head 121
         c121_db = Path(tmp) / "c121" / "darts.db"
         db.prepare(c121_db)
@@ -610,7 +633,24 @@ def main():
         rolls = [throw(0, 3, 20, 1)] + [throw(0, 3, 20, 3)] * 3
         db.save_match("fill", match(1, ids[:1], rolls, winner=0, game="bowling"))
         assert [len(v[4]) for v in db.match("fill")["visits"]] == [3, 1]
+    several_first_games_at_once()
     print("OK")
+
+
+def several_first_games_at_once():
+    """Each game of a new install names its players, and they arrive together: one player each, and nobody refused."""
+    with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(8) as pool:
+        path, together = Path(tmp) / "new.db", threading.Barrier(8)
+        db.prepare(path)
+
+        def named(name):
+            together.wait()
+            with db.at(path):
+                return db.player_named(name)
+        for n in range(30):
+            assert len(set(pool.map(named, [f"Player {n}"] * 8))) == 1
+        with db.at(path):
+            assert len(db.list_players()) == 30
 
 
 if __name__ == "__main__":

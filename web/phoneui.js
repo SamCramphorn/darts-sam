@@ -21,10 +21,10 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
 const SAY = {
   loading: d => [t('Getting ready…'), t('Loading the vision code (step {step} of 3). The first time this downloads about 27 MB; after that it starts in a few seconds.', { step: d.step || 1 }), [['off', t('Stop using the phone camera')]]],
   denied: () => [t("The camera isn't allowed"), t("Allow this site to use the camera in the browser's settings, then try again."), [['retry', t('Try again'), true], ['off', t('Stop using the phone camera')]]],
-  'no-camera': () => [t('No camera found'), t("The browser can't find a camera on this device."), [['retry', t('Try again'), true], ['off', t('Stop using the phone camera')]]],
+  'no-camera': () => [t('No camera found'), t("The browser can't find a camera on this device. Try another browser, or score by tapping the board."), [['retry', t('Try again'), true], ['off', t('Stop using the phone camera')]]],
   busy: () => [t('The camera is busy'), t('Another app is using the camera. Close it, then try again.'), [['retry', t('Try again'), true], ['off', t('Stop using the phone camera')]]],
   lost: () => [t('The camera stopped'), t('The phone stopped the camera, perhaps while the app was in the background. Press Try again to start it.'), [['retry', t('Try again'), true], ['off', t('Stop using the phone camera')]]],
-  error: d => [t('Something went wrong'), t('{reason} You can still score by tapping the board.', { reason: esc(d.reason) }), [['retry', t('Try again'), true], ['off', t('Stop using the phone camera')]]],
+  error: () => [t('Something went wrong'), t('The phone camera stopped working. Press Try again. You can still score by tapping the board.'), [['retry', t('Try again'), true], ['off', t('Stop using the phone camera')]]],
   aim: () => [t('Line it up with the board'),
     t("Stand the phone to one side of the board, about level with it, with the whole board in the picture. Straight in front hides the dart's point behind its flight. Take the darts out, then press <b>Find the board</b>."),
     [['find', t('Find the board'), true], ['off', t('Stop using the phone camera')]]],
@@ -428,7 +428,7 @@ export function createPhoneUi({ onEvent = () => {}, onChange = () => {}, store, 
     try {
       await cam.open(video);
     } catch (e) {
-      if (state !== 'denied' && state !== 'no-camera') set('error', { reason: String(e?.message || e) });
+      if (state !== 'denied' && state !== 'no-camera') { console.error('phone camera:', e); set('error'); }
       return;
     }
     if (calibration) return watch(calibration);
@@ -440,7 +440,7 @@ export function createPhoneUi({ onEvent = () => {}, onChange = () => {}, store, 
       await cam.start(cal);
       lines = await cam.outline(cal);
       set('watching');
-    } catch (e) { set('error', { reason: String(e?.message || e) }); }
+    } catch (e) { console.error('phone camera:', e); set('error'); }
   }
 
   function status(s, d) {
@@ -453,7 +453,7 @@ export function createPhoneUi({ onEvent = () => {}, onChange = () => {}, store, 
     if (!pt) return;
     set('finding');
     let r;
-    try { r = await cam.calibrate(pt); } catch (e) { r = { ok: false, reason: String(e?.message || e) }; }
+    try { r = await cam.calibrate(pt); } catch (e) { console.error('phone camera:', e); r = { ok: false, reason: '' }; }
     if (!r?.ok) {
       note('calibrated', { ok: false, how: 'phone', why: r?.reason ?? null });
       return set('failed', { reason: r?.reason });
@@ -531,11 +531,13 @@ export function createPhoneUi({ onEvent = () => {}, onChange = () => {}, store, 
         const made = await cam.report(app, expected);
         const r = await fetchFn(new URL(`./api/phone/reports/${encodeURIComponent(made.id)}`, import.meta.url), {
           method: 'POST', body: made.zip, credentials: 'same-origin', headers: { 'Content-Type': 'application/zip' } });
-        if (!r.ok) throw new Error(r.status === 413 ? t('There is no room left for reports.') : t('the site said {status}', { status: r.status }));
+        if (r.status === 413) return show(`<p class="warn">${t('There is no room left for reports.')}</p>${close}`);
+        if (!r.ok) throw new Error(`the site said ${r.status}`);
         note('report', { phone: true });
         show(`<h1>${t('Report sent')}</h1><p class="dim">${t('Thank you: it helps make the phone camera better.')}</p>${close}`);
       } catch (err) {
-        show(`<p class="warn">${t('The report could not be sent: {err}.', { err: esc(err?.message || err) })}</p>${close}`);
+        console.error('report:', err);
+        show(`<p class="warn">${t("The report wasn't sent. Check your connection and report it again.")}</p>${close}`);
       }
     });
     box.querySelector('#rep-expected')?.focus();

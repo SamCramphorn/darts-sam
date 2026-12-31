@@ -9,6 +9,8 @@
 // overhead so cameras and older devices stay silky smooth.
 
 import { dartLabel } from '../board.js';
+import { waveGap } from '../games/zombies.js';
+import { fmtNum, t } from '../i18n.js';
 import { playBossRoar, preloadArcadeAudio, stopArcadeMusic, syncArcadeMusic } from './sfx.js';
 
 const MAX_ZOMBIES = 6;
@@ -23,19 +25,24 @@ const SPRITE_SRC = {
   barrel: 'arcade/art/barrel.webp',
 };
 
-const ITEM_META = {
-  medkit: { name: 'Medkit', short: 'MEDKIT', desc: '+HP' },
-  ap: { name: 'AP Rounds', short: 'AP AMMO', desc: '3× DMG' },
-  freeze: { name: 'Freeze', short: 'FREEZE', desc: 'ICE' },
-  barricade: { name: 'Barricade', short: 'GATE', desc: '+SHIELD' },
-};
+// Words are looked up when drawn, so they follow the language chosen.
+const itemMeta = type => ({
+  medkit: () => ({ short: t('MEDKIT'), desc: t('+HP') }),
+  ap: () => ({ short: t('AP AMMO'), desc: t('3× DMG') }),
+  freeze: () => ({ short: t('FREEZE'), desc: t('ICE') }),
+  barricade: () => ({ short: t('GATE'), desc: t('+SHIELD') }),
+})[type]?.();
 
 const ENEMY_LABEL = {
-  walker: 'WALKER',
-  runner: 'RUNNER',
-  tank: 'TANK',
-  looter: 'LOOTER',
-  boss: 'ABOMINATION',
+  walker: () => t('WALKER'),
+  runner: () => t('RUNNER'),
+  tank: () => t('TANK'),
+  looter: () => t('LOOTER'),
+  boss: () => t('ABOMINATION'),
+};
+
+const DAY_NAME = {
+  Morning: () => t('MORNING'), Midday: () => t('MIDDAY'), Evening: () => t('EVENING'), Midnight: () => t('MIDNIGHT'),
 };
 
 const ITEM_SVG = {
@@ -219,7 +226,8 @@ function createFxCanvas(canvas) {
   };
 }
 
-export function createZombiesStage() {
+// siegeModels: our own Blender-made zombies and street (the unreleased feature of that name, screens/home.js featureOn)
+export function createZombiesStage({ siegeModels = false } = {}) {
   let root = null;
   let els = {};
   let fx = null;
@@ -234,17 +242,20 @@ export function createZombiesStage() {
   let lastWave = 0;
 
   const PACKS = [
-    { id: 'realistic', label: 'Pack: Realistic', title: 'High-detail CC-BY 4.0 horror zombies — click to try another 3D style' },
-    { id: 'zombies', label: 'Pack: Zombies', title: 'Quaternius CC0 Zombies + Demon Boss — click to try another 3D style' },
-    { id: 'undead', label: 'Pack: Undead', title: 'KayKit CC0 Skeletons + Orc Skull Boss — click to try another 3D style' },
-    { id: 'mini', label: 'Pack: Mini', title: 'Kenney CC0 Mini Characters — click to try another 3D style' },
-    { id: 'procedural', label: 'Pack: Synth', title: 'Procedural 3D Horror Rigs — click to switch back to rigged .glb packs' },
+    ...(siegeModels ? [{ id: 'siege', label: t('Pack: Siege'), title: t('Our own zombies, made in Blender — click to try another 3D style') }] : []),
+    { id: 'realistic', label: t('Pack: Realistic'), title: t('High-detail CC-BY 4.0 horror zombies — click to try another 3D style') },
+    { id: 'zombies', label: t('Pack: Zombies'), title: t('Quaternius CC0 Zombies + Demon Boss — click to try another 3D style') },
+    { id: 'undead', label: t('Pack: Undead'), title: t('KayKit CC0 Skeletons + Orc Skull Boss — click to try another 3D style') },
+    { id: 'mini', label: t('Pack: Mini'), title: t('Kenney CC0 Mini Characters — click to try another 3D style') },
+    { id: 'procedural', label: t('Pack: Synth'), title: t('Procedural 3D Horror Rigs — click to switch back to rigged .glb packs') },
   ];
+  // With the switch on the choice is remembered apart, so a pack picked before does not hide the new walker
+  const packKey = siegeModels ? 'zs_model_pack_siege' : 'zs_model_pack_v2';
   let modelPack = (() => {
     try {
-      const saved = localStorage.getItem('zs_model_pack_v2');
-      return PACKS.some(p => p.id === saved) ? saved : 'realistic';
-    } catch { return 'realistic'; }
+      const saved = localStorage.getItem(packKey);
+      return PACKS.some(p => p.id === saved) ? saved : PACKS[0].id;
+    } catch { return PACKS[0].id; }
   })();
 
   function syncPackBtn() {
@@ -258,7 +269,7 @@ export function createZombiesStage() {
   function cycleModelPack() {
     const idx = PACKS.findIndex(p => p.id === modelPack);
     modelPack = PACKS[(idx + 1) % PACKS.length].id;
-    try { localStorage.setItem('zs_model_pack_v2', modelPack); } catch { /* private mode */ }
+    try { localStorage.setItem(packKey, modelPack); } catch { /* private mode */ }
     syncPackBtn();
     gl?.setModelPack?.(modelPack);
   }
@@ -266,14 +277,14 @@ export function createZombiesStage() {
   function syncGfxBtn() {
     if (!els.gfxBtn) return;
     if (!use3d) {
-      els.gfxBtn.textContent = '2D Lite';
-      els.gfxBtn.title = 'Switch to 3D GPU mode';
+      els.gfxBtn.textContent = t('2D Lite');
+      els.gfxBtn.title = t('Switch to 3D GPU mode');
     } else if (cameraActiveNow) {
-      els.gfxBtn.textContent = '3D Eco';
-      els.gfxBtn.title = 'Camera-safe 3D (30 fps, bloom off, DPR 1) — click for 2D Lite';
+      els.gfxBtn.textContent = t('3D Eco');
+      els.gfxBtn.title = t('Camera-safe 3D (30 fps, bloom off, DPR 1) — click for 2D Lite');
     } else {
-      els.gfxBtn.textContent = '3D Ultra';
-      els.gfxBtn.title = 'Switch 3D GPU / 2D Lite';
+      els.gfxBtn.textContent = t('3D Ultra');
+      els.gfxBtn.title = t('Switch 3D GPU / 2D Lite');
     }
     syncPackBtn();
   }
@@ -285,6 +296,7 @@ export function createZombiesStage() {
       return createZombies3D(els.glWrap, {
         cameraActive: cameraActiveNow,
         modelPack,
+        siegeModels,
         onProject(projected, barrelProj) {
           for (const pt of projected) {
             const entry = mobEls.get(pt.id);
@@ -387,10 +399,10 @@ export function createZombiesStage() {
       <div class="zm-plate"></div>
       <div class="zm-pips"></div>
       <div class="zm-sprite-wrap" style="animation-delay:${delay}s">
-        <img class="zm-img" src="${SPRITE_SRC[z.type] ?? SPRITE_SRC.walker}" alt="${ENEMY_LABEL[z.type] ?? 'Zombie'}" draggable="false">
+        <img class="zm-img" src="${SPRITE_SRC[z.type] ?? SPRITE_SRC.walker}" alt="${ENEMY_LABEL[z.type]?.() ?? t('Zombie')}" draggable="false">
       </div>
       <div class="zm-ground-shadow"></div>
-      <div class="zm-tag">${ENEMY_LABEL[z.type] ?? ''}</div>
+      <div class="zm-tag">${ENEMY_LABEL[z.type]?.() ?? ''}</div>
     `;
     return el;
   }
@@ -459,11 +471,11 @@ export function createZombiesStage() {
     const won = versus ? s.winner >= 0 : !!s.extracted;
     const champ = versus && s.winner >= 0 ? ranked.find(r => r.i === s.winner) ?? ranked[0] : null;
     const kicker = versus
-      ? (champ ? (s.extracted ? 'EXTRACTED · MOST KILLS CHAMPION' : 'MOST KILLS CHAMPION') : 'DEAD HEAT · DRAW')
-      : (s.extracted ? 'EXTRACTION COMPLETE' : 'SAFEHOUSE BREACHED');
+      ? (champ ? (s.extracted ? t('EXTRACTED · MOST KILLS CHAMPION') : t('MOST KILLS CHAMPION')) : t('DEAD HEAT · DRAW'))
+      : (s.extracted ? t('EXTRACTION COMPLETE') : t('SAFEHOUSE BREACHED'));
     const headline = versus
-      ? (champ ? `${esc(champ.name).toUpperCase()} WINS!` : 'DRAW!')
-      : (s.extracted ? 'YOU MADE IT OUT!' : 'GAME OVER');
+      ? (champ ? t('{name} WINS!', { name: esc(champ.name).toUpperCase() }) : t('DRAW!'))
+      : (s.extracted ? t('YOU MADE IT OUT!') : t('GAME OVER'));
 
     const coopRows = s.players.length > 1
       ? `<div class="zs-coop-list">${ranked.map((r, pos) => {
@@ -471,7 +483,7 @@ export function createZombiesStage() {
           const isWin = versus && s.winner === r.i;
           return `<div class="zs-coop-row${isWin ? ' champ' : ''}">
             <b>${versus ? `#${pos + 1} ` : ''}${esc(r.name)}</b>
-            <span><b>${r.kills} kills</b> · ${r.headshots} HS · ${acc}% · Streak ${r.bestStreak}</span>
+            <span><b>${t('{n} kills', { n: r.kills })}</b> · ${t('{n} HS', { n: r.headshots })} · ${acc}% · ${t('Streak {n}', { n: r.bestStreak })}</span>
           </div>`;
         }).join('')}</div>` : '';
 
@@ -479,18 +491,18 @@ export function createZombiesStage() {
     els.overlay.innerHTML = `<div class="zs-endcard ${won ? 'win' : 'fall'}">
       <div class="zs-end-kicker">${kicker}</div>
       <h2>${headline}</h2>
-      <p class="zs-end-sub">Day ${s.day} (${s.dayTime}) · Wave ${s.wave} · Score <b>${s.score.toLocaleString('en')}</b></p>
+      <p class="zs-end-sub">${t('Day {day} ({time})', { day: s.day, time: DAY_NAME[s.dayTime]() })} · ${t('Wave {wave}', { wave: s.wave })} · ${t('Score {score}', { score: `<b>${fmtNum(s.score)}</b>` })}</p>
       <div class="zs-ledger">
-        <div class="zs-stat"><span>Darts / min</span><b>${dpm}</b></div>
-        <div class="zs-stat"><span>Accuracy</span><b>${hitPct}%</b></div>
-        <div class="zs-stat"><span>Best streak</span><b>${bestStreak}</b></div>
-        <div class="zs-stat"><span>Headshots</span><b>${totalHs}</b></div>
+        <div class="zs-stat"><span>${t('Darts / min')}</span><b>${dpm}</b></div>
+        <div class="zs-stat"><span>${t('Accuracy')}</span><b>${hitPct}%</b></div>
+        <div class="zs-stat"><span>${t('Best streak')}</span><b>${bestStreak}</b></div>
+        <div class="zs-stat"><span>${t('Headshots')}</span><b>${totalHs}</b></div>
       </div>
       ${coopRows}
       <div class="zs-end-acts">
-        <button class="zs-btn" data-act="undo">Undo last dart</button>
-        <button class="zs-btn" data-act="home">Menu</button>
-        <button class="zs-btn primary" data-act="rematch">Play again</button>
+        <button class="zs-btn" data-act="undo">${t('Undo last dart')}</button>
+        <button class="zs-btn" data-act="home">${t('Menu')}</button>
+        <button class="zs-btn primary" data-act="rematch">${t('Play again')}</button>
       </div>
     </div>`;
   }
@@ -508,7 +520,7 @@ export function createZombiesStage() {
         <img class="zs-backdrop" src="arcade/art/street.webp" alt="" draggable="false">
         <div class="zs-grade"></div>
         <div class="zs-chopper-cone"></div>
-        <div class="zs-mid-stripe" aria-hidden="true"><span>50% LOOTER LINE</span></div>
+        <div class="zs-mid-stripe" aria-hidden="true"><span>${t('50% LOOTER LINE')}</span></div>
         <div class="zs-mobs"></div>
         <div class="zs-barricade-glow" aria-hidden="true"></div>
         <canvas class="zs-fx-canvas" aria-hidden="true"></canvas>
@@ -521,25 +533,25 @@ export function createZombiesStage() {
 
         <header class="zs-top">
           <div class="zs-top-l">
-            <button class="zs-btn ghost" data-act="home">‹ Menu</button>
+            <button class="zs-btn ghost" data-act="home">${t('‹ Menu')}</button>
             <div class="zs-hpbox">
-              <div class="zs-hp-row"><span class="zs-hp-lbl">SAFEHOUSE</span><b class="zs-hp-num">5/8</b></div>
+              <div class="zs-hp-row"><span class="zs-hp-lbl">${t('SAFEHOUSE')}</span><b class="zs-hp-num">5/8</b></div>
               <div class="zs-hp-track"><i class="zs-hp-fill"></i></div>
             </div>
             <div class="zs-gatebox">
-              <div class="zs-hp-row"><span class="zs-hp-lbl">GATE</span><b class="zs-gate-num">0/12</b></div>
+              <div class="zs-hp-row"><span class="zs-hp-lbl">${t('GATE')}</span><b class="zs-gate-num">0/12</b></div>
               <div class="zs-hp-track"><i class="zs-gate-fill"></i></div>
             </div>
           </div>
 
           <div class="zs-top-c">
             <div class="zs-wave-pill">
-              <span class="zs-day-txt">DAY 1 · MORNING</span>
-              <b class="zs-wave-txt">WAVE 1</b>
+              <span class="zs-day-txt"></span>
+              <b class="zs-wave-txt"></b>
               <span class="zs-spd-txt">1.00×</span>
             </div>
             <div class="zs-rt-strip">
-              <span class="zs-rt-badge">STARTS ON DART 1</span>
+              <span class="zs-rt-badge">${t('STARTS ON DART 1')}</span>
               <div class="zs-next-bar"><i class="zs-next-fill"></i></div>
               <b class="zs-next-txt">9.5s</b>
             </div>
@@ -547,23 +559,22 @@ export function createZombiesStage() {
 
           <div class="zs-top-r">
             <div class="zs-scorebox">
-              <span class="zs-score-lbl">SCORE</span>
+              <span class="zs-score-lbl">${t('SCORE')}</span>
               <b class="zs-score-num">0</b>
             </div>
             <div class="zs-buffs"></div>
-            <button class="zs-btn rt-btn" data-act="rt-toggle">Go now</button>
-            <button class="zs-btn" data-act="undo">Undo</button>
-            <button class="zs-btn gfx-btn" type="button" title="Switch 3D GPU / 2D Lite">3D Ultra</button>
-            <button class="zs-btn pack-btn" type="button" title="Cycle 3D zombie model pack">Pack: Realistic</button>
-            <button class="zs-btn sound-btn" data-act="sfx-toggle" title="Toggle sound">SFX</button>
-            <button class="zs-btn board-btn" data-act="arcade-board">Board</button>
+            <button class="zs-btn rt-btn" data-act="rt-toggle">${t('Go now')}</button>
+            <button class="zs-btn" data-act="undo">${t('Undo')}</button>
+            <button class="zs-btn gfx-btn" type="button" title="${t('Switch 3D GPU / 2D Lite')}">${t('3D Ultra')}</button>
+            <button class="zs-btn pack-btn" type="button" title="${t('Cycle 3D zombie model pack')}">${t('Pack: Realistic')}</button>
+            <button class="zs-btn sound-btn" data-act="sfx-toggle" title="${t('Toggle sound')}">${t('SFX')}</button>
+            <button class="zs-btn board-btn" data-act="arcade-board">${t('Board')}</button>
           </div>
+          <div class="zs-killrace" hidden></div>
         </header>
 
-        <div class="zs-killrace" hidden></div>
-
         <div class="zs-chopper-banner" hidden>
-          <span>HELICOPTER OVERHEAD — HIT <b>25</b> OR <b>BULL</b> TO EXTRACT!</span>
+          <span>${t('HELICOPTER OVERHEAD — HIT <b>25</b> OR <b>BULL</b> TO EXTRACT!')}</span>
         </div>
 
         <footer class="zs-dock">
@@ -571,14 +582,14 @@ export function createZombiesStage() {
             <div class="zs-player-tag"></div>
             <div class="zs-darts"></div>
             <div class="zs-quick">
-              <button class="zs-btn mini" data-act="miss">Miss</button>
-              <button class="zs-btn mini" data-act="next">End turn</button>
+              <button class="zs-btn mini" data-act="miss">${t('Miss')}</button>
+              <button class="zs-btn mini" data-act="next">${t('End turn')}</button>
             </div>
           </div>
           <div class="zs-pack"></div>
           <div class="zs-bull-legend">
-            <div><b>25</b><span>Snap Shot</span></div>
-            <div><b>BULL</b><span>Grenade</span></div>
+            <div><b>25</b><span>${t('Snap Shot')}</span></div>
+            <div><b>${t('BULL')}</b><span>${t('Grenade')}</span></div>
           </div>
         </footer>
 
@@ -663,19 +674,20 @@ export function createZombiesStage() {
       els.hpFill.style.width = `${Math.max(0, Math.min(100, (s.hp / s.maxHp) * 100))}%`;
       els.gateNum.textContent = `${s.barricade}/12`;
       els.gateFill.style.width = `${Math.max(0, Math.min(100, (s.barricade / 12) * 100))}%`;
-      els.dayTxt.textContent = `DAY ${s.day} · ${s.dayTime.toUpperCase()}`;
-      els.waveTxt.textContent = `WAVE ${s.wave}`;
-      els.spdTxt.textContent = rtMode ? `${s.speedMult.toFixed(2)}×` : 'TURN';
-      els.scoreNum.textContent = s.score.toLocaleString('en');
+      els.dayTxt.textContent = `${t('DAY {day}', { day: s.day })} · ${DAY_NAME[s.dayTime]()}`;
+      els.waveTxt.textContent = t('WAVE {wave}', { wave: s.wave });
+      els.spdTxt.textContent = rtMode ? `${s.speedMult.toFixed(2)}×` : t('TURN');
+      els.scoreNum.textContent = fmtNum(s.score);
 
       els.rtStrip.hidden = !rtMode || s.winner != null;
       els.rtBtn.hidden = !rtMode || s.winner != null;
       if (rtMode && s.winner == null) {
-        els.rtBadge.textContent = rt?.countdown > 0 ? `STARTING IN ${rt.countdown}` : rt?.waiting ? 'PULL DARTS · PAUSED' : rt?.paused ? 'PAUSED' : rt?.running ? 'LIVE' : 'READY';
+        els.rtBadge.textContent = rt?.countdown > 0 ? t('STARTING IN {n}', { n: rt.countdown }) : rt?.waiting && !rt.asking ? t('PULL DARTS · PAUSED') : rt?.paused || rt?.asking ? t('PAUSED') : rt?.running ? t('LIVE') : t('READY');
         els.rtBadge.classList.toggle('live', !!rt?.active);
-        els.rtBtn.textContent = rt?.countdown > 0 ? 'Skip' : rt?.running && !rt?.paused ? 'Pause' : rt?.running ? 'Resume' : 'Go now';
+        els.rtStrip.classList.toggle('hold', !!(rt?.waiting || rt?.paused));
+        els.rtBtn.textContent = rt?.countdown > 0 ? t('Skip') : rt?.running && !rt?.paused ? t('Pause') : rt?.running ? t('Resume') : t('Go now');
         els.nextTxt.textContent = `${Math.max(0, s.nextWaveIn).toFixed(1)}s`;
-        els.nextFill.style.width = `${Math.max(0, Math.min(100, (1 - s.nextWaveIn / 11) * 100))}%`;
+        els.nextFill.style.width = `${Math.max(0, Math.min(100, (1 - s.nextWaveIn / waveGap(s)) * 100))}%`;
       }
 
       // Dramatic 3-2-1-DEFEND! start countdown overlay
@@ -689,12 +701,12 @@ export function createZombiesStage() {
           if (els.countdown.dataset.step !== cdKey) {
             els.countdown.dataset.step = cdKey;
             const versus = s.players.length > 1 && (s.opts?.mode ?? 'versus') === 'versus';
-            const firstUp = s.players[s.current] ?? 'Player';
+            const firstUp = s.players[s.current] ?? t('Player');
             const sub = go
-              ? (versus ? 'WIPE OUT THE MOST ZOMBIES!' : 'HOLD THE SAFEHOUSE!')
-              : (versus ? `MOST KILLS · ${esc(firstUp).toUpperCase()} UP FIRST` : `GET READY · ${esc(firstUp).toUpperCase()}`);
+              ? (versus ? t('WIPE OUT THE MOST ZOMBIES!') : t('HOLD THE SAFEHOUSE!'))
+              : (versus ? t('MOST KILLS · {name} UP FIRST', { name: esc(firstUp).toUpperCase() }) : t('GET READY · {name}', { name: esc(firstUp).toUpperCase() }));
             els.countdown.className = `zs-countdown${go ? ' go' : ''}`;
-            els.countdown.innerHTML = `<div class="zs-cd-num">${go ? 'DEFEND!' : cd}</div><div class="zs-cd-sub">${sub}</div>`;
+            els.countdown.innerHTML = `<div class="zs-cd-num">${go ? t('DEFEND!') : cd}</div><div class="zs-cd-sub">${sub}</div>`;
           }
         } else {
           els.countdown.dataset.step = '';
@@ -709,17 +721,17 @@ export function createZombiesStage() {
           const versus = (s.opts?.mode ?? 'versus') === 'versus';
           const maxKills = Math.max(0, ...s.kills);
           const leaderCount = maxKills > 0 ? s.kills.filter(k => k === maxKills).length : 0;
-          const badge = versus ? '<span class="zs-kr-mode">MOST KILLS</span>' : '<span class="zs-kr-mode coop">CO-OP</span>';
+          const badge = versus ? `<span class="zs-kr-mode">${t('MOST KILLS')}</span>` : `<span class="zs-kr-mode coop">${t('CO-OP')}</span>`;
           els.killrace.innerHTML = badge + s.players.map((name, i) => {
             const k = s.kills[i] ?? 0;
             const hs = s.headshots[i] ?? 0;
             const isLead = maxKills > 0 && k === maxKills && leaderCount === 1;
             const isUp = i === s.current;
             return `<div class="zs-kr-pill${isUp ? ' up' : ''}${isLead ? ' lead' : ''}">
-              ${isLead ? '<span class="zs-kr-crown" aria-label="Leader">★</span>' : ''}
+              ${isLead ? `<span class="zs-kr-crown" aria-label="${t('Leader')}">★</span>` : ''}
               <span class="zs-kr-name">${esc(name)}</span>
               <b class="zs-kr-kills">${k}</b>
-              <small>${hs > 0 ? `${hs} HS` : 'KILLS'}</small>
+              <small>${hs > 0 ? t('{n} HS', { n: hs }) : t('KILLS')}</small>
             </div>`;
           }).join('');
         }
@@ -727,18 +739,18 @@ export function createZombiesStage() {
 
       els.undoBtn.disabled = !match?.log?.length;
       els.soundBtn.classList.toggle('on', !!sfxEnabled);
-      els.soundBtn.textContent = sfxEnabled ? 'SFX On' : 'SFX Off';
+      els.soundBtn.textContent = sfxEnabled ? t('SFX On') : t('SFX Off');
       els.boardBtn.classList.toggle('on', !!boardOpen);
-      els.boardBtn.textContent = boardOpen ? 'Full screen' : 'Show board';
+      els.boardBtn.textContent = boardOpen ? t('Full screen') : t('Show board');
       els.chopperBanner.hidden = !s.chopper || s.winner != null;
 
       // Active buffs
       const p = s.current;
       const st = s.streak[p] ?? 0;
       const buffs = [];
-      if (st >= 2) buffs.push(`<span class="zs-buff streak">STREAK ${st}${st >= 3 ? ` · ${st >= 10 ? '3×' : st >= 6 ? '2×' : '1.5×'}` : ''}</span>`);
-      if (s.ap > 0) buffs.push(`<span class="zs-buff ap">AP ×${s.ap}</span>`);
-      if (frozen) buffs.push(`<span class="zs-buff ice">FROZEN <b class="zs-ice-left">${rtMode ? `${s.freezeSec.toFixed(1)}s` : `${s.freeze}t`}</b></span>`);
+      if (st >= 2) buffs.push(`<span class="zs-buff streak">${t('STREAK {n}', { n: st })}${st >= 3 ? ` · ${st >= 10 ? '3×' : st >= 6 ? '2×' : '1.5×'}` : ''}</span>`);
+      if (s.ap > 0) buffs.push(`<span class="zs-buff ap">${t('AP ×{n}', { n: s.ap })}</span>`);
+      if (frozen) buffs.push(`<span class="zs-buff ice">${t('FROZEN')} <b class="zs-ice-left">${rtMode ? `${s.freezeSec.toFixed(1)}s` : `${s.freeze}t`}</b></span>`);
       els.buffs.innerHTML = buffs.join('');
 
       // Persistent zombie reconciliation
@@ -772,7 +784,7 @@ export function createZombiesStage() {
           barrelEl = document.createElement('div');
           barrelEl.className = 'zs-barrel';
           barrelEl.innerHTML = `<div class="zb-plate">${s.barrel.seg}</div>
-            <img class="zb-img" src="${SPRITE_SRC.barrel}" alt="Explosive barrel" draggable="false">
+            <img class="zb-img" src="${SPRITE_SRC.barrel}" alt="${t('Explosive barrel')}" draggable="false">
             <div class="zm-ground-shadow"></div>`;
           els.mobs.appendChild(barrelEl);
           barrelId = s.barrel.id;
@@ -813,7 +825,7 @@ export function createZombiesStage() {
                 color: ev.headshot ? '#facc15' : '#ef4444',
                 speed: ev.headshot ? 280 : 180,
               });
-              spawnFloat(ev.lane, ev.y ?? 50, ev.headshot ? `HEADSHOT -${ev.dmg}!` : `-${ev.dmg}`, ev.headshot ? 'hs' : ev.crit ? 'crit' : '');
+              spawnFloat(ev.lane, ev.y ?? 50, ev.headshot ? t('HEADSHOT -{n}!', { n: ev.dmg }) : `-${ev.dmg}`, ev.headshot ? 'hs' : ev.crit ? 'crit' : '');
             }
           } else if (ev.type === 'kill') {
             if (ev.lane != null) {
@@ -833,48 +845,48 @@ export function createZombiesStage() {
             fx?.burst(pos.leftPct, pos.topPct - 6, { count: 36, color: '#f97316', speed: 340, size: 8, life: 0.65 });
             fx?.burst(pos.leftPct, pos.topPct - 6, { count: 20, color: '#fef08a', speed: 220, size: 6, life: 0.45 });
             fx?.ring(pos.leftPct, pos.topPct - 4, '#f97316', 240);
-            showCallout(`BOOM! BARREL HIT ${ev.targets}`, 'fire');
+            showCallout(t('BOOM! BARREL HIT {n}', { n: ev.targets }), 'fire');
           } else if (ev.type === 'bull-grenade') {
             fx?.ring(50, 62, '#facc15', 380);
             fx?.burst(50, 62, { count: 32, color: '#facc15', speed: 320, size: 7, life: 0.6 });
-            showCallout(`GRENADE! ${ev.targets} HIT`, 'fire');
+            showCallout(t('GRENADE! {n} HIT', { n: ev.targets }), 'fire');
           } else if (ev.type === 'streak-ap') {
-            showCallout(`${ev.streak} STREAK · +1 AP!`, 'gold');
+            showCallout(t('{n} STREAK · +1 AP!', { n: ev.streak }), 'gold');
           } else if (ev.type === 'speed-clear') {
-            showCallout('STREET CLEAR +15!', 'good');
+            showCallout(t('STREET CLEAR +15!'), 'good');
           } else if (ev.type === 'breach') {
             flashDamage();
             if (ev.lane != null) {
               const pos = perspectivePos(ev.lane, 95);
               fx?.burst(pos.leftPct, 82, { count: 18, color: ev.dmg > 0 ? '#ef4444' : '#38bdf8', speed: 240 });
             }
-            if (ev.dmg > 0) showCallout(`BREACH! -${ev.dmg} HP`, 'warn');
-            else showCallout(`GATE BLOCKED (${ev.blocked})`, 'good');
+            if (ev.dmg > 0) showCallout(t('BREACH! -{n} HP', { n: ev.dmg }), 'warn');
+            else showCallout(t('GATE BLOCKED ({n})', { n: ev.blocked }), 'good');
           } else if (ev.type === 'steal') {
-            showCallout('LOOTER STOLE ITEM!', 'warn');
+            showCallout(t('LOOTER STOLE ITEM!'), 'warn');
           } else if (ev.type === 'chopper-arrived') {
-            showCallout('CHOPPER ARRIVED — HIT BULL!', 'gold');
+            showCallout(t('CHOPPER ARRIVED — HIT BULL!'), 'gold');
           } else if (ev.type === 'item-use') {
-            const label = ITEM_META[ev.item]?.short ?? ev.item;
+            const label = itemMeta(ev.item)?.short ?? ev.item;
             showCallout(`${label} +${ev.val}${ev.item === 'freeze' && rtMode ? 's' : ''}`, ev.item === 'freeze' ? 'ice' : 'good');
           }
         }
       }
       if (s.wave > lastWave && lastWave > 0 && grew) {
         if (s.zombies.some(z => z.type === 'boss' && z.wave === s.wave)) {
-          showCallout('ABOMINATION BOSS INCOMING!', 'boss');
+          showCallout(t('ABOMINATION BOSS INCOMING!'), 'boss');
           if (sfxEnabled && getAudioCtx) playBossRoar(getAudioCtx);
         } else if (s.dayTime === 'Midnight') {
-          showCallout(`WAVE ${s.wave} · MIDNIGHT`, 'boss');
+          showCallout(`${t('WAVE {wave}', { wave: s.wave })} · ${t('MIDNIGHT')}`, 'boss');
         }
       }
       lastWave = s.wave;
 
       // Bottom dock
-      const who = s.players[s.current] ?? 'Player';
+      const who = s.players[s.current] ?? t('Player');
       els.playerTag.innerHTML = s.players.length > 1
-        ? `<span>THROWING</span><b>${esc(who)}</b>`
-        : `<span>VISIT</span><b>${esc(who)}</b>`;
+        ? `<span>${t('THROWING')}</span><b>${esc(who)}</b>`
+        : `<span>${t('VISIT')}</span><b>${esc(who)}</b>`;
       els.darts.innerHTML = [0, 1, 2].map(i => {
         const d = s.turn[i];
         return d
@@ -884,20 +896,20 @@ export function createZombiesStage() {
 
       els.pack.innerHTML = Array.from({ length: MAX_ITEMS }, (_, idx) => {
         const it = s.items[idx];
-        if (!it) return '<div class="zs-item empty"><span>EMPTY</span></div>';
+        if (!it) return `<div class="zs-item empty"><span>${t('EMPTY')}</span></div>`;
         const usable = itemUsable(s, it.type);
-        const meta = ITEM_META[it.type];
+        const meta = itemMeta(it.type);
         return `<div class="zs-item it-${it.type}${usable ? '' : ' capped'}">
           <div class="zs-it-seg">${it.seg}</div>
           <div class="zs-it-ico">${ITEM_SVG[it.type]}</div>
-          <div class="zs-it-txt"><b>${meta.short}</b><small>${usable ? meta.desc : 'MAX (SAFE)'}</small></div>
+          <div class="zs-it-txt"><b>${meta.short}</b><small>${usable ? meta.desc : t('MAX (SAFE)')}</small></div>
         </div>`;
       }).join('');
 
       els.bullLegend.classList.toggle('extract', !!s.chopper);
       els.bullLegend.innerHTML = s.chopper
-        ? `<div class="extract-call"><b>25 / BULL</b><span>BOARD CHOPPER!</span></div>`
-        : `<div><b>25</b><span>Snap Shot</span></div><div><b>BULL</b><span>Grenade</span></div>`;
+        ? `<div class="extract-call"><b>25 / ${t('BULL')}</b><span>${t('BOARD CHOPPER!')}</span></div>`
+        : `<div><b>25</b><span>${t('Snap Shot')}</span></div><div><b>${t('BULL')}</b><span>${t('Grenade')}</span></div>`;
 
       renderLedger(s);
     },
@@ -929,7 +941,7 @@ export function createZombiesStage() {
       }
       if (rtMode && els.nextTxt) {
         els.nextTxt.textContent = `${Math.max(0, st.nextWaveIn).toFixed(1)}s`;
-        els.nextFill.style.width = `${Math.max(0, Math.min(100, (1 - st.nextWaveIn / 11) * 100))}%`;
+        els.nextFill.style.width = `${Math.max(0, Math.min(100, (1 - st.nextWaveIn / waveGap(st)) * 100))}%`;
       }
       const iceEl = els.buffs?.querySelector('.zs-ice-left');
       if (iceEl) iceEl.textContent = `${Math.max(0, st.freezeSec).toFixed(1)}s`;

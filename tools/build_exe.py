@@ -114,7 +114,8 @@ def linux_finish(dist: Path):
     """The program, its icon, install.sh and the licence in one .tar.gz, in a folder of their own."""
     tgz = dist / f"DartsSAM-linux-{platform.machine()}.tar.gz"
     files = {"DartsSAM": dist / "DartsSAM", "install.sh": ROOT / "tools" / "linux" / "install.sh",
-             "dartssam.png": ROOT / "web" / "icon-512.png", "LICENSE": ROOT / "LICENSE", "NOTICE": ROOT / "NOTICE"}
+             "dartssam.png": ROOT / "web" / "icon-512.png", "LICENSE": ROOT / "LICENSE", "NOTICE": ROOT / "NOTICE",
+             "GPL-3.0.txt": ROOT / "licences" / "GPL-3.0.txt"}
 
     def mode(name):
         def set_mode(info):
@@ -148,6 +149,7 @@ options = [
     # the licence goes wherever the program does
     "--add-data", f"{ROOT / 'LICENSE'}{os.pathsep}.",
     "--add-data", f"{ROOT / 'NOTICE'}{os.pathsep}.",
+    "--add-data", f"{ROOT / 'licences'}{os.pathsep}licences",  # FFmpeg's (imageio_ffmpeg below): GPL, see NOTICE
     # uvicorn picks its event loop, protocols and logging by name at run time
     "--collect-submodules", "uvicorn",
     "--collect-all", "imageio_ffmpeg",

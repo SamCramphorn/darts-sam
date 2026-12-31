@@ -31,6 +31,8 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 
+from .headers import script_hash
+
 # The pages in the sitemap, the home page ("") first.
 PAGES = ["", "about.html", "howto.html", "autoscoring.html", "obs.html", "compare.html", "faq.html", "rules.html",
          "free-darts-scorer.html", "download.html", "releases.html", "opensource.html", "privacy.html"]
@@ -172,24 +174,28 @@ class Search:
         return "".join(line + "\n" for line in lines)
 
 
+# Every game the app has (web/games/index.js), by id: what a room can be made for, and its name in a preview.
+GAMES = {
+    "x01": "X01", "cricket": "Cricket", "killer": "Killer", "gotcha": "Gotcha",
+    "aussie-rules": "Aussie Rules", "clock": "Around the Clock", "bobs27": "Bob's 27",
+    "shanghai": "Shanghai", "bermuda": "Bermuda", "segment": "Segment Training",
+    "d99": "99 Darts", "bullseye": "Bullseye", "rcheckout": "Random Checkout",
+    "c121": "121 Checkout", "countup": "Count Up", "random": "Random Targets",
+    "free": "Free Mode", "zombies": "Zombie Siege",
+    "football-soccer": "Football (Soccer)", "english-cricket": "English Cricket",
+    "baseball": "Baseball / Dartball", "golf": "Golf", "snooker": "Snooker",
+    "bowling": "Ten-Pin Bowling", "curling": "Curling", "sumo": "Sumo / Oshidashi",
+    "petanque": "Pétanque / Bocce",
+}
+
+
 def invite_page(site: str, code: str, room: dict | None) -> Response:
     """Public preview. Allowlist labels since room hosts control game IDs and options."""
     title = "Darts S.A.M"
     description = "Join a private darts match online."
     if room and room["status"] == "lobby":
         game = room["gameId"]
-        label = {
-            "x01": "X01", "cricket": "Cricket", "killer": "Killer", "gotcha": "Gotcha",
-            "aussie-rules": "Aussie Rules", "clock": "Around the Clock", "bobs27": "Bob's 27",
-            "shanghai": "Shanghai", "bermuda": "Bermuda", "segment": "Segment Training",
-            "d99": "99 Darts", "bullseye": "Bullseye", "rcheckout": "Random Checkout",
-            "c121": "121 Checkout", "countup": "Count Up", "random": "Random Targets",
-            "free": "Free Mode", "zombies": "Zombie Siege",
-            "football-soccer": "Football (Soccer)", "english-cricket": "English Cricket",
-            "baseball": "Baseball / Dartball", "golf": "Golf", "snooker": "Snooker",
-            "bowling": "Ten-Pin Bowling", "curling": "Curling", "sumo": "Sumo / Oshidashi",
-            "petanque": "Pétanque / Bocce",
-        }.get(game, "Online darts")
+        label = GAMES.get(game, "Online darts")
         opts = room["opts"]
         details = []
         if game == "x01":
@@ -206,14 +212,18 @@ def invite_page(site: str, code: str, room: dict | None) -> Response:
         title = f"Join my {label} match · Darts S.A.M"
         description = " · ".join(details)
     target = f"/#/online/join/{code}" if re.fullmatch("[A-Z0-9]{6}", code) else "/#/online"
+    go = f'location.replace("{target}")'
     page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <title>{html.escape(title)}</title>
 <meta property="og:type" content="website">
 <meta property="og:title" content="{html.escape(title)}">
 <meta property="og:description" content="{html.escape(description)}">
 <meta property="og:image" content="{html.escape(site)}/{PICTURE}">
+<meta property="og:site_name" content="Darts S.A.M">
+<meta name="twitter:card" content="summary_large_image">
 </head><body><a href="{target}">Open Darts S.A.M</a>
-<script>location.replace("{target}")</script></body></html>"""
+<script>{go}</script></body></html>"""
     return Response(page, media_type="text/html", headers={
         "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer",
+        "Content-Security-Policy": f"default-src 'none'; script-src {script_hash(go)}; base-uri 'none'; frame-ancestors 'none'",
     })

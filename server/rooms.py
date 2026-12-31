@@ -18,7 +18,7 @@ import secrets
 import time
 from collections import OrderedDict, deque
 
-from . import db, hoststore
+from . import bulloff, db, fixtures, hoststore, seo
 
 GAME_ID = re.compile(r"^[a-z0-9-]{1,32}$")
 MAX_SEATS = 8
@@ -29,6 +29,7 @@ GAME_MAX_SEATS = {
     "curling": 2, "snooker": 2, "petanque": 2, "sumo": 2,
 }
 SRC_MAX = 16
+TS_MAX = 8_640_000_000_000_000  # the last moment a browser's Date can hold; a match with a later dart could not be saved
 OP_CACHE_SIZE = 32
 OP_ID_MAX = 64
 GRACE_SECONDS = 120.0
@@ -62,6 +63,9 @@ class RoomError(Exception):
     """Base error for online room operations."""
 
 
+NO_ROOM = "No room has that code. Check it with your friend: a room closes after 30 minutes with nothing happening."
+
+
 class RoomNotFound(RoomError):
     """The room or invite code does not exist."""
 
@@ -91,7 +95,26 @@ def _is_int(v) -> bool:
 
 
 def _is_num(v) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    return _is_int(v) or (isinstance(v, float) and math.isfinite(v))  # (isfinite fails on a whole number of 400 digits)
+
+
+def validate_opts(opts: dict) -> dict:
+    """A room's options as they came, or ValueError: plain names with a switch, a number or one plain word each.
+    Which values a game offers is the app's to know (cleanRoomOpts in web/online.js)."""
+    for key, v in opts.items():
+        if not hoststore.plain_opt(key, v):
+            raise ValueError("Invalid room option.")
+    return opts
+
+
+def _when(ev: dict) -> dict:
+    """The event's time, if it says one: the length of a match is the time to its last."""
+    ts = ev.get("ts")
+    if ts is None:
+        return {}
+    if not _is_int(ts) or not (0 <= ts <= TS_MAX):
+        raise ValueError("Invalid dart timestamp.")
+    return {"ts": ts}
 
 
 def validate_ev(ev: dict) -> dict:
@@ -118,14 +141,10 @@ def validate_ev(ev: dict) -> dict:
                 if not _is_num(val) or not (-500 <= val <= 500):
                     raise ValueError(f"Invalid dart coordinate {axis}.")
                 out[axis] = val
-        if "ts" in ev and ev["ts"] is not None:
-            ts = ev["ts"]
-            if not _is_int(ts) or ts < 0:
-                raise ValueError("Invalid dart timestamp.")
-            out["ts"] = ts
+        out |= _when(ev)
         if "src" in ev and ev["src"] is not None:
             src = ev["src"]
-            if not isinstance(src, str) or len(src) > SRC_MAX:
+            if not isinstance(src, str) or len(src) > SRC_MAX or not hoststore.OPT_WORD.fullmatch(src):
                 raise ValueError("Invalid dart source.")
             out["src"] = src
         return out
@@ -135,9 +154,9 @@ def validate_ev(ev: dict) -> dict:
             if not isinstance(ev["force"], bool):
                 raise ValueError("force must be a boolean.")
             out["force"] = ev["force"]
-        return out
+        return out | _when(ev)
     if kind == "bust":
-        return {"t": "bust"}
+        return {"t": "bust"} | _when(ev)
     if kind == "visit":
         total = ev.get("total")
         if not _is_int(total) or not (0 <= total <= 180):
@@ -148,7 +167,7 @@ def validate_ev(ev: dict) -> dict:
             if not _is_int(darts) or not (1 <= darts <= 3):
                 raise ValueError("Invalid visit darts count.")
             out["darts"] = darts
-        return out
+        return out | _when(ev)
     raise ValueError("Unknown event type.")
 
 
@@ -165,13 +184,17 @@ def clean_chat_text(raw) -> str:
     """Sanitise a plain-text chat message, returning cleaned text or raising ValueError with an error code."""
     if not isinstance(raw, str):
         raise ValueError("invalid_chat")
-    text = _CHAT_WS_CTRL.sub(" ", raw)
+    text = _CHAT_WS_CTRL.sub(" ", hoststore.whole_characters(raw))
     text = _CHAT_CTRL.sub("", text).strip()
     if not text:
         raise ValueError("invalid_chat")
     if len(text) > CHAT_MAX_CHARS:
         raise ValueError("chat_too_long")
     return text
+
+
+# the messages with a holdUntil, graceUntil or expiresAt in them
+TIMED = ("room.state", "room.resync", "room.ev", "room.correct.req", "room.rematch")
 
 
 class RoomsHub:
@@ -196,6 +219,9 @@ class RoomsHub:
         self.rtc_window = rtc_window
         self.snap_rate = snap_rate
         self.snap_window = snap_window
+        # Whether a block between these two also keeps their chat, reactions, voice, camera and close-ups apart
+        # in a room they share ("playerBlock", features.py): host.create sets it. None: never.
+        self.keeps_apart = None
         self._subs: dict[str, dict[object, str]] = {}                # room_id -> {socket: account_id}
         self._sock_rooms: dict[object, set[str]] = {}                # socket -> {room_id, ...}
         self._act_times: dict[str, list[float]] = {}                 # account_id -> recent room.act timestamps
@@ -205,12 +231,12 @@ class RoomsHub:
         self._confirm_tasks: dict[str, asyncio.Task] = {}            # room_id -> confirm timer task
         self._confirms: dict[str, dict[str, int | None]] = {}        # room_id -> {account_id: winner_seat}
         self._visit_state: dict[str, dict] = {}                      # room_id -> {visit_start, prev_visit}
+        self._kept_visits: dict[str, dict] = {}                      # room_id -> what _keep_visit last saved
         self._holds: dict[str, dict] = {}                            # room_id -> {next_seat, until_ms, task}
         self._pending_corrections: dict[str, dict] = {}              # room_id -> pending correction dict
         self._react_times: dict[str, float] = {}                     # account_id -> last reaction timestamp
         self._rematch_votes: dict[str, set[str]] = {}                # room_id -> set of controller account_ids
         self._account_socks: dict[str, set[object]] = {}             # account_id -> connected /ws sockets
-        self._pending_invites: set[tuple[str, str]] = set()          # (room_id, invitee account_id) sent, not yet declined
         self._presence_cache: dict[str, str] = {}                    # account_id -> last broadcast presence state
         self._chat: dict[str, deque[dict]] = {}                      # room_id -> ephemeral ring buffer of recent messages
         self._chat_times: dict[str, list[float]] = {}                # account_id -> recent room.chat timestamps
@@ -218,6 +244,44 @@ class RoomsHub:
         self._rtc_times: dict[str, list[float]] = {}                 # account_id -> recent room.rtc.* timestamps
         self._snaps: dict[str, OrderedDict[str, dict]] = {}          # room_id -> snap_id -> ephemeral JPEG dict
         self._snap_times: dict[str, list[float]] = {}                # account_id -> recent snap upload timestamps
+
+    def _keep_visit(self, room_id: str):
+        """Saves where the visit under way began, and whose turn follows its pause: a restart loses the rest."""
+        vs, hold = self._visit_state.get(room_id), self._holds.get(room_id)
+        if vs is None:
+            return
+        visit = {"start": vs["visit_start"], "prev": vs.get("prev_visit"), "next": hold["next_seat"] if hold else None}
+        if self._kept_visits.get(room_id) != visit:
+            self.store.keep_visit(room_id, visit)
+            self._kept_visits[room_id] = visit
+
+    async def resume(self):
+        """As the site starts: the rooms under way go on from where they were, and everybody in them is away until
+        their app is back. In a match they all get the whole grace for that, whenever the site stopped, and a result
+        waiting to be confirmed gets its timer."""
+        for room, visit in self.store.rooms_under_way():
+            room_id, changes = room["id"], {}
+            in_match = room["status"] in ("playing", "confirming")
+            if in_match and visit:
+                vs = {"visit_start": visit["start"], "prev_visit": visit["prev"]}
+                if visit["next"] is not None and room["status"] == "playing":  # the pause after a visit is over
+                    vs = {"visit_start": len(room["log"]),
+                          "prev_visit": {"seat": room["turnSeat"], "start": visit["start"], "end": len(room["log"])}}
+                    changes["turn_seat"] = visit["next"]
+                self._visit_state[room_id] = vs
+            if in_match or self._in_bull(room):
+                changes["seats"] = self._with_absent(
+                    room_id, [{k: v for k, v in s.items() if k != "graceUntil"} for s in room["seats"]])
+            else:
+                changes["seats"] = [{**s, "connected": False} for s in room["seats"]]
+            room = self.store.update_room(room_id, updated=room["updated"], **changes)
+            self._keep_visit(room_id)
+            watch = fixtures.watcher(room)
+            if watch:
+                for account_id in self._controllers(room):
+                    watch.gone(self.store, room, account_id, restarted=True)
+            if room["status"] == "confirming":
+                self._start_confirm_timer(room_id)
 
     async def close(self):
         """Cancel all pending grace, confirmation, hold, and correction timer tasks."""
@@ -326,7 +390,7 @@ class RoomsHub:
             try:
                 await sock.send_text(payload)
             except Exception:
-                self._detach_socket(room_id, sock)
+                pass  # (as in _broadcast)
 
     async def _clear_rtc_peer(self, room_id: str, account_id: str, broadcast: bool = True):
         peers = self._rtc_state.get(room_id)
@@ -401,6 +465,7 @@ class RoomsHub:
         self._leg_seq.pop(room_id, None)
         self._op_cache.pop(room_id, None)
         self._visit_state.pop(room_id, None)
+        self._kept_visits.pop(room_id, None)
         self._rematch_votes.pop(room_id, None)
         self._chat.pop(room_id, None)
         self._rtc_state.pop(room_id, None)
@@ -460,8 +525,14 @@ class RoomsHub:
             ]
         return []
 
-    def _enrich_room(self, room: dict) -> dict:
+    def _enrich_room(self, room: dict, viewer: str | None = None) -> dict:
         room_id = room["id"]
+        bull = room.get("bull")
+        if bull and viewer is not None:
+            mine = self.store.bull_held(room_id).get(viewer)
+            if mine is not None:
+                bull = {**bull, "mine": mine}  # their own dart, back after a reload
+                room = {**room, "bull": bull}
         vs = self._visit_state.get(room_id)
         visit_start = vs["visit_start"] if vs is not None else len(room["log"])
         prev_visit = dict(vs["prev_visit"]) if (vs is not None and vs.get("prev_visit")) else None
@@ -488,16 +559,22 @@ class RoomsHub:
                     "declined": False,
                     "fromSeat": None,
                 }
+        unseen = {a for pair in self._apart(room) if viewer in pair for a in pair} - {viewer} if viewer else set()
+        leg_done = None  # with a player away: whether ending the match now has a winner (_abandon)
+        if room["status"] == "playing" and self._two_boards(room) and any(not s.get("connected") for s in room["seats"]):
+            leg_done = self.store.leg_completed(room)
         return {
             **room,
+            "legDone": leg_done,
             "holdUntil": hold_until,
             "visitStart": visit_start,
             "prevVisit": prev_visit,
             "pendingCorrection": pending_out,
             "rematch": rematch_out,
-            "chat": list(self._chat.get(room_id, ())),
-            "rtcPeers": {aid: dict(st) for aid, st in self._rtc_state.get(room_id, {}).items()},
-            "snaps": self._visible_snaps(room, visit_start, prev_visit),
+            "chat": [m for m in self._chat.get(room_id, ()) if m["fromAccountId"] not in unseen],
+            "rtcPeers": {aid: dict(st) for aid, st in self._rtc_state.get(room_id, {}).items() if aid not in unseen},
+            "snaps": [s for s in self._visible_snaps(room, visit_start, prev_visit) if s["fromAccountId"] not in unseen],
+            **(watch.extra(self.store, room) if (watch := fixtures.watcher(room)) else {}),
         }
 
     def _cache_op(self, room_id: str, op_id: str, account_id: str, msg: dict):
@@ -534,6 +611,7 @@ class RoomsHub:
         vs["prev_visit"] = {"seat": room["turnSeat"], "start": vs["visit_start"], "end": len(room["log"])}
         vs["visit_start"] = len(room["log"])
         room = self.store.update_room(room_id, turn_seat=hold["next_seat"])
+        self._keep_visit(room_id)
         if room is not None:
             await self._broadcast_state(room)
 
@@ -607,7 +685,7 @@ class RoomsHub:
                 if room is not None:
                     await self._broadcast_state(room)
                     await self._sync_room_presence(room)
-        elif room["status"] == "playing":
+        elif room["status"] == "playing" or self._in_bull(room):
             await self._broadcast_state(room)
 
     def _start_confirm_timer(self, room_id: str):
@@ -643,23 +721,83 @@ class RoomsHub:
             await self._broadcast_state(room)
             await self._sync_room_presence(room)
 
+    @staticmethod
+    def _wire(message: dict) -> str:
+        """As sent: with the site's own time where there are deadlines in it, so that an app whose clock is
+        wrong can read them (web/online.js onOurClock)."""
+        return json.dumps({**message, "now": db.now_ms()} if message["type"] in TIMED else message)
+
     async def _send(self, socket, message: dict) -> bool:
+        if message.get("type") == "room.resync":
+            self.store.count("connection.resync")
         try:
-            await socket.send_text(json.dumps(message))
+            await socket.send_text(self._wire(message))
             return True
         except Exception:
             return False
 
     async def _broadcast(self, room_id: str, message: dict):
-        payload = json.dumps(message)
+        payload = self._wire(message)
         for sock in list(self._subs.get(room_id, {})):
             try:
                 await sock.send_text(payload)
             except Exception:
-                self._detach_socket(room_id, sock)
+                pass  # its line is closed: socket_left, which follows, has to find it here to mark its seat as gone
+
+    # ---------- a block between two players of one room (onlinesafety.py) ----------
+    def _apart(self, room: dict) -> set[frozenset]:
+        """The pairs in the room, or in its chat, who are to see and hear nothing of each other but the match."""
+        if self.keeps_apart is None:
+            return set()
+        ids = self._controllers(room) | {m["fromAccountId"] for m in self._chat.get(room["id"], ())}
+        return {pair for pair in self.store.blocks_among(ids) if self.keeps_apart(*pair)}
+
+    async def _broadcast_from(self, room: dict, sender: str, message: dict):
+        """As _broadcast, but not to anybody with a block between them and the sender."""
+        apart = self._apart(room)
+        if not apart:
+            return await self._broadcast(room["id"], message)
+        for sock, aid in list(self._subs.get(room["id"], {}).items()):
+            if frozenset((aid, sender)) not in apart:
+                await self._send(sock, message)
+
+    async def blocked(self, account_id: str, other_id: str):
+        """A block was just made: in every room they share, each one's voice and camera go off for the other.
+        A call already up runs between their two devices, not through here: "apart" has each app close it for good."""
+        off = {"type": "room.rtc.state", "audio": False, "video": False, "source": "none", "apart": True}
+        for room_id in list(self._subs):
+            room = self.store.room(room_id)
+            if room is None or frozenset((account_id, other_id)) not in self._apart(room):
+                continue
+            for to, of in ((account_id, other_id), (other_id, account_id)):
+                await self._send_to_room_account(room_id, to, {**off, "roomId": room_id, "fromAccountId": of})
+            watch = fixtures.watcher(room)
+            if watch and room["status"] in hoststore.ACTIVE_ROOM_STATUSES:
+                watch.apart(self.store, room)
+            await self._broadcast_state(room)
+
+    async def suspended(self, account_id: str):
+        """Out of the room it is in, as if by the button, and out of sight in those that are over."""
+        room = self.store.active_room_for(account_id)
+        if room is not None:
+            await self.leave_room(account_id, room["id"])
+        for room_id in [r for r, subs in self._subs.items() if account_id in subs.values()]:
+            self._detach_account(room_id, account_id)
+            await self._clear_rtc_peer(room_id, account_id)
+            await self._lapse_rematch(room_id, account_id)
+        await self._send_to_account(account_id, {"type": "account"})  # (the app asks again what it may do)
 
     async def _broadcast_state(self, room: dict):
-        await self._broadcast(room["id"], {"type": "room.state", "room": self._enrich_room(room)})
+        if not self._in_bull(room) and not self._apart(room):
+            await self._broadcast(room["id"], {"type": "room.state", "room": self._enrich_room(room)})
+            return
+        for sock, aid in list(self._subs.get(room["id"], {}).items()):  # each sees only their own hidden dart, and nothing of somebody blocked
+            await self._send(sock, {"type": "room.state", "room": self._enrich_room(room, aid)})
+
+    @staticmethod
+    def _in_bull(room: dict | None) -> bool:
+        """A lobby whose players are throwing for the bull: the match is set, but not under way."""
+        return bool(room and room["status"] == "lobby" and room.get("bull") and not room["bull"].get("done"))
 
     # ---------- friend presence & invites ----------
     async def _send_to_account(self, account_id: str, message: dict):
@@ -730,14 +868,20 @@ class RoomsHub:
             raise RoomNotFound("Room not found.")
         if not self._is_member(room, account["id"]):
             raise RoomForbidden("You are not in this room.")
-        if room["status"] != "lobby":
+        if room["status"] != "lobby" or self._in_bull(room):
             raise RoomConflict("Invites can only be sent from a lobby.")
+        if "fixture" in room["opts"]:
+            raise RoomConflict(f"This is a {fixtures.kind_of(room) or 'tournament'} match: its players are set.")
+        target_id = hoststore.whole_characters(target_id)
         rel = self.store.friendship(account["id"], target_id)
         if rel is not None and rel["status"] == "blocked":
             return True  # silent drop: never reveal block status
         if rel is None or rel["status"] != "accepted":
             raise RoomForbidden("You can only invite accepted friends.")
-        self._pending_invites.add((room["id"], target_id))
+        if self._blocked_from(room, target_id):
+            return True  # (somebody else in the room and they have a block between them: the same silence)
+        if self.store.add_invite(room["id"], target_id, account["id"]):  # (not one asked again)
+            self.store.count("invite.room.sent")
         await self._send_to_account(target_id, {
             "type": "invite",
             "roomId": room["id"],
@@ -752,24 +896,58 @@ class RoomsHub:
         room = self.store.room(room_id)
         if room is None:
             raise RoomNotFound("Room not found.")
-        if (room["id"], account["id"]) not in self._pending_invites:
+        sender = self.store.take_invite(room["id"], account["id"])
+        if sender is None:
             raise RoomForbidden("No pending invitation.")
-        self._pending_invites.discard((room["id"], account["id"]))
-        await self._send_to_account(room["hostId"], {
+        self.store.count("invite.room.declined")
+        if not self.store.are_friends(account["id"], sender):
+            return True  # blocked or removed since: nothing of theirs reaches the one who asked
+        await self._send_to_account(sender, {
             "type": "invite-declined",
             "from": {"nickname": account["nickname"]},
         })
         return True
 
+    def pending_invites(self, account_id: str) -> list[dict]:
+        """The invites this account can still answer, newest first (the bell). One from somebody who
+        is no longer an accepted friend (blocked, removed), or to a room with a blocked player in it,
+        is never shown."""
+        out = []
+        for invite in self.store.invites_to(account_id):
+            room_id, sender = invite["room_id"], invite["from_id"]
+            room = self.store.room(room_id)
+            if room is None or room["status"] != "lobby" or self._in_bull(room):
+                self.store.take_invite(room_id, account_id)
+                continue
+            rel = self.store.friendship(account_id, sender)
+            if self._is_member(room, account_id) or rel is None or rel["status"] != "accepted" \
+                    or self._blocked_from(room, account_id):
+                continue
+            out.append({"roomId": room_id, "code": room["code"], "gameId": room["gameId"], "opts": room["opts"],
+                        "from": {"accountId": sender, "nickname": invite["nickname"]},
+                        "sentAt": invite["sent"]})
+        return out
+
+    async def _end_invites(self, room_id: str, why: str, sender: str | None = None):
+        """The room started or closed: tell everyone still holding an invite to it (`sender`: only
+        those this player sent, who has left the room)."""
+        for account_id in self.store.end_invites(room_id, sender):
+            await self._send_to_account(account_id, {"type": "invite-gone", "roomId": room_id, "why": why})
+
     # ---------- HTTP lifecycle ----------
     async def create_room(self, account: dict, game_id: str, opts: dict | None = None,
                           display_name: str | None = None, input_mode: str | None = None) -> dict:
-        if not isinstance(game_id, str) or not GAME_ID.match(game_id):
+        if not isinstance(game_id, str) or not GAME_ID.fullmatch(game_id) or game_id not in seo.GAMES:
             raise RoomInvalid("Invalid game id.")
         opts = {} if opts is None else opts
         if not isinstance(opts, dict):
             raise RoomInvalid("Room options must be an object.")
+        try:
+            validate_opts(opts)
+        except ValueError as e:
+            raise RoomInvalid(str(e))
         opts = self._normalize_opts(game_id, opts)
+        opts.pop("fixture", None)  # only the host marks a room as a fixture's (fixtures.py)
         if self.store.active_room_for(account["id"]) is not None:
             raise RoomConflict("You are already in an active room.")
         name = self._clean_name(display_name, account["nickname"])
@@ -790,16 +968,24 @@ class RoomsHub:
         await self._sync_presence(account["id"])
         return room
 
+    def _blocked_from(self, room: dict, account_id: str) -> bool:
+        """Whether this account and anybody seated in the room have a block between them. Either way
+        round, as for invites: the store keeps only the first of two people who block each other."""
+        seated = {s.get("controllerAccountId") for s in room["seats"]} | {room["hostId"]}
+        return any((self.store.friendship(account_id, other) or {}).get("status") == "blocked" for other in seated)
+
     async def join_room(self, account: dict, code: str, display_name: str | None = None,
                         input_mode: str | None = None) -> dict:
         room = self.store.room_by_code(code)
         if room is None:
-            raise RoomNotFound("Room not found.")
+            raise RoomNotFound(NO_ROOM)
         if self._is_member(room, account["id"]):
             if room["status"] in hoststore.ACTIVE_ROOM_STATUSES:
                 return room
             raise RoomConflict("This room is no longer open.")
-        if room["status"] != "lobby":
+        if self._blocked_from(room, account["id"]):
+            raise RoomNotFound(NO_ROOM)  # as for a code nobody has: never reveal block status
+        if room["status"] != "lobby" or self._in_bull(room):
             raise RoomConflict("This match has already started.")
         active = self.store.active_room_for(account["id"])
         if active is not None and active["id"] != room["id"]:
@@ -819,9 +1005,27 @@ class RoomsHub:
             "connected": self._account_connected_in(room["id"], account["id"]),
         })
         room = self.store.update_room(room["id"], seats=seats)
+        if self.store.take_invite(room["id"], account["id"]):
+            self.store.count("invite.room.accepted")
         await self._broadcast_state(room)
         await self._sync_presence(account["id"])
         return room
+
+    def glance(self, code: str) -> dict | None:
+        """What someone holding a code may be told before signing in, as an invite's link preview does
+        (seo.invite_page): the game and its format. No names, no ids, and nothing the host typed. None: nothing
+        to join there, whether it has started, is full, has closed or never was."""
+        room = self.store.room_by_code(code)
+        if (room is None or room["status"] != "lobby" or self._in_bull(room) or "fixture" in room["opts"]
+                or len(room["seats"]) >= self._max_seats(room["gameId"])):
+            return None
+        given, opts = room["opts"], {}
+        if room["gameId"] == "x01" and type(given.get("start")) is int and given["start"] in (301, 501, 701):
+            opts["start"] = given["start"]
+        for key in ("legs", "sets"):
+            if type(given.get(key)) is int and 1 <= given[key] <= 99:
+                opts[key] = given[key]
+        return {"hostId": room["hostId"], "game": room["gameId"] if room["gameId"] in seo.GAMES else "", "opts": opts}
 
     async def get_room(self, account_id: str, room_id: str) -> dict:
         room = self.store.room(room_id)
@@ -829,7 +1033,7 @@ class RoomsHub:
             raise RoomNotFound("Room not found.")
         if not self._is_member(room, account_id):
             raise RoomForbidden("You are not in this room.")
-        return self._enrich_room(room)
+        return self._enrich_room(room, account_id)
 
     async def manage_seats(self, account: dict, room_id: str, action: str,
                            display_name: str | None = None, seat_index: int | None = None) -> dict:
@@ -840,6 +1044,10 @@ class RoomsHub:
             raise RoomForbidden("You are not in this room.")
         if room["status"] != "lobby":
             raise RoomConflict("Seats can only be changed in the lobby.")
+        if self._in_bull(room):
+            raise RoomConflict("This match has already started.")
+        if "fixture" in room["opts"]:
+            raise RoomConflict(f"This is a {fixtures.kind_of(room) or 'tournament'} match: its players are set.")
         seats = [dict(s) for s in room["seats"]]
         if action == "add_local":
             if len(seats) >= self._max_seats(room["gameId"]):
@@ -894,7 +1102,7 @@ class RoomsHub:
             raise RoomInvalid("Unknown seat action.")
         room = self.store.update_room(room_id, seats=seats)
         await self._broadcast_state(room)
-        return self._enrich_room(room)
+        return self._enrich_room(room, account["id"])
 
     async def start_room(self, account_id: str, room_id: str) -> dict:
         room = self.store.room(room_id)
@@ -902,12 +1110,19 @@ class RoomsHub:
             raise RoomNotFound("Room not found.")
         if room["hostId"] != account_id:
             raise RoomForbidden("Only the host can start the match.")
-        if room["status"] != "lobby":
-            raise RoomConflict("Room is not in lobby.")
+        if room["status"] != "lobby" or self._in_bull(room):
+            raise RoomConflict("This match has already started.")
         if len(room["seats"]) < 2:
             raise RoomConflict("At least two players are needed to start.")
         if len(room["seats"]) > self._max_seats(room["gameId"]):
             raise RoomConflict("Too many players for this game.")
+        # an ordinary room's players took their seats themselves; a fixture's were put in theirs
+        if "fixture" in room["opts"] and not all(self._account_connected_in(room_id, a) for a in self._controllers(room)):
+            raise RoomConflict("Both players have to be in the room to start.")
+        watch = fixtures.watcher(room)
+        why = watch and watch.may_start(self.store, room)
+        if why:
+            raise RoomConflict(why)
         opts = self._normalize_opts(room["gameId"], room["opts"])
         if not _is_int(opts.get("seed")):
             opts["seed"] = secrets.randbelow(2**32)
@@ -921,19 +1136,142 @@ class RoomsHub:
             }
             for s in room["seats"]
         ]
+        first = opts.get("first")  # 'bull' | 'random' | 'host' (absent, as in older rooms: the host)
+        if first == "bull" and self._two_boards(room):
+            seats = self._with_absent(room_id, seats)
+            room = self.store.update_room(room_id, opts=opts, seats=seats,
+                                          bull={"round": 1, "again": False, "last": {}, "held": {}})
+            await self._end_invites(room_id, "started")
+            await self._broadcast_state(room)
+            return self._enrich_room(room, account_id)
+        if first in ("bull", "random") and room["gameId"] != "zombies":
+            seats = self._rotated(seats, secrets.randbelow(len(seats)))  # (rotated, so partners stay partners)
+        return self._enrich_room(await self._begin(room_id, opts=opts, seats=seats), account_id)
+
+    def _two_boards(self, room: dict) -> bool:
+        return len(room["seats"]) == 2 and len(self._controllers(room)) == 2 and room["gameId"] != "zombies"
+
+    @staticmethod
+    def _rotated(seats: list[dict], by: int) -> list[dict]:
+        """The same seats in the same circle, with seats[by] first to throw."""
+        return [{**s, "seat": i} for i, s in enumerate(seats[by:] + seats[:by])]
+
+    def _with_absent(self, room_id: str, seats: list[dict]) -> list[dict]:
+        """The seats of a match about to start, with the clock running for whoever is not there."""
+        until = db.now_ms() + int(self.grace_seconds * 1000)
+        out = []
+        for s in seats:
+            aid = s.get("controllerAccountId")
+            if aid and not self._account_connected_in(room_id, aid):
+                s = {**s, "connected": False, "graceUntil": s.get("graceUntil") or until}
+                self._start_grace_timer(room_id, aid)
+            out.append(s)
+        return out
+
+    async def _begin(self, room_id: str, **changes) -> dict:
+        room = self.store.room(room_id)
+        changes["seats"] = self._with_absent(room_id, changes.get("seats", room["seats"]))
         self._visit_state[room_id] = {"visit_start": len(room["log"]), "prev_visit": None}
-        room = self.store.update_room(room_id, status="playing", opts=opts, seats=seats, turn_seat=0)
+        room = self.store.update_room(room_id, status="playing", turn_seat=0, started=db.now_ms(), **changes)
+        self.store.count("match.started")
+        watch = fixtures.watcher(room)
+        if watch:
+            watch.began(self.store, room, {a for a in self._controllers(room)
+                                           if self._account_connected_in(room_id, a) and not self.camera_on(room_id, a)})
+        await self._end_invites(room_id, "started")
         await self._broadcast_state(room)
         await self._sync_room_presence(room)
-        return self._enrich_room(room)
+        return room
 
-    def _abandon(self, room: dict, quitter: str) -> dict:
+    async def _on_bull_dart(self, account_id: str, socket, m: dict):
+        """One player's dart at the bull. The server holds it until the other's is in, then judges."""
+        room_id = m.get("roomId")
+
+        async def refuse(detail):
+            await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "bull_dart", "detail": detail})
+
+        if not self._allow_act(account_id):
+            return await refuse("Too many actions. Slow down.")
+        room = self.store.room(room_id) if isinstance(room_id, str) else None
+        if room is None or account_id not in self._controllers(room):
+            return await refuse("You are not in this room.")
+        if not self._in_bull(room):
+            return await refuse("Nobody is throwing for the bull.")
+        bull = room["bull"]
+        if m.get("round") != bull["round"]:
+            return await refuse("That round is over.")
+        try:
+            ev = validate_ev(m.get("ev"))
+        except ValueError as e:
+            return await refuse(str(e))
+        if ev["t"] != "dart":
+            return await refuse("Throw a dart.")
+        held = self.store.bull_held(room_id)
+        if account_id in held:
+            return await refuse("Your dart is already in.")
+        held[account_id] = {k: ev[k] for k in ("t", "seg", "mult", "x", "y") if k in ev}
+        state = {"round": bull["round"], "again": bull["again"], "last": bull["last"]}
+        if len(held) < 2:
+            room = self.store.update_room(room_id, bull={**state, "held": held})
+            return await self._broadcast_state(room)
+        a, b = (s["controllerAccountId"] for s in room["seats"])
+        nearer = bulloff.compare(held[a], held[b])
+        if nearer == 0:
+            room = self.store.update_room(
+                room_id, bull={"round": bull["round"] + 1, "again": True, "last": held, "held": {}})
+            return await self._broadcast_state(room)
+        first = 0 if nearer < 0 else 1
+        await self._begin(room_id, seats=self._rotated(room["seats"], first), bull={
+            "round": bull["round"], "again": bull["again"], "last": held, "held": {},
+            "done": True, "winner": a if first == 0 else b})
+
+    def _abandon(self, room: dict, quitter: str, how: str = "left") -> dict:
         winner = None
         if len(room["seats"]) == 2 and len(self._controllers(room)) == 2 and room["gameId"] != "zombies":
-            if self.store.leg_completed(room):
+            scored = fixtures.score(room)
+            if any(scored["legs"]) if scored else self.store.leg_completed(room):
                 winner = next(s["seat"] for s in room["seats"] if s["controllerAccountId"] != quitter)
         return self.store.update_room(room["id"], status="abandoned", code=None,
-                                      winner_seat=winner, quitter=quitter)
+                                      winner_seat=winner, quitter=quitter, left_how=how)
+
+    def _abandon_bull(self, room: dict, quitter: str, how: str = "left") -> dict:
+        """Over before a match dart was thrown: nobody wins, and neither player has one unfinished."""
+        return self.store.update_room(room["id"], status="abandoned", code=None, left_by=quitter, left_how=how)
+
+    def connected(self, room_id: str, account_id: str) -> bool:
+        return self._account_connected_in(room_id, account_id)
+
+    def screens(self, account_id: str) -> set:
+        """The account's live connections, one for each screen it has open."""
+        return set(self._account_socks.get(account_id, ()))
+
+    def camera_on(self, room_id: str, account_id: str) -> bool:
+        """What that player's app last reported; the host never sees the picture."""
+        return bool(self._rtc_state.get(room_id, {}).get(account_id, {}).get("video"))
+
+    async def tell(self, account_id: str, message: dict):
+        await self._send_to_account(account_id, message)
+
+    async def end_as_left(self, room: dict, quitter: str):
+        """Ends a match as though `quitter` had left it (leagues: a camera left off)."""
+        room = self._abandon(room, quitter)
+        self._cancel_room_timers(room["id"])
+        await self._broadcast_state(room)
+        self._clear_room(room["id"])
+        await self._sync_room_presence(room)
+
+    async def share_room(self, room: dict):
+        await self._broadcast_state(room)
+        await self._sync_room_presence(room)
+
+    async def close_room(self, room_id: str):
+        """Tell and forget a room ended from outside it (a tournament's match settled another way)."""
+        room = self.store.room(room_id)
+        self._cancel_room_timers(room_id)
+        if room is not None:
+            await self._broadcast_state(room)
+        self._clear_room(room_id)
+        await self._sync_room_presence(room)
 
     async def claim_forfeit(self, account_id: str, room_id: str) -> dict:
         room = self.store.room(room_id)
@@ -942,15 +1280,18 @@ class RoomsHub:
         controllers = self._controllers(room)
         if account_id not in controllers:
             raise RoomForbidden("You are not in this room.")
-        if (room["status"] != "playing" or len(room["seats"]) != 2 or len(controllers) != 2
-                or room["gameId"] == "zombies"):
-            raise RoomConflict("A playing head-to-head room is required.")
-        opponent, = controllers - {account_id}
-        if (not self._account_connected_in(room_id, account_id)
-                or self._account_connected_in(room_id, opponent)
-                or not self._account_past_grace(room, opponent, db.now_ms())):
+        if not (room["status"] == "playing" or self._in_bull(room)) or len(controllers) < 2:
+            raise RoomConflict("A match under way between two boards or more is required.")
+        now = db.now_ms()
+        gone = [s for s in room["seats"] if s.get("controllerAccountId") not in (None, account_id)
+                and not self._account_connected_in(room_id, s["controllerAccountId"])
+                and self._account_past_grace(room, s["controllerAccountId"], now)]
+        if not self._account_connected_in(room_id, account_id) or not gone:
             raise RoomConflict("Opponent has not timed out.")
-        room = self._abandon(room, opponent)
+        # with several away, the one gone longest ended it (the app names the same one: disconnectedOpponentSeat)
+        opponent = min(gone, key=lambda s: s.get("graceUntil") or now)["controllerAccountId"]
+        room = (self._abandon_bull(room, opponent, "timeout") if self._in_bull(room)
+                else self._abandon(room, opponent, "timeout"))
         self._cancel_room_timers(room_id)
         await self._broadcast_state(room)
         self._clear_room(room_id)
@@ -963,33 +1304,72 @@ class RoomsHub:
             raise RoomNotFound("Room not found.")
         if not self._is_member(room, account_id):
             raise RoomForbidden("You are not in this room.")
+        if self._in_bull(room):
+            room = self._abandon_bull(room, account_id)
+            await self._end_invites(room_id, "closed")
+            self._cancel_room_timers(room_id)
+            await self._broadcast_state(room)  # (to the leaver too: they may have it open in another tab)
+            self._detach_account(room_id, account_id)
+            await self._clear_rtc_peer(room_id, account_id)
+            self._clear_room(room_id)
+            await self._sync_room_presence(room)
+            return room
         if room["status"] == "lobby":
-            if room["hostId"] == account_id:
+            # a tournament match's lobby outlives its host, who may come back to it: it is handed on
+            stays = "fixture" in room["opts"] and any(s.get("controllerAccountId") != account_id for s in room["seats"])
+            if room["hostId"] == account_id and not stays:
                 room = self.store.update_room(room_id, status="abandoned", code=None)
+                await self._end_invites(room_id, "closed")
                 await self._broadcast_state(room)
                 self._clear_room(room_id)
                 await self._sync_room_presence(room)
                 return room
+            await self._end_invites(room_id, "closed", sender=account_id)
             seats = [s for s in room["seats"] if s.get("controllerAccountId") != account_id]
             for i, s in enumerate(seats):
                 s["seat"] = i
             self._detach_account(room_id, account_id)
             await self._clear_rtc_peer(room_id, account_id)
+            if room["hostId"] == account_id:
+                fixtures.set_host(self.store, room_id, seats[0]["controllerAccountId"])
+            watch = fixtures.watcher(room)
+            if watch:
+                watch.gone(self.store, room, account_id)
             room = self.store.update_room(room_id, seats=seats)
             await self._broadcast_state(room)
             await self._sync_presence(account_id)
             return room
-        if room["status"] in ("playing", "confirming"):
-            room = self._abandon(room, account_id)
+        if room["status"] == "confirming":
+            # The match is over, only not yet confirmed: its result stands, and nobody has quit it.
+            confirmed = self._confirms.get(room_id, {})
+            others = self._controllers(room) - {account_id}
+            if fixtures.score(room) is None and account_id in confirmed and room_id in self._confirm_tasks and any(
+                    aid not in confirmed and self._account_connected_in(room_id, aid) for aid in others):
+                # The other board is there and about to answer, and may still dispute it: the confirm timer ends it.
+                # (Not where the host keeps the score: there is nothing to dispute, and nothing left to wait for.)
+                self._detach_account(room_id, account_id)
+                await self._clear_rtc_peer(room_id, account_id)
+                return room
             self._cancel_room_timers(room_id)
+            self._snaps.pop(room_id, None)
+            room = self.store.update_room(room_id, status="finished", code=None)
+            await self._broadcast_state(room)
             self._detach_account(room_id, account_id)
             await self._clear_rtc_peer(room_id, account_id)
-            await self._broadcast_state(room)
+            await self._sync_room_presence(room)
+            return room
+        if room["status"] == "playing":
+            room = self._abandon(room, account_id)
+            self._cancel_room_timers(room_id)
+            await self._broadcast_state(room)  # (to the leaver too: they may have it open in another tab)
+            self._detach_account(room_id, account_id)
+            await self._clear_rtc_peer(room_id, account_id)
             self._clear_room(room_id)
             await self._sync_room_presence(room)
             return room
         self._detach_account(room_id, account_id)
         await self._clear_rtc_peer(room_id, account_id)
+        await self._lapse_rematch(room_id, account_id)
         return room
 
     async def pending_rooms(self, account_id: str) -> list[dict]:
@@ -1102,7 +1482,7 @@ class RoomsHub:
         while len(buf) > SNAP_MAX_PER_ROOM:
             buf.popitem(last=False)
         meta = self._snap_meta(entry)
-        await self._broadcast(room_id, {
+        await self._broadcast_from(room, account_id, {
             "type": "room.snap",
             "roomId": room_id,
             **meta,
@@ -1133,8 +1513,15 @@ class RoomsHub:
             room = self.store.room(room_id)
             if room is not None and room_id in self._subs:
                 await self._broadcast_state(room)
+            await self._end_invites(room_id, "closed")
             self._clear_room(room_id)
             await self._sync_room_presence(room)
+        # A room waiting for a confirmation with no timer running (the host restarted and nobody
+        # came back): after the grace a player has to return, it is finished as reported.
+        waited = (db.now_ms() if now_ms is None else now_ms) - int(self.grace_seconds * 1000)
+        for room_id in self.store.confirming_rooms(waited):
+            if room_id not in self._confirm_tasks and not any(k[0] == room_id for k in self._grace_tasks):
+                self._start_confirm_timer(room_id)
         now = time.time()
         for rid, buf in list(self._snaps.items()):
             for sid in [k for k, v in buf.items() if now - v["created"] > SNAP_TTL_SECONDS]:
@@ -1144,13 +1531,16 @@ class RoomsHub:
         return res
 
     # ---------- WebSocket multiplex ----------
-    async def handle_message(self, account_id: str, socket, text: str):
+    async def handle_message(self, account_id: str, socket, text: str, barred: tuple[str, str] | None = None):
+        """barred: (code, why) of an account kept out of online play (onlinesafety.barred). Suspended, nothing it
+        says is taken; with the rules not agreed to, nothing in a lobby, and no talk or call anywhere: a match
+        under way goes on, for the other's sake, and it can always switch its own voice and camera off."""
         if text == "ping":
             await self._send(socket, {"type": "pong"})
             return
         try:
             m = json.loads(text)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):  # (the last: nested thousands deep)
             return
         if not isinstance(m, dict):
             return
@@ -1158,10 +1548,18 @@ class RoomsHub:
         if kind == "ping":
             await self._send(socket, {"type": "pong"})
             return
+        going_off = kind == "room.rtc.state" and m.get("audio") is False and m.get("video") is False
+        if barred and str(kind).startswith("room.") and (barred[0] == "suspended" or (not going_off and (
+                kind in ("room.chat", "room.react") or kind.startswith("room.rtc.") or (
+                    isinstance(m.get("roomId"), str) and (self.store.room(m["roomId"]) or {}).get("status") == "lobby")))):
+            await self._send(socket, {"type": "room.err", "roomId": m.get("roomId"), "code": barred[0], "detail": barred[1]})
+            return
         if kind == "room.sub":
             await self._on_sub(account_id, socket, m)
         elif kind == "room.ready":
             await self._on_ready(account_id, socket, m)
+        elif kind == "room.bull.dart":
+            await self._on_bull_dart(account_id, socket, m)
         elif kind == "room.input":
             await self._on_input(account_id, socket, m)
         elif kind == "room.act":
@@ -1189,6 +1587,13 @@ class RoomsHub:
                         and room["log"] and len(room["seats"]) == 2 and len(self._controllers(room)) == 2):
                     self.store.confirm_leg(room, account_id)
                     self._leg_seq.setdefault(rid, {})[account_id] = room["seq"]
+                    # A board that is away cannot say it saw the leg end: this one's word is enough,
+                    # as it is for a match won while the other is away (_on_act).
+                    away = [a for a in self._controllers(room) if not self._account_connected_in(rid, a)]
+                    for other in away:
+                        self.store.confirm_leg(room, other)
+                    if away:
+                        await self._broadcast_state(room)  # (legDone: what ending the match now would mean)
         elif kind == "room.confirm":
             await self._on_confirm(account_id, socket, m)
         elif kind == "room.rematch":
@@ -1199,6 +1604,8 @@ class RoomsHub:
             await self._on_rtc_sdp(account_id, socket, kind, m)
         elif kind == "room.rtc.ice":
             await self._on_rtc_ice(account_id, socket, m)
+        if isinstance(m.get("roomId"), str):
+            self._keep_visit(m["roomId"])
 
     async def _on_sub(self, account_id: str, socket, m: dict):
         room_id = m.get("roomId")
@@ -1209,6 +1616,12 @@ class RoomsHub:
         if not self._is_member(room, account_id):
             await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "forbidden", "detail": "You are not in this room."})
             return
+        # A fixture's lobby becomes this player's room as they open it (hoststore._held_by): one room at a time.
+        entering = room["status"] == "lobby" and "fixture" in room["opts"] and any(
+            s.get("controllerAccountId") == account_id and not s.get("entered") for s in room["seats"])
+        if entering and self.store.active_room_for(account_id) is not None:
+            await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "conflict", "detail": "You are already in another active room."})
+            return
         self._subs.setdefault(room_id, {})[socket] = account_id
         self._sock_rooms.setdefault(socket, set()).add(room_id)
         changed = False
@@ -1217,7 +1630,9 @@ class RoomsHub:
             seats = [dict(s) for s in room["seats"]]
             for s in seats:
                 if s.get("controllerAccountId") == account_id:
-                    if not s.get("connected"):
+                    if entering:
+                        s["entered"] = True
+                    if not s.get("connected") or entering:
                         s["connected"] = True
                         changed = True
                     if "graceUntil" in s:
@@ -1225,6 +1640,9 @@ class RoomsHub:
                         changed = True
             if changed:
                 room = self.store.update_room(room_id, seats=seats)
+            watch = fixtures.watcher(room)
+            if watch and watch.joined(self.store, room, account_id, self.camera_on(room_id, account_id), changed):
+                changed = True
         if room["status"] == "confirming":
             confirmed = self._confirms.get(room_id, {})
             if account_id in self._controllers(room) and account_id not in confirmed and room_id not in self._confirm_tasks:
@@ -1242,10 +1660,15 @@ class RoomsHub:
                     "status": room["status"] if is_last else "playing",
                     "winnerSeat": room["winnerSeat"] if is_last else None,
                 })
+        if (watch := fixtures.watcher(room)) and room["status"] in hoststore.ACTIVE_ROOM_STATUSES \
+                and self._apart(room) and watch.apart(self.store, room):
+            changed = True
         if changed:
             await self._broadcast_state(room)
         else:
-            await self._send(socket, {"type": "room.state", "room": self._enrich_room(room)})
+            await self._send(socket, {"type": "room.state", "room": self._enrich_room(room, account_id)})
+        if entering:
+            await self._sync_presence(account_id)
 
     async def _on_ready(self, account_id: str, socket, m: dict):
         room_id = m.get("roomId")
@@ -1257,8 +1680,8 @@ class RoomsHub:
         if room is None or not self._is_member(room, account_id):
             await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "forbidden", "detail": "You are not in this room."})
             return
-        if room["status"] != "lobby":
-            await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "not_in_lobby", "detail": "Room is not in lobby."})
+        if room["status"] != "lobby" or self._in_bull(room):
+            await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "not_in_lobby", "detail": "This match has already started."})
             return
         seats = list(room["seats"])
         for s in seats:
@@ -1273,8 +1696,8 @@ class RoomsHub:
         if room is None or not self._is_member(room, account_id):
             await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "forbidden", "detail": "You are not in this room."})
             return
-        if room["status"] != "lobby":
-            await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "not_in_lobby", "detail": "Room is not in lobby."})
+        if room["status"] != "lobby" or self._in_bull(room):
+            await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "not_in_lobby", "detail": "This match has already started."})
             return
         mode = clean_input_mode(m.get("inputMode"), self._has_cameras(account_id))
         seats = [dict(s) for s in room["seats"]]
@@ -1283,6 +1706,18 @@ class RoomsHub:
                 s["inputMode"] = mode
         room = self.store.update_room(room_id, seats=seats)
         await self._broadcast_state(room)
+
+    @staticmethod
+    def _by_score(room: dict, log: list, m: dict, visit_start: int) -> dict:
+        """What an app says a dart led to; in a tournament's or league's match, what the host's own score says.
+        visit_start: where in the log the visit it belongs to begins."""
+        s = fixtures.score(room, log)
+        if s is None:
+            return m
+        won = s["winner"]
+        return {**m, "finished": won is not None, "winnerSeat": won, "nextSeat": s["current"],
+                # (the visit, not the thrower: whoever wins a leg may also start the next)
+                "turnEnd": won is not None or s["visits"] != fixtures.score(room, room["log"][:visit_start])["visits"]}
 
     async def _on_act(self, account_id: str, socket, m: dict):
         room_id = m.get("roomId")
@@ -1314,17 +1749,18 @@ class RoomsHub:
             await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "not_your_turn", "detail": "It is not your turn."})
             return
         if room_id in self._holds:
-            await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "visit_holding", "detail": "Visit is holding for review."})
+            await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "visit_holding", "detail": "The last visit is still being checked. Wait a few seconds."})
             return
         base_seq = m.get("baseSeq")
         if not _is_int(base_seq) or base_seq != room["seq"]:
-            await self._send(socket, {"type": "room.resync", "room": self._enrich_room(room)})
+            await self._send(socket, {"type": "room.resync", "room": self._enrich_room(room, account_id)})
             return
         try:
             ev = validate_ev(m.get("ev"))
         except ValueError as e:
             await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "invalid_event", "detail": str(e)})
             return
+        m = self._by_score(room, room["log"] + [ev], m, len(room["log"]))
         next_seat = m.get("nextSeat")
         if next_seat is not None:
             if not _is_int(next_seat) or not (0 <= next_seat < len(seats)):
@@ -1359,7 +1795,7 @@ class RoomsHub:
             new_code = None
             start_confirm = needs_confirm
         start_hold = turn_ended and not finished and hold_ms > 0
-        new_turn_seat = turn_seat if start_hold else target_turn_seat
+        new_turn_seat = turn_seat if start_hold or finished else target_turn_seat  # (the winner may still undo)
         new_log = list(room["log"]) + [ev]
         new_seq = room["seq"] + 1
         try:
@@ -1443,7 +1879,7 @@ class RoomsHub:
             if cached is not None and cached[0] == account_id:
                 await self._send(socket, cached[1])
                 return
-        if room["status"] != "playing":
+        if room["status"] not in ("playing", "confirming"):  # confirming: the winning dart may be a mis-tap
             await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "not_playing", "detail": "Match is not in progress."})
             return
         if room_id in self._pending_corrections:
@@ -1456,7 +1892,7 @@ class RoomsHub:
             return
         base_seq = m.get("baseSeq")
         if not _is_int(base_seq) or base_seq != room["seq"]:
-            await self._send(socket, {"type": "room.resync", "room": self._enrich_room(room)})
+            await self._send(socket, {"type": "room.resync", "room": self._enrich_room(room, account_id)})
             return
         vs = self._visit_state.setdefault(room_id, {"visit_start": len(room["log"]), "prev_visit": None})
         if len(room["log"]) <= vs["visit_start"]:
@@ -1474,11 +1910,13 @@ class RoomsHub:
         del new_log[rm_idx]
         new_seq = room["seq"] + 1
         self._cancel_hold(room_id)
-        room = self.store.update_room(room_id, log=new_log, seq=new_seq)
-        state_msg = {"type": "room.state", "room": self._enrich_room(room)}
+        self._cancel_confirm(room_id)
+        self._confirms.pop(room_id, None)
+        room = self.store.update_room(room_id, log=new_log, seq=new_seq, status="playing", winner_seat=None)
+        state_msg = {"type": "room.state", "room": self._enrich_room(room, account_id)}
         if op_id is not None:
             self._cache_op(room_id, op_id, account_id, state_msg)
-        await self._broadcast(room_id, state_msg)
+        await self._broadcast_state(room)
 
     async def _on_edit(self, account_id: str, socket, m: dict):
         room_id = m.get("roomId")
@@ -1511,7 +1949,7 @@ class RoomsHub:
             return
         base_seq = m.get("baseSeq")
         if not _is_int(base_seq) or base_seq != room["seq"]:
-            await self._send(socket, {"type": "room.resync", "room": self._enrich_room(room)})
+            await self._send(socket, {"type": "room.resync", "room": self._enrich_room(room, account_id)})
             return
         vs = self._visit_state.setdefault(room_id, {"visit_start": len(room["log"]), "prev_visit": None})
         index = m.get("index")
@@ -1523,12 +1961,15 @@ class RoomsHub:
         except ValueError as e:
             await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "invalid_event", "detail": str(e)})
             return
+        new_log = list(room["log"])
+        new_log[index] = ev
+        if m.get("cut") is True:  # that dart now ends the visit: the ones after it in the visit were never thrown
+            del new_log[index + 1:]
+        m = self._by_score(room, new_log, m, vs["visit_start"])
         next_seat = m.get("nextSeat")
         if next_seat is not None and (not _is_int(next_seat) or not (0 <= next_seat < len(seats))):
             await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "invalid_event", "detail": "Invalid nextSeat."})
             return
-        new_log = list(room["log"])
-        new_log[index] = ev
         new_seq = room["seq"] + 1
         new_turn_seat = turn_seat
         new_status = room["status"]
@@ -1591,10 +2032,10 @@ class RoomsHub:
         if start_confirm:
             self._confirms[room_id] = {account_id: new_winner}
             self._start_confirm_timer(room_id)
-        state_msg = {"type": "room.state", "room": self._enrich_room(room)}
+        state_msg = {"type": "room.state", "room": self._enrich_room(room, account_id)}
         if op_id is not None:
             self._cache_op(room_id, op_id, account_id, state_msg)
-        await self._broadcast(room_id, state_msg)
+        await self._broadcast_state(room)
         if new_status == "finished":
             await self._sync_room_presence(room)
 
@@ -1611,7 +2052,7 @@ class RoomsHub:
             await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "not_playing", "detail": "Match is not in progress."})
             return
         req_id = m.get("reqId")
-        if not isinstance(req_id, str) or not (1 <= len(req_id) <= OP_ID_MAX):
+        if not isinstance(req_id, str) or not (1 <= len(req_id) <= OP_ID_MAX) or hoststore.whole_characters(req_id) != req_id:
             await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "invalid_event", "detail": "Invalid reqId."})
             return
         if room_id in self._holds:
@@ -1664,6 +2105,7 @@ class RoomsHub:
             "from_account": account_id,
             "index": index,
             "ev": ev,
+            "cut": m.get("cut") is True and ev is not None,
             "old_ev": old_ev,
             "next_seat": next_seat,
             "finished": finished,
@@ -1717,12 +2159,19 @@ class RoomsHub:
                 "accepted": False,
             })
             return
-        new_log = list(room["log"])
+        old_log = room["log"]
+        new_log = list(old_log)
         idx = pending["index"]
         if pending["ev"] is None:
             del new_log[idx]
         else:
             new_log[idx] = pending["ev"]
+            if pending["cut"]:
+                del new_log[idx + 1:]
+        scored = fixtures.score(room, new_log)
+        if scored:  # (as in _by_score)
+            pending = {**pending, "next_seat": scored["current"], "finished": scored["winner"] is not None,
+                       "winner_seat": scored["winner"]}
         if pending["next_seat"] is not None:
             new_turn_seat = pending["next_seat"]
         elif pending["ev"] is None:
@@ -1762,8 +2211,8 @@ class RoomsHub:
             vs["prev_visit"] = None
         else:
             vs["visit_start"] = len(new_log)
-            if prev is not None and pending["ev"] is None:
-                vs["prev_visit"] = {**prev, "end": max(prev["start"], prev["end"] - 1)}
+            if prev is not None and len(new_log) < len(old_log):
+                vs["prev_visit"] = {**prev, "end": max(prev["start"], len(new_log))}
         if start_confirm:
             self._confirms[room_id] = {pending["from_account"]: new_winner}
             self._start_confirm_timer(room_id)
@@ -1802,12 +2251,16 @@ class RoomsHub:
             (i for i, s in enumerate(room["seats"]) if s.get("controllerAccountId") == account_id),
             0,
         )
-        await self._broadcast(room_id, {
+        await self._broadcast_from(room, account_id, {
             "type": "room.react",
             "roomId": room_id,
             "fromSeat": from_seat,
             "code": code,
         })
+
+    def chat_of(self, room_id: str) -> list[dict]:
+        """The room's last messages, oldest first, for a report of a player (playerreports.py)."""
+        return list(self._chat.get(room_id, ()))
 
     async def _on_chat(self, account_id: str, socket, m: dict):
         room_id = m.get("roomId")
@@ -1851,7 +2304,7 @@ class RoomsHub:
             buf = deque(maxlen=CHAT_MAX_MESSAGES)
             self._chat[room_id] = buf
         buf.append(msg)
-        await self._broadcast(room_id, {
+        await self._broadcast_from(room, account_id, {
             "type": "room.chat",
             "roomId": room_id,
             "msg": msg,
@@ -1867,12 +2320,14 @@ class RoomsHub:
             return
         seq = m.get("seq")
         if not _is_int(seq) or seq != room["seq"]:
-            await self._send(socket, {"type": "room.resync", "room": self._enrich_room(room)})
+            await self._send(socket, {"type": "room.resync", "room": self._enrich_room(room, account_id)})
             return
         winner_seat = m.get("winnerSeat")
         if winner_seat is not None and (not _is_int(winner_seat) or not (0 <= winner_seat < len(room["seats"]))):
             await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "invalid_event", "detail": "Invalid winnerSeat."})
             return
+        if fixtures.score(room) is not None:
+            winner_seat = room["winnerSeat"]  # the host's own score: there is nothing to dispute
         if winner_seat != room["winnerSeat"]:
             self._cancel_room_timers(room_id)
             self._snaps.pop(room_id, None)
@@ -1889,6 +2344,25 @@ class RoomsHub:
             room = self.store.update_room(room_id, status="finished", code=None)
             await self._broadcast_state(room)
             await self._sync_room_presence(room)
+
+    async def _no_rematch(self, room_id: str, needed: int, gone: str):
+        """A request lapses with whoever asked, and is not made to somebody who has left the end screen."""
+        self._rematch_votes.pop(room_id, None)
+        room = self.store.room(room_id)
+        await self._broadcast(room_id, {
+            "type": "room.rematch",
+            "roomId": room_id,
+            "votes": [],
+            "needed": needed,
+            "declined": True,
+            "gone": True,
+            "fromSeat": next((i for i, s in enumerate(room["seats"]) if s.get("controllerAccountId") == gone), 0),
+            "fromAccountId": gone,
+        })
+
+    async def _lapse_rematch(self, room_id: str, account_id: str):
+        if account_id in self._rematch_votes.get(room_id, ()) and not self._account_connected_in(room_id, account_id):
+            await self._no_rematch(room_id, 2, account_id)
 
     async def _on_rematch(self, account_id: str, socket, m: dict):
         room_id = m.get("roomId")
@@ -1922,6 +2396,9 @@ class RoomsHub:
                 "fromAccountId": account_id,
             })
             return
+        gone = next((aid for aid in sorted(controllers) if not self._account_connected_in(room_id, aid)), None)
+        if gone is not None:
+            return await self._no_rematch(room_id, len(controllers), gone)
         votes = self._rematch_votes.setdefault(room_id, set())
         votes.add(account_id)
         if not controllers.issubset(votes):
@@ -1942,6 +2419,7 @@ class RoomsHub:
                 return
         new_opts = self._normalize_opts(room["gameId"], room["opts"])
         new_opts["seed"] = secrets.randbelow(2**32)
+        new_opts.pop("fixture", None)  # a rematch is a friendly: the fixture has its result
         new_seats = []
         for i, s in enumerate(room["seats"]):
             cid = s.get("controllerAccountId")
@@ -1954,9 +2432,12 @@ class RoomsHub:
                 "ready": False,
                 "connected": self._account_connected_in(room_id, cid) if cid else False,
             })
+        if new_opts.get("first") in ("bull", "random"):
+            new_seats = self._rotated(new_seats, 1)
         new_room = self.store.create_room(room["hostId"], room["gameId"], new_opts, new_seats)
         new_id = new_room["id"]
         new_room = self.store.update_room(new_id, status="playing", code=None, turn_seat=0)
+        self.store.count("match.started")
         self._visit_state[new_id] = {"visit_start": 0, "prev_visit": None}
         old_subs = self._subs.pop(room_id, {})
         new_subs = self._subs.setdefault(new_id, {})
@@ -1999,6 +2480,8 @@ class RoomsHub:
             return
         if not video:
             source = "none"
+        was = self._rtc_state.get(room_id, {}).get(account_id, {})
+        changed = (bool(was.get("video")), was.get("source", "none")) != (video, source)
         if not audio and not video:
             peers = self._rtc_state.get(room_id)
             if peers is not None:
@@ -2011,7 +2494,7 @@ class RoomsHub:
                 "video": video,
                 "source": source,
             }
-        await self._broadcast(room_id, {
+        await self._broadcast_from(room, account_id, {
             "type": "room.rtc.state",
             "roomId": room_id,
             "fromAccountId": account_id,
@@ -2019,6 +2502,9 @@ class RoomsHub:
             "video": video,
             "source": source,
         })
+        watch = fixtures.watcher(room)
+        if watch and watch.camera(self.store, room, account_id, video, changed):
+            await self._broadcast_state(self.store.room(room_id))
 
     async def _on_rtc_sdp(self, account_id: str, socket, kind: str, m: dict):
         room_id = m.get("roomId")
@@ -2036,6 +2522,8 @@ class RoomsHub:
         if not isinstance(to_id, str) or to_id == account_id or not self._is_member(room, to_id):
             await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "invalid_target", "detail": "Target player is not in this room."})
             return
+        if frozenset((account_id, to_id)) in self._apart(room):
+            return  # nothing passes between them, and neither is told why
         sdp = m.get("sdp")
         if not isinstance(sdp, str) or not (1 <= len(sdp) <= RTC_SDP_MAX_CHARS):
             await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "invalid_rtc", "detail": "Invalid SDP payload."})
@@ -2063,6 +2551,8 @@ class RoomsHub:
         if not isinstance(to_id, str) or to_id == account_id or not self._is_member(room, to_id):
             await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "invalid_target", "detail": "Target player is not in this room."})
             return
+        if frozenset((account_id, to_id)) in self._apart(room):
+            return  # nothing passes between them, and neither is told why
         cand = m.get("candidate")
         if not isinstance(cand, dict):
             await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "invalid_rtc", "detail": "Invalid ICE candidate."})
@@ -2103,12 +2593,13 @@ class RoomsHub:
                 if self._account_connected_in(room_id, account_id):
                     continue
                 await self._clear_rtc_peer(room_id, account_id)
+                await self._lapse_rematch(room_id, account_id)
                 room = self.store.room(room_id)
                 if room is None or room["status"] not in hoststore.ACTIVE_ROOM_STATUSES:
                     continue
                 changed = False
                 seats = [dict(s) for s in room["seats"]]
-                in_match = room["status"] in ("playing", "confirming")
+                in_match = room["status"] in ("playing", "confirming") or self._in_bull(room)
                 grace_until = db.now_ms() + int(self.grace_seconds * 1000) if in_match else None
                 for s in seats:
                     if s.get("controllerAccountId") == account_id:
@@ -2118,10 +2609,14 @@ class RoomsHub:
                         if in_match and s.get("graceUntil") is None:
                             s["graceUntil"] = grace_until
                             changed = True
+                watch = fixtures.watcher(room)
+                if watch and watch.gone(self.store, room, account_id):
+                    changed = True
                 if changed:
                     room = self.store.update_room(room_id, seats=seats)
                     await self._broadcast_state(room)
                 if in_match:
+                    self.store.count("connection.dropped")
                     self._start_grace_timer(room_id, account_id)
         socks = self._account_socks.get(account_id)
         if socks is not None:
@@ -2129,6 +2624,13 @@ class RoomsHub:
             if not socks:
                 self._account_socks.pop(account_id, None)
         await self._sync_presence(account_id)
+
+    async def account_leaving(self, account_id: str):
+        """An account is about to be deleted: it leaves the match it is in, as if by the button, so the others are told.
+        (A tournament's or league's own match is settled by the deletion itself: hoststore.delete_account.)"""
+        room = self.store.active_room_for(account_id)
+        if room is not None and "fixture" not in room["opts"]:
+            await self.leave_room(account_id, room["id"])
 
     async def account_deleted(self, account_id: str, former_friend_ids=()):
         """Clean up in-memory room subscriptions, timers, caches and rate limits when an account is deleted."""

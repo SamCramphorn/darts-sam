@@ -14,6 +14,12 @@
   const main = site?.querySelector('main');
   if (!site || !main) return;
 
+  // 0. What is about an unreleased feature shows once the app here was told it is on (account.js, 'features')
+  try {
+    const on = JSON.parse(localStorage.getItem('features')) ?? [];
+    for (const el of main.querySelectorAll('[data-feature]')) el.hidden = !on.includes(el.dataset.feature);
+  } catch { /* they stay hidden */ }
+
   // 1. Discreet language picker (.lang-pick)
   const LANGS = [['en', 'English'], ['de', 'Deutsch'], ['it', 'Italiano'], ['nl', 'Nederlands'], ['ja', '日本語']];
   const LANG_IDS = new Set(LANGS.map(([id]) => id));
@@ -57,6 +63,8 @@
     if (lang === 'en' && !i18nMod) return;
     if (!i18nMod) i18nMod = await import('./i18n.js').catch(() => null);
     if (!i18nMod) return;
+    await i18nMod.loadLang(lang);
+    if (lang !== activeLang) return;  // another was picked while this one was fetched
     i18nMod.setLang(lang, { persist: false });
     const tr = el => {
       if (!el.dataset.en) el.dataset.en = el.textContent;
@@ -207,7 +215,7 @@
   const jump = main.querySelector('.jump');
   let entries;
   if (jump) {
-    entries = [...jump.querySelectorAll('a[href^="#"]')].map(a => {
+    entries = [...jump.querySelectorAll('a[href^="#"]')].filter(a => !a.closest('[hidden]')).map(a => {
       const id = a.getAttribute('href').slice(1);
       const target = id ? document.getElementById(id) : null;
       return target ? { id, label: a.textContent.trim(), href: '#' + id, target } : null;

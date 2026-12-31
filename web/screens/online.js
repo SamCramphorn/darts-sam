@@ -5,18 +5,28 @@
 // Online Play hub (#/online), deep-link join (#/online/join/<CODE>), and
 // waiting room (#/online/room/<ID>) with zero-dependency inline SVG QR.
 
+import { roundName } from '../tournament.js';
 import { GAMES } from '../games/index.js';
-import { gameById } from '../engine.js';
+import { CURRENT_RULES } from '../games/zombies.js';
+import { compute, gameById } from '../engine.js';
 import {
-  CHAT_MAX_CHARS, cleanChatText, formatCode, groupSeatsByBoard, nextOnlineWizardStep, normalizeCode,
+  CHAT_MAX_CHARS, cleanChatText, cleanRoomOpts, formatCode, groupSeatsByBoard, nextOnlineWizardStep, normalizeCode,
   onlineOptionsForGame, presenceLabel, profileMetrics, qrSvg, resolveOnlineHubTab, resolveOnlineWizardStep,
   shouldShowChat, shouldShowRtc, sortFriendsByPresence, syncOnlineGameOpts,
 } from '../online.js';
-import { t } from '../i18n.js';
-import { arcadeEnabled, onlineEnabled } from './home.js';
+import { dropGoing } from '../pairkeep.js';
+import { invitedHtml } from './invited.js';
+import { localeFor, t, tp } from '../i18n.js';
+import { roomNews, tell } from '../announce.js';
+import { onlineEnabled, onlineFeature } from './home.js';
 import { renderLanding } from './landing.js';
+import { reportEndedButton, reportMessageButton, reportPlayerButton } from './reportplayer.js';
+import { blockPlayerButton, gateHtml } from './onlinesafety.js';
+import { confirmNewGame, isOnlineMatch } from './game.js';
+import { askLeaveBull, bulloffHolding, bulloffLive, bulloffUndo, inBull, renderBulloff } from './bulloff.js';
+import { askStopCamera, leagueLobbyHtml } from './leagueroom.js';
 import {
-  $app, account, cameraCount, connected, esc, fit, mark, match, online, pageFoot, pageHead, phone, players,
+  $app, account, cameraCount, connected, esc, fit, focusSelectorFor, mark, match, online, pageFoot, pageHead, goStore, phone, players,
   refreshStatus, rtc, saveSettings, screen, setMatch, setScreen, settings, store,
 } from '../app.js';
 
@@ -24,8 +34,10 @@ export const onlineView = {
   hubTab: 'create',
   wizardStep: 1,
   showMoreGames: false,
+  sportsOpen: false,  // the World of Sports card is opened
   gameId: 'x01',
   joinCode: null,
+  roomId: null,  // the room an address asked for, until it is loaded (the address keeps it: app.js, place())
   codeInput: '',
   guestInput: '',
   friendCodeInput: '',
@@ -42,12 +54,15 @@ export const onlineView = {
   showBlocked: false,
   chatDraft: '',
   activeRoom: null,
+  armed: null,  // the button that asked for a second tap
+  said: null,  // who was in the room when that was last read out (roomNews)
+  focus: null,  // the selector of a button in use that is off just now (renderOnline)
 };
 
 const maxSeatsFor = gameId => gameById(gameId)?.maxPlayers ?? 8;
 
 function syncOnlineOpts(gameId = onlineView.gameId) {
-  const { game, opts } = syncOnlineGameOpts(gameId, onlineView.opts, { arcadeOn: arcadeEnabled() });
+  const { game, opts } = syncOnlineGameOpts(gameId, onlineView.opts, { arcadeOn: false });
   onlineView.gameId = game.id;
   onlineView.opts = opts;
   return game;
@@ -63,6 +78,31 @@ function syncLiveInputs() {
   const chatEl = document.getElementById('online-chat-input');
   if (chatEl) onlineView.chatDraft = chatEl.value;
 }
+
+// What went wrong, in the app's words: a request that never got there has only the browser's own.
+const why = (e, other) => e instanceof TypeError || ['TimeoutError', 'AbortError'].includes(e?.name)
+  ? t('Could not reach the site. Try again.') : e?.message || other;
+
+// While Friends is open the list is asked for again: somebody else's request, or their yes, comes with no message.
+const FRIENDS_EVERY = 8000;
+let friendsTimer = 0, friendsSeen = '';
+export function friendsChanged() {
+  const now = JSON.stringify(online.friends ?? null), changed = now !== friendsSeen;
+  friendsSeen = now;
+  return changed;
+}
+function watchFriends() {
+  clearTimeout(friendsTimer);
+  if (screen !== 'online' || onlineView.hubTab !== 'friends' || online.room || !account.hosted || !account.account) return;
+  friendsTimer = setTimeout(() => {
+    if (document.hidden || onlineView.friendBusy) return watchFriends();
+    online.loadFriends().catch(() => {}).then(watchFriends);
+  }, FRIENDS_EVERY);
+}
+
+// Buttons that can't be taken back ask for a second tap: which one is waiting for it.
+const armKey = (act, id = '') => `${act} ${id}`;
+const armed = (act, id) => onlineView.armed === armKey(act, id);
 
 let copiedTimer = 0;
 let friendCopiedTimer = 0;
@@ -95,10 +135,10 @@ function inviteUrlFor(code) {
   return `${location.origin}${location.pathname}#/online/join/${code}`;
 }
 
-function roomOptsSummary(room) {
+export function roomOptsSummary(room) {
   const game = gameById(room?.gameId);
   if (!game) return room?.gameId || 'X01';
-  const o = { ...(room?.opts ?? {}) };
+  const o = cleanRoomOpts(room.gameId, room.opts);
   for (const opt of game.options) {
     if (o[opt.key] == null) o[opt.key] = opt.default;
   }
@@ -109,11 +149,12 @@ function roomOptsSummary(room) {
 }
 
 export function openOnline(opts = {}) {
+  onlineView.roomId = opts.roomId ?? null;
   onlineView.profile = null;
   if (opts.invalidCode) {
     onlineView.joinCode = null;
     onlineView.hubTab = 'join';
-    onlineView.error = t('Invalid room code.');
+    onlineView.error = t("That isn't a room code. A code is 6 letters and numbers: check it with your friend.");
   } else if (opts.joinCode) {
     onlineView.joinCode = opts.joinCode;
     onlineView.codeInput = formatCode(opts.joinCode);
@@ -122,7 +163,13 @@ export function openOnline(opts = {}) {
   }
   if (account.hosted && account.account) {
     online.loadFriends().catch(() => {});
+    // in a match, or a room, that is not on this page: the way back to it
+    if (!opts.roomId) online.activeRoom().then(room => {
+      onlineView.activeRoom = room && !(online.room?.id === room.id && room.status === 'lobby') ? room : null;
+      if (screen === 'online') renderOnline();
+    }).catch(() => {});
   }
+  if (account.account) dropGoing(goStore);  // it is on screen now: no need to bring it back after signing in
   if (opts.roomId) {
     onlineView.joinCode = null;
     onlineView.error = '';
@@ -131,10 +178,12 @@ export function openOnline(opts = {}) {
       renderOnline();
       online.loadRoom(opts.roomId).then(() => {
         onlineView.busy = false;
+        onlineView.roomId = null;
         if (screen === 'online') renderOnline();
       }, e => {
         onlineView.busy = false;
-        onlineView.error = e?.message || t('Could not load room.');
+        onlineView.roomId = null;
+        onlineView.error = why(e, t('Could not load room.'));
         if (screen === 'online') renderOnline();
       });
       return;
@@ -146,18 +195,25 @@ export function openOnline(opts = {}) {
 function localNoticeHtml() {
   return `<div class="online-card online-notice">
     <h2>${t('Online play')}</h2>
-    <p>${t('Online play runs on the hosted Darts S.A.M site so two devices can connect over the internet.')}</p>
-    <p class="muted small">${t('You are currently using your local home server. Open the hosted site and sign in to host or join a private room.')}</p>
+    <p>${t('Online play is on our website. Sign in there to play a friend.')}</p>
+    <div class="row"><a class="linkopen primary" href="https://app.dartssam.co.uk/#/online" target="_blank" rel="noopener">${t('Open {site}', { site: 'app.dartssam.co.uk' })}</a></div>
+  </div>`;
+}
+
+// The page can be drawn before the site has said who is signed in (a refresh, an invite link): not the home server's notice.
+function pendingHtml() {
+  return account.pending === 'asking' ? `<p class="muted" role="status">${t('Loading…')}</p>` : `<div class="online-card online-notice">
+    <h2>${t('Online play')}</h2>
+    <p role="alert">${t('Could not reach the site. Try again.')}</p>
+    <div class="row"><button class="primary" data-act="online-reload">${t('Try again')}</button></div>
   </div>`;
 }
 
 function guestPromptHtml() {
-  const codeNote = onlineView.joinCode
-    ? `<p class="online-join-hint">${t('Sign in to join room {code}.', { code: `<b>${esc(formatCode(onlineView.joinCode))}</b>` })}</p>`
-    : `<p class="muted">${t('Sign in to create a private room or join a friend with a 6-character code.')}</p>`;
+  if (onlineView.joinCode) return invitedHtml('room', onlineView.joinCode, () => { if (screen === 'online') renderOnline(); });
   return `<div class="online-card online-notice">
     <h2>${t('Online play')}</h2>
-    ${codeNote}
+    <p class="muted">${t('Sign in to create a private room or join a friend with a 6-character code.')}</p>
     <div class="row"><button class="primary" data-act="guest-signin">${t('Sign in')}</button></div>
   </div>`;
 }
@@ -187,7 +243,7 @@ function lobbyChatHtml() {
   if (!shouldShowChat({ isOnline: true, simple: false, tv: false, muted })) {
     return `<div class="online-chat muted">
       <div class="online-chat-bar">
-        <button type="button" class="ghost online-chat-mute" data-act="online-chat-mute">${t('Unmute chat')}</button>
+        <button type="button" class="ghost online-chat-mute" data-act="online-chat-mute">${t('Show chat')}</button>
       </div>
     </div>`;
   }
@@ -201,14 +257,14 @@ function lobbyChatHtml() {
       const mine = myId != null && m.fromAccountId === myId;
       return `<div class="online-chat-msg ${mine ? 'mine' : 'other'}">
         <span class="online-chat-sender">${esc(m.fromName || t('Player'))}</span>
-        <span class="online-chat-text">${esc(m.text || '')}</span>
+        <span class="online-chat-text">${esc(m.text || '')}</span>${mine ? '' : reportMessageButton(m)}
       </div>`;
     }).join('')
     : `<p class="online-chat-empty muted small">${t('No messages yet.')}</p>`;
   return `<div class="online-chat${open ? ' open' : ''}">
     <div class="online-chat-bar">
       <button type="button" class="ghost online-chat-toggle${open ? ' on' : ''}" data-act="online-chat-toggle" aria-expanded="${open}">${t('Chat')}${badge}</button>
-      <button type="button" class="ghost online-chat-mute" data-act="online-chat-mute">${t('Mute')}</button>
+      ${open ? `<button type="button" class="ghost online-chat-mute" data-act="online-chat-mute">${t('Hide chat')}</button>` : ''}
     </div>
     ${open ? `<div class="online-chat-drawer">
       <div class="online-chat-list" role="log" aria-live="polite" aria-label="${esc(t('Room chat'))}">${listHtml}</div>
@@ -220,6 +276,8 @@ function lobbyChatHtml() {
   </div>`;
 }
 
+// The call's buttons, for the throw-off's screen (bulloff.js).
+export const callHtml = room => lobbyRtcHtml(room, groupSeatsByBoard(room.seats ?? []));
 function lobbyRtcHtml(room, groups) {
   if (!shouldShowRtc({ isOnline: true, simple: false, tv: false }) || !rtc?.supported) return '';
   const local = rtc.localState;
@@ -231,13 +289,15 @@ function lobbyRtcHtml(room, groups) {
   const hasAnyVideo = videoPeers.length > 0 || local.video;
   const hasMulti = connected && cameraCount > 0;
   const nameFor = aid => groups.find(g => g.controllerAccountId === aid)?.boardName || t('Player');
+  const others = groups.filter(g => g.controllerAccountId !== myId);
+  const only = others.length === 1 ? { name: esc(others[0].boardName || t('Player')) } : null;  // the one person this reaches
 
   const micPills = local.audio
-    ? `<button type="button" class="ghost online-rtc-pill ${local.muted ? 'muted' : 'on'}" data-act="online-rtc-mute" aria-pressed="${!local.muted}">${local.muted ? t('Mic muted') : t('Mic on')}</button>
+    ? `<button type="button" class="ghost online-rtc-pill ${local.muted ? 'muted' : 'on'}" data-act="online-rtc-mute">${local.muted ? t('Unmute my mic') : t('Mute my mic')}</button>
        <button type="button" class="ghost online-rtc-pill" data-act="online-rtc-mic">${t('Leave voice')}</button>`
-    : `<button type="button" class="ghost online-rtc-pill" data-act="online-rtc-mic" ${connected ? '' : 'disabled'}>${t('Voice chat')}</button>`;
+    : `<button type="button" class="ghost online-rtc-pill" data-act="online-rtc-mic" ${connected ? '' : 'disabled'}>${only ? t('Talk to {name}', only) : t('Voice chat')}</button>`;
   const remoteMutePill = hasRemoteAudio
-    ? `<button type="button" class="ghost online-rtc-pill${rtc.remoteAudioMuted ? ' muted' : ''}" data-act="online-rtc-remote-mute" aria-pressed="${rtc.remoteAudioMuted}">${rtc.remoteAudioMuted ? t('Unmute audio') : t('Mute audio')}</button>`
+    ? `<button type="button" class="ghost online-rtc-pill${rtc.remoteAudioMuted ? ' muted' : ''}" data-act="online-rtc-remote-mute">${rtc.remoteAudioMuted ? (only ? t('Unmute {name}', only) : t('Unmute audio')) : (only ? t('Mute {name}', only) : t('Mute audio'))}</button>`
     : '';
   const camPill = `<button type="button" class="ghost online-rtc-pill${local.video && local.source === 'cam' ? ' on' : ''}" data-act="online-rtc-cam" aria-pressed="${local.video && local.source === 'cam'}" ${connected ? '' : 'disabled'}>${local.video && local.source === 'cam' ? t('Stop camera') : t('Share camera')}</button>`;
   const multiPill = hasMulti
@@ -276,14 +336,36 @@ function lobbyRtcHtml(room, groups) {
 }
 
 // Create a private room from the wizard's current game and options.
+// Who throws first: what this device chose last, closest to the bull the first time.
+const FIRST_CHOICES = [['bull', 'Closest to bull'], ['random', 'Random'], ['host', 'Host']];
+const FIRST_HELP = {
+  bull: 'You each throw one dart at the bull on your own board. The nearest throws first.',
+  random: 'One of you is picked when the match starts.',
+  host: 'The host throws the first dart.',
+};
+const firstChoices = () => FIRST_CHOICES.filter(([v]) => v !== 'bull' || onlineFeature('bullOff'));
+const firstChoice = () => firstChoices().find(([v]) => v === store.get('onlineFirst', 'bull'))?.[0] ?? (onlineFeature('bullOff') ? 'bull' : 'host');
+
+// The lobby's line about it (a room made before the setting is the host's).
+function firstLine(room) {
+  if (room.gameId === 'zombies') return '';
+  const first = room.opts?.first ?? 'host';
+  const seats = room.seats ?? [];
+  const pair = seats.length === 2 && new Set(seats.map(s => s.controllerAccountId)).size === 2;
+  return first === 'bull' && seats.length >= 2 && !pair
+    ? t('Closest to bull is for two players on two boards. This match starts at random.')
+    : `${t('Who throws first?')} ${t(FIRST_CHOICES.find(([v]) => v === first)?.[1] ?? 'Host')}`;
+}
+
 async function createWizardRoom() {
   const game = syncOnlineOpts(onlineView.gameId);
   const opts = {};
   for (const opt of game.options) opts[opt.key] = onlineView.opts[opt.key] ?? opt.default;
   if (Number(onlineView.opts.shotTimer) > 0) opts.shotTimer = Number(onlineView.opts.shotTimer);
+  if (game.id !== 'zombies') opts.first = firstChoice();
   if (game.id === 'zombies') {
     opts.pace = 'turn';
-    opts.rules = 1;
+    opts.rules = CURRENT_RULES; // new rooms get the current balance
   }
   await online.createRoom({
     gameId: game.id,
@@ -291,6 +373,23 @@ async function createWizardRoom() {
     displayName: myDisplayName(),
     inputMode: currentInputMode(),
   });
+}
+
+// Join from the bell's list: as the banner's Accept, but a refusal is the caller's to show.
+export async function acceptInvite(code) {
+  await online.joinRoom({ code, displayName: myDisplayName(), inputMode: currentInputMode() });
+  onlineView.error = '';
+  openOnline();
+  mark();
+}
+
+// What the sender is told: somebody who can't see the invite now still gets it.
+function inviteSent(accountId) {
+  const friend = online.friends?.accepted?.find(f => f.accountId === accountId);
+  const name = friend?.nickname;
+  if (friend?.presence === 'in_game') return t('{name} is in a match. The invite waits until your room closes.', { name });
+  if (friend && (friend.presence ?? 'offline') === 'offline') return t('{name} is offline. The invite waits until your room closes.', { name });
+  return t('Invitation sent.');
 }
 
 export function showInviteDeclined({ name }) {
@@ -301,7 +400,7 @@ export function showInviteDeclined({ name }) {
 
 export function showOnlineInvite({ name, code, roomId }) {
   const viewer = account.account?.id;
-  const available = () => viewer && viewer === account.account?.id && !match && !onlineView.busy
+  const available = () => viewer && viewer === account.account?.id && !match && !onlineView.busy && !bulloffLive()
     && ['online', 'home', 'hub'].includes(screen) && (screen === 'online' || onlineEnabled());
   if (!available()) return;
   // Keep the prompt outside the lobby so presence changes do not steal focus.
@@ -328,19 +427,48 @@ export function showOnlineInvite({ name, code, roomId }) {
   setTimeout(() => prompt.remove(), 30000);
 }
 
+// The microphone and camera stay on when a player looks at another page: there a strip says so, with the way to stop
+// them. A page with the call's own buttons (the room, the throw-off, the match) needs none.
+export function refreshCallStrip() {
+  const { audio, muted, video, source } = rtc.localState;
+  let strip = document.getElementById('call-strip');
+  const own = screen === 'game' ? !!match?.online : !!$app.querySelector('[data-act^="online-rtc-"]');
+  if (!(audio || video) || own || screen === 'overlay') return strip?.remove();
+  const me = account.account?.id;
+  const others = [...new Set((online.room?.seats ?? []).filter(s => s.controllerAccountId !== me && !s.isGuest).map(s => s.displayName))];
+  const button = (act, words) => `<button type="button" data-act="${act}">${words}</button>`;
+  const html = `<span><i class="micdot" aria-hidden="true"></i>${others.length ? t("You're on a call with {name}", { name: esc(others.join(', ')) }) : t('Voice chat')}</span>
+    ${audio ? button('online-rtc-mute', muted ? t('Unmute my mic') : t('Mute my mic')) + button('online-rtc-mic', t('Leave voice')) : ''}
+    ${video ? button(source === 'multicam' ? 'online-rtc-multicam' : 'online-rtc-cam', source === 'multicam' ? t('Stop board cam') : t('Stop camera')) : ''}`;
+  if (!strip) {
+    strip = document.createElement('aside');
+    strip.id = 'call-strip';
+    strip.setAttribute('role', 'status');
+    strip.onclick = e => { const act = e.target.closest('button')?.dataset.act; if (act) onlineAct(act); };
+    document.body.append(strip);
+  }
+  if (strip.shown === html) return;
+  const held = strip.contains(document.activeElement) ? document.activeElement.dataset.act : null;
+  strip.innerHTML = strip.shown = html;
+  if (held) (strip.querySelector(`[data-act="${held}"]`) ?? strip.querySelector('button'))?.focus();
+}
+
 function lobbyHtml(room) {
   const myId = account.account?.id ?? null;
   const isHost = myId != null && room.hostId === myId;
   const mySeat = (room.seats ?? []).find(s => s.controllerAccountId === myId);
   const ready = !!mySeat?.ready;
   const seats = room.seats ?? [];
-  const maxSeats = maxSeatsFor(room.gameId);
+  const maxSeats = room.opts?.fixture ? 2 : maxSeatsFor(room.gameId);
   const formatted = formatCode(room.code);
   const url = inviteUrlFor(room.code);
   const qr = room.code ? qrSvg(url, { label: t('Invite QR code for room {code}', { code: formatted }) }) : '';
   const invitees = seats.length >= maxSeats ? [] : (online.friends?.accepted ?? []).filter(f =>
     f.presence === 'online' && !seats.some(s => s.controllerAccountId === f.accountId));
-  const canStart = isHost && seats.length >= 2 && seats.length <= maxSeats && !onlineView.busy;
+  // A tournament's match has its players seated for them: it starts once both are really there.
+  const waiting = seats.length < 2 || (!!room.opts?.fixture && seats.some(s => !s.connected));
+  const missing = room.opts?.fixture ? seats.find(s => !s.connected && s.controllerAccountId !== myId) : null;
+  const canStart = isHost && !waiting && seats.length <= maxSeats && !onlineView.busy;
   const err = onlineView.error || online.error;
 
   const groups = groupSeatsByBoard(seats);
@@ -361,7 +489,7 @@ function lobbyHtml(room) {
       const hostTag = !s.isGuest && s.controllerAccountId === room.hostId ? ` <span class="online-host">${t('Host')}</span>` : '';
       const guestTag = s.isGuest ? ` <span class="online-guest-tag">${t('Guest')}</span>` : '';
       const youTag = !s.isGuest && s.controllerAccountId === myId ? ` <span class="muted small">(${t('You')})</span>` : '';
-      const stateLabel = s.ready ? t('Ready') : t('Waiting');
+      const stateLabel = s.ready ? t('Ready') : t('Not ready');
       const mode = s.inputMode === 'multi-cam' ? 'multi-cam' : s.inputMode === 'phone-beta' ? 'phone-beta' : 'manual';
       const removeBtn = s.isGuest && s.controllerAccountId === myId
         ? `<button class="ghost online-seat-rm" data-act="online-seat-remove" data-seat="${s.seat}" title="${esc(t('Remove local player'))}" aria-label="${esc(t('Remove local player'))}" ${onlineView.busy ? 'disabled' : ''}>×</button>`
@@ -377,16 +505,14 @@ function lobbyHtml(room) {
       </li>`;
     }).join('');
     return `<div class="online-board-group">
-      <div class="online-board-head"><span>${t("{name}'s board", { name: esc(group.boardName) })}</span>${rtcBadge}</div>
+      <div class="online-board-head"><span>${t("{name}'s board", { name: esc(group.boardName) })}</span>${rtcBadge}${isMe ? '' : `<span class="online-about">${reportPlayerButton(cid)}${blockPlayerButton(cid)}</span>`}</div>
       <ul class="online-seats">${rows}</ul>
     </div>`;
   }).join('');
 
-  const mySeatedNames = new Set(
-    seats
-      .filter(s => s.controllerAccountId === myId)
-      .map(s => String(s.displayName || '').trim().toLowerCase())
-  );
+  // Not somebody already in the room, nor a friend: they play from their own board (a past opponent is in the players' list).
+  const mySeatedNames = new Set([...seats.map(s => s.displayName), ...(online.friends?.accepted ?? []).map(f => f.nickname)]
+    .map(n => String(n || '').trim().toLowerCase()).flatMap(n => [n, n.slice(0, 16).trim()]));  // (a player's name here is an account's, cut to 16)
   const rosterChips = players
     .filter(p => !mySeatedNames.has(String(p.name || '').trim().toLowerCase()))
     .slice(0, 6)
@@ -401,31 +527,43 @@ function lobbyHtml(room) {
     </div>
   </div>` : '';
 
-  return `${isHost ? wizardStepperHtml(3, { inLobby: true }) : ''}
-    <div class="online-lobby">
-    <div class="online-card online-invite">
+  // A tournament's match: its two players are set, so there is nothing to set up or to invite anyone to.
+  const fixture = room.opts?.fixture;
+  const full = seats.length >= 2;  // somebody has come: the players, and Start, before the invitation
+  const hostName = seats.find(s => s.controllerAccountId === room.hostId)?.displayName || t('Host');
+  return `${isHost && !fixture ? wizardStepperHtml(3, { inLobby: true }) : ''}
+    <div class="online-lobby${full && !fixture ? ' full' : ''}">
+    ${fixture ? `<div class="online-card online-invite">
+      <h2>${t('Tournament match')}</h2>
+      <p>${esc([fixture.rounds ? roundName({ data: { slots: { length: 2 ** fixture.rounds - 1 } } }, fixture.round) : '',
+        seats.length === 2 ? seats.map(s => s.displayName).join(' v ') : ''].filter(Boolean).join(' · '))}</p>
+      <p class="muted small">${esc(roomOptsSummary(room))}</p>
+      <div class="row online-invite-acts"><button data-act="tour-cup-back" data-id="${esc(fixture.ref)}">${t('Back to the tournament')}</button></div>
+    </div>` : `<div class="online-card online-invite">
       <h2>${t('Private room')}</h2>
       <p class="muted small">${esc(roomOptsSummary(room))}</p>
-      ${qr ? `<div class="online-qr">${qr}</div>` : ''}
+      ${firstLine(room) ? `<p class="muted small">${esc(firstLine(room))}</p>` : ''}
+      ${isHost ? `${qr ? `<div class="online-qr">${qr}</div>` : ''}
       <div class="online-code-big" aria-label="${esc(t('Room code'))}">${esc(formatted)}</div>
       <div class="row online-invite-acts">
         <button class="primary" data-act="online-share">${onlineView.copied ? t('Link copied') : t('Share / Copy link')}</button>
       </div>
-      <p class="muted small">${t('Scan the QR code or share the code with your opponent.')}</p>
+      <p class="muted small">${t('Scan the QR code or share the code with your opponent.')}</p>` : ''}
       ${invitees.length ? `<div class="row online-invite-acts">${invitees.map(f =>
         `<button class="ghost" data-act="online-invite" data-id="${esc(f.accountId)}">${esc(t('Invite {name}', { name: f.nickname }))}</button>`).join('')}</div>` : ''}
       ${onlineView.inviteRoom === room.id ? `<p role="status">${esc(onlineView.inviteStatus)}</p>` : ''}
-    </div>
+    </div>`}
     <div class="online-card online-players-card">
-      <h2>${t('Players ({n}/{max})', { n: seats.length, max: maxSeats })}</h2>
+      <h2>${fixture ? t('Players') : t('Players ({n}/{max})', { n: seats.length, max: maxSeats })}</h2>
       ${boardGroupsHtml}
-      ${addLocalHtml}
-      ${seats.length < 2 ? `<p class="muted small">${t('Waiting for another player to join…')}</p>` : ''}
-      ${err ? `<p class="warn small">${esc(err)}</p>` : ''}
+      ${fixture ? '' : addLocalHtml}
+      ${waiting ? `<p class="muted small">${missing ? t('Waiting for {name} to come in…', { name: esc(missing.displayName) }) : t('Waiting for another player to join…')}</p>` : ''}
+      ${full && !isHost ? `<p role="status">${t('Waiting for {name} to start the match.', { name: esc(hostName) })}</p>` : ''}
+      ${err ? `<p class="warn small">${esc(t(err))}</p>` : ''}
       <div class="online-lobby-acts">
-        <button class="${ready ? 'on' : ''}" data-act="online-ready" ${onlineView.busy ? 'disabled' : ''}>${ready ? t('Not ready') : t('Ready')}</button>
+        <button class="${ready ? 'on' : ''}" data-act="online-ready" aria-pressed="${!!ready}" ${onlineView.busy ? 'disabled' : ''}>${ready ? '<span aria-hidden="true">✓</span> ' : ''}${t('Ready')}</button>
         ${isHost ? `<button class="primary" data-act="online-start" ${canStart ? '' : 'disabled'}>${t('Start match')}</button>` : ''}
-        <button class="danger ghost" data-act="online-leave" ${onlineView.busy ? 'disabled' : ''}>${t('Leave room')}</button>
+        ${fixture ? '' : `<button class="danger ghost" data-act="online-leave" ${onlineView.busy ? 'disabled' : ''}>${t('Leave room')}</button>`}
       </div>
       ${lobbyRtcHtml(room, groups)}
       ${lobbyChatHtml()}
@@ -440,9 +578,13 @@ function createWizardHtml() {
   onlineView.wizardStep = step;
 
   const primaryGames = [
-    ...GAMES.filter(g => g.kind === 'match'),
-    ...(arcadeEnabled() ? GAMES.filter(g => g.kind === 'arcade') : []),
+    ...GAMES.filter(g => g.kind === 'match' && !g.collection),
+    // DISABLED: Zombie Siege online — 30 Dec 2026, 2.4. Original intent: turn-based sieges in online rooms.
+    // Why disabled: whoever waits isn't told to, and a partner who drops out stops the game without a word.
+    // Re-enable (here and in syncOnlineOpts) if the stage shows Online's banners, whose turn it is, and Leave match.
   ];
+  const sportGames = GAMES.filter(g => g.kind === 'match' && g.collection === 'world-of-sports')
+    .sort((a, b) => t(a.name).localeCompare(t(b.name), localeFor()));
   const moreGames = GAMES.filter(g => g.kind === 'training');
   const moreOpen = onlineView.showMoreGames;
   const cardHtml = g => `<button type="button" class="game-card ${g.id === game.id ? 'on' : ''}" data-act="online-game" data-game="${g.id}" aria-pressed="${g.id === game.id}">
@@ -452,14 +594,21 @@ function createWizardHtml() {
 
   let stepBody = '';
   if (step === 1) {
-    stepBody = `<div class="online-mode-grid">${primaryGames.map(cardHtml).join('')}</div>
+    // The sports share one card, as on Play (screens/home.js).
+    stepBody = onlineView.sportsOpen ? `<div class="game-group-heading"><button type="button" class="link" data-act="online-sports">${t('‹ Back')}</button><h3 class="group">${t('World of Sports')}</h3></div>
+      <div class="online-mode-grid">${sportGames.map(cardHtml).join('')}</div>`
+      : `<div class="online-mode-grid">${primaryGames.map(cardHtml).join('')}
+        <button type="button" class="game-card ${game.collection === 'world-of-sports' ? 'on' : ''}" aria-pressed="${game.collection === 'world-of-sports'}" data-act="online-sports">
+          <b>${t('World of Sports')}</b>
+          <span>${t('Darts games inspired by sports from around the world.')}</span>
+        </button></div>
       <div class="online-more-wrap">
         <button type="button" class="ghost online-more-toggle" data-act="online-more-toggle" aria-expanded="${moreOpen}">
           ${moreOpen ? t('Hide practice & party') : t('Practice & party')} (${moreGames.length})
         </button>
         ${moreOpen ? `<div class="online-mode-grid online-mode-grid-more">${moreGames.map(cardHtml).join('')}</div>` : ''}
-      </div>
-      <div class="online-wizard-nav">
+      </div>`;
+    stepBody += `<div class="online-wizard-nav">
         <span class="online-wizard-sel muted small">${t('Selected: {game}', { game: `<b>${esc(t(game.name))}</b>` })}</span>
         <button type="button" class="primary" data-act="online-wiz-next" ${onlineView.busy ? 'disabled' : ''}>${t('Next: Rules')}</button>
       </div>`;
@@ -471,8 +620,8 @@ function createWizardHtml() {
       }
       if (opt.choices) {
         const wide = opt.choices.length >= 4 ? ' opt-wide' : '';
-        return `<div class="opt${wide}"><span>${t(opt.label)}</span><div class="choices">${opt.choices.map(([v, l]) =>
-          `<button type="button" class="${o[opt.key] === v ? 'on' : ''}" data-act="online-opt" data-key="${opt.key}" data-val="${esc(JSON.stringify(v))}">${t(l)}</button>`
+        return `<div class="opt${wide}"><span>${t(opt.label)}</span><div class="choices" role="group" aria-label="${esc(t(opt.label))}">${opt.choices.map(([v, l]) =>
+          `<button type="button" class="${o[opt.key] === v ? 'on' : ''}" aria-pressed="${o[opt.key] === v}" data-act="online-opt" data-key="${opt.key}" data-val="${esc(JSON.stringify(v))}">${t(l)}</button>`
         ).join('')}</div></div>`;
       }
       const val = o[opt.key] ?? opt.default;
@@ -480,9 +629,9 @@ function createWizardHtml() {
       const atMax = val >= opt.max;
       const displayVal = opt.zero && val === 0 ? t(opt.zero) : val;
       return `<div class="opt opt-compact"><span>${t(opt.label)}</span><div class="stepper">
-        <button type="button" data-act="online-step" data-key="${opt.key}" data-dir="-1" ${atMin ? 'disabled' : ''} aria-label="${esc(t('Decrease'))}">−</button>
+        <button type="button" data-act="online-step" data-key="${opt.key}" data-dir="-1" ${atMin ? 'disabled' : ''} aria-label="${esc(`${t(opt.label)}, ${displayVal}: ${t('Decrease')}`)}">−</button>
         <span class="online-step-val">${esc(displayVal)}</span>
-        <button type="button" data-act="online-step" data-key="${opt.key}" data-dir="1" ${atMax ? 'disabled' : ''} aria-label="${esc(t('Increase'))}">+</button>
+        <button type="button" data-act="online-step" data-key="${opt.key}" data-dir="1" ${atMax ? 'disabled' : ''} aria-label="${esc(`${t(opt.label)}, ${displayVal}: ${t('Increase')}`)}">+</button>
       </div></div>`;
     }).join('') : `<p class="online-no-opts muted">${t('Standard {game} rules — no extra options to set.', { game: esc(t(game.name)) })}</p>`;
 
@@ -494,9 +643,13 @@ function createWizardHtml() {
         <button type="button" class="ghost small" data-act="online-wiz-back" ${onlineView.busy ? 'disabled' : ''}>${t('Change')}</button>
       </div>
       <div class="online-wizard-opts">${optsHtml}
-        <div class="opt opt-wide"><span>${t('Shot timer')}</span><div class="choices">${[[0, t('Off')], [20, '20s'], [30, '30s'], [45, '45s'], [60, '60s']].map(([v, l]) =>
-          `<button type="button" class="${(Number(o.shotTimer) || 0) === v ? 'on' : ''}" data-act="online-opt" data-key="shotTimer" data-val="${v}">${l}</button>`
+        <div class="opt opt-wide"><span>${t('Shot clock')}</span><div class="choices" role="group" aria-label="${esc(t('Shot clock'))}">${[[0, t('Off')], [20, '20s'], [30, '30s'], [45, '45s'], [60, '60s']].map(([v, l]) =>
+          `<button type="button" class="${(Number(o.shotTimer) || 0) === v ? 'on' : ''}" aria-pressed="${(Number(o.shotTimer) || 0) === v}" data-act="online-opt" data-key="shotTimer" data-val="${v}">${l}</button>`
         ).join('')}</div></div>
+        ${game.id === 'zombies' ? '' : `<div class="opt opt-wide opt-first"><span>${t('Who throws first?')}</span><div class="choices">${firstChoices().map(([v, l]) =>
+          `<button type="button" aria-pressed="${firstChoice() === v}" class="${firstChoice() === v ? 'on' : ''}" data-act="online-first" data-val="${v}">${t(l)}</button>`
+        ).join('')}</div></div>
+        <p class="muted small online-first-help">${t(FIRST_HELP[firstChoice()])}</p>`}
       </div>
       <div class="online-wizard-nav">
         <button type="button" class="ghost" data-act="online-wiz-back" ${onlineView.busy ? 'disabled' : ''}>${t('Back')}</button>
@@ -525,6 +678,7 @@ function joinCardHtml() {
 function hubHtml() {
   const err = onlineView.error || online.error;
   const notice = onlineView.notice || online.notice;
+  const noticeVars = onlineView.notice ? onlineView.noticeVars : online.noticeVars;
   const canCreate = onlineEnabled();
   let tab = resolveOnlineHubTab({ tab: onlineView.hubTab });
   if (!canCreate && tab === 'create') tab = 'join';
@@ -535,40 +689,51 @@ function hubHtml() {
     : tab === 'friends' ? friendsHtml()
     : createWizardHtml();
   const ar = onlineView.activeRoom;
+  const over = ar?.status === 'confirming';  // the last match: it has no code, and is over by itself in a moment
   const activeBanner = ar ? `<div class="online-banner warn online-correct-banner" role="alert">
-    <span>${t("You're already in room {code}", { code: `<b>${esc(formatCode(ar.code || ''))}</b>` })}</span>
+    <span>${over ? t('Confirming match result…') : t("You're already in room {code}", { code: `<b>${esc(formatCode(ar.code || ''))}</b>` })}</span>
     <span class="online-correct-acts">
       <button type="button" class="primary" data-act="online-active-rejoin" ${onlineView.busy ? 'disabled' : ''}>${t('Rejoin')}</button>
-      <button type="button" class="ghost" data-act="online-active-leave" ${onlineView.busy ? 'disabled' : ''}>${t('Leave room')}</button>
+      ${over ? '' : `<button type="button" class="ghost" data-act="online-active-leave" ${onlineView.busy ? 'disabled' : ''}>${t('Leave room')}</button>`}
     </span>
   </div>` : '';
 
-  return `${notice ? `<div class="banner" role="status">${esc(t(notice))}</div>` : ''}
+  return `<p class="online-lead muted">${t('Play a friend over the internet, each at your own board.')}</p>
+    ${notice ? `<div class="banner" role="status">${esc(t(notice, noticeVars))}${onlineView.notice ? reportEndedButton() : ''}</div>` : ''}
     ${activeBanner}
     <div class="online-tabs" role="tablist">
       ${canCreate ? `<button type="button" role="tab" aria-selected="${tab === 'create'}" class="${tab === 'create' ? 'on' : ''}" data-act="online-tab" data-tab="create">${t('Create room')}</button>` : ''}
       <button type="button" role="tab" aria-selected="${tab === 'join'}" class="${tab === 'join' ? 'on' : ''}" data-act="online-tab" data-tab="join">${t('Join')}</button>
       <button type="button" role="tab" aria-selected="${tab === 'friends'}" class="${tab === 'friends' ? 'on' : ''}" data-act="online-tab" data-tab="friends">${t('Friends')}${pendingCount ? ` <span class="online-tab-badge">${pendingCount}</span>` : ''}</button>
     </div>
-    ${err ? `<p class="warn small online-err" role="alert">${esc(err)}</p>` : ''}
+    ${err ? `<p class="warn small online-err" role="alert">${esc(t(err))}</p>` : ''}
     <div class="online-panel">${panel}</div>`;
 }
 
+// Only what is known gets a line. How many were left unfinished is read with the completion
+// figure it explains.
 function profileHtml(view) {
   if (view.loading) return `<span role="status">${t('Loading…')}</span>`;
   if (!view.data) return `<span role="alert">${t('Profile unavailable')}</span>`;
+  const own = view.id === view.viewer;
   const stats = profileMetrics(view.data);
+  const n = stats.unfinished;
+  const why = n === '—' ? '' : n ? tp(n, '{n} match left unfinished', '{n} matches left unfinished') : t('Every match finished');
   const rows = [
-    [t('Head-to-head') + ' · ' + t('Won–lost'), stats.record],
-    [t('3-dart average'), stats.average],
-    [t('Completion'), stats.completion],
+    // head-to-head means nothing on one's own card
+    ...(own ? [] : [[t('Head-to-head') + ' · ' + t('Won–lost'), stats.record]]),
+    [t('Matches finished'), stats.completion, why],
     [t('Camera scoring'), stats.camera],
-  ];
-  rows.push([t('Turn pace'), stats.pace]);
-  if (stats.tier) rows.push([t('Career'), t(stats.tier)]);
-  if (stats.wave != null) rows.push([t('Best wave'), stats.wave]);
-  return `<div class="tiles" style="flex-basis:100%" aria-live="polite">${rows.map(([label, value]) =>
-    `<div class="tile"><b>${esc(String(value))}</b><span>${esc(label)}</span></div>`).join('')}</div>`;
+    [t('3-dart average'), stats.average],
+    [t('Turn pace'), stats.pace],
+    [t('Career'), stats.tier && t(stats.tier), '', ' tile-name'],
+    [t('Best wave'), stats.wave],
+  ].filter(([, value]) => value != null && value !== '—');
+  const none = !view.data.matches_done && !view.data.matches_dnf;
+  return `<div class="tiles" aria-live="polite">${rows.map(([label, value, small, cls = '']) =>
+    `<div class="tile${cls}" role="img" aria-label="${esc(`${label} ${value}${small ? `, ${small}` : ''}`)}"><b>${esc(String(value))}</b><span>${esc(label)}${small ? `<small class="muted">${esc(small)}</small>` : ''}</span></div>`).join('')}</div>
+    ${none ? `<p class="muted small">${t('No online matches finished yet.')}</p>` : ''}
+    ${own ? `<p class="muted small">${t('Your friends see this card, and so can anyone in a room with you. Unfinished means you left the match, or were away over 2 minutes and the other player ended it.')}</p>` : ''}`;
 }
 
 function friendsHtml() {
@@ -579,6 +744,8 @@ function friendsHtml() {
   const pendingOut = data?.pendingOut ?? [];
   const blocked = data?.blocked ?? [];
   const busy = onlineView.friendBusy ? 'disabled' : '';
+  const myId = account.account?.id;
+  const own = onlineView.profile?.id === myId && onlineView.profile?.viewer === myId ? onlineView.profile : null;
 
   const incomingHtml = pendingIn.length ? `<div class="online-friends-sec">
     <div class="online-friends-sub">${t('Incoming requests')}</div>
@@ -587,7 +754,7 @@ function friendsHtml() {
       <span class="online-friend-acts">
         <button class="primary" data-act="online-friend-accept" data-id="${esc(f.accountId)}" ${busy}>${t('Accept')}</button>
         <button class="ghost" data-act="online-friend-decline" data-id="${esc(f.accountId)}" ${busy}>${t('Decline')}</button>
-        <button class="ghost danger" data-act="online-friend-block" data-id="${esc(f.accountId)}" ${busy}>${t('Block')}</button>
+        <button class="ghost danger" data-act="online-friend-block" data-id="${esc(f.accountId)}" ${busy}>${armed('online-friend-block', f.accountId) ? t('Tap again to block') : t('Block')}</button>
       </span>
     </li>`).join('')}</ul>
   </div>` : '';
@@ -617,8 +784,8 @@ function friendsHtml() {
         <span class="online-friend-acts">
           ${st === 'online' || st === 'in_lobby' ? `<button class="primary" data-act="online-friend-invite" data-id="${esc(f.accountId)}" ${busy}>${t('Invite')}</button>` : ''}
           <button class="ghost" data-act="online-friend-profile" aria-expanded="${expanded}" data-id="${esc(f.accountId)}" ${busy}>${t('Profile')}</button>
-          <button class="ghost" data-act="online-friend-remove" data-id="${esc(f.accountId)}" ${busy}>${t('Remove')}</button>
-          <button class="ghost danger" data-act="online-friend-block" data-id="${esc(f.accountId)}" ${busy}>${t('Block')}</button>
+          <button class="ghost" data-act="online-friend-remove" data-id="${esc(f.accountId)}" ${busy}>${armed('online-friend-remove', f.accountId) ? t('Tap again to remove') : t('Remove')}</button>
+          <button class="ghost danger" data-act="online-friend-block" data-id="${esc(f.accountId)}" ${busy}>${armed('online-friend-block', f.accountId) ? t('Tap again to block') : t('Block')}</button>
         </span>
         ${expanded ? profileHtml(profile) : ''}
       </li>`;
@@ -646,9 +813,11 @@ function friendsHtml() {
       </div>
       <div class="online-friend-code-acts">
         <button class="ghost" data-act="online-friend-copy" ${data?.code ? '' : 'disabled'}>${onlineView.friendCopied ? t('Copied') : t('Copy')}</button>
-        <button class="ghost" data-act="online-friend-rotate" ${busy}>${t('Rotate')}</button>
+        <button class="ghost" data-act="online-friend-rotate" ${busy}>${armed('online-friend-rotate') ? t('Tap again: the old code stops working') : t('New code')}</button>
+        <button class="ghost" data-act="online-friend-profile" data-id="${esc(myId)}" aria-expanded="${!!own}" ${busy}>${t('My profile')}</button>
       </div>
     </div>
+    ${own ? `<div class="online-friend-row">${profileHtml(own)}</div>` : ''}
     <div class="online-join-row online-friend-add-row">
       <input id="online-friend-code" class="online-code-input" type="text" maxlength="7" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC-123" value="${esc(onlineView.friendCodeInput)}" aria-label="${esc(t('Friend code'))}">
       <button class="primary" data-act="online-friend-add" ${busy}>${t('Add')}</button>
@@ -670,16 +839,47 @@ export function renderOnline() {
 
   setScreen('online');
   const room = online.room;
-  const body = !account.hosted ? localNoticeHtml()
+  if (account.account && room && (inBull(room) || bulloffHolding(room.id))) return renderBulloff();
+  const body = account.pending ? pendingHtml()
+    : !account.hosted ? localNoticeHtml()
     : !account.account ? guestPromptHtml()
+    : room?.status === 'lobby' && room.opts?.fixture?.kind === 'league' ? leagueLobbyHtml(room, lobbyChatHtml())
     : room && room.status === 'lobby' ? lobbyHtml(room)
-    : hubHtml();
+    : gateHtml() || hubHtml();
+  if (room?.status === 'lobby') {
+    onlineView.said = tell(roomNews, onlineView.said, room, s => s.controllerAccountId === account.account?.id);
+  }
+
+  // A tap, or a friend's news, draws the page again: stay where it was, unless it is another view now.
+  const view = room?.status === 'lobby' ? `lobby ${room.id}`
+    : [onlineView.hubTab, onlineView.hubTab === 'create' ? `${onlineView.wizardStep} ${onlineView.sportsOpen}` : ''].join(' ');
+  const old = document.querySelector('.online-page');
+  const scrolled = old?.dataset?.view === view ? old.scrollTop : 0;
+  // The button in use keeps the focus; one that is off while it works gets it back once it is on again.
+  const active = document.activeElement;
+  if (active && active !== document.body) onlineView.focus = $app.contains?.(active) ? focusSelectorFor(active) : null;
+
+  // Half-typed text stays, unless what the box is given to show has changed.
+  const typed = ['online-code', 'online-friend-code', 'online-guest-name'].map(id => document.getElementById(id)).filter(Boolean)
+    .map(el => ({ id: el.id, given: el.defaultValue, value: el.value, at: el === active ? el.selectionStart : null }));
 
   $app.innerHTML = `<div class="page">
     ${pageHead('online')}
-    <div class="online-page fill">${body}</div>
+    <div class="online-page fill" data-view="${esc(view)}">${body}</div>
     ${pageFoot('online')}
   </div>`;
+  const pageEl = document.querySelector('.online-page');
+  if (pageEl && scrolled) pageEl.scrollTop = scrolled;
+  const again = onlineView.focus && !chatWasFocused ? $app.querySelector?.(onlineView.focus) : null;
+  again?.focus?.({ preventScroll: true });
+  if (!again?.disabled) onlineView.focus = null;
+  for (const was of typed) {
+    const el = document.getElementById(was.id);
+    if (!el || el.defaultValue !== was.given) continue;
+    el.value = was.value;
+    if (was.at != null) el.setSelectionRange?.(was.at, was.at);
+  }
+  watchFriends();
   const chatList = document.querySelector('.online-chat-list');
   if (chatList) chatList.scrollTop = chatList.scrollHeight;
   if (chatWasFocused) {
@@ -697,14 +897,35 @@ export function renderOnline() {
   fit();
 }
 
+// A game open at home would be replaced by the room's match when it starts: asked about first, as the bell does.
+function homeGameAsked(then) {
+  if (!match || isOnlineMatch(match) || compute(match).winner != null) return false;
+  syncLiveInputs();
+  confirmNewGame(then);
+  return true;
+}
 export async function onlineAct(act, dataset = {}) {
+  if (['online-friend-rotate', 'online-friend-remove', 'online-friend-block'].includes(act) && !onlineView.friendBusy && !armed(act, dataset.id)) {
+    onlineView.armed = armKey(act, dataset.id);
+    return renderOnline();
+  }
+  onlineView.armed = null;
+  if (act === 'online-reload') return location.reload();
   if (act === 'online-forfeit') return online.claimForfeit(dataset.id);
+  if (act === 'online-bull-undo') return bulloffUndo();
+  if (act === 'online-bull-back') return askLeaveBull();
+  if (act === 'online-first') {
+    syncLiveInputs();
+    store.set('onlineFirst', dataset.val);
+    return renderOnline();
+  }
   if (act === 'online-tab') {
     if (onlineView.busy) return;
     syncLiveInputs();
     onlineView.hubTab = resolveOnlineHubTab({ tab: dataset.tab });
     onlineView.profile = null;
     onlineView.error = '';
+    if (onlineView.hubTab === 'friends') online.loadFriends().catch(() => {});
     return renderOnline();
   }
   if (act === 'online-game') {
@@ -734,6 +955,10 @@ export async function onlineAct(act, dataset = {}) {
     syncOnlineOpts(onlineView.gameId);
     onlineView.wizardStep = resolveOnlineWizardStep({ hasRoom: false, step: dataset.step });
     onlineView.error = '';
+    return renderOnline();
+  }
+  if (act === 'online-sports') {
+    onlineView.sportsOpen = !onlineView.sportsOpen;
     return renderOnline();
   }
   if (act === 'online-more-toggle') {
@@ -779,7 +1004,7 @@ export async function onlineAct(act, dataset = {}) {
       await online.addLocalSeat(clean);
       onlineView.guestInput = '';
     } catch (e) {
-      onlineView.error = e?.message || t('Could not add local player.');
+      onlineView.error = why(e, t('Could not add local player.'));
     } finally {
       onlineView.busy = false;
       if (screen === 'online') renderOnline();
@@ -795,7 +1020,7 @@ export async function onlineAct(act, dataset = {}) {
     try {
       await online.removeLocalSeat(Number.isInteger(seatIdx) ? seatIdx : null);
     } catch (e) {
-      onlineView.error = e?.message || t('Could not remove local player.');
+      onlineView.error = why(e, t('Could not remove local player.'));
     } finally {
       onlineView.busy = false;
       if (screen === 'online') renderOnline();
@@ -803,8 +1028,9 @@ export async function onlineAct(act, dataset = {}) {
     return;
   }
   if (act === 'online-back') {
+    if (store.get('match', null)?.id === match?.id) store.set('match', null);  // (not another window's)
     setMatch(null);
-    store.set('match', null);
+    online.leaveEnded();
     online.clear();
     rtc.syncRoom(null);
     onlineView.wizardStep = 1;
@@ -818,7 +1044,7 @@ export async function onlineAct(act, dataset = {}) {
     return mark();
   }
   if (act === 'online-create') {
-    if (onlineView.busy) return;
+    if (onlineView.busy || homeGameAsked(() => onlineAct(act, dataset))) return;
     onlineView.busy = true;
     onlineView.error = '';
     onlineView.notice = '';
@@ -832,9 +1058,10 @@ export async function onlineAct(act, dataset = {}) {
       onlineView.guestInput = '';
       onlineView.chatDraft = '';
     } catch (e) {
-      onlineView.error = e?.message || t('Could not create room.');
+      onlineView.error = why(e, t('Could not create room.'));
       if (e?.status === 409) {
         try { onlineView.activeRoom = await online.activeRoom(); } catch { /* ignore */ }
+        if (onlineView.activeRoom) onlineView.error = '';  // the banner says it, with the way back
       }
     } finally {
       onlineView.busy = false;
@@ -844,7 +1071,7 @@ export async function onlineAct(act, dataset = {}) {
   }
   if (act === 'online-active-rejoin') {
     const ar = onlineView.activeRoom;
-    if (onlineView.busy || !ar?.id) return;
+    if (onlineView.busy || !ar?.id || homeGameAsked(() => onlineAct(act, dataset))) return;
     onlineView.busy = true;
     onlineView.error = '';
     renderOnline();
@@ -853,7 +1080,7 @@ export async function onlineAct(act, dataset = {}) {
       onlineView.activeRoom = null;
       if (!loaded) onlineView.error = t('That room is no longer active.');
     } catch (e) {
-      onlineView.error = e?.message || t('Could not rejoin room.');
+      onlineView.error = why(e, t('Could not rejoin room.'));
       onlineView.activeRoom = null;
     } finally {
       onlineView.busy = false;
@@ -871,7 +1098,7 @@ export async function onlineAct(act, dataset = {}) {
       await online.leaveRoomById(ar.id);
       onlineView.activeRoom = null;
     } catch (e) {
-      onlineView.error = e?.message || t('Could not leave room.');
+      onlineView.error = why(e, t('Could not leave room.'));
     } finally {
       onlineView.busy = false;
       if (screen === 'online') renderOnline();
@@ -888,6 +1115,7 @@ export async function onlineAct(act, dataset = {}) {
       onlineView.error = t('Enter a 6-character room code.');
       return renderOnline();
     }
+    if (homeGameAsked(() => onlineAct(act, { code: clean }))) return;
     onlineView.busy = true;
     onlineView.error = '';
     onlineView.notice = '';
@@ -903,9 +1131,10 @@ export async function onlineAct(act, dataset = {}) {
       onlineView.joinCode = null;
       onlineView.codeInput = '';
     } catch (e) {
-      onlineView.error = e?.message || t('Could not join room.');
+      onlineView.error = why(e, t('Could not join room.'));
       if (e?.status === 409) {
         try { onlineView.activeRoom = await online.activeRoom(); } catch { /* ignore */ }
+        if (onlineView.activeRoom) onlineView.error = '';  // the banner says it, with the way back
       }
     } finally {
       onlineView.busy = false;
@@ -928,7 +1157,7 @@ export async function onlineAct(act, dataset = {}) {
     try {
       await online.startRoom();
     } catch (e) {
-      onlineView.error = e?.message || t('Could not start match.');
+      onlineView.error = why(e, t('Could not start match.'));
     } finally {
       onlineView.busy = false;
       if (screen === 'online') renderOnline();
@@ -943,7 +1172,7 @@ export async function onlineAct(act, dataset = {}) {
     try {
       await online.leaveRoom();
     } catch (e) {
-      onlineView.error = e?.message || '';
+      onlineView.error = why(e, '');
     } finally {
       onlineView.busy = false;
       onlineView.wizardStep = 1;
@@ -960,7 +1189,7 @@ export async function onlineAct(act, dataset = {}) {
     syncLiveInputs();
     onlineView.busy = true;
     try {
-      if (await online.inviteFriend(dataset.id)) onlineView.inviteStatus = t('Invitation sent.');
+      if (await online.inviteFriend(dataset.id)) onlineView.inviteStatus = inviteSent(dataset.id);
     } catch {
       onlineView.inviteStatus = t('Could not send invitation.');
     } finally {
@@ -972,6 +1201,7 @@ export async function onlineAct(act, dataset = {}) {
   }
   if (act === 'online-friend-invite') {
     if (onlineView.busy || !dataset.id) return;
+    if (online.room?.status !== 'lobby' && homeGameAsked(() => onlineAct(act, dataset))) return;
     syncLiveInputs();
     onlineView.busy = true;
     onlineView.error = '';
@@ -982,10 +1212,10 @@ export async function onlineAct(act, dataset = {}) {
         roomId = online.room?.id;
       }
       onlineView.inviteStatus = roomId && await online.inviteFriend(dataset.id)
-        ? t('Invitation sent.') : t('Could not send invitation.');
+        ? inviteSent(dataset.id) : t('Could not send invitation.');
     } catch (e) {
       onlineView.inviteStatus = roomId ? t('Could not send invitation.') : '';
-      onlineView.error = roomId ? '' : (e?.message || t('Could not create room.'));
+      onlineView.error = roomId ? '' : (why(e, t('Could not create room.')));
     } finally {
       onlineView.inviteRoom = roomId ?? null;
       onlineView.busy = false;
@@ -996,7 +1226,7 @@ export async function onlineAct(act, dataset = {}) {
   if (act === 'online-share') {
     const code = online.room?.code;
     if (!code) return;
-    const url = `${location.origin}/invite/${code}`;
+    const url = onlineFeature('invitePreviews') ? `${location.origin}/invite/${code}` : inviteUrlFor(code);
     const intro = t('Join my Darts S.A.M room: {code}', { code: formatCode(code) });
     const host = online.room.seats.find(s => s.controllerAccountId === online.room.hostId);
     const text = `${intro} · ${roomOptsSummary(online.room)} · ${inputBadgeLabel(host?.inputMode)}`;
@@ -1048,6 +1278,7 @@ export async function onlineAct(act, dataset = {}) {
     await rtc.retryAutoplay();
     return;
   }
+  if (askStopCamera(act)) return;
   if (act === 'online-rtc-cam') {
     await rtc.toggleCamera('cam');
     return;
@@ -1096,7 +1327,7 @@ export async function onlineAct(act, dataset = {}) {
   }
   if (act === 'online-friend-profile') {
     const id = dataset.id, viewer = account.account?.id;
-    if (!viewer || !online.friends?.accepted?.some(f => f.accountId === id)) return;
+    if (!viewer || (id !== viewer && !online.friends?.accepted?.some(f => f.accountId === id))) return;
     syncLiveInputs();
     if (onlineView.profile?.id === id && onlineView.profile.viewer === viewer) {
       onlineView.profile = null;
@@ -1104,13 +1335,17 @@ export async function onlineAct(act, dataset = {}) {
     }
     const view = { id, viewer, loading: true };
     onlineView.profile = view;
+    // drawing the page again drops the focus: it stays on the button that was pressed
+    const refocus = () => [...document.querySelectorAll('[data-act="online-friend-profile"]')].find(b => b.dataset.id === id)?.focus();
     renderOnline();
+    refocus();
     try { view.data = await online.loadProfile(id); }
     catch { view.data = null; }
     view.loading = false;
     if (onlineView.profile === view && screen === 'online' && account.account?.id === viewer) {
       syncLiveInputs();
       renderOnline();
+      refocus();
     }
     return;
   }
@@ -1143,9 +1378,9 @@ export async function onlineAct(act, dataset = {}) {
     renderOnline();
     try {
       await online.rotateFriendCode();
-      onlineView.friendNotice = t('Friend code rotated.');
+      onlineView.friendNotice = t('You have a new friend code.');
     } catch (e) {
-      onlineView.friendError = e?.message || t('Could not rotate friend code.');
+      onlineView.friendError = why(e, t('Could not rotate friend code.'));
     } finally {
       onlineView.friendBusy = false;
       if (screen === 'online') renderOnline();
@@ -1171,7 +1406,7 @@ export async function onlineAct(act, dataset = {}) {
       onlineView.friendCodeInput = '';
       onlineView.friendNotice = res?.status === 'accepted' ? t('You are now friends.') : t('Friend request sent.');
     } catch (e) {
-      onlineView.friendError = e?.message || t('Could not send friend request.');
+      onlineView.friendError = why(e, t('Could not send friend request.'));
     } finally {
       onlineView.friendBusy = false;
       if (screen === 'online') renderOnline();
@@ -1192,7 +1427,7 @@ export async function onlineAct(act, dataset = {}) {
       else if (act === 'online-friend-block') await online.blockFriend(dataset.id);
       else await online.removeFriend(dataset.id);
     } catch (e) {
-      onlineView.friendError = e?.message || t('Could not update friend.');
+      onlineView.friendError = why(e, t('Could not update friend.'));
     } finally {
       onlineView.friendBusy = false;
       if (screen === 'online') renderOnline();

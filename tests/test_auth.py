@@ -3,7 +3,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 
 """Checking a "Sign in with Apple" token. Run: python -m tests.test_auth"""
+import sys
 import time
+import types
 
 import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -41,6 +43,15 @@ def main():
     assert rejected(jwt.encode(good, "secret", algorithm="HS256"))  # signed some other way
     no_sub = {k: v for k, v in good.items() if k != "sub"}
     assert rejected(jwt.encode(no_sub, apples, algorithm="RS256"))
+
+    # Google: its own library checks the token (stood in for here); an address it has not checked is not believed
+    id_token = types.SimpleNamespace()
+    sys.modules.update({"google": types.ModuleType("google"), "google.auth": types.ModuleType("google.auth"),
+                        "google.auth.transport": types.SimpleNamespace(requests=types.SimpleNamespace(Request=lambda: None)),
+                        "google.oauth2": types.SimpleNamespace(id_token=id_token)})
+    for said, email in (({"email_verified": True}, "ann@example.com"), ({"email_verified": False}, ""), ({}, "")):
+        id_token.verify_oauth2_token = lambda *_, said=said: {"sub": "1", "email": "ann@example.com", "given_name": "Ann", **said}
+        assert auth.check_google("tok", "client") == {"sub": "1", "email": email, "name": "Ann"}
 
     # Facebook: asked, not signed; the HTTP is stood in for
     asked = []

@@ -55,6 +55,17 @@ export function defaultRounds(n) {
   return Array.from({ length: count }, (_, r) => ({ legs: r === count - 1 ? 3 : 2 }));
 }
 
+// The names in a pasted list, one to a line: a sheet's own numbering ("1. Amy", "2) Bea") and spare spaces go,
+// and a name written twice counts once.
+export function pastedNames(text) {
+  const out = new Map();
+  for (const line of String(text ?? '').split(/[\r\n]+/)) {
+    const name = line.replace(/^\s*\d+[.)]\s+/, '').trim().split(/\s+/).join(' ');
+    if (name && !out.has(name.toLowerCase())) out.set(name.toLowerCase(), name);
+  }
+  return [...out.values()];
+}
+
 // "Christmas 2026" from 20 to 31 December, otherwise "Tournament 24 Nov".
 export function suggestName(date) {
   if (date.getMonth() === 11 && date.getDate() >= 20) return t('Christmas {year}', { year: date.getFullYear() });

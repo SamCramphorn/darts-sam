@@ -34,6 +34,16 @@ describe('Chromecast sender helpers', () => {
     assert.equal(tv().winner, 0);
   });
 
+  it('sends the clock of a real-time siege, so the TV reaches the same wave and the same end', () => {
+    const match = newMatch('zombies', ['A'], { pace: 'realtime', seed: 7 });
+    match.log = [{ t: 'dart', seg: 25, mult: 1 }, { t: 'tick', dt: 12.34, ts: 1 }, { t: 'tick', dt: 9.87, ts: 2 }];
+    const tv = () => compute(JSON.parse(JSON.stringify(buildTvPayload({ match }).match)));
+    assert.ok(compute(match).wave > 1);
+    assert.deepEqual(tv(), compute(match));
+    while (compute(match).winner == null) match.log.push({ t: 'tick', dt: 5, ts: 3 });
+    assert.equal(tv().winner, -1);
+  });
+
   it('shares the accent only for Midnight, including on the idle screen', () => {
     const options = { theme: 'dark-blue', midnightHue: 0, midnightVibrance: 0 };
     assert.equal(buildTvPayload(options).midnightVibrance, 0);

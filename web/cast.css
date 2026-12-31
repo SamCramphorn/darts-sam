@@ -518,6 +518,13 @@ body.cast-tv.cast-preview {
 svg#cast-board .b-hl { pointer-events: none; stroke-width: 2.4; fill-opacity: .34; }
 svg#cast-board .b-hl-goal { fill: #facc15; stroke: #fef08a; fill-opacity: .38; }
 svg#cast-board .b-hl-behind { fill: #38bdf8; stroke: #7dd3fc; }
+/* Zombie Siege, as on the game's board (style.css) */
+svg#cast-board .b-hl-enemy { fill: #f59e0b; stroke: #fbbf24; }
+svg#cast-board .b-hl-urgent { fill: #ef4444; stroke: #ff5555; fill-opacity: .42; }
+svg#cast-board .b-hl-boss { fill: #a855f7; stroke: #d8b4fe; fill-opacity: .4; }
+svg#cast-board .b-hl-item { fill: #22c55e; stroke: #4ade80; }
+svg#cast-board .b-hl-barrel { fill: #f97316; stroke: #fde047; fill-opacity: .4; }
+svg#cast-board .b-hl-bull { fill: #facc15; stroke: #fef08a; fill-opacity: .55; }
 
 .cast-camtag {
   position: absolute;

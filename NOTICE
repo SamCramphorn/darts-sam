@@ -128,3 +128,26 @@ person's voice cloned).
 Third-party country flags (web/flags/): flag-icons 7.9.0 by Panayiotis Lipiridis.
   SVG flags and CSS: https://github.com/lipis/flag-icons
   Licence: MIT; see web/flags/LICENSE.flag-icons.
+
+Dart-finding model (models/dart-pose.onnx, in this repository and the desktop app):
+  an Ultralytics YOLO11n-pose model trained by this project. Licence: AGPL-3.0, as
+  the model's own metadata says; the text is in LICENSE.
+  https://github.com/ultralytics/ultralytics
+
+FFmpeg, in the desktop app only (it makes the replay videos), as a separate program
+  that imageio-ffmpeg brings. Copyright (c) 2000-2026 the FFmpeg developers.
+  Licence: GPL-3.0-or-later (the build for Macs with Apple silicon: GPL-2.0-or-later),
+  because it is built with x264 and other GPL parts; the text is in
+  licences/GPL-3.0.txt (GPL-3.0.txt beside this file in the Linux download).
+  Checked 2026-12-30 in imageio-ffmpeg 0.8.2, whose builds come from:
+    Linux: FFmpeg 9.0.2, commit 2a571b6068,
+      https://github.com/BtbN/FFmpeg-Builds (autobuild-2026-09-30-13-08)
+    Windows: FFmpeg 9.0.2, https://github.com/GyanD/codexffmpeg/releases/tag/9.0.2
+    Mac, Intel: FFmpeg 9.0.2, https://evermeet.cx/ffmpeg/
+    Mac, Apple silicon: FFmpeg 9.0, https://www.osxexperts.net/
+  Source: https://github.com/FFmpeg/FFmpeg (the version or commit above) and
+    https://code.videolan.org/videolan/x264; the other libraries, and how it was
+    built, are listed at the addresses above. For another version of imageio-ffmpeg,
+    see tools/ffmpeg-sources.json in its source.
+  imageio-ffmpeg itself. Licence: BSD-2-Clause.
+    https://github.com/imageio/imageio-ffmpeg

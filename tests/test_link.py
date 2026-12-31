@@ -104,7 +104,7 @@ async def main():
             slow, quick = await asyncio.gather(get("/api/cameras/slow"), get("/api/status"))  # one slow, one not
             assert slow.content == b"hi:/api/cameras/slow" and quick.content == b"hi:/api/status"
             r = await get("/api/cameras/boom")
-            assert r.status_code == 502 and "camera fell off" in r.json()["detail"]
+            assert r.status_code == 502 and "hit a problem" in r.json()["detail"] and "fell off" not in r.text  # (the reason is for its log)
             assert [p["name"] for p in (await get("/api/players")).json()] == ["Ann"]  # the account's own data: not sent to the helper
             assert not any(c[1] == "/api/players" for c in calls)
 

@@ -449,7 +449,7 @@ function camPanel(status, cams, cam) {
   const quiet = pts || wantTwenty || calibBusy;  // in the middle of lining up: nothing else to look at
   const extra = (txt, buttons) => `<div class="camextra"><span class="dim">${txt}</span>${buttons}</div>`;
   return `
-    <div class="row camtabs"><button class="ghost" data-act="camgrid">${t('‹ All cameras')}</button>${cams.map(c => `<button class="${c.id === cam.id ? 'on' : ''}" data-showcam="${c.id}"
+    <div class="row camtabs"><button class="ghost" data-act="camgrid">${t('‹ All cameras')}</button>${cams.map(c => `<button class="${c.id === cam.id ? 'on' : ''}" aria-pressed="${c.id === cam.id}" data-showcam="${c.id}"
         title="${esc(t(!c.ok ? 'No picture' : c.points ? 'Ready to score' : 'Not lined up yet'))}"><span class="dot ${c.ok && c.points ? 'ok' : ''}"></span>${esc(c.label)}</button>`).join('')}
       ${status.fixed ? '' : `<button class="ghost camnew" data-act="camadd">${t('+ Add a camera')}</button>`}</div>
     ${swapBanner(cams)}
@@ -576,7 +576,7 @@ function hostedCameras() {
     <p class="dim">${t('The cameras plug into a computer by your board. Darts S.A.M runs on it and sends each dart here.')}</p>
     <ol><li>${t('On that computer, start Darts S.A.M.')}
         <a href="download.html" target="_blank" rel="noopener">${t('Download it for Mac, Windows or Linux')}</a></li>
-      <li>${t('In its window, open <b>Cameras</b> and press <b>Connect to your account</b>. It shows a 6-letter code.')}</li>
+      <li>${t('In its window, open <b>Settings › Online account</b> and press <b>Connect to your account</b>. It shows a 6-letter code.')}</li>
       <li>${t('Type the code here:')}</li></ol>
     <p class="dim">${t('This computer and your account will share all their players, games and darts.')}</p>
     <p><b>${t('Only continue if you started this on your own computer.')}</b></p>

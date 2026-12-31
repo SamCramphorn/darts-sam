@@ -305,16 +305,21 @@ class Camera:
         self._thread.join(timeout)
 
 
-def windows_indices():
+def windows_indices() -> list[int] | None:
+    """The DirectShow numbers of the real cameras; None if they can't be listed."""
     # Reading the DirectShow property bags does not open any capture filters.
     # Preserve the actual indices even when a virtual device is in the middle.
     try:
         from cv2_enumerate_cameras import enumerate_cameras
-        return [d.index for d in enumerate_cameras(cv2.CAP_DSHOW)
-                if d.path and "virtual" not in d.name.lower() and "nvidia broadcast" not in d.name.lower()]
+        listed = list(enumerate_cameras(cv2.CAP_DSHOW))
+        real = [d for d in listed
+                if "virtual" not in d.name.lower() and "nvidia broadcast" not in d.name.lower()]
+        if not listed or real and not any(d.path for d in real):
+            return None
+        return [d.index for d in real if d.path]
     except Exception as exc:
         print("Cannot list physical USB cameras:", exc)
-        return []
+        return None
 
 
 def discover(max_index: int = 10, size: tuple = (1280, 720, 15)) -> list[int]:
@@ -322,11 +327,16 @@ def discover(max_index: int = 10, size: tuple = (1280, 720, 15)) -> list[int]:
     UVC camera usually exposes two /dev/video nodes, only one of which does, so
     every number is tried. On a Mac or Windows cameras are numbered from 0
     without gaps and trying a missing one is slow, so the search stops after
-    two in a row give nothing."""
+    two in a row give nothing. So is it on Windows when the real cameras can't
+    be listed."""
+    if sys.platform != "linux":
+        from . import camlist  # here: autocalib's copies of this file go without it
+        camlist.before_search()
     found = []
     linux = sys.platform == "linux"
     misses = 0
-    indices = windows_indices() if sys.platform == "win32" else range(max_index)
+    listed = windows_indices() if sys.platform == "win32" else None
+    indices = range(max_index) if listed is None else listed
     for i in indices:
         if i >= max_index:
             continue
@@ -340,6 +350,6 @@ def discover(max_index: int = 10, size: tuple = (1280, 720, 15)) -> list[int]:
         else:
             misses += 1
         cap.release()
-        if not linux and sys.platform != "win32" and misses == 2:
+        if not linux and listed is None and misses == 2:
             break
     return found

@@ -176,7 +176,9 @@ class Link:
             try:
                 status, kind, out = await asyncio.to_thread(self.answer, method, path, m.get("type"), body)
             except Exception as e:
-                status, kind, out = 502, "application/json", json.dumps({"detail": f"The cameras' computer failed: {e}"}).encode()
+                print(f"link: {method} {path} failed: {e!r}", flush=True)  # the page gets words, the log the reason
+                status, kind, out = 502, "application/json", json.dumps({"detail": "The cameras' computer hit a problem. "
+                    "Try again; if it keeps happening, restart Darts S.A.M on that computer."}).encode()
         await self._send(ws, {"t": "res", "id": rid, "status": status, "type": kind, "body": base64.b64encode(out).decode()})
         if method != "GET" and not export:
             await self._send(ws, {"t": "hello", **self.hello()})  # cameras or calibration may have changed

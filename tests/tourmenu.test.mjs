@@ -24,7 +24,8 @@ const app = await import('./tourscreen/app.mjs');
 const { text } = await import('./tourscreen/page.mjs');
 const { makeDraw } = await import('../web/tournament.js');
 const { newMatch, compute, gameById, selectSetupGame } = await import('../web/engine.js');
-const { LANGUAGES, getLang, setLang, t } = await import('../web/i18n.js');
+const { LANGUAGES, getLang, loadLang, setLang, t } = await import('../web/i18n.js');
+await Promise.all(['de', 'it', 'nl', 'ja'].map(loadLang));  // fetched when asked for: here all are used at once
 const { data, store, loadPlayers } = app;
 
 const sam = { id: 1, name: 'Sam' }, phil = { id: 2, name: 'Phil' }, mum = { id: 3, name: 'Mum' }, dad = { id: 4, name: 'Dad' };
@@ -184,7 +185,7 @@ test('World of Sports cards follow the displayed names in each language', t => {
     const names = Array.from(app.$app.innerHTML.matchAll(/data-game="[^"]+">\s*<svg[^>]*>.*?<\/svg><b>([^<]+)<\/b>/gs), m => m[1]);
     assert.equal(names.length, 10, id);
     assert.deepEqual(names, [...names].sort(new Intl.Collator(locale).compare), id);
-    assert.match(app.$app.innerHTML, /game-card on" data-game="golf"/);
+    assert.match(app.$app.innerHTML, /game-card on" aria-pressed="true" data-game="golf"/);
   }
 });
 
@@ -298,6 +299,15 @@ test('Arcade is a separate, gated tab and remembers its game independently of Pr
   globalThis.location.search = '';
   On.renderHome();
   assert.doesNotMatch(app.$app.innerHTML, /data-hometab="arcade"|data-game="zombies"/);
+});
+
+test('a game without a section on the rules page is not blamed on the connection', () => {
+  fresh();
+  On.menu.rules = { x01: '<p>501</p>' };
+  assert.match(On.noRulesHtml({ name: 'Zombie Siege' }), /no written rules for Zombie Siege/);
+  On.menu.rules = {};
+  assert.match(On.noRulesHtml({ name: 'Zombie Siege' }), /back online/);
+  On.menu.rules = null;
 });
 
 test('sports setup keeps reset visible and hides irrelevant house rules', () => {

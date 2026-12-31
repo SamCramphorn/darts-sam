@@ -187,7 +187,7 @@ async function replayFile(clip, portrait, signal) {
 
 const replayError = err => err?.status === 409
   ? t('Another video is being prepared. Try again in a moment.')
-  : t('Video unavailable');
+  : t('No video for that visit. You can save the next one.');
 
 function downloadFile(file) {
   // Keep the playable URL out of the download path. Even if the browser ignores

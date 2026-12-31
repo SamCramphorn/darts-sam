@@ -13,12 +13,13 @@ import { canStart, compute, gameById, needsMore, selectSetupGame } from '../engi
 import { LEVELS, levelFor } from '../bot.js';
 import { x01Stats } from '../stats.js';
 import { renderLanding } from './landing.js';
-import { newPlayerRow, roster } from './playerspanel.js';
+import { isGuestSelf, newPlayerRow, roster } from './playerspanel.js';
 import { pct } from './stats.js';
 import { currentTournament, onMatchWon, slotTitle, tourMarked } from './tournament.js';
 import { tierByIndex } from '../career.js';
 import { WARMUP_STEPS, practiceStreak } from '../routine.js';
 import { getLang, localeFor, rulesHtml, t, tp } from '../i18n.js';
+import { cupBarHtml, partHere } from '../gated.js';
 import {
   $app, BOT, MAX_PLAYERS, account, api, botAt, botSeatInfo, botSeatName, cleanSetup, connected, countriesFor, dartsFor, esc,
   fit, flagCode, flagHtml, grams, isBotId, isBotSeat, loadStats, makeBotSeat, match, nameOf, pageFoot, pageHead, players,
@@ -28,33 +29,35 @@ import {
 
 // Whether "Tournament" is on the menu (a computer's line and a phone's). On since 1.8.
 const TOURNAMENT_ON_MENU = true;
-// Whether Career Mode is on the menu for everyone. Held off (2026-12-02): Sam heard the opponents'
-// recorded voices and wants them redone first; localhost turns it on with ?career=1 or localStorage.
-const CAREER_ON_MENU = false; // was true (T11); on again once the voices are redone
-const ARCADE_ON_MENU = false; // held behind flag during prototype & playtest
-const ONLINE_ON_MENU = false; // held behind flag until ONL-07 launch
+// Features that are not released yet: off until the server says they are on (server/features.py),
+// and always there for an admin. On this network's own addresses ?<key>=1, or localStorage
+// 'dartssam.<key>' = '1', shows one too; the server may still refuse what it has off.
+// (Career is held off since 2026-12-02: Sam heard the opponents' recorded voices and wants them redone first.)
 const isLocalDev = () => typeof location !== 'undefined'
   && /^(localhost|127\.0\.0\.1|\[::1\]|192\.168\.|10\.)/.test(location.hostname);
 const isArcadeHost = () => isLocalDev()
   || (typeof location !== 'undefined' && location.hostname === 'server-sam');
-export const careerEnabled = () => CAREER_ON_MENU
+export const featureOn = (name, ...keys) => !!account.features?.includes(name)
   || !!account.account?.admin
-  || (isArcadeHost() && (
-    new URLSearchParams(location.search).get('career') === '1'
-    || (typeof localStorage !== 'undefined' && localStorage.getItem('dartssam.career') === '1')
-  ));
-export const arcadeEnabled = () => ARCADE_ON_MENU
-  || !!account.account?.admin
-  || (isArcadeHost() && (
-    new URLSearchParams(location.search).get('arcade') === '1'
-    || (typeof localStorage !== 'undefined' && localStorage.getItem('dartssam.arcade') === '1')
-  ));
-export const onlineEnabled = () => ONLINE_ON_MENU
-  || !!account.account?.admin
-  || (isArcadeHost() && (
-    new URLSearchParams(location.search).get('online') === '1'
-    || (typeof localStorage !== 'undefined' && localStorage.getItem('dartssam.online') === '1')
-  ));
+  || (isArcadeHost() && [name, ...keys].some(key =>
+    new URLSearchParams(location.search).get(key) === '1'
+    || (typeof localStorage !== 'undefined' && localStorage.getItem('dartssam.' + key) === '1')));
+// (Career and online play are fetched when they are on, gated.js: shown once they are here.)
+export const careerEnabled = () => featureOn('career') && partHere('career');
+export const arcadeEnabled = () => featureOn('zombies', 'arcade');
+export const onlineEnabled = () => featureOn('online') && partHere('online');
+// A part of online play with a name of its own (?online=1 shows them all).
+export const onlineFeature = name => onlineEnabled() && featureOn(name, 'online');
+export const cupsEnabled = () => onlineFeature('onlineTournaments');
+// Reporting another player (server/playerreports.py, which refuses it when off).
+export const playerReportsEnabled = () => featureOn('playerReports');
+// Blocking another player from the room (server/onlinesafety.py, which refuses it when off).
+export const playerBlockEnabled = () => featureOn('playerBlock');
+// "Download my data" (server/dataexport.py, which refuses it when off).
+export const dataExportEnabled = () => featureOn('dataExport');
+// The switch over the board: Total, Each dart or Board (screens/game.js, entryMode).
+export const phoneScoringEnabled = () => featureOn('phoneScoring');
+
 
 // What is open on the menu. step: on a phone, the step that is open ('game', 'options' or
 // 'players'), or null for none. Not chosen yet (undefined): none when somebody is down to
@@ -116,8 +119,8 @@ export function renderHome() {
   // the game has been sent this is the only copy of it here. Otherwise that changes nothing.)
   if (match && compute(match).winner != null) {
     if (match.opts?.tournament) onMatchWon(match);
+    if (store.get('match', null)?.id === match.id) store.set('match', null);  // (not another window's)
     setMatch(null);
-    store.set('match', null);
   }
   updater.check();  // back on the menu with no game going: the moment to load a new version
   if (!arcadeEnabled() && gameById(setup.gameId)?.kind === 'arcade') selectSetupGame(setup, 'x01');
@@ -184,8 +187,9 @@ export function renderHome() {
   const going = [
     match ? `<button class="start resume" data-act="resume"><span class="resume-main"><span class="resume-top"><span class="resume-dot" aria-hidden="true"></span><b>${t('Resume game in progress')}</b></span><small>${esc(resumeSummary(match))}</small></span><span class="resume-go" aria-hidden="true">›</span></button>` : '',
     cup ? `<button class="start" data-act="tournament">${t('Back to the tournament: {name}', { name: esc(cup.name) })}${cupNext != null ? `, ${esc(slotTitle(cup, cupNext))}` : ''}</button>` : '',
+    cupBarHtml(),
   ].join('');
-  const gameCard = g => `<button class="game-card ${g.id === game.id ? 'on' : ''}" data-game="${g.id}">
+  const gameCard = g => `<button class="game-card ${g.id === game.id ? 'on' : ''}" aria-pressed="${g.id === game.id}" data-game="${g.id}">
       ${sportIcon(g.id)}<b>${t(g.name)}</b><span>${t(g.blurb)}</span></button>`;
   const sportsDescription = t('Darts games inspired by sports from around the world.');
   const matchGames = GAMES.filter(g => g.kind === 'match');
@@ -196,7 +200,7 @@ export function renderHome() {
       <div class="games">${sportGames.map(gameCard).join('')}</div>`
     : `<h3 class="group">${t('Matches')}</h3>
       <div class="games">${matchGames.filter(g => !g.collection).map(gameCard).join('')}
-        <button class="game-card world-sports-card ${game.collection === 'world-of-sports' ? 'on' : ''}" data-gamegroup="world-of-sports">
+        <button class="game-card world-sports-card ${game.collection === 'world-of-sports' ? 'on' : ''}" aria-pressed="${game.collection === 'world-of-sports'}" data-gamegroup="world-of-sports">
         ${sportIcon('world-of-sports')}<b>${t('World of Sports')}</b><span>${sportsDescription}</span></button>
       </div>`;
   const trainingGames = GAMES.filter(g => g.kind === 'training');
@@ -245,10 +249,12 @@ export function renderHome() {
     ${step('players', `${supportsTeams(game.id) ? `<div class="choices team-format">
       <button data-format="individual" aria-pressed="${!doubles}" class="${doubles ? '' : 'on'}">${t('Individual')}</button>
       <button data-format="teams" aria-pressed="${doubles}" class="${doubles ? 'on' : ''}">${t('Teams · 2 v 2')}</button></div>` : ''}
-    <div class="row player-add-row" ${doubles && seats().length === 4 ? 'hidden' : ''}>${players.filter(p => !seats().includes(p.id)).map(p =>
+    ${roster.adding || !players.length ? newPlayerRow() : ''}
+    <div class="row player-add-row" ${doubles && seats().length === 4 ? 'hidden' : ''}>${
+      players.length && !roster.adding ? `<button class="chip ghost" data-act="newplayer">${t('+ Add a player')}</button>` : ''}${players.filter(p => !seats().includes(p.id)).map(p =>
       `<button class="chip" data-pick="${p.id}" ${doubles && seats().length >= 4 ? 'disabled' : ''}>${flagHtml(p.id)}${esc(p.name)}</button>`).join('')}${
       multiBots(setup) ? multiBotChip() : game.bot && !seats().includes(BOT) ? botChip() : ''
-    }${players.length && !roster.adding ? `<button class="chip ghost" data-act="newplayer">${t('+ Local')}</button>` : ''}</div>
+    }</div>
     ${doubles ? teamPicker() : seats().length ? `<div class="picked-players">${seats().map((id, i) => pickedPlayer(id, i)).join('')}</div>`
       : `<p class="muted">${t('Add a player to get started.')}</p>`}
     ${botNote(game)}
@@ -260,8 +266,7 @@ export function renderHome() {
     ${menu.detailsOpen ? `<div class="details-panel">
       <button class="switchtick warmup-opt" role="switch" aria-checked="${!!settings.warmupDarts}" data-act="warmup-toggle"><span>${t('Throw 9 warm-up darts before the match')}</span><i class="switch"></i></button>
       ${dartsRows()}
-    </div>` : ''}
-    ${roster.adding || !players.length ? newPlayerRow() : ''}`)}
+    </div>` : ''}`)}
     ${howToPlay(game, 'how-phone')}
     <span class="spacer"></span>
     ${start}
@@ -293,6 +298,7 @@ export function renderHome() {
   loadAverages();
   fit();
   if (roster.adding) document.getElementById('newplayer')?.focus();
+  if (roster.naming) document.getElementById('guestname')?.select();
 }
 // "How to play" the chosen game, opened on the menu like an option's "?". The rules are
 // web/rules.html's section for the game (its id), read once and kept, so the page and the
@@ -309,6 +315,10 @@ export function loadRules() {
     return got;
   }, () => ({})).then(got => { menu.rules = got; if (screen === 'home' && menu.rulesOpen) { menu.rulesMoved = true; renderHome(); } });
 }
+// Only a page that didn't come is a matter of being online; a page without this game has no rules to wait for.
+export const noRulesHtml = game => `<p class="muted">${Object.keys(menu.rules ?? {}).length
+  ? t('There are no written rules for {game} yet.', { game: esc(t(game.name)) })
+  : t('The rules couldn\'t be loaded. Try again when you are back online.')}</p>`;
 // On a computer it is under the game's blurb, and open it takes the place of the games (the menu
 // there doesn't scroll, so they would squeeze it all smaller): the way back to them is beside its
 // heading. On a phone, where the menu scrolls and the blurb is hidden, it is above Start.
@@ -317,7 +327,7 @@ function howToPlay(game, where = '') {
   if (!menu.rulesOpen) return `<div class="how ${where}"><button class="link" data-act="rules" aria-expanded="false">${title}</button></div>`;
   const reference = rulesHtml(game.id)
     ?? (menu.rules instanceof Promise ? `<p class="muted">${t('Loading the rules…')}</p>`
-    : menu.rules?.[game.id] ?? `<p class="muted">${t('The rules couldn\'t be loaded. Try again when you are back online.')}</p>`);
+    : menu.rules?.[game.id] ?? noRulesHtml(game));
   const opts = teamSetup(setup) ? { ...startOpts(), teams: true, teamMode: setup.teamModes?.[game.id],
     balancedAmbrose: setup.balancedAmbrose } : setup.opts;
   const body = game.collection === 'world-of-sports' ? sportRules(game, opts, null, reference) : reference;
@@ -348,7 +358,7 @@ function warmupHtml() {
   return `<button class="warmup" data-act="warmup">
     <span><b>${t('Daily warm-up')}</b><small>${chain}</small></span>
     <span class="streak ${days ? 'lit' : ''}">${badge}</span>
-    ${modeGo(t('Start'))}
+    ${modeGo(t('Start game'))}
   </button>`;
 }
 function visibleOption(o) {
@@ -357,8 +367,8 @@ function visibleOption(o) {
 }
 
 function setupOptions(game) {
-  const rows = options => options.map(o => `<div class="opt"><span>${o.help ? optLabelHelp(o) : t(o.label)}</span>${o.choices ? `<div class="choices">${o.choices.filter(([v]) => !o.allowed || o.allowed(v, setup.opts)).map(([v, l]) =>
-      `<button class="${setup.opts[o.key] === v ? 'on' : ''}" data-opt="${o.key}" data-val="${esc(JSON.stringify(v))}"${
+  const rows = options => options.map(o => `<div class="opt"><span>${o.help ? optLabelHelp(o) : t(o.label)}</span>${o.choices ? `<div class="choices" role="group" aria-label="${esc(t(o.label))}">${o.choices.filter(([v]) => !o.allowed || o.allowed(v, setup.opts)).map(([v, l]) =>
+      `<button class="${setup.opts[o.key] === v ? 'on' : ''}" aria-pressed="${setup.opts[o.key] === v}" data-opt="${o.key}" data-val="${esc(JSON.stringify(v))}"${
         o.help ? ` title="${esc(o.help(v, { ...setup.opts, [o.key]: v }))}"` : ''}>${t(l)}</button>`).join('')}</div>`
       : stepper(o)}</div>`).join('');
   if (!game.options.some(o => o.house)) return rows(game.options);
@@ -467,7 +477,13 @@ function pickedPlayer(id, i, team = false) {
   const bot = isBotId(id), name = botSeatName(id) ?? nameOf(id);
   const country = !bot && countriesFor().find(([code]) => code === flagCode(id));
   const average = !bot && onX01() ? averages[id] : null;
+  const self = !team && isGuestSelf(id);
+  if (self && roster.naming) return `<div class="picked-player"><div class="guest-name"><div class="player-row">
+      <input type="text" id="guestname" value="${esc(name)}" maxlength="16" autocomplete="off" enterkeyhint="done" aria-label="${esc(t('Your name'))}" ${roster.formError ? 'aria-invalid="true" aria-describedby="guestname-error"' : ''}>
+      <button data-act="guest-name-save">${t('Save')}</button></div>
+    ${roster.formError ? `<p class="warn" id="guestname-error" role="alert">${esc(roster.formError)}</p>` : ''}</div></div>`;
   const meta = [
+    self ? t('you, tap to rename') : '',
     country ? esc(country[2]) : '',
     average == null ? '' : `${t('501 average')}: ${average.toFixed(1)}`,
   ].filter(Boolean);
@@ -477,6 +493,7 @@ function pickedPlayer(id, i, team = false) {
   return `<div class="picked-player">
     ${team
       ? `<button class="picked-player-main team-grip" data-team-slot="${i}" aria-pressed="${menu.teamSlot === i}"><span aria-hidden="true">⠿</span>${content}</button>`
+      : self ? `<button class="picked-player-main guest-self" data-act="guest-name"><i class="picked-order">${i + 1}</i>${content}</button>`
       : `<div class="picked-player-main"><i class="picked-order">${i + 1}</i>${content}</div>`}
     <div class="picked-player-actions">${controls}<button class="picked-remove ghost" data-pick="${esc(id)}"
       aria-label="${esc(t('Remove {name}', { name }))}" title="${esc(t('Remove {name}', { name }))}">×</button></div>
@@ -486,14 +503,14 @@ function botControls(id) {
   if (isBotSeat(id)) {
     const { level } = botSeatInfo(id);
     return `<div class="choices stepper picked-level">
-      <button data-botseatlevel="${esc(id)}" data-step="-1" aria-label="${esc(t('Easier'))}" ${level <= 1 ? 'disabled' : ''}>−</button>
-      <b>${level}</b><button data-botseatlevel="${esc(id)}" data-step="1" aria-label="${esc(t('Harder'))}" ${level >= LEVELS.length ? 'disabled' : ''}>+</button></div>`;
+      <button data-botseatlevel="${esc(id)}" data-step="-1" aria-label="${esc(`${t('Bot {level}', { level })}: ${t('Easier')}`)}" ${level <= 1 ? 'disabled' : ''}>−</button>
+      <b>${level}</b><button data-botseatlevel="${esc(id)}" data-step="1" aria-label="${esc(`${t('Bot {level}', { level })}: ${t('Harder')}`)}" ${level >= LEVELS.length ? 'disabled' : ''}>+</button></div>`;
   }
   if (id !== BOT) return '';
   const b = botAt();
   return `<div class="choices stepper picked-level">
-      <button data-botlevel="-1" aria-label="${esc(t('Easier'))}" ${b.level <= 1 ? 'disabled' : ''}>−</button>
-      <b>${b.level}</b><button data-botlevel="1" aria-label="${esc(t('Harder'))}" ${b.level >= LEVELS.length ? 'disabled' : ''}>+</button></div>`;
+      <button data-botlevel="-1" aria-label="${esc(`${t('Bot {level}', { level: b.level })}: ${t('Easier')}`)}" ${b.level <= 1 ? 'disabled' : ''}>−</button>
+      <b>${b.level}</b><button data-botlevel="1" aria-label="${esc(`${t('Bot {level}', { level: b.level })}: ${t('Harder')}`)}" ${b.level >= LEVELS.length ? 'disabled' : ''}>+</button></div>`;
 }
 function botNote(game) {
   if (multiBots(setup)) return '';
@@ -562,7 +579,7 @@ function suggestionNote(b) {
 // the settings, where names and darts are changed.
 function dartsRows() {
   return `${setup.players.filter(id => setsOf(id).length > 1).map(id => `<div class="opt"><span>${t("{name}'s darts", { name: esc(nameOf(id)) })}</span>
-    <div class="row">${setsOf(id).map(d => `<button class="chip ${dartsFor(id) === d.id ? 'on' : ''}" data-usedarts="${id}" data-set="${esc(d.id)}">${
+    <div class="row">${setsOf(id).map(d => `<button class="chip ${dartsFor(id) === d.id ? 'on' : ''}" aria-pressed="${dartsFor(id) === d.id}" data-usedarts="${id}" data-set="${esc(d.id)}">${
       esc(d.name)}${d.grams != null ? ` <span class="muted">${grams(d.grams)}</span>` : ''}</button>`).join('')}</div></div>`).join('')}
     <p class="muted small"><button class="link" data-act="manageplayers">${t('Edit players and darts')}</button></p>`;
 }
@@ -574,8 +591,8 @@ function stepper(o) {
   const mid = o.zero
     ? `<input class="opt-num" type="number" inputmode="numeric" min="${o.min}" max="${o.max}" placeholder="${esc(zeroLbl)}" value="${v || ''}" data-optnum="${o.key}" aria-label="${esc(t(o.label))}">`
     : `<b>${v}</b>`;
-  return `<div class="choices stepper"><button data-opt="${o.key}" data-step="${-by}" aria-label="${esc(t('Fewer'))}" ${v <= o.min ? 'disabled' : ''}>−</button>
-    ${mid}<button data-opt="${o.key}" data-step="${by}" aria-label="${esc(t('More'))}" ${v >= o.max ? 'disabled' : ''}>+</button></div>`;
+  return `<div class="choices stepper"><button data-opt="${o.key}" data-step="${-by}" aria-label="${esc(`${t(o.label)}, ${v || zeroLbl || v}: ${t('Fewer')}`)}" ${v <= o.min ? 'disabled' : ''}>−</button>
+    ${mid}<button data-opt="${o.key}" data-step="${by}" aria-label="${esc(`${t(o.label)}, ${v || zeroLbl || v}: ${t('More')}`)}" ${v >= o.max ? 'disabled' : ''}>+</button></div>`;
 }
 // Only the chosen game's own options go into a match, not ones left over from another game.
 export const startOpts = () => Object.fromEntries(gameById(setup.gameId).options.map(o => [o.key, !visibleOption(o) ? o.default : setup.opts[o.key]]));

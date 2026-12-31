@@ -94,9 +94,9 @@ const chevron = icon('<path d="M9 5l7 7-7 7"/>'), tickMark = icon('<path d="M5 1
 const setRow = (id, name, value) => `<button class="srow ${settingsView.tab === id ? 'cur' : ''}" data-sopen="${id}">
     <span><b>${name}</b>${value ? `<small>${value}</small>` : ''}</span><u>${chevron}</u></button>`;
 // attr: what a tap does (the data- attribute read by the click handler), written for the way it is not now.
-export const switchRow = (name, on, attr, hint = '') => `<button class="srow switchrow" role="switch" aria-checked="${on}" ${attr}>
+export const switchRow = (name, on, attr, hint = '') => `<button class="srow switchrow" role="switch" aria-checked="${!!on}" ${attr}>
     <span><b>${name}</b>${hint ? `<small>${hint}</small>` : ''}</span><i class="switch"></i></button>`;
-const pickRow = (name, on, attr, hint = '', lead = '') => `<button class="srow pickrow ${on ? 'on' : ''}" role="radio" aria-checked="${on}" ${attr}>
+const pickRow = (name, on, attr, hint = '', lead = '') => `<button class="srow pickrow ${on ? 'on' : ''}" role="radio" aria-checked="${!!on}" ${attr}>
     ${lead}<span><b>${name}</b>${hint ? `<small>${hint}</small>` : ''}</span><u>${on ? tickMark : ''}</u></button>`;
 const canFeedBack = () => account.hosted ? !!account.account : !!share?.on;
 // A theme's colours in small (the welcome screen's swatch): its background, accent and lettering.

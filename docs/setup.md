@@ -138,10 +138,14 @@ The same server with Python and everything else inside it, for a computer with
 the cameras plugged in. Download it from
 [dartssam.co.uk/download.html](https://dartssam.co.uk/download.html). It opens
 on **Cameras** until a camera is lined up with the board, and on the menu
-after that. To use the cameras with the hosted site, go to **Cameras → Connect
-to your account** there (see [Using your cameras with the hosted
-site](#using-your-cameras-with-the-hosted-site)). When there is a newer
-version it says so, shows what changed and can download it.
+after that. To use it with the hosted site, go to **Settings › Online account ›
+Connect to your account**, which works with no camera too (see [Using your
+cameras with the hosted site](#using-your-cameras-with-the-hosted-site)).
+
+The Mac and Windows apps download and install a newer version themselves, and
+restart for it between games; **Restart for updates between games** under
+**Settings › About** switches that restart off. On Linux the app downloads it, and
+you unpack it and run `./install.sh` again.
 
 Each takes the same options as `python -m server.app`, plus `--no-browser`
 (the server alone, with no window).
@@ -224,10 +228,11 @@ On a new Windows setup, choose **USB camera** to start looking for webcams.
 Windows skips virtual cameras and opens physical cameras through DirectShow,
 so several can share one USB hub. On Linux and Mac the search starts automatically.
 A camera you don't want used (a laptop's own webcam) can be switched off on the app's
-**Cameras** screen. On Linux a camera that comes back under another number
-after being replugged shows **No picture**: press **Look again**. Its
-calibration stays with the old number, so press **Find the board** for it and
-tap the 20 once more.
+**Cameras** screen. The app
+knows each camera by its USB identity, or by the port it is in when two are the same
+model, so keep each camera in the same USB port. If one shows **No picture**, check
+its cable and press **Look again**. If the app says a camera looks swapped, check the
+cables or line it up again.
 
 ### Target Omni
 
@@ -242,7 +247,8 @@ and dart positions directly from the board. It doesn't need a camera feed.
 
 The app remembers the address and reconnects automatically. After a connection
 loss, check the score before continuing. Throws or board clears during the gap
-can be missed. Select **Disconnect** to forget the board and change scoring source.
+can be missed. Select **Disconnect** to forget the board and change scoring source: while an
+Omni's address is saved, the app doesn't look for USB cameras.
 Omni controls are available on the computer itself, including at `localhost`.
 The hosted site doesn't receive the Omni feed.
 
@@ -268,7 +274,7 @@ a solid mount makes the biggest difference:
   Once the green lines sit on the wires, turn on **Mount lock** so accidental
   taps cannot disturb the phone while it is on the stand.
 - **Playing hands-free:** With **Mount lock** on, switch on the **voice caller**
-  (**Settings › In a game**) so scores are called aloud, or open **TV view** on a
+  (**Settings › In game**) so scores are called aloud, or open **TV view** on a
   second screen or cast to a TV to follow the scoreboard from the oche without
   touching the mounted phone.
 - **Want a separate phone or tablet scoreboard at the oche?** Phone camera (Beta)
@@ -286,10 +292,11 @@ the phone app shows, such as `http://PHONE-IP:8080/video`. It is remembered in
 In the app: **Cameras**, from the menu. Take the darts out of the board, then
 for each camera press **Find the board**. The server finds the board by its
 red and green rings and fits the calibration to the 40 places where a red
-block meets a green one. The colours can't say which way up the board is, so a
-camera that has never been calibrated asks for one rough tap anywhere in the
-20; after that it needs no taps, so it is also the quick fix when a camera
-gets knocked. [How the cameras find the board](calibration.md) explains it,
+block meets a green one. The colours can't say which way up the board is, so
+**Find the board** asks for one rough tap anywhere in the 20 each time. A camera
+that has been lined up before needs no tap for **Find the board on all**,
+**Recalibrate all cameras**, the check when the app starts, or **Line it up
+again** on the message shown in a game when a camera gets knocked. [How the cameras find the board](calibration.md) explains it,
 with pictures.
 
 Green lines are then drawn over the picture: they should sit on top of the
@@ -318,8 +325,9 @@ app can reach them:
    `"host"` in `config.json`.
 2. Open its own page, **Settings > Online account → Connect to your account**.
    This works with no camera. (The same button is on the **Cameras** screen once
-   a camera has been found.) It shows a 6-letter code. (`--pair` prints one in
-   the terminal instead.)
+   a camera has been found.) It shows a 6-letter code for 10 minutes; if it
+   has gone, press the button again for a new one. (`--pair` prints one in the
+   terminal instead.)
 3. Press **Open** next to the code: the site opens in a new tab (sign in there if
    asked) on **Cameras** with the code filled in. It says that this computer and
    your account will share all their players, games and darts; press **Connect**
@@ -334,8 +342,8 @@ app can reach them:
    the account they are, or **New on the account**. The **Account holder** goes
    with your account's own player. Players with the same name start paired.
    Press **Save**, or **Not now** to leave it for later. (With `--pair`, or for
-   a computer paired before, press **Change** under **Settings > Online
-   account**.)
+   a computer paired before, press **Choose who syncs** under **Settings > Online
+   account**; once saved, the button is called **Change**.)
 
 From then on darts, calibration and problem reports work in the hosted app on
 any device signed in to that account, and the pairing is remembered in

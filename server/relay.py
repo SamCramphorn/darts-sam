@@ -137,7 +137,7 @@ class Relay:
             return False
         try:
             m = json.loads(text)
-        except ValueError:
+        except (ValueError, RecursionError):  # (the last: nested thousands deep)
             return False
         kind = m.get("type") if isinstance(m, dict) else None
         if kind not in ("claim", "release", "replay", "board_match"):
@@ -240,7 +240,7 @@ class Relay:
         try:
             m = json.loads(text)
             kind = m["t"]
-        except (ValueError, TypeError, KeyError):
+        except (ValueError, TypeError, KeyError, RecursionError):
             return None
         if kind == "hello":
             said = {k: m.get(k) for k in ("cameras", "calibrated", "platform", "version")}

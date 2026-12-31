@@ -70,6 +70,8 @@ It must run without OpenCV installed (`requirements-host.txt`).
 | `auth.py`, `mail.py` | Checking a Google or Apple sign-in; sending the sign-in code by email. |
 | `relay.py` | The switchboard between a person's cameras at home and their open apps; also `poke(account)`, which tells the helper `changed` and the apps `synced` after the account's data was written. |
 | `rooms.py` | In-memory hub for online play rooms, event validation and WebSocket room routing. |
+| `tournaments.py` | Online tournaments (`/api/online-tournaments`): the host owns the bracket, in `host.db`; who is entered, organiser actions, scheduled starts and check-in (a sweep every few seconds). |
+| `fixtures.py` | The link between a room and a match that waits for its result (tournaments now, leagues later). The result is taken in inside the transaction that ends the room. |
 | `admin.py`, `insight.py` | The private pages for whoever runs the site, and the accuracy numbers on them. |
 
 ## Between the two
@@ -177,6 +179,7 @@ hardware. [CONTRIBUTING.md](../CONTRIBUTING.md) says how to run them.
 | `tools/fetch_pyodide.py` | Where the app is served from: fetches Python for the browser (checked against pinned hashes) for phones' cameras. |
 | `tools/sync_try.py` | Tries account sync with a throwaway home server and site: seeds them, or (`headless`) starts both and checks them. `DARTSSAM_HOME=<folder>` puts a server's `config.json` and `data/` in that folder. |
 | `tools/backup.sh` | On a site's server: a dated copy of everything it keeps. |
+| `tools/load_test.py` | How many online matches the hosted site can take, tried on a throwaway copy on this computer (`tools/load_visit.mjs` is its browser part). |
 | `tools/calib_figures.py` | Makes the pictures in [calibration.md](calibration.md) again. |
 | `tools/linux/install.sh` | Puts the Linux build in the app menu. |
 | `tools/build_trial_form.gs` | A Google Apps Script that made the trial's sign-up form. Not part of the app. |

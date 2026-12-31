@@ -65,6 +65,7 @@ for (const id of ids) {
     check('text/bg', own['--text'], own['--bg'], 4.5);
     check('muted/bg', own['--muted'], own['--bg'], 4.5);
     check('on-accent/accent', own['--on-accent'], own['--accent'], 4.5);
+    for (const on of ['--bg', '--panel', '--panel2']) if (/^#/.test(own[on] ?? '')) check(`green-ink/${on}`, own['--green-ink'], own[on], 4.5);
   });
 
   test(`${id}: shell tokens`, () => {

@@ -118,6 +118,44 @@ nano /etc/dartssam/host.json
   omit it) to use the built-in public STUN default with zero server media load.
   Served in `GET /api/me` only to signed-in accounts so TURN credentials are
   never exposed to signed-out callers.
+- `"features"`: new features that are not released yet. `[]` leaves them all off:
+  the app doesn't show them and the site refuses them. To turn some on, list
+  them (`["online", "inviteBell"]`), or write `"all"`; then restart the site.
+  Accounts under `"admins"` always have them all, and whoever an admin asks into
+  a room, tournament or league can join it. The names (`server/features.py`):
+
+  | Name | What it is |
+  |---|---|
+  | `tvLogin` | QR sign-in for the LG launcher (1.1.0 or later). Enable on the hosted site and restart. |
+  | `online` | Rooms, friends and the Online screen |
+  | `bullOff` | Closest to the bull throws first, in online matches |
+  | `inviteBell` | The bell with the invites still to be answered |
+  | `onlineTournaments` | Tournaments between accounts |
+  | `onlineLeagues` | Leagues between accounts |
+  | `invitePreviews` | A shared room link shows the match in messaging apps |
+  | `boardSnaps` | Players may choose to send close-ups of their darts to the room |
+  | `playerReports` | Reporting another player of a room, or something they wrote |
+  | `playerBlock` | Blocking another player from the room you are both in; chat, voice and camera between the two stop |
+  | `accountSuspend` | Suspending an account from online play, from `/admin/player-reports`. One already made holds with this off, and can be lifted there |
+  | `onlineRules` | Everyone, admins too, agrees to `web/terms.html` before online play. Needs `online`, `playerReports`, `playerBlock` and `accountSuspend` on, or the site doesn't start. The page is a draft: only an admin can open it while this is off |
+  | `dataExport` | "Download my data": everything of an account's in one zip |
+  | `featureCounts` | Daily counts of how the new features are used, on `/admin` (no account is kept with them) |
+  | `career` | Career Mode |
+  | `zombies` | Zombie Siege |
+  | `siegeModels` | Zombie Siege's new 3D models |
+  | `cameraIds` | Windows and macOS cameras named by the system's own id (the server at home only) |
+  | `phoneScoring` | A switch over the board: type the total, tap each dart on a grid, or tap the board |
+
+  `bullOff` to `boardSnaps` need `online` as well. A server at home takes the
+  last five, from `DARTSSAM_FEATURES=career,zombies` (or `all`) in its
+  environment, or `"features"` in its `config.json`. A camera that already has
+  its new name keeps it when `cameraIds` is turned off again, and its line-up with it.
+- `"strict_csp"`: whether browsers refuse any script, connection or frame the
+  site's content policy (`server/headers.py`) doesn't name. While `false` they
+  only report it. Before turning it on, open the site with the browser's
+  developer tools showing the console, sign in once with each button, allow
+  analytics on the welcome page and cast a game. If the console has no
+  "Content Security Policy" lines, set it to `true` and restart the site.
 - `"dev"`: leave `false`. (`true` is for a laptop: it lets the sign-in cookie
   travel over plain http.)
 
@@ -589,12 +627,19 @@ keep the files somewhere else, set `"downloads": "/some/folder"` in
 
 ```bash
 pip install -r requirements-host.txt
-cp host.example.json host.json       # set the client id, and "dev": true
+cp host.example.json host.json       # set the client id, "dev": true, and "features": "all" to see the unreleased ones
 python -m server.host                # http://localhost:8000
 ```
 
 Google's button only works on addresses listed in the client's **Authorised
 JavaScript origins**; add `http://localhost` and `http://localhost:8000`.
+
+To try the unreleased features, one command starts a throwaway site with all of
+them on and two accounts, says where it is, and deletes it all on Ctrl+C:
+
+```bash
+python tools/try_local.py                          # --port 8620, --features all
+```
 
 For a try that leaves your real accounts and settings alone, give the site a
 throwaway folder and settings file:

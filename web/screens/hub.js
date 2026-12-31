@@ -16,8 +16,9 @@ import { localeFor, t } from '../i18n.js';
 import { renderLanding } from './landing.js';
 import { currentTournament, onMatchWon, slotTitle, tourMarked } from './tournament.js';
 import { onlineEnabled } from './home.js';
+import { cupCardHtml, leagueCardHtml } from '../gated.js';
 import {
-  $app, BOT, account, connected, dartsFor, esc, fit, loadStats, makeBotSeat, match, nameOf, pageFoot, pageHead,
+  $app, BOT, account, connected, data, dartsFor, esc, fit, loadStats, makeBotSeat, match, nameOf, pageFoot, pageHead,
   players, redraw, refreshStatus, screen, seats, setMatch, setScreen, setsOf, settings,
   setup, statsPath, store, updater,
 } from '../app.js';
@@ -25,12 +26,17 @@ import {
 // Cached stats per player for the hub (refreshed when stale or after a game is saved).
 const hubCache = new Map();  // playerId -> { at, x01, recent, all }
 const HUB_FRESH = 60000;
-let activeSheet = null;      // null | 'checkout' | 'online-beta'
+let activeSheet = null;      // null | 'checkout'
 let lastFocusSel = null;
 
 export function hubResetCache() { hubCache.clear(); }
 
 const primaryPlayer = () => {
+  // A guest is the player made for them (guestplay.js), or whoever they put first: never a name by its alphabet.
+  if (account.guest) {
+    const kept = store.get('guestPlayer', null)?.id, first = seats().find(id => typeof id === 'number' && id !== BOT);
+    return players.find(p => p.id === kept) ?? players.find(p => p.id === first) ?? null;
+  }
   const seated = seats().find(id => id !== BOT && id > 0);
   if (seated != null) return players.find(p => p.id === seated) ?? players[0] ?? null;
   return players[0] ?? null;
@@ -275,6 +281,21 @@ function renderPlayerBand(player, st) {
   </div>`;
 }
 
+// A guest's finished games, kept on this device until they sign in: who played, and who won.
+function guestGames() {
+  return data.waitingSheets().map(({ sheet }) => sheet).filter(m => m.finished != null)
+    .sort((a, b) => b.finished - a.finished).slice(0, 3);
+}
+const guestGameRow = m => {
+  const teams = supportsTeams(m.game) && m.opts?.teams;
+  const won = m.winner == null ? '' : teams ? m.players.filter((_, i) => teams[i] === teams[m.winner]).join(' & ') : m.players[m.winner];
+  const game = m.game === 'x01' ? `${m.opts?.start ?? 501}` : t(m.name);
+  return `<div class="hub-recent-item"><button class="hub-recent-hit" data-hub="open-match" data-id="${esc(m.id)}" data-game="${esc(m.game)}">
+      <div class="hub-recent-top"><b>${esc(m.players.length === 2 ? m.players.join(` ${t('vs')} `) : m.players.join(', '))}</b></div>
+      <div class="hub-recent-meta">${[relDate(m.finished), game, m.players.length > 1 && won ? t('{name} won', { name: won }) : ''].filter(Boolean).map(esc).join(' · ')}</div>
+    </button></div>`;
+};
+
 function renderSheet(st) {
   if (!activeSheet) return '';
   if (activeSheet === 'checkout') {
@@ -287,19 +308,6 @@ function renderSheet(st) {
         </div>
         <p class="hub-sheet-copy">${t('Checkout percentage is your checkout success rate: doubles hit divided by total darts thrown at a finishing double.')}</p>
         <div class="hub-detail-row"><b>${t('Your record')}</b><span>${esc(detail)}</span></div>
-      </div>
-    </div>`;
-  }
-  if (activeSheet === 'online-beta') {
-    return `<div class="modal hub-sheet-bg" data-hub="sheet-bg">
-      <div class="modal-card hub-sheet" role="dialog" aria-modal="true" aria-labelledby="hubSheetTitle">
-        <div class="hub-sheet-head">
-          <h2 id="hubSheetTitle">${t('Online Play · In Beta')}</h2>
-          <button class="hub-sheet-close" data-hub="sheet-close" aria-label="${esc(t('Close'))}">✕</button>
-        </div>
-        <p class="hub-sheet-copy">${t("You're on the launch list for live camera matchmaking. We'll let you know as soon as Online Play opens.")}</p>
-        <div class="hub-detail-row"><b>${t('Status')}</b><span>${t("You're on the list ✓")}</span></div>
-        <button class="hub-sheet-secondary" data-hub="online-leave">${t('Leave launch list')}</button>
       </div>
     </div>`;
   }
@@ -324,15 +332,14 @@ export function renderHub() {
   setScreen('hub');
   if (match && compute(match).winner != null) {
     if (match.opts?.tournament) onMatchWon(match);
+    if (store.get('match', null)?.id === match.id) store.set('match', null);  // (not another window's)
     setMatch(null);
-    store.set('match', null);
   }
   updater.check();
 
   const player = primaryPlayer();
   if (player) loadHubData(player);
   const st = player ? hubCache.get(player.id)?.summary ?? null : null;
-  const notified = !!store.get('onlineNotify', false);
   const { days, doneToday } = practiceStreak(store);
   const stepsDone = new Set(warmupStepsToday(store));
   const scores = store.get('practiceResults', []);
@@ -369,9 +376,8 @@ export function renderHub() {
 
   // Secondary Hero:
   // - Match paused -> Play Now (opens setup; starting confirms replacing paused match)
-  // - Online live -> Find an Opponent
-  // - Online in beta & not signed up -> Find an Opponent (In beta · Notify me)
-  // - Already on list -> Quick Bot Match (1-tap start matched to average)
+  // - Online live -> Play a friend online
+  // - Otherwise -> Quick Bot Match (1-tap start matched to average)
   let secondaryHero;
   if (match) {
     secondaryHero = `<button class="hub-hero-sec" data-nav="home">
@@ -386,17 +392,8 @@ export function renderHub() {
       <span class="hub-sec-tag"><span class="hub-live-dot"></span> ${t('Online Play')}</span>
       ${CAM_MATCH_ART}
       <div class="hub-hero-body">
-        <h2>${t('Find an Opponent')}</h2>
-        <p>${t('Live camera matches by skill level.')}</p>
-      </div>
-    </button>`;
-  } else if (!notified) {
-    secondaryHero = `<button class="hub-hero-sec soon" data-hub="online-notify">
-      <span class="hub-sec-tag">${t('In beta · Notify me')}</span>
-      ${CAM_MATCH_ART}
-      <div class="hub-hero-body">
-        <h2>${t('Find an Opponent')}</h2>
-        <p>${t('Online camera matches by skill level — tap to join the launch list.')}</p>
+        <h2>${t('Play a friend online')}</h2>
+        <p>${t('Send a link, or join with their code.')}</p>
       </div>
     </button>`;
   } else {
@@ -410,7 +407,8 @@ export function renderHub() {
   }
 
   // Recent Matches
-  const recentHtml = st?.recent?.length
+  const kept = account.guest ? guestGames() : [];
+  const recentHtml = kept.length ? `<div class="hub-recent-list">${kept.map(guestGameRow).join('')}</div>` : st?.recent?.length
     ? `<div class="hub-recent-list">${st.recent.map(m => `
         <div class="hub-recent-item">
           <button class="hub-recent-hit" data-hub="open-match" data-id="${esc(m.id)}" data-game="${esc(m.game)}">
@@ -456,21 +454,13 @@ export function renderHub() {
     </div>
   </div>` : '';
 
-  const notifiedStrip = (!onlineEnabled() && notified) ? `<button class="hub-teaser" data-hub="online-beta">
-    <div>
-      <b>${t('Online Play · In beta')}</b>
-      <small>${t("We'll let you know when live matchmaking opens")}</small>
-    </div>
-    <span class="hub-teaser-badge">${t("You're on the list ✓")}</span>
-  </button>` : '';
-
   $app.innerHTML = `<div class="page hub-page">
     ${pageHead('hub')}
     <div class="hub-scroll">
       ${account.guest ? `<p class="guestnote muted small">${t('Your games are kept on this device only. {signin} to keep them and see your stats.',
         { signin: `<button class="link" data-act="guest-signin">${t('Sign in')}</button>` })}</p>` : ''}
       ${player && challenge != null ? `<button class="primary" data-hub="challenge">${t('Challenge · {n} points in 15 darts', { n: challenge })}</button>` : ''}
-      ${renderPlayerBand(player, st)}
+      ${account.guest ? '' : renderPlayerBand(player, st)}
       <section class="hub-actions" aria-label="${esc(t('Primary actions'))}">
         ${primaryHero}
         ${secondaryHero}
@@ -506,9 +496,8 @@ export function renderHub() {
             <button class="hub-sec-link" data-act="tournament">${t('All tournaments')} ›</button>
           </div>
           <div class="hub-modes-stack">
-            ${cupCard}
+            ${cupCardHtml()}${leagueCardHtml()}${cupCard}
             ${warmupBox}
-            ${notifiedStrip}
           </div>
         </div>
       </section>
@@ -540,20 +529,6 @@ export function hubAct(act, d, { confirmNewGame, startMatch, openSheet, goPlay }
     case 'checkout-help':
       lastFocusSel = '[data-hub="checkout-help"]';
       activeSheet = 'checkout';
-      renderHub();
-      return true;
-    case 'online-notify':
-      store.set('onlineNotify', true);
-      renderHub();
-      return true;
-    case 'online-beta':
-      lastFocusSel = '[data-hub="online-beta"]';
-      activeSheet = 'online-beta';
-      renderHub();
-      return true;
-    case 'online-leave':
-      store.set('onlineNotify', false);
-      activeSheet = null;
       renderHub();
       return true;
     case 'sheet-close':

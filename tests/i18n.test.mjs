@@ -10,14 +10,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
-  LANGUAGES, dateLocale, fmtNum, getLang, langInfo, localeFor, normalizeLang, setLang,
+  LANGUAGES, dateLocale, fmtNum, getLang, langInfo, langReady, loadLang, localeFor, normalizeLang, onLangLoaded, setLang,
   speechLangFor, t, tAchGroup, tAchHow, tAchName, tp, rulesHtml,
 } from '../web/i18n.js';
 import de from '../web/locales/de.js';
 import it from '../web/locales/it.js';
 import nl from '../web/locales/nl.js';
 import ja from '../web/locales/ja.js';
-import { LISTED_GAMES } from '../web/games/index.js';
+import { GAMES, LISTED_GAMES } from '../web/games/index.js';
 import { gameById, timeSpent } from '../web/engine.js';
 import { ACHIEVEMENTS, byId as achById } from '../web/achievements.js';
 import { TIERS, cupRoundName } from '../web/career.js';
@@ -32,6 +32,24 @@ import { cameraForBed } from '../web/tv-camera.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DICTS = { de, it, nl, ja };
+
+test('a language is fetched when it is first asked for: English until then, and whoever draws is told', async () => {
+  const arrived = [];
+  onLangLoaded(id => arrived.push(id));
+  assert.equal(langReady('en'), null, 'nothing to wait for in English');
+  try {
+    setLang('de', { persist: false });
+    assert.equal(t('Settings'), 'Settings');
+    await langReady();
+    assert.equal(t('Settings'), de.Settings);
+    assert.equal(langReady(), null);
+    assert.deepEqual(arrived, ['de']);
+    await loadLang('it');
+    assert.deepEqual(arrived, ['de'], 'one that is not in use changes nothing on screen');
+    assert.equal(await loadLang('xx'), false);
+  } finally { setLang('en', { persist: false }); }
+  await Promise.all(Object.keys(DICTS).map(loadLang));  // the tests below switch between them in one go
+});
 
 function walkJs(dir) {
   let out = [];
@@ -92,7 +110,8 @@ test('all four locale dictionaries cover every web/ translation key, game rules 
       keys.add(unquote(m[2]));
     }
   }
-  for (const g of LISTED_GAMES) {
+  // GAMES, not only the listed ones: a game still off the menu is translated before it opens.
+  for (const g of GAMES) {
     if (g.name) keys.add(g.name);
     if (g.blurb) keys.add(g.blurb);
     for (const o of (g.options || [])) {
@@ -140,7 +159,7 @@ test('all four locale dictionaries cover every web/ translation key, game rules 
     const missing = validKeys.filter(k => !(k in dict));
     assert.deepEqual(missing, [], `${lang} is missing keys`);
 
-    const missingRules = LISTED_GAMES.map(g => g.id).filter(id => !dict.__rules?.[id]);
+    const missingRules = GAMES.map(g => g.id).filter(id => !dict.__rules?.[id]);
     assert.deepEqual(missingRules, [], `${lang} is missing __rules for games`);
 
     const badVars = validKeys.filter(k => JSON.stringify(varsOf(k)) !== JSON.stringify(varsOf(dict[k])));

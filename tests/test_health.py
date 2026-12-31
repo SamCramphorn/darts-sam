@@ -26,6 +26,12 @@ def main():
         assert r.headers["cache-control"] == "no-store", r.headers
         assert well.head("/api/health").status_code == 200  # uptime checkers often only ask for the headers
 
+        # while it runs, the database stays open between requests (hoststore.hold); stopping it folds the log away
+        with TestClient(host.create(Path(tmp) / "a", {**BASE, "disk_low_mb": 0})) as running:
+            assert running.get("/api/health").status_code == 200
+            assert (Path(tmp) / "a" / "host.db-wal").exists()
+        assert not (Path(tmp) / "a" / "host.db-wal").exists()
+
         # less room left than "disk_low_mb": 503, so the checker sends its email
         low = TestClient(host.create(Path(tmp) / "b", {**BASE, "disk_low_mb": 10**12}))
         r = low.get("/api/health")

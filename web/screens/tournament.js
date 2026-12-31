@@ -13,16 +13,18 @@
 import { compute, gameById } from '../engine.js';
 import { LEVELS } from '../bot.js';
 import {
-  boardSlots, botSlots, clearResult, defaultRounds, dropMatch, forfeit, freeLevel, makeDraw, nextSlot, playedMatch, reconcile,
+  boardSlots, botSlots, clearResult, defaultRounds, dropMatch, forfeit, freeLevel, makeDraw, nextSlot, pastedNames, playedMatch, reconcile,
   remapIds, roundName, seenResults, simulateMatch, startSlot, suggestName
 } from '../tournament.js';
 import { animate, drawBracket, showSlot, sizeBracket } from './bracket.js';
 import { renderLanding } from './landing.js';
+import { cupsEnabled, onlineFeature } from './home.js';
+import { closeLeagues, cupAct, cupView, leagueView, openCups, renderCups, renderLeagues } from '../gated.js';
 import { newPlayerRow, roster } from './playerspanel.js';
 import { confirmNewGame, quitGame, thrown } from './game.js';
 import { askFirst } from './start.js';
 import {
-  $app, account, bots, botPlayer, data, esc, fit, mark, match, pageFoot, pageHead, players, redraw, refreshStatus,
+  $app, account, bots, botPlayer, data, esc, fit, loadPlayers, mark, match, pageFoot, pageHead, players, redraw, refreshStatus,
   say, screen, setMatch, setScreen, store
 } from '../app.js';
 import { dateLocale, t as tr, tp } from '../i18n.js';
@@ -35,7 +37,9 @@ import { dateLocale, t as tr, tp } from '../i18n.js';
 // keepDarts: the switch in that question: save what has been thrown in the match going.
 // wait: Start, or a match's start, has just been put off because new players are still being saved: the
 //   players it was for (see waitNote). null otherwise.
-export const tourView = { id: null, setup: null, abandoning: false, past: false, wait: null, keepDarts: true };
+// absent: the slot whose "Not here?" is being asked about, or null.
+// paste: with the "new player" box open, a list of names is being put in instead of one: {text, note}, or null.
+export const tourView = { id: null, setup: null, abandoning: false, past: false, wait: null, keepDarts: true, paste: null, absent: null };
 
 const MIN = 3, MAX = 16;
 const x01 = () => gameById('x01');
@@ -67,7 +71,10 @@ function slotInPlay(t) {
 }
 // The match the bracket marks, the main button is for and the menu names: the one being played
 // here, or else the next to play. null when there is none (and for a tournament over or abandoned).
-export const tourMarked = t => slotInPlay(t) ?? tourPlayable(t)[0] ?? null;
+// One put off ("Play it later") comes after the others, and those put off in the order they were.
+const later = [];  // ['tournament id:slot'], while the app is open
+const putOff = (t, i) => later.indexOf(`${t.id}:${i}`);
+export const tourMarked = t => slotInPlay(t) ?? tourPlayable(t).sort((a, b) => putOff(t, a) - putOff(t, b) || a - b)[0] ?? null;
 // Whether a match asked for a while ago (start.js: "Who throws first?" and the bull are
 // screens to sit on) is still the bracket's to play: its place still ready, for the same
 // two. `play` is what tour-play asked for.
@@ -210,7 +217,7 @@ function simulateSlot(t, i) {
 }
 
 // ---------- setting one up ----------
-const newSetup = () => ({ name: suggestName(new Date()), ids: [], bots: [], start: 501, out: 'double', shotTimer: 30, rounds: defaultRounds(0), draw: null });
+const newSetup = () => ({ name: suggestName(new Date()), ids: [], bots: [], start: 501, out: 'double', shotTimer: 0 /* was 30: one device scores for everyone, and darts not entered yet are not late */, rounds: defaultRounds(0), draw: null });
 const cleanTourName = name => String(name).trim().split(/\s+/).join(' ');
 const count = st => st.ids.length + st.bots.length;
 // Why Draw can't be pressed, or ''.
@@ -269,42 +276,73 @@ function setupHtml(st) {
   fitRounds(st);
   const n = count(st), why = notReady(st), byes = n >= MIN && n <= MAX ? sizeOf(n) - n : 0;
   const full = st.bots.length >= LEVELS.length || n >= MAX;
-  // The Play screen's picker (screens/home.js): a chip for each player, "+ New" and the box it opens.
-  const chips = players.map(p => `<button class="chip ${st.ids.includes(p.id) ? 'on' : ''}" data-act="tour-pick" data-id="${p.id}" aria-pressed="${st.ids.includes(p.id)}">${esc(p.name)}</button>`)
-    .concat(`<button class="chip ghost" data-act="tour-bot" ${full ? 'disabled' : ''}>${tr('+ Bot')}</button>`)
-    .concat(roster.adding || !players.length ? [] : `<button class="chip ghost" data-act="tour-newplayer">${tr('+ New')}</button>`).join('');
+  // The Play screen's picker (screens/home.js): a chip for each player, "+ Add a player" and the box it opens.
+  const chips = (roster.adding || !players.length ? [] : [`<button class="chip ghost" data-act="tour-newplayer">${tr('+ Add a player')}</button>`]).concat(`<button class="chip ghost" data-act="tour-bot" ${full ? 'disabled' : ''}>${tr('+ Bot')}</button>`)
+    .concat(players.filter(p => !st.ids.includes(p.id)).map(p => `<button class="chip" data-act="tour-pick" data-id="${p.id}">${esc(p.name)}</button>`)).join('');
   const stepTo = (k, d) => levelStep(st.bots, k, d);
-  // Under them, a row for each one picked, with its own way out; a bot's has its level too.
+  // Under them the ones picked, each named once: a person is a chip that takes them out again, a bot a row with its level.
   const drop = (name, attr) => `<button class="tour-drop" ${attr} aria-label="${esc(tr('Remove {name}', { name }))}">×</button>`;
-  const picked = st.ids.map(id => players.find(p => p.id === id))
-    .map(p => `<li><span>${esc(p.name)}</span>${drop(p.name, `data-act="tour-pick" data-id="${p.id}"`)}</li>`)
-    .concat(st.bots.map((level, k) => `<li><span>${tr('Bot {level}', { level })}</span><div class="choices stepper">
-      <button data-act="tour-botlevel" data-i="${k}" data-by="-1" aria-label="${esc(tr('Easier'))}" ${stepTo(k, -1) == null ? 'disabled' : ''}>−</button>
-      <b>${level}</b><button data-act="tour-botlevel" data-i="${k}" data-by="1" aria-label="${esc(tr('Harder'))}" ${stepTo(k, 1) == null ? 'disabled' : ''}>+</button></div>${
-      drop(tr('Bot {level}', { level }), `data-act="tour-botdrop" data-i="${k}"`)}</li>`)).join('');
+  const people = st.ids.map(id => players.find(p => p.id === id))
+    .map(p => `<button class="chip on" data-act="tour-pick" data-id="${p.id}" aria-label="${esc(tr('Remove {name}', { name: p.name }))}">${esc(p.name)} <span aria-hidden="true">×</span></button>`).join('');
+  const robots = st.bots.map((level, k) => `<li><span>${tr('Bot {level}', { level })}</span><div class="choices stepper">
+      <button data-act="tour-botlevel" data-i="${k}" data-by="-1" aria-label="${esc(`${tr('Bot {level}', { level })}: ${tr('Easier')}`)}" ${stepTo(k, -1) == null ? 'disabled' : ''}>−</button>
+      <b>${level}</b><button data-act="tour-botlevel" data-i="${k}" data-by="1" aria-label="${esc(`${tr('Bot {level}', { level })}: ${tr('Harder')}`)}" ${stepTo(k, 1) == null ? 'disabled' : ''}>+</button></div>${
+      drop(tr('Bot {level}', { level }), `data-act="tour-botdrop" data-i="${k}"`)}</li>`).join('');
   const choices = (key, list) => `<div class="choices">${list.map(([v, label]) =>
-    `<button class="${st[key] === v ? 'on' : ''}" data-act="tour-opt" data-field="${key}" data-val="${v}">${label}</button>`).join('')}</div>`;
+    `<button class="${st[key] === v ? 'on' : ''}" aria-pressed="${st[key] === v}" data-act="tour-opt" data-field="${key}" data-val="${v}">${label}</button>`).join('')}</div>`;
   const lo = legsOpt();
+  const legsOf = (r, k, word) => `aria-label="${esc(`${roundName(shape(st.rounds.length), k)}, ${tp(r.legs, '{n} leg', '{n} legs')}: ${tr(word)}`)}"`;
   const rounds = st.rounds.map((r, k) => `<div class="opt"><span>${roundName(shape(st.rounds.length), k)}</span><div class="choices stepper">
-      <button data-act="tour-legs" data-i="${k}" data-by="-1" aria-label="${esc(tr('Fewer'))}" ${r.legs <= lo.min ? 'disabled' : ''}>−</button>
-      <b>${r.legs}</b><button data-act="tour-legs" data-i="${k}" data-by="1" aria-label="${esc(tr('More'))}" ${r.legs >= lo.max ? 'disabled' : ''}>+</button></div></div>`).join('');
+      <button data-act="tour-legs" data-i="${k}" data-by="-1" ${legsOf(r, k, 'Fewer')} ${r.legs <= lo.min ? 'disabled' : ''}>−</button>
+      <b>${r.legs}</b><button data-act="tour-legs" data-i="${k}" data-by="1" ${legsOf(r, k, 'More')} ${r.legs >= lo.max ? 'disabled' : ''}>+</button></div></div>`).join('');
   return `<h1 class="sub">${tr('New tournament')}</h1>
-    <div class="opt"><span>${tr('Name')}</span><input type="text" id="tour-name" maxlength="40" value="${esc(st.name)}"></div>
-    <div class="opt tour-who"><span>${tr('Players')}</span><div class="tour-players"><div class="row">${chips}</div>
-      ${roster.adding || !players.length ? newPlayerRow() : ''}
-      ${picked ? `<ul class="tour-picked">${picked}</ul>` : ''}</div></div>
+    <div class="opt"><span aria-hidden="true">${tr('Name')}</span><input type="text" id="tour-name" aria-label="${esc(tr('Name'))}" maxlength="40" value="${esc(st.name)}"></div>
+    <div class="opt tour-who"><span>${tr('Players')}</span><div class="tour-players">${roster.adding || !players.length ? addingHtml() : ''}<div class="row">${chips}</div>
+      ${people ? `<div class="row tour-in">${people}</div>` : ''}
+      ${robots ? `<ul class="tour-picked">${robots}</ul>` : ''}</div></div>
     <p class="muted small">${tp(n, '{n} player', '{n} players')}${byes ? `: ${tp(byes, '{n} bye in the first round', '{n} byes in the first round')}` : ''}.
-      ${tr('Two bots drawn against each other play their match out by themselves.')}</p>
+      ${st.bots.length > 1 ? tr('Two bots drawn against each other play their match out by themselves.') : ''}</p>
     <h3 class="group">${tr('Game')}</h3>
     <div class="opt"><span>${tr('Start')}</span>${choices('start', x01().options.find(o => o.key === 'start').choices)}</div>
     <div class="opt"><span>${tr('Out')}</span>${choices('out', [['double', tr('Double out')], ['straight', tr('Straight out')]])}</div>
-    <div class="opt"><span>${tr('Shot timer')}</span>${choices('shotTimer', [[0, tr('Off')], [20, '20s'], [30, '30s'], [45, '45s'], [60, '60s']])}</div>
+    <div class="opt"><span>${tr('Shot clock')}</span>${choices('shotTimer', [[0, tr('Off')], [20, '20s'], [30, '30s'], [45, '45s'], [60, '60s']])}</div>
     <h3 class="group">${tr('Matches: first to how many legs')}</h3>
     ${rounds}
     ${why ? `<p class="muted small tour-why">${esc(why)}</p>` : ''}
     ${st.draw && !why ? bracketHtml() : ''}
     <div class="row tour-buttons"><button class="${st.draw ? '' : 'primary'}" data-act="tour-draw" ${why ? 'disabled' : ''}>${tr(st.draw ? 'Redraw' : 'Draw')}</button>
-      ${st.draw && !why ? `<button class="primary" data-act="tour-start">${tr('Start')}</button>` : ''}${statusHtml()}</div>`;
+      ${st.draw && !why ? `<button class="primary" data-act="tour-start">${tr('Start tournament')}</button>` : ''}${statusHtml()}</div>`;
+}
+
+// The box for more players: one name at a time (playerspanel.js), or the club's sign-up sheet, a name to a line.
+function addingHtml() {
+  const p = tourView.paste;
+  if (!p) return `${newPlayerRow()}<button class="link tour-pasteopen" data-act="tour-paste">${tr('Paste a list')}</button>`;
+  return `<div class="newplayer-box"><textarea id="tour-paste" rows="6" placeholder="${esc(tr('One name on each line'))}" aria-label="${esc(tr('Names, one on each line'))}" ${p.note ? 'aria-invalid="true" aria-describedby="tour-paste-error"' : ''}>${esc(p.text)}</textarea>
+    ${p.note ? `<p class="warn" id="tour-paste-error" role="alert">${esc(p.note)}</p>` : ''}
+    <div class="row"><button data-act="tour-paste-add">${tr('Add these players')}</button>
+      <button class="link" data-act="tour-newplayer">${tr('One name at a time')}</button></div></div>`;
+}
+// The list put in: whoever is known already is picked, the rest are made and picked. What can't be stays in the box.
+function addPasted() {
+  const st = tourView.setup, left = [];
+  let note = '';
+  for (const name of pastedNames($app.querySelector('#tour-paste')?.value)) {
+    const known = players.find(p => p.name.toLowerCase() === name.toLowerCase());
+    if (known && st.ids.includes(known.id)) continue;
+    try {
+      if (count(st) >= MAX) throw new Error(tr('{max} players at most.', { max: MAX }));
+      if (name.length > 16) throw new Error(tr('A name can have up to 16 letters.'));
+      const p = known ?? data.addPlayer(name);
+      loadPlayers();
+      st.ids = [...st.ids, p.id];
+    } catch (e) { left.push(name); note ||= e.message; }
+  }
+  roster.adding = !!left.length;
+  tourView.paste = left.length ? { text: left.join('\n'), note } : null;
+  data.sync();
+  changed();
+  if (left.length) $app.querySelector('#tour-paste')?.focus?.();
 }
 
 // The "new player" box on this screen (playerspanel.js): someone added in it is picked, while there is room.
@@ -313,6 +351,7 @@ const tournamentBox = {
   added(id) {
     const st = tourView.setup;
     if (count(st) < MAX) st.ids = [...st.ids, id];
+    roster.adding = count(st) < MAX;  // (the box stays, for the next name)
     st.draw = null;
     tourView.wait = null;
   },
@@ -331,7 +370,7 @@ function draw() {
   st.draw = makeDraw({
     id: st.draw?.id ?? Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
     name: cleanTourName(st.name), entrants: [...people, ...robots],
-    opts: { start: st.start, out: st.out, shotTimer: st.shotTimer ?? 30 }, rounds: st.rounds.map(r => ({ ...r })),
+    opts: { start: st.start, out: st.out, shotTimer: st.shotTimer }, rounds: st.rounds.map(r => ({ ...r })),
   });
   shown.reveal = true;  // the draw is under the form: it and Start are brought into view
   renderTournament();
@@ -433,7 +472,16 @@ function mountBracket(t) {
   drawBracket(svg, t, { hide: new Set(hidden), next: hidden.length ? null : next, playing: fill && slotInPlay(t) != null, nameOf });
   sizeBracket(box, svg, { fill });
   showSlot(box, svg, t, hidden[0] ?? (fill ? inSight(t, next) : null));
-  view.watch = new ResizeObserver(() => sizeBracket(box, svg, { fill }));
+  // Where it is wider than the screen (a phone) whole rounds show, so nothing looks cut off: a line says there is more.
+  const swipe = $app.querySelector('.tour-swipe');
+  const more = () => {
+    if (!swipe) return;
+    swipe.hidden = box.scrollWidth <= box.clientWidth + 8;
+    swipe.classList.toggle('seen', box.scrollLeft + box.clientWidth >= box.scrollWidth - 8);
+  };
+  more();
+  if (swipe) box.addEventListener('scroll', more, { passive: true });
+  view.watch = new ResizeObserver(() => { sizeBracket(box, svg, { fill }); more(); });
   view.watch.observe(box);
   // A long name is cut to fit as it measures, and until the theme's lettering has arrived
   // that is in a stand-in face: drawn again once it has, unless a result is moving on
@@ -519,6 +567,20 @@ function winnerHtml(t) {
     ${s.legs ? `<p class="muted tour-final">${tr('Final: {a} {la} – {lb} {b}', { a: name(s.a), la: s.legs[0], lb: s.legs[1], b: name(s.b) })}</p>` : ''}`;
 }
 
+// "Not here?" pressed: who is missing from the next match. The other one goes through (a bot is always here), or
+// it waits while the others are played.
+const canWait = t => tourPlayable(t).length > 1;
+function absentHtml(t) {
+  const s = t.data.slots[tourView.absent];
+  const lines = [[s.a, s.b], [s.b, s.a]].filter(([id]) => !isBotIn(t)(id)).map(([id, other]) =>
+    `<button data-act="tour-absent-yes" data-id="${id}">${tr('{name} is not here: {other} goes through', { name: esc(tourName(t, id)), other: esc(tourName(t, other)) })}</button>`);
+  return `<div class="modal absentask"><div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="absentTitle">
+    <h2 id="absentTitle">${tr('Who is missing?')}</h2>
+    <div class="modal-actions">${lines.join('')}
+      ${canWait(t) ? `<button data-act="tour-absent-later">${tr('Play it later')}</button>` : ''}
+      <button class="primary" data-esc data-act="tour-absent-no">${tr('Cancel')}</button></div></div></div>`;
+}
+
 // "Abandon tournament" pressed: are they sure? Over the screen, outside .page.
 function abandonHtml(t) {
   return `<div class="modal abandonask"><div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="abandonTitle">
@@ -540,7 +602,9 @@ function goingHtml(t, listed) {
     : going ? `<button class="primary" data-act="tour-current">${tr('Back to {name}', { name: esc(going.name) })}</button>`
     : `<button class="primary" data-act="tour-new">${tr('New tournament')}</button>`}<button data-act="home">${tr('Menu')}</button></div>`;
   // Its name and its game on one line; while there is something to say (statusHtml) that is said in the game's place.
-  let head = `<h1 class="sub">${esc(t.name)}</h1><p class="tour-meta"><span class="muted tour-opts">${optsLine(t)}</span>${statusHtml()}</p>`;
+  let head = `<h1 class="sub">${esc(t.name)}</h1><p class="tour-meta"><span class="muted tour-opts">${optsLine(t)}</span>${statusHtml()}${
+    // (up here, and not beside the button that plays the next match)
+    t.finished || t.abandoned ? '' : ` <button class="link tour-quit" data-act="tour-abandon">${tr('Abandon tournament')}</button>`}</p>`;
   let buttons = '', won = false;
   // Won, but the final's result is still to be shown moving on: who won is not said before it has (playOut).
   if (t.finished && !finalSeen(t)) buttons = '';
@@ -548,15 +612,16 @@ function goingHtml(t, listed) {
   else if (t.abandoned) buttons = `<p class="muted">${tr('Abandoned.')}</p>${away}`;
   else buttons = `<div class="row tour-buttons">
       ${next == null ? '' : playing ? `<button class="primary" data-act="resume">${tr('Back to {match}', { match: esc(slotTitle(t, next)) })}</button>`
-        : `<button class="primary" data-act="tour-play" data-i="${next}">${tr('Play {match}', { match: esc(slotTitle(t, next)) })}</button>`}
-      <span class="spacer"></span><button data-act="tour-abandon">${tr('Abandon tournament')}</button></div>`;
+        : `<button class="primary" data-act="tour-play" data-i="${next}">${tr('Play {match}', { match: esc(slotTitle(t, next)) })}</button>
+          <button data-act="tour-absent" data-i="${next}">${tr('Not here?')}</button>`}</div>`;
   // The heading, then what can be pressed, then the bracket: on a wide screen the first two are one line over
   // the bracket, which has the rest of the screen; on a phone the buttons go under it (style.css, .tour-bar).
   // On that line too, where it is one, the way to the list of past ones: a phone shows the list's heading at
   // the foot of the screen instead, and a wide screen gives those lines to the bracket.
   const toPast = listed ? `<button class="link tour-pastlink" data-act="tour-past">${tr('Past tournaments')}</button>` : '';
-  return `<div class="tour-bar"><div class="tour-head ${won ? 'won' : ''}">${head}</div>${toPast}<div class="tour-foot">${buttons}</div></div>
-    ${bracketHtml()}`;
+  const toOnline = cupsEnabled() ? `<button class="link" data-act="tour-cups">${tr('Online tournaments')}</button>` : '';
+  return `<div class="tour-bar"><div class="tour-head ${won ? 'won' : ''}">${head}</div>${toOnline}${toPast}<div class="tour-foot">${buttons}</div></div>
+    ${bracketHtml()}<p class="tour-swipe muted small" hidden>${tr('Swipe for later rounds')} ›</p>`;
 }
 
 // ---------- past tournaments ----------
@@ -581,6 +646,8 @@ function pastHtml(on) {
 const shown = { key: null, reveal: false };
 export function renderTournament() {
   if (account.locked) return renderLanding();
+  if (cupView.on && renderCups()) return;  // the online ones (onlinetour.js)
+  if (leagueView.on && renderLeagues()) return;
   setScreen('tournament');
   // (registered here, not as this file loads: it and playerspanel.js import each other by way of the app)
   roster.tournament = tournamentBox;
@@ -588,11 +655,16 @@ export function renderTournament() {
   if (t && !t.finished && !t.abandoned) t = catchUp(t);
   // A match that is over has been looked at for the last time: its result stands. (Let go of only after
   // the catching up: once it has been sent, the won game still on this device is the only copy here.)
-  if (match && compute(match).winner != null) { setMatch(null); store.set('match', null); }
+  if (match && compute(match).winner != null) {
+    if (store.get('match', null)?.id === match.id) store.set('match', null);  // (not another window's)
+    setMatch(null);
+  }
   if (!t) tourView.setup ??= newSetup();
   tourView.id = t?.id ?? null;
   const over = !!t && (!!t.finished || !!t.abandoned);
   if (!t || over) tourView.abandoning = false;
+  // (that match has been started or settled meanwhile, on another screen say: nothing left to ask)
+  if (tourView.absent != null && (!t || over || slotInPlay(t) != null || !tourPlayable(t).includes(tourView.absent))) tourView.absent = null;
   tourView.past &&= over;
   // One opened from the list is looked up, not watched: whatever of it was never shown moving on
   // here is not shown now, and its win is not called.
@@ -607,9 +679,9 @@ export function renderTournament() {
   shown.key = key;
   $app.innerHTML = `<div class="page tourpage ${t ? 'wide' : ''}">
     ${pageHead('tournament')}
-    <div class="tour-body fill ${t ? 'going' : ''}">${t ? `<div class="tour-main ${past ? 'peek' : ''}">${goingHtml(t, !!past)}</div>` : setupHtml(tourView.setup)}${past}</div>
+    <div class="tour-body fill ${t ? 'going' : ''}">${!t && cupsEnabled() ? `<button class="tourline" data-act="tour-cups">${tr('Online tournaments')}</button>` : ''}${!t && onlineFeature('onlineLeagues') ? `<button class="tourline" data-act="league-list">${tr('Online leagues')}</button>` : ''}${t ? `<div class="tour-main ${past ? 'peek' : ''}">${goingHtml(t, !!past)}</div>` : setupHtml(tourView.setup)}${past}</div>
     ${pageFoot('tournament')}
-  </div>${t && tourView.abandoning ? abandonHtml(t) : ''}`;
+  </div>${t && tourView.abandoning ? abandonHtml(t) : t && tourView.absent != null ? absentHtml(t) : ''}`;
   mountBracket(t ?? tourView.setup.draw);
   refreshStatus();
   fit();
@@ -621,6 +693,7 @@ export function renderTournament() {
   if (shown.reveal && !t) $app.querySelector('.tour-buttons')?.scrollIntoView?.({ block: 'nearest' });
   shown.reveal = false;
   if (t && tourView.abandoning) $app.querySelector('.abandonask [data-esc]')?.focus?.();
+  else if (t && tourView.absent != null) $app.querySelector('.absentask [data-esc]')?.focus?.();
 }
 // The way in: tournament `id` (from one of its matches), or from the menu (no id) the
 // tournament going, or setting up a new one. past: `id` is one that is over, opened
@@ -631,9 +704,12 @@ export function renderTournament() {
 // and the win is called, as "Back to the tournament" would have had it (playOut). Once: after
 // that it is a past tournament like any other.
 export function openTournament(id = null, past = false, wait = null) {
+  cupView.on = false;
+  closeLeagues();
   tourView.past = past && id != null;
   tourView.id = id ?? (currentTournament() ? null : endToShow()?.id ?? null);
   tourView.abandoning = false;
+  tourView.absent = null;
   tourView.wait = wait;
   renderTournament();
 }
@@ -641,14 +717,24 @@ export function openTournament(id = null, past = false, wait = null) {
 // The screen's buttons (app.js passes on every data-act that starts "tour-").
 export function tourAct(act, d) {
   const st = tourView.setup, t = tourView.id && data.tournament(tourView.id);
+  if (act.startsWith('tour-cup-') && act !== 'tour-cup-local') return cupAct(act, d);
   switch (act) {
+    case 'tour-cups': openCups(); return mark(true);
+    case 'tour-cup-local': openTournament(); return mark();
     case 'tour-pick': {
       const id = +d.id;
       st.ids = st.ids.includes(id) ? st.ids.filter(x => x !== id) : [...st.ids, id];
       return changed();
     }
+    case 'tour-paste':
+      roster.adding = true;
+      tourView.paste = { text: '', note: '' };
+      renderTournament();
+      return $app.querySelector('#tour-paste')?.focus?.();
+    case 'tour-paste-add': return addPasted();
     case 'tour-newplayer':
       roster.adding = true;
+      tourView.paste = null;
       roster.formError = '';
       renderTournament();
       return $app.querySelector('#newplayer')?.focus?.();
@@ -683,6 +769,23 @@ export function tourAct(act, d) {
         tournament: { id: t.id, slot: i },
       }));
     }
+    case 'tour-absent': tourView.absent = +d.i; return renderTournament();
+    case 'tour-absent-no': tourView.absent = null; return renderTournament();
+    // (each only while that match is still there to be settled: see renderTournament)
+    case 'tour-absent-yes': case 'tour-absent-later': {
+      const i = tourView.absent;
+      tourView.absent = null;
+      if (!t || i == null || slotInPlay(t) != null || !tourPlayable(t).includes(i)) return renderTournament();
+      if (act === 'tour-absent-later') {
+        const key = `${t.id}:${i}`;
+        if (later.includes(key)) later.splice(later.indexOf(key), 1);
+        later.push(key);
+      } else {
+        const s = t.data.slots[i], loser = [s.a, s.b].find(id => String(id) === d.id);
+        if (loser != null) { save(forfeit(t, i, loser)); data.sync(); }
+      }
+      return renderTournament();
+    }
     case 'tour-abandon': tourView.abandoning = true; tourView.keepDarts = true; return renderTournament();
     // (turned where it is: drawn again, the focus would go back to "Keep playing")
     case 'tour-abandon-save':
@@ -715,22 +818,6 @@ export function tourAct(act, d) {
     case 'tour-skip': if (bracketView.run) bracketView.run.skip = true; return;
   }
 }
-
-// A match of the bracket that is a button (bracket.js) is pressed from the keyboard as
-// any button is, by Enter, or by Space as it comes up: it becomes a tap, for the app's
-// own click handling.
-const pressed = e => (screen === 'tournament' && (e.key === 'Enter' || e.key === ' ') ? e.target.closest?.('.bracket [role=button]') : null);
-const tap = b => b.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-document.addEventListener('keydown', e => {
-  const b = pressed(e);
-  if (!b) return;
-  e.preventDefault();  // (Space would scroll the bracket instead)
-  if (e.key === 'Enter' && !e.repeat) tap(b);
-});
-document.addEventListener('keyup', e => {
-  const b = e.key === ' ' && pressed(e);
-  if (b) tap(b);
-});
 
 // The name, as it is typed: kept without drawing the screen again, unless that changes
 // whether Draw can be pressed.

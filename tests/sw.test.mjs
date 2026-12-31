@@ -8,7 +8,7 @@
 // it has ever loaded that module, has a hole in it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -35,6 +35,11 @@ test('service worker: every module the app starts with is kept for when there is
   const all = loaded();
   assert.ok(all.includes('screens/tournament.js') && all.includes('games/x01.js'), 'the walk finds the app\'s modules');
   assert.deepEqual(all.filter(f => !kept.has(f)), []);
+  // ... and the parts fetched only when they are switched on (web/gated.js), which nothing else may bring in at the start.
+  const gated = [...read('gated.js').matchAll(/import\('\.\/([^']+)'\)/g)].map(m => m[1]);
+  assert.ok(gated.includes('screens/online.js') && gated.includes('screens/career.js'));
+  assert.deepEqual(gated.filter(f => !kept.has(f)), []);
+  assert.deepEqual(gated.filter(f => all.includes(f)), [], 'an always-loaded module imports a gated screen: take the name from gated.js');
   assert.ok(kept.has('flags/flag-icons.min.css'), 'the local flag stylesheet is available offline');
   assert.deepEqual([...kept].filter(f => f.startsWith('arcade/')), [], 'arcade assets stay out of the main pre-cache');
   assert.deepEqual(all.filter(f => f.startsWith('arcade/')), [], 'arcade modules are loaded lazily, not statically at start');
@@ -45,6 +50,32 @@ test('service worker: lazy ARCADE_FILES covers every arcade script and vendored 
   const vendor = readdirSync(join(web, 'arcade/vendor')).filter(f => f.endsWith('.js')).map(f => `arcade/vendor/${f}`);
   const scripts = readdirSync(join(web, 'arcade')).filter(f => f.endsWith('.js')).map(f => `arcade/${f}`);
   assert.deepEqual([...scripts, ...vendor].filter(f => !arcadeKept.has(f)), []);
+  assert.deepEqual([...arcadeKept].filter(f => f.startsWith('arcade/models/')), [], 'no model pack is fetched ahead: a siege keeps the ones it loads');
+});
+
+test('service worker: installing asks for each file only if it changed, and brings along what the version before had kept', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const list = name => [...read('sw.js').match(new RegExp(`const ${name} = \\[([^]*?)\\];`))[1].matchAll(/'([^']+)'/g)].map(m => m[1]);
+  const files = list('FILES'), later = list('LATER');
+  assert.deepEqual([...files, ...later].filter(f => f !== './' && f !== 'version.json' && !existsSync(join(web, f))), [], 'a listed file is not there');
+  assert.deepEqual(later.filter(f => files.includes(f)), []);
+  const handlers = {}, asked = [], put = [];
+  const had = new Set(['locales/de.js', 'fonts/anton-400.woff2']);
+  runInNewContext(read('sw.js'), {
+    URL, location: new URL('https://example.org/sw.js'),
+    Request: class { constructor(url, init) { Object.assign(this, { url, ...init }); } },
+    caches: {
+      open: async () => ({ add: async r => { if (r.url === 'locales/de.js') throw new TypeError('offline'); asked.push(r); }, put: async url => { put.push(url); } }),
+      match: async url => had.has(url) ? 'the old copy' : undefined,
+    },
+    self: { addEventListener: (name, fn) => { handlers[name] = fn; }, skipWaiting() {} },
+  });
+  let done;
+  handlers.install({ waitUntil: p => { done = p; } });
+  await done;
+  assert.ok(asked.every(r => r.cache === 'no-cache'));
+  assert.deepEqual(asked.map(r => r.url).sort(), [...files, 'fonts/anton-400.woff2'].sort());
+  assert.deepEqual(put, ['locales/de.js'], 'no answer for it: the old copy stays');
 });
 
 test('checkout video streams bypass the service worker cache on playback and seek', async () => {
@@ -139,4 +170,33 @@ test('service worker: skips caching 206 audio, returns Response.error() offline,
     added.map(a => [a.name.startsWith('dartssam-arcade') ? 'ARCADE' : 'CACHE', new URL(a.url).pathname]),
     [['CACHE', '/app.js'], ['ARCADE', '/arcade/sfx.js']],
   );
+});
+
+test('install.js sends the worker its list of loaded files only when the page loaded without a worker', async () => {
+  const { runInNewContext } = await import('node:vm');
+  const visit = async controller => {
+    const sent = [], registered = [];
+    const serviceWorker = {
+      controller,
+      register: async f => { registered.push(f); },
+      ready: Promise.resolve({ active: { postMessage: m => sent.push(m) } }),
+    };
+    let idle;
+    const location = new URL('https://example.org/');
+    const navigator = { serviceWorker, userAgent: 'test' };
+    runInNewContext(read('install.js'), {
+      URL, location, navigator,
+      window: { requestIdleCallback: true }, requestIdleCallback: f => { idle = f; },
+      performance: { getEntriesByType: () => [{ name: 'https://example.org/app.js' }, { name: 'https://example.org/api/me' }] },
+      matchMedia: () => ({ matches: false }), addEventListener: () => {},
+      document: { readyState: 'complete', addEventListener: () => {} },
+    });
+    serviceWorker.controller = {};  // a new worker takes the page over before it is idle (clients.claim)
+    idle();
+    await new Promise(setImmediate);
+    assert.deepEqual(registered, ['sw.js']);  // always: this is how a new version of the worker is found
+    return JSON.parse(JSON.stringify(sent));
+  };
+  assert.deepEqual(await visit(null), [{ cache: ['https://example.org/', 'https://example.org/app.js'] }]);
+  assert.deepEqual(await visit({}), []);
 });

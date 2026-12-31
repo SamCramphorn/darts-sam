@@ -16,7 +16,7 @@ import { sportCamera, cameraForBed, cameraForDart, dartInView } from './tv-camer
 import { matchSheet } from './sync.js';
 import { matchSummary } from './stats.js';
 import { createSfx } from './sfx.js';
-import { setLang, t, tp } from './i18n.js';
+import { onLangLoaded, setLang, t, tp } from './i18n.js';
 import { CAST_NAMESPACE, TV_CHANNEL } from './cast.js';
 import { flagHtmlFor } from './flags.js';
 
@@ -504,6 +504,8 @@ export function createTvReceiver({
     seen.turn = inSlots.length;
     seen.current = curIdx;
   }
+
+  onLangLoaded(() => { if (payload) render(); });  // the match's language, fetched when it is first asked for
 
   return {
     applyPayload(next) {

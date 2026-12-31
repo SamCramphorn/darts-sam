@@ -5,6 +5,7 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
-    "test": "node --test tests/*.mjs"
+    "test": "node --test tests/*.mjs",
+    "e2e": "node --test --test-concurrency=1 --test-reporter=spec tests/e2e/*.e2e.mjs"
   }
 }

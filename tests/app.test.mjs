@@ -95,19 +95,48 @@ test('app: a game start and end are told to Google Analytics once each, with onl
   app.setMatch(match);
   app.gameEvent('game_start');
   app.gameEvent('game_start');  // (a resume or a redraw)
-  assert.deepEqual(sent, [['game_start', { game: '501', players: 2, computer: 'yes', scoring: 'typed' }]]);
+  assert.deepEqual(sent, [['game_start', { game: '501', players: 2, computer: 'yes', scoring: 'typed', online: 'no' }]]);
   app.gameEvent('game_end', 'finished');
   app.gameEvent('game_end', 'finished');  // (an undone winning dart, thrown again)
   app.gameEvent('game_end', 'left');
   assert.equal(sent.length, 2);
-  assert.deepEqual(sent[1], ['game_end', { game: '501', players: 2, computer: 'yes', scoring: 'typed', outcome: 'finished' }]);
+  assert.deepEqual(sent[1], ['game_end', { game: '501', players: 2, computer: 'yes', scoring: 'typed', online: 'no', outcome: 'finished' }]);
   assert.ok(!JSON.stringify(sent).match(/Sam|Bot|m1/), 'no names or ids');
   app.setMatch({ ...match, id: 'm2', bots: [null, null], players: ['A'] });
   app.gameEvent('game_end', 'left');
-  assert.deepEqual(sent[2][1], { game: '501', players: 1, computer: 'no', scoring: 'typed', outcome: 'left' });
+  assert.deepEqual(sent[2][1], { game: '501', players: 1, computer: 'no', scoring: 'typed', online: 'no', outcome: 'left' });
+  app.setMatch({ ...match, id: 'r1', online: { roomId: 'r1' } });
+  app.gameEvent('game_start');
+  assert.deepEqual(sent[3][1], { game: '501', players: 2, computer: 'yes', scoring: 'typed', online: 'yes' });
   delete window.dartsEvent;
   app.gameEvent('game_start');  // (nowhere to tell: nothing happens)
-  assert.equal(sent.length, 3);
+  assert.equal(sent.length, 4);
+});
+
+test('app: the site is told where something went wrong, only when it counts that, and once', async () => {
+  await fresh([sam]);
+  const sent = [], answer = server.answer;
+  server.answer = async (path, method, body) => (path === '/count' ? (sent.push(body), { ok: true }) : answer(path, method, body));
+  const { account } = app;
+  tell('error');
+  account.account = { id: 'a1' };
+  tell('error');
+  assert.deepEqual(sent, []);  // (not counted here)
+  Object.assign(account, { counting: true, account: null });
+  tell('error');
+  assert.deepEqual(sent, []);  // (a guest)
+  account.account = { id: 'a1' };
+  for (const reason of [undefined, new TypeError('Failed to fetch'), Object.assign(new Error('Taken'), { status: 409 })]) tell('unhandledrejection', { reason });
+  assert.deepEqual(sent, []);  // (no fault of the app's)
+  tell('error');
+  tell('unhandledrejection', { reason: new TypeError('x is undefined') });
+  app.setMatch({ ...newMatch('x01', ['Sam'], { start: 501 }), id: 'm9', playerIds: [1], online: { roomId: 'r1' } });
+  tell('error');
+  app.countError('zombies3d');
+  assert.deepEqual(sent, [{ what: 'error.other' }, { what: 'error.online' }, { what: 'error.zombies3d' }]);
+  Object.assign(account, { counting: false, account: null });
+  server.answer = answer;
+  app.setMatch(null);
 });
 
 test('app: it starts at the menu, and has the server\'s players once its first sync is over', async () => {
@@ -247,6 +276,163 @@ test('app: the game in progress goes by a player\'s new number the moment the se
     await settle();
   }
   assert.equal(data.waiting(), 0, 'and the game is not left waiting for ever');
+});
+
+// Another window of the same browser saves its match: the browser tells this one.
+const otherWindow = m => { store.set('match', m); tell('storage', { key: 'match' }); };
+const D = seg => ({ t: 'dart', seg, mult: 1, ts: seg });
+const x01 = (id, names, log = [], seq = log.length) => ({ ...newMatch('x01', names, { start: 301, out: 'straight' }), id, playerIds: [1, 2], seq, log });
+
+test('app: with a match in each of two windows, each keeps its own through a sync', async () => {
+  await fresh([sam, phil]);
+  const mine = x01('m1', ['Sam', 'Phil'], [D(20)]);
+  app.setMatch(mine);
+  store.set('match', mine);
+  app.setScreen('game');
+  otherWindow(x01('m2', ['Mum', 'Phil'], [D(1), D(1)]));
+  await data.sync(true);
+  assert.equal(app.match.id, 'm1');
+  app.match.log.push(D(5));
+  app.queueSync();
+  await settle();
+  assert.deepEqual([app.match.id, app.match.log.length, store.get('match').id], ['m1', 2, 'm1']);
+  otherWindow(null);  // the other one's is over
+  await data.sync(true);
+  assert.equal(app.match?.id, 'm1');
+});
+
+test('app: the same match in two windows: a dart in one is drawn in the other, and the next goes on top of it', async () => {
+  await fresh([sam, phil]);
+  const m = x01('m1', ['Sam', 'Phil'], [D(20)]);
+  app.setMatch(m);
+  store.set('match', m);
+  app.setScreen('game');
+  calls.length = 0;
+  otherWindow({ ...m, log: [D(20), D(19)], seq: 2 });
+  assert.deepEqual(drawn(), ['renderGame']);
+  app.match.log.push(D(18));
+  app.queueSync();
+  assert.deepEqual(store.get('match').log.map(d => d.seg), [20, 19, 18]);
+  otherWindow({ ...m, log: [D(20), D(19)], seq: 2 });  // an older copy is not taken
+  await data.sync(true);
+  assert.equal(app.match.log.length, 3);
+  await settle();
+});
+
+test('app: a half-played game is kept on every screen, whatever another window saves or lets go of', async () => {
+  for (const at of ['settings', 'cameras', 'players', 'career', 'home']) {
+    for (const theirs of [x01('m2', ['Mum', 'Phil'], [D(1)]), null]) {
+      await fresh([sam, phil]);
+      const mine = x01('m1', ['Sam', 'Phil'], [D(20), D(19)]);
+      app.setMatch(mine);
+      store.set('match', mine);
+      app.setScreen('game');
+      app.setScreen(at);
+      otherWindow(theirs);
+      await data.sync(true);  // (a sync reads the saved copy again)
+      assert.equal(app.match?.id, 'm1', `${at}, ${theirs ? 'a dart' : 'let go'} in the other`);
+      app.setScreen('game');
+      app.match.log.push(D(5));
+      app.queueSync();
+      await settle();
+      assert.deepEqual([store.get('match').id, store.get('match').log.map(d => d.seg)], ['m1', [20, 19, 5]]);
+    }
+  }
+});
+
+test('app: a game quit in another window is let go of here, and does not come back over the new one', async () => {
+  for (const at of ['home', 'settings', 'hub']) {
+    for (const next of [null, x01('m2', ['Mum', 'Phil'], [D(1)])]) {
+      await fresh([sam, phil]);
+      const mine = x01('m1', ['Sam', 'Phil'], [D(20), D(19)]);
+      app.setMatch(mine);
+      store.set('match', mine);
+      app.setScreen('game');
+      app.setScreen(at);
+      app.markQuit('m1');  // as quitGame does there
+      otherWindow(null);
+      assert.equal(app.match, null, at);
+      if (next) otherWindow(next);
+      await data.sync(true);
+      assert.equal(app.match?.id, next?.id, at);
+      assert.equal(store.get('match', null)?.id, next?.id, at);
+    }
+  }
+  store.set('quitMatches', []);
+});
+
+test('app: a game quit in another window is left on its game screen too, and no dart brings it back', async () => {
+  for (const heard of [true, false]) {
+    for (const next of [null, x01('m2', ['Mum', 'Phil'], [D(1)])]) {
+      await fresh([sam, phil]);
+      const mine = x01('m1', ['Sam', 'Phil'], [D(20), D(19)]);
+      app.setMatch(mine);
+      store.set('match', mine);
+      app.setScreen('game');
+      calls.length = 0;
+      app.markQuit('m1');  // as quitGame does there
+      if (heard) {
+        tell('storage', { key: 'quitMatches' });
+        assert.equal(app.match, null);
+        otherWindow(next);
+      } else {
+        store.set('match', next);
+        app.queueSync();  // (a dart, in a window that has not heard)
+        assert.equal(app.match.id, 'm1', 'not pulled from under the one asking');
+        await new Promise(done => setTimeout(done, 5));
+      }
+      assert.equal(calls.filter(c => c[0] === 'leaveQuit').length, 1);
+      assert.equal(app.match?.id, next?.id);
+      assert.equal(store.get('match', null)?.id, next?.id);
+      assert.equal(store.get('pending', null)?.m1, undefined, 'nothing of it is sent');
+    }
+  }
+  store.set('quitMatches', []);
+});
+
+test('app: a game kept off the game screen still takes a newer copy of itself, and is let go of once won', async () => {
+  await fresh([sam, phil]);
+  const mine = x01('m1', ['Sam', 'Phil'], [D(20)]);
+  app.setMatch(mine);
+  store.set('match', mine);
+  app.setScreen('game');
+  app.setScreen('settings');
+  otherWindow({ ...mine, log: [D(20), D(19)], seq: 2 });
+  assert.equal(app.match.log.length, 2);
+  const T20 = { t: 'dart', seg: 20, mult: 3, ts: 1 };
+  otherWindow({ ...x01('m1', ['Sam', 'Phil'], [T20, { ...T20, mult: 2 }, D(1)], 3), opts: { start: 101, out: 'straight', legs: 1, sets: 1 } });
+  otherWindow(x01('m2', ['Mum', 'Phil'], [D(1)]));
+  assert.equal(app.match.id, 'm2', 'over: the menu follows the game being played');
+});
+
+test('app: an online game is not swapped for another window\'s, and is not kept for the next person to sign in', async () => {
+  await fresh([sam, phil]);
+  const room = { ...x01('r1', ['Sam', 'Phil'], [D(20)]), online: { roomId: 'r1', seq: 1, status: 'playing' } };
+  app.setMatch(room);
+  store.set('match', room);
+  app.setScreen('game');
+  otherWindow(x01('m2', ['Mum', 'Phil'], [D(1)]));
+  await data.sync(true);
+  assert.equal(app.match.id, 'r1');
+  store.set('owner', 'one');
+  const mine = x01('m1', ['Sam', 'Phil'], [D(20)]);
+  app.setMatch(mine);
+  store.set('match', mine);
+  app.setScreen('settings');
+  store.set('owner', null);  // signed out in the other window
+  otherWindow(null);
+  assert.equal(app.match, null);
+});
+
+test('app: a match started in another window is on the menu here at once, and its clock is left running', async () => {
+  await fresh([sam, phil]);
+  otherWindow(x01('m2', ['Sam', 'Phil']));
+  assert.equal(app.match.id, 'm2');
+  assert.deepEqual(drawn(), ['renderHome']);
+  app.setScreen('settings');
+  assert.equal(store.get('match').pausedAt, undefined);
+  otherWindow(null);
+  assert.equal(app.match, null);
 });
 
 test('app: the Tournament screen\'s place in the history says which tournament, and whether it was opened from the list of past ones', async () => {
@@ -720,4 +906,71 @@ test('Doubles keeps empty positions when moving, removing, adding and filling se
   slot(2); slot(3);
   assert.deepEqual(app.seats().slice(1), [1, 2, bot]);
   assert.equal(app.setup.teamPositions, undefined);
+});
+
+test('app: a throw-off or a match that starts opens by itself wherever the player is, once', async () => {
+  await fresh([sam, phil]);
+  const room = { id: 'r1', status: 'lobby', seats: [], bull: { round: 1, thrown: [] } };
+  const on = r => { app.online.room = r; S.wired.online.onRoom(r, { kind: 'state' }); };
+  const opened = () => asked('renderOnline').length;
+  app.setMatch(null);
+  app.setScreen('settings');
+  calls.length = 0;
+  on(room);
+  assert.equal(opened(), 1);
+  on({ ...room });  // (they went back to the settings: the next news leaves them there)
+  assert.equal(opened(), 1);
+  on({ ...room, bull: { ...room.bull, round: 2 } });  // level: their dart is waited for again
+  assert.equal(opened(), 2);
+  on({ ...room, status: 'playing', log: [], bull: { round: 2, done: true } });
+  assert.equal(asked('renderGame').length, 1);
+
+  app.setMatch({ ...newMatch('x01', [1, 2], {}, false), id: 'home' });  // a game at home is asked about first
+  on({ ...room, id: 'r2' });
+  assert.equal(opened(), 2);
+  asked('confirmNewGame').at(-1)[0]();
+  assert.equal(opened(), 3);
+  app.setMatch(null);
+  app.online.room = null;
+});
+
+test('app: a game started at home while waiting in a room is asked about when the match starts, not replaced', async () => {
+  await fresh([sam, phil]);
+  const room = { id: 'r5', gameId: 'x01', status: 'playing', seats: [], log: [] };
+  const on = r => { app.online.room = r; S.wired.online.onRoom(r, { kind: 'state' }); };
+  const home = { ...newMatch('x01', [1, 2], {}, false), id: 'home' };
+  const put = () => asked('applyOnlineState').length, questions = () => asked('confirmNewGame').length;
+  for (const [i, at] of ['game', 'online', 'settings'].entries()) {
+    const id = `r5${i}`;
+    app.setMatch(home);
+    app.setScreen(at);
+    calls.length = 0;
+    on({ ...room, id });
+    assert.deepEqual([put(), questions()], [0, 1], at);
+    on({ ...room, id, log: [{ t: 'dart', seg: 20, mult: 1 }] });  // the other player throws: not asked again
+    assert.deepEqual([put(), questions()], [0, 1], at);
+    app.setMatch(null);  // quit it, they said
+    asked('confirmNewGame')[0][0]();
+    assert.equal(asked('applyOnlineState')[0][0].log.length, 1, 'as the match is by now');
+    assert.equal(asked('renderGame').length, 1, at);
+  }
+  app.setMatch(home);  // they kept their game, and the match ended without them
+  calls.length = 0;
+  on({ ...room, id: 'r52', status: 'finished' });
+  assert.deepEqual([put(), questions()], [0, 0]);
+  assert.equal(app.match.id, 'home');
+  app.setMatch(null);
+  app.online.room = null;
+});
+
+test('app: somebody leaving the throw-off is told in the dialog, though ending the call draws the page again', async () => {
+  await fresh([sam]);
+  calls.length = 0;
+  S.throwOff.showing = true;
+  const quiet = app.rtc.syncRoom;
+  app.rtc.syncRoom = () => { S.throwOff.showing = false; };
+  S.wired.online.onRoom(null, { abandoned: true, roomId: 'r1', notice: 'This room has closed.',
+    left: { gameId: 'x01', opts: {}, line: 'No match dart was thrown, so nothing counts.' } });
+  app.rtc.syncRoom = quiet;
+  assert.equal(asked('openLeft').length, 1);
 });

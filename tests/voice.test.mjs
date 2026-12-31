@@ -5,7 +5,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createVoice, rank, resolveCallerClips, slugName, starterCall } from '../web/voice.js';
-import { setLang } from '../web/i18n.js';
+import { loadLang, setLang } from '../web/i18n.js';
+
+await Promise.all(['de', 'it', 'nl', 'ja'].map(loadLang));  // fetched when asked for: here all are used at once
 
 // Stand-ins for the browser's speech.
 function fakes({ voices = [] } = {}) {

@@ -7,6 +7,7 @@ import io
 import json
 import os
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -65,13 +66,33 @@ def main():
         assert size == 3000 + 1500 + (a / "report.json").stat().st_size
         assert sorted(p.name for p in dest.iterdir()) == ["frame-01.png", "look1-cam0-seen.jpg", "report.json"]
         assert (dest / "frame-01.png").read_bytes() == b"PNG" * 1000
-        assert rs.folder_size(dest) == size
+        assert rs.disk_size(list(dest.iterdir())) == 4 * 4096  # whole blocks: three files and their folder
         assert rs.meta(dest) == {"expected": "", "note": "", "summary": "2 s ago: scored Miss"}
         # sent again with the note: the pictures stay, the note arrives
         (a / "report.json").write_text(json.dumps({"expected": "T20", "note": "bounced <b>out</b>", "looks": [], "now": {"summary": "Now: 0 darts"}}))
         rs.unpack(rs.pack(a, "note"), dest)
         assert (dest / "frame-01.png").exists()
         assert rs.meta(dest) == {"expected": "T20", "note": "bounced <b>out</b>", "summary": "Now: 0 darts"}
+
+        # players' names never leave the computer (a report an older app saved), nor stay on the site (one it sent)
+        old = {"id": "n", "calibration": {}, "looks": [], "expected": "T20", "note": "", "app": {
+            "game": "x01", "players": ["Ann", "Zoë"], "throwing": 1, "visit": [{"label": "T20"}],
+            "opts": {"start": 501, "teams": [0, 1], "teamNames": ["Annie's lot", ""]}}}
+        clean = {**old, "app": {**old["app"], "players": ["Player 1", "Player 2"], "opts": {"start": 501, "teams": [0, 1]}}}
+        n = make(root, "n")
+        (n / "report.json").write_text(json.dumps(old))
+        for what in ("all", "note"):
+            assert json.loads(zipfile.ZipFile(io.BytesIO(rs.pack(n, what))).read("report.json")) == clean
+        sent_old = io.BytesIO()
+        with zipfile.ZipFile(sent_old, "w") as z:
+            z.writestr("report.json", json.dumps(old))
+        d3 = Path(tmp) / "site" / "acc" / "n"
+        size = rs.unpack(sent_old.getvalue(), d3)
+        assert json.loads((d3 / "report.json").read_text()) == clean and size == sum(p.stat().st_size for p in d3.iterdir())
+        # nothing to take out, or nothing it can read: left as it is
+        for same in (json.dumps(clean, indent=2).encode(), b'{"app": null}', b"[]", b"not json", b"[" * 200_000):
+            assert rs.nameless(same) == same
+        assert json.loads(rs.nameless(b'{"app": {"players": "Ann"}}')) == {"app": {"players": []}}
 
         # a hostile zip: nothing lands outside the folder, odd files are skipped
         evil = io.BytesIO()
@@ -92,6 +113,23 @@ def main():
                 raise AssertionError("unpacked rubbish")
             except ValueError:
                 pass
+        # one damaged after its first picture, and one of countless empty files: nothing is written (it would not be counted)
+        broken = io.BytesIO()
+        with zipfile.ZipFile(broken, "w") as z:
+            z.writestr("a.png", b"a" * 1000)
+            z.writestr("b.png", b"b" * 1000)
+        broken = bytearray(broken.getvalue())
+        broken[broken.rindex(b"PK\x01\x02") + 16] ^= 255  # b.png's checksum
+        many = io.BytesIO()
+        with zipfile.ZipFile(many, "w") as z:
+            for i in range(rs.FILES_MOST + 1):
+                z.writestr(f"{i}.png", b"")
+        for data in (bytes(broken), many.getvalue()):
+            try:
+                rs.unpack(data, Path(tmp) / "site" / "acc" / "broken")
+                raise AssertionError("unpacked a bad report")
+            except ValueError:
+                assert not (Path(tmp) / "site" / "acc" / "broken").exists()
         # a zip that would unpack to more than it is allowed
         bomb = io.BytesIO()
         with zipfile.ZipFile(bomb, "w", zipfile.ZIP_DEFLATED) as z:
@@ -101,6 +139,16 @@ def main():
             raise AssertionError("unpacked past the limit")
         except ValueError:
             pass
+        # nor one that only grows past it when the names are taken out: refused before a picture is written
+        grows = io.BytesIO()
+        with zipfile.ZipFile(grows, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("big.png", b"\0" * 700_000)
+            z.writestr("report.json", json.dumps({"app": {"players": ["Ann"]}, "note": "é" * 100_000}, ensure_ascii=False))
+        try:
+            rs.unpack(grows.getvalue(), Path(tmp) / "site" / "acc" / "grows", most=1_000_000)
+            raise AssertionError("unpacked past the limit")
+        except ValueError:
+            assert not (Path(tmp) / "site" / "acc" / "grows").exists()
         assert rs.meta(Path(tmp) / "nowhere") == {"expected": "", "note": "", "summary": ""}
 
         # the uploader: sends what is due, clears on success, gives up on "too big", keeps on failure
@@ -121,6 +169,15 @@ def main():
         assert sent[0] == ("https://site.example/api/helper/reports/a", "tok", ["frame-01.png", "look1-cam0-seen.jpg", "report.json"])
         assert len(sent) == 4
         assert not (a / rs.MARKER).exists()
+        # the site has had enough for now: the round ends there, and nothing is given up
+        for rid in "gh":
+            rs.mark(make(root, rid), "now")
+        asked = []
+        rs.Uploader(root, "https://site.example", "tok", post=lambda url, token, body: asked.append(url) or 429).once()
+        still = [rid for rid, _ in rs.due(root, time.time())]
+        assert len(asked) == 1 and {"g", "h"} <= set(still), (asked, still)
+        for rid in "gh":
+            rs.clear(root / rid)
         assert (root / "c" / rs.MARKER).read_text() == "refused"
         assert (root / "d" / rs.MARKER).read_text() == "now" and (root / "e" / rs.MARKER).read_text() == "now"
         sent.clear()

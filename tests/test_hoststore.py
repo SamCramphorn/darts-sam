@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 
 """Accounts and sessions on the host. Run: python -m tests.test_hoststore"""
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -41,6 +42,20 @@ def main():
         assert t1.encode() not in kept  # only a hash is kept
         s.end_session(t1)
         assert s.session_account(t1) is None and s.session_account(t2) is not None
+
+        # while the site runs, one connection stays open, so SQLite's log isn't folded away after each piece of work
+        log = Path(tmp) / "host.db-wal"
+        assert not log.exists()
+        s.hold()
+        s.hold()  # twice is harmless
+        s.rename(a["id"], "Anna")
+        assert log.stat().st_size > 0 and s.account_by_sub("g-1")["nickname"] == "Anna"
+        with s.connect() as c:
+            assert c.execute("PRAGMA synchronous").fetchone()[0] == 2  # FULL: a commit still waits for the disk
+        s.release()
+        s.release()
+        assert not log.exists() and hoststore.Store(Path(tmp)).account_by_sub("g-1")["nickname"] == "Anna"
+        s.rename(a["id"], "Annie")
 
         # an expired session is no session
         old = s.new_session(b["id"])
@@ -194,7 +209,18 @@ def main():
 
         # deleting leaves nothing
         t3 = s.new_session(a["id"])
-        s.delete_account(a["id"])
+        hers, rmtree, there = Path(tmp) / "accounts" / a["id"], shutil.rmtree, []
+        shutil.rmtree = lambda path, **more: (there.append(hers.exists()), rmtree(path, **more))
+        try:
+            s.delete_account(a["id"])
+        finally:
+            shutil.rmtree = rmtree
+        assert there and not any(there)  # gone in one go: a game being saved can't put a file back as they are removed
+        try:
+            s.account_db(a["id"])
+            raise AssertionError("a file was made for nobody")
+        except hoststore.Gone:
+            pass
         assert s.account_by_sub("g-1") is None and s.session_account(t3) is None
         assert not (Path(tmp) / "accounts" / a["id"]).exists()
         assert s.helper_account(token4) is None
@@ -218,6 +244,23 @@ def main():
             db.save_match("solo", {**game, "players": [db.player_named("Me")], "throws": throws(0)})
         t = s.tally()
         assert t["games"] == 2 and t["darts"] == 3, t
+
+        # an online match as each player's app saves it (web/sync.js): whole, under the room's id, in both
+        # accounts. One game and its three darts, on /admin and in the welcome page's total
+        now = db.now_ms()
+        before, was = s.tally(), s.played(now)["signed_in"]
+        room = "ab" * 8
+        copy = {**game, "opts": {"onlineRoomId": room}, "winner": 0, "duration": 5,
+                "throws": [{**t, "ts": now} for t in throws(0, 1, 0)]}
+        for acc in (a["id"], b["id"]):
+            with db.at(s.account_db(acc)):
+                db.save_match(room, {**copy, "players": [db.player_named("Me"), db.player_named("Them")]})
+        t = s.tally()
+        assert (t["games"] - before["games"], t["darts"] - before["darts"]) == (1, 3), (before, t)
+        for when in (now, now, now + 30 * 86_400_000, now + 30 * 86_400_000):  # (the second of each: from what was kept)
+            got = s.played(when)["signed_in"]
+            assert (got["all"][0] - was["all"][0], got["all"][1] - was["all"][1]) == (1, 3), (was, got)
+            assert got["today"] == got["week"] == ((1, 3) if when == now else (0, 0)), got
 
         # a home game that came by the share path (an install's store), then by account sync, counts once
         c1, c2 = s.create_account("g-5", "Ed", admin=False), s.create_account("g-6", "Flo", admin=False)

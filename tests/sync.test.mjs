@@ -217,6 +217,8 @@ test('the server going away half-way loses nothing and sends nothing twice', asy
   assert.deepEqual(srv.calls, []);  // nothing left to send
 });
 
+// The settings blob on the server, without the ids of its latest saves.
+const blobOf = srv => { const { saves, ...blob } = srv.settings.settings; return blob; };
 test('a settings save from before another device\'s change is refused, and only the key changed here is put on the new copy', async () => {
   const { store, srv, data } = rig();
   srv.rev = 1;
@@ -227,12 +229,119 @@ test('a settings save from before another device\'s change is refused, and only 
   srv.rev = 2;
   data.saveSetting('settings', { voice: false, flags: { 1: 'GB' } });  // here: voice off, from the copy before that
   await data.sync(true);
-  assert.deepEqual(srv.settings.settings, { voice: false, flags: { 1: 'GB', 2: 'FR' } });  // the flag is kept
+  assert.deepEqual(blobOf(srv), { voice: false, flags: { 1: 'GB', 2: 'FR' } });  // the flag is kept
   assert.deepEqual(store.get('settings'), { voice: false, flags: { 1: 'GB', 2: 'FR' } });
   assert.equal(srv.rev, 3);
   assert.equal(store.get('settingsRev'), 3);
   assert.deepEqual(srv.calls.filter(c => c === 'PUT /settings/settings').length, 2);  // refused once, then sent
   assert.deepEqual(store.get('dirty', {}), {});
+});
+
+// The app closed after the server took a save, before its answer came: saved again when it is next opened.
+async function answerLost(value) {
+  const r = rig();
+  r.srv.rev = 1;
+  r.srv.settings = { settings: { voice: true, theme: 'stage' } };
+  r.srv.up = true;
+  await r.data.sync(true);
+  let taken;
+  const reached = new Promise(done => { taken = done; });
+  const gone = createSync({ store: r.store, api: async (path, method, body) => {
+    const reply = await r.api(path, method, body);
+    if (method === 'PUT') { taken(); await new Promise(() => {}); }
+    return reply;
+  } });
+  gone.saveSetting('settings', { ...r.store.get('settings'), ...value });
+  gone.sync();
+  await reached;
+  const elsewhere = change => { r.srv.settings.settings = { ...r.srv.settings.settings, ...change }; r.srv.rev++; };
+  return { ...r, elsewhere, again: createSync({ store: r.store, api: r.api }) };
+}
+
+test('sharing turned off on another device stays off when the save that turned it on is sent again', async () => {
+  const { store, srv, elsewhere, again } = await answerLost({ shareDartCams: true });
+  elsewhere({ shareDartCams: false });
+  assert.equal(await again.sync(true), true);
+  assert.equal(srv.settings.settings.shareDartCams, false);
+  assert.equal(store.get('settings').shareDartCams, false);
+  assert.deepEqual([store.get('dirty'), store.get('settingsChanged'), store.get('settingsSent', null)], [{}, [], null]);
+});
+
+test('a save sent again keeps a newer choice made elsewhere, and still sends what was changed here since', async () => {
+  const { store, srv, elsewhere, again } = await answerLost({ theme: 'dark' });
+  elsewhere({ theme: 'chalk' });
+  again.saveSetting('settings', { ...store.get('settings'), voice: false });
+  assert.equal(await again.sync(true), true);
+  assert.deepEqual(blobOf(srv), { voice: false, theme: 'chalk' });
+  assert.deepEqual(store.get('settings'), { voice: false, theme: 'chalk' });
+});
+
+test('a save that never got there still goes, though another device has changed something else meanwhile', async () => {
+  const { store, srv, data, api } = rig();
+  srv.rev = 1;
+  srv.settings = { settings: { voice: true, theme: 'stage' } };
+  srv.up = true;
+  await data.sync(true);
+  const lost = createSync({ store, api: async (path, method, body) => { if (method === 'PUT') throw new TypeError('Failed to fetch'); return api(path, method, body); } });
+  lost.saveSetting('settings', { voice: true, theme: 'dark' });
+  assert.equal(await lost.sync(), false);
+  srv.settings.settings = { voice: false, theme: 'stage' };
+  srv.rev = 2;
+  assert.equal(await data.sync(true), true);
+  assert.deepEqual(blobOf(srv), { voice: false, theme: 'dark' });
+  assert.deepEqual(store.get('settings'), { voice: false, theme: 'dark' });
+});
+
+// The app closed or reloaded while the settings were on their way: the save got nowhere, and nothing after it ran.
+test('a career win is not lost when the page goes while it is being sent', async () => {
+  const { store, srv, data, api } = rig();
+  srv.rev = 1;
+  srv.settings = { settings: { voice: true, careers: { 1: { points: 0, saved: 1 } } } };
+  srv.up = true;
+  await data.sync(true);
+  let atServer;
+  const reached = new Promise(done => { atServer = done; });
+  const gone = createSync({ store, api: (path, method, body) => (method === 'PUT' ? (atServer(), new Promise(() => {})) : api(path, method, body)) });
+  gone.saveSetting('settings', { voice: true, careers: { 1: { points: 8, saved: 2 } } });
+  gone.sync();
+  await reached;
+  const reloaded = createSync({ store, api });
+  assert.equal(await reloaded.sync(true), true);
+  assert.equal(store.get('settings').careers[1].points, 8);
+  assert.equal(srv.settings.settings.careers[1].points, 8);
+  assert.deepEqual([store.get('dirty'), store.get('settingsChanged')], [{}, []]);
+});
+
+test('a setting changed while the last one is being sent goes next, and only that one is marked as changed', async () => {
+  const { store, srv, data, api } = rig();
+  srv.rev = 1;
+  srv.settings = { settings: { voice: true, theme: 'stage' } };
+  srv.up = true;
+  await data.sync(true);
+  let meanwhile = () => slow.saveSetting('settings', { voice: false, theme: 'chalk' });
+  const slow = createSync({ store, api: async (path, method, body) => {
+    const reply = await api(path, method, body);
+    if (method === 'PUT') { meanwhile(); meanwhile = () => {}; }
+    return reply;
+  } });
+  slow.saveSetting('settings', { voice: false, theme: 'stage' });
+  await slow.sync();
+  assert.equal(srv.settings.settings.theme, 'stage');
+  assert.deepEqual([store.get('dirty'), store.get('settingsChanged')], [{ settings: true }, [['theme']]]);
+  await slow.sync();
+  assert.equal(srv.settings.settings.theme, 'chalk');
+  assert.deepEqual([store.get('dirty'), store.get('settingsChanged')], [{}, []]);
+});
+
+test('asked for the server\'s copy while a sync that only sends is running: over once the copy is here', async () => {
+  const { store, srv, data } = rig();
+  srv.up = true;
+  await data.sync(true);
+  srv.settings = { settings: { careers: { 1: { points: 16, saved: 2 } } } };
+  data.addPlayer('Sam');
+  data.sync();
+  assert.equal(await data.sync(true), true);
+  assert.equal(store.get('settings').careers[1].points, 16);
 });
 
 test('settings changed here are not overwritten by the server before they are sent', async () => {
@@ -241,7 +350,7 @@ test('settings changed here are not overwritten by the server before they are se
   data.saveSetting('settings', { voice: false, theme: 'chalk' });
   srv.up = true;
   await data.sync(true);
-  assert.deepEqual(srv.settings.settings, { voice: false, theme: 'chalk' });
+  assert.deepEqual(blobOf(srv), { voice: false, theme: 'chalk' });
   assert.deepEqual(store.get('settings'), { voice: false, theme: 'chalk' });
   // with nothing changed here, the server's copy (changed on another device) wins
   srv.settings.settings = { voice: true, theme: 'sheet' };
@@ -277,7 +386,7 @@ test('two devices playing career matches: after both sync, both hold every playe
   await b.data.sync(true);
   await a.data.sync(true);
   for (const dev of [a, b]) assert.deepEqual(dev.store.get('settings').careers, { 1: c(1, 300), 2: c(2, 110) });
-  assert.deepEqual(a.srv.settings.settings, { voice: true, careers: { 1: c(1, 300), 2: c(2, 110) } });
+  assert.deepEqual(blobOf(a.srv), { voice: true, careers: { 1: c(1, 300), 2: c(2, 110) } });
 });
 
 test('a game quit offline is forgotten by the server; a change made during a sync is sent after it', async () => {
@@ -952,7 +1061,7 @@ test('request() handles 204 No Content and removeBoard() syncs cleanly in one pa
   assert.equal(await data.sync(true), true);
   assert.equal(data.waiting(), 0);
   assert.ok(!srv.boards.has(spare.id));
-  assert.deepEqual(srv.settings.settings, { voice: false });
+  assert.deepEqual(blobOf(srv), { voice: false });
   assert.ok(srv.calls.includes(`DELETE /boards/${spare.id}`));
   assert.ok(srv.calls.includes('PUT /settings/settings'));
 });

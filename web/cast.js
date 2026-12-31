@@ -39,6 +39,7 @@ function compactEntry(e) {
   if (e.mult != null) out.mult = e.mult;
   if (e.x != null) out.x = round1(e.x);
   if (e.y != null) out.y = round1(e.y);
+  if (e.dt != null) out.dt = e.dt;  // a real-time siege's clock: without it no time passes on the TV
   if (e.total != null) out.total = e.total;
   if (e.score != null) out.score = e.score;
   if (e.value != null) out.value = e.value;

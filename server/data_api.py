@@ -107,12 +107,14 @@ def make_router(db_file: Callable[[Request], Path | None], reports: Callable[[],
                 saved: Callable[[], None] = lambda: None,
                 rename: Callable[[Request, int, str], dict] | None = None,
                 wrote: Callable[[Request], None] = lambda request: None,
-                settings_saved: Callable[[Request, Any], None] | None = None) -> APIRouter:
+                settings_saved: Callable[[Request, Any], None] | None = None,
+                given_up: Callable[[str], None] | None = None) -> APIRouter:
     """db_file says which database a request is for (None: the usual one), or
     refuses it by raising HTTPException. reports counts saved problem reports;
     saved is told when anything has been written (a player, darts, a board, a tournament, a setting, a match),
     wrote the same with the request (the site tells that account's helper and apps). rename renames a player in place
-    of db.rename_player, inside the request's database."""
+    of db.rename_player, inside the request's database. given_up is told the kind (db.match_kind) of a match
+    deleted before its end."""
     router = APIRouter()
 
     @router.get("/api/players")
@@ -243,7 +245,10 @@ def make_router(db_file: Callable[[Request], Path | None], reports: Callable[[],
     @router.delete("/api/matches/{match_id}")
     def delete_match(request: Request, match_id: str):
         with db.at(db_file(request)):
+            kind = db.match_kind(match_id) if given_up else None
             deleted = db.delete_match(match_id)
+            if deleted and kind:
+                given_up(kind)
             if deleted:
                 photos.drop(db.file(), match_id)  # its pictures go with it
         saved()

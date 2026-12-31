@@ -72,15 +72,16 @@ test('sfx: ambience, cough, cheer and groan fail silently when Web Audio is unav
   assert.equal(sfx.ambienceActive(), false);
 });
 
-test('sfx: every audio clip sfx.js plays exists on disk and is precached by sw.js', () => {
+test('sfx: every audio clip sfx.js plays exists on disk and is listed by sw.js, to be kept once it has been played', () => {
   const web = new URL('../web/', import.meta.url);
   const src = readFileSync(new URL('sfx.js', web), 'utf8');
   const sw = readFileSync(new URL('sw.js', web), 'utf8');
+  const later = sw.match(/const LATER = \[([^]*?)\];/)[1];
   const clips = [...new Set(src.match(/audio\/[\w.-]+\.mp3/g))];
   assert.ok(clips.length >= 16, `expected the effect clips, found ${clips.length}`);
   for (const clip of clips) {
     assert.ok(existsSync(new URL(clip, web)), `${clip} missing from web/`);
-    assert.ok(sw.includes(`'${clip}'`), `${clip} missing from sw.js FILES`);
+    assert.ok(later.includes(`'${clip}'`), `${clip} missing from sw.js LATER`);
   }
 });
 

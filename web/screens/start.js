@@ -185,7 +185,7 @@ function bullBot() {
     if (bull === mine && screen === 'bull') bullDart(throwAt({ seg: 25, mult: 2 }, botLevel(levelOf(next)).spread), true);
   }, BOT_WAIT);
 }
-const nth = n => (getLang() === 'en'
+export const nth = n => (getLang() === 'en'
   ? `${n}${['th', 'st', 'nd', 'rd'][n % 10 < 4 && (n % 100 - n % 10 !== 10) ? n % 10 : 0]}`
   : getLang() === 'de' ? `${n}.` : String(n));
 export function renderBull() {

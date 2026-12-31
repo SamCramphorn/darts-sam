@@ -116,8 +116,7 @@ function showRelease() {
     ${d.state === 'downloading' ? `<p>${t('Downloading… {progress}', { progress: d.total ? `${Math.floor(100 * d.done / d.total)}%` : MB(d.done) })}</p>` : ''}
     ${d.state === 'ready' ? `<p>${releaseDone(d)}</p>` : ''}
     ${d.state === 'installed' ? `<p>${t('Installed. It starts the next time you open Darts S.A.M.')}</p>` : ''}
-    ${d.state === 'failed' ? `<p class="warn">${t("The download didn't work ({err}). You can get the new version from {link} instead.", {
-      err: esc(d.error || t('no answer')),
+    ${d.state === 'failed' ? `<p class="warn">${t("The download didn't work. You can get the new version from {link} instead.", {
       link: release.page ? `<a href="${esc(release.page)}" target="_blank" rel="noopener">${esc(release.page)}</a>` : t('the Darts S.A.M site'),
     })}</p>` : ''}
     <div class="modal-actions">${busy ? '' : `<button class="primary" data-release="update">${t(d.state === 'failed' ? 'Try again' : 'Update')}</button>`}

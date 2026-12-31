@@ -67,6 +67,10 @@
   try {
     const saved = JSON.parse(localStorage.getItem('settings') || '{}').lang || localStorage.getItem('lang');
     if (['en', 'de', 'it', 'nl', 'ja'].includes(saved)) document.documentElement.lang = saved;
+    // Its words are fetched on their own (i18n.js): asked for here, they come along with the app's own files.
+    if (['de', 'it', 'nl', 'ja'].includes(saved)) {
+      document.head.append(Object.assign(document.createElement('link'), { rel: 'modulepreload', href: `locales/${saved}.js` }));
+    }
   } catch { /* ignore */ }
   for (const name of FONTS[theme]) {
     document.head.append(Object.assign(document.createElement('link'),

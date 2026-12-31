@@ -7,8 +7,12 @@
 
 if ('serviceWorker' in navigator) {
   // Registering fetches every file the app has, to keep (sw.js): not until the page is loaded and idle.
+  // Files fetched while a worker is in control are saved as they pass through it. Only a page that loaded without one
+  // sends it the list, or every opening of the app would download them all twice. Asked now: a new worker soon takes over.
+  const unkept = !navigator.serviceWorker.controller;
   const register = () => {
     navigator.serviceWorker.register('sw.js').catch(() => {});
+    if (!unkept) return;
     navigator.serviceWorker.ready.then(reg => {
       const own = performance.getEntriesByType('resource').map(r => r.name)
         .filter(u => u.startsWith(location.origin) && !new URL(u).pathname.startsWith('/api/'));

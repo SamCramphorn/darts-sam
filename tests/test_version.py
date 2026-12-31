@@ -7,7 +7,10 @@ import os
 import tempfile
 from pathlib import Path
 
-from server.version import web_version
+from fastapi.testclient import TestClient
+
+from server import host, version
+from server.version import web_stamp, web_version
 
 
 def main():
@@ -38,6 +41,35 @@ def main():
         # files the computer leaves lying about don't count
         (web / ".DS_Store").write_text("x")
         assert web_version(web) == third
+
+        # the hosted site's is kept for 5 seconds, then worked out again
+        real, clock = version.time, [100.0]
+        version.time = type("Clock", (), {"monotonic": staticmethod(lambda: clock[0])})
+        try:
+            assert web_stamp(web) == third
+            (web / "new.js").write_text("")
+            clock[0] += 4.9
+            assert web_stamp(web) == third
+            clock[0] += 0.1
+            assert web_stamp(web) == web_version(web) != third
+        finally:
+            version.time = real
+
+        # so a crowd of apps connecting at once has the files looked at once, not once each
+        walks, walk, app = [], version.web_version, host.create(web / "site", {"google_client_id": "client-123", "dev": True})
+        version.web_version = lambda folder: walks.append(folder) or walk(folder)
+        version._stamps.clear()
+        real, version.time = version.time, type("Still", (), {"monotonic": staticmethod(lambda: 100.0)})
+        try:
+            c = TestClient(app)
+            said = c.get("/version.json").json()["version"]
+            for _ in range(5):
+                with c.websocket_connect("/ws") as ws:
+                    assert ws.receive_json()["version"] == said
+            assert len(walks) == 1, walks
+        finally:
+            version.web_version, version.time = walk, real
+            version._stamps.clear()
     print("OK")
 
 

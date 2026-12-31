@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2b1b11">
+<meta name="description" content="Draft of the rules for Online play on Darts S.A.M.">
+<meta name="robots" content="noindex">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon.png">
+<script src="theme.js"></script>  <!-- the saved look, and a head start on its lettering -->
+<link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/source-sans-3-200-900.woff2">  <!-- the body lettering, asked for at once: it is narrower than a stand-in face, and the page would jump when it arrived -->
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="themes.css">
+<title>Rules for Online play (draft) · Darts S.A.M</title>
+</head>
+<!-- The rules for Online play. OWNER APPROVAL NEEDED: a draft, and served to admins only until "onlineRules" is on
+     (server/features.py). People say yes to a version of it, RULES in server/onlinesafety.py: change that with the
+     wording here, and everybody is asked again. Everything it says the site does, it does: keep it so. -->
+<body>
+<div id="app"><div class="site">
+  <header class="site-head"><a class="brand" href="./"><b class="wordmark">Darts S.A.M</b><span class="strap"><b>S</b>coring <b>A</b>ssisted <b>M</b>arker</span></a>
+    <div class="site-head-actions"><a href="play#signin" class="go">Sign in</a>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav" aria-label="Menu"><svg class="nav-ico-menu" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 5h14M3 10h14M3 15h14"/></svg><svg class="nav-ico-close" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 5l10 10M15 5 5 15"/></svg></button></div>
+    <nav class="site-nav" id="site-nav" aria-label="Darts S.A.M"><a href="./">Home</a><a href="download.html">Download</a><a href="howto.html">How to</a><a href="compare.html">Compare</a><a href="rules.html">Rules</a><a href="faq.html">FAQ</a></nav></header>
+  <main class="doc" data-no-toc>
+  <h1>Rules for Online play</h1>
+  <p class="banner" role="note"><b>Draft.</b> These rules are waiting for the owner's approval and may change.</p>
+  <p class="lead">For everyone who plays other people here: in rooms, tournaments and leagues, and as friends.</p>
+  <p>Playing on your own board, against bots or with people beside you needs none of this.</p>
+
+  <section id="fair">
+    <h2>Play fair</h2>
+    <ul>
+      <li>Enter the darts you really threw. If one was scored wrong, put it right.</li>
+      <li>Finish the matches you start. A match you leave is counted as unfinished on your profile.</li>
+    </ul>
+  </section>
+
+  <section id="people">
+    <h2>Treat people well</h2>
+    <ul>
+      <li>No abuse, threats, hate or harassment, in chat, by voice, on camera or in a name.</li>
+      <li>Nothing sexual, violent or illegal on camera or in chat.</li>
+      <li>Don't share someone's private details, and don't record or pass on their voice or picture without asking them.</li>
+      <li>Don't pretend to be somebody else.</li>
+      <li>Point your camera at the board. Check who and what else is in view before you share it.</li>
+    </ul>
+  </section>
+
+  <section id="safe">
+    <h2>If someone breaks the rules</h2>
+    <ul>
+      <li><b>Report</b> is beside the other player in the lobby and in the match, and on their chat messages. A report goes to
+        the people who run the site, with up to 20 of the room's latest chat messages. The other player is not told. It is deleted after 60 days.</li>
+      <li><b>Block</b> is beside it. Neither of you can then join or invite the other. If you are in a match together it goes on,
+        but chat, voice and camera between you stop. You can unblock someone in your Friends list.</li>
+      <li>You can leave a room at any time.</li>
+    </ul>
+    <p>Reports are read by a person, not acted on by a computer. This is not an emergency service: if someone is in danger, contact the police.</p>
+  </section>
+
+  <section id="suspended">
+    <h2>What can happen to an account</h2>
+    <p>An account that breaks these rules can be suspended from Online play. It can still be signed in to, and its own games and
+      stats stay. If you think a suspension is a mistake, use the address under <a href="privacy.html">Contact on the privacy page</a>.</p>
+  </section>
+
+  <section id="know">
+    <h2>What is stored</h2>
+    <p>What the site keeps about you is on <a href="privacy.html">its own page</a>.</p>
+  </section>
+  </main>
+  <footer class="site-foot">
+    <p>Darts S.A.M is free software under the <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">AGPL-3.0</a>.
+      Copyright © 2026 Sam Cramphorn. <a href="https://github.com/SamCramphorn/darts-sam" target="_blank" rel="noopener">The source code is on GitHub</a>.</p>
+    <p><a href="about.html">About</a> · <a href="faq.html">FAQ</a> · <a href="rules.html">Rules</a> · <a href="free-darts-scorer.html">Free online darts scorer</a> · <a href="autoscoring.html">How autoscoring works</a> · <a href="obs.html">OBS overlay</a> · <a href="releases.html">What's new</a> · <a href="opensource.html">Open source</a> · <a href="privacy.html">What is stored about you</a></p>
+  </footer>
+</div></div>
+<script>
+// Someone signed in on this device (app.js keeps who under 'owner') is offered the app, not the sign-in.
+try {
+  if (JSON.parse(localStorage.getItem('owner'))) for (const a of document.querySelectorAll('a.go')) {
+    a.href = './'; a.textContent = a.closest('.site-head') ? 'Play' : 'Back to the game';
+  }
+} catch (e) { /* nothing kept: the page is right as it stands */ }
+</script>
+<script src="site-toc.js"></script>
+</body>
+</html>

@@ -11,27 +11,41 @@
 //   - Explosive Barrel: periodic hazard on a free segment; blasts neighbouring lanes
 //   - Extraction mode (Day 3 / Day 5) or Endless; hit either Bull when chopper arrives to win
 import { rng } from '../board.js';
-import { t } from '../i18n.js';
+import { fmtNum, localeFor, t } from '../i18n.js';
 
-const CURRENT_RULES = 1;
+// Balance version stamped on new games. Older games replay with their own table (cfgOf),
+// so a saved run keeps its outcome when the numbers are tuned.
+export const CURRENT_RULES = 4; // was 3: rules 4 counts every siege's days in waves (syncDay) and has a slower real-time pace (RT_3). Rules 3: same Daily waves for all (fixedWaves)
 const MAX_ZOMBIES = 6;
 const MAX_ITEMS = 4;
 const DAY_TIMES = ['Morning', 'Midday', 'Evening', 'Midnight'];
 
+// The real-time numbers (rt*, clearSec) come from a simulation, not from people playing: a Normal siege lasts about
+// 6 to 9 minutes in it, where rules 3 gave 3 to 4. Have two people play one before calling them settled.
+const RT = { rtMinSec: 9, rtSecDrop: 0.2, rtSlope: 0.025, rtEsc: 0.02, clearSec: 5 };
 const DIFFS = {
   casual: {
-    label: 'Casual', startHp: 7, maxHp: 9, baseStep: 14, rtBase: 2.8, rtWaveSec: 11, runnerMult: 1.5,
+    label: 'Casual', startHp: 7, maxHp: 9, baseStep: 14, ...RT, rtBase: 2.0, rtWaveSec: 16, runnerMult: 1.5,
     looterW: 5, tankW: 6, runnerW: 8, bossW: 12, bossSeq: 2, escWave: 14, spawnDiv: 6,
   },
   normal: {
-    label: 'Normal', startHp: 5, maxHp: 8, baseStep: 18, rtBase: 3.8, rtWaveSec: 9.5, runnerMult: 1.75,
-    looterW: 3, tankW: 4, runnerW: 5, bossW: 8, bossSeq: 2, escWave: 10, spawnDiv: 5,
+    label: 'Normal', startHp: 5, maxHp: 8, baseStep: 20, /* was 18 */ ...RT, rtBase: 2.5, rtWaveSec: 15, runnerMult: 1.75,
+    looterW: 3, tankW: 4, runnerW: 5, bossW: 8, bossSeq: 2, escWave: 8, /* was 10 */ spawnDiv: 5,
   },
   hardcore: {
-    label: 'Hardcore', startHp: 3, maxHp: 6, baseStep: 22, rtBase: 5.0, rtWaveSec: 8, runnerMult: 2.0,
+    label: 'Hardcore', startHp: 3, maxHp: 6, baseStep: 22, ...RT, rtBase: 3.3, rtWaveSec: 13, runnerMult: 2.0,
     looterW: 2, tankW: 3, runnerW: 3, bossW: 6, bossSeq: 3, escWave: 8, spawnDiv: 4,
   },
 };
+
+// What rules 1 to 3 had where they differ from the table above.
+const RT_3 = { rtMinSec: 5.5, rtSecDrop: 0.18, rtSlope: 0.04, rtEsc: 0.03, clearSec: 1.2 };
+const RULES_3 = {
+  casual: { ...DIFFS.casual, ...RT_3, rtBase: 2.8, rtWaveSec: 11 },
+  normal: { ...DIFFS.normal, ...RT_3, rtBase: 3.8, rtWaveSec: 9.5 },
+  hardcore: { ...DIFFS.hardcore, ...RT_3, rtBase: 5.0, rtWaveSec: 8 },
+};
+const RULES_1 = { ...RULES_3, normal: { ...RULES_3.normal, baseStep: 18, escWave: 10 } };
 
 const TYPE_WEIGHTS = [
   ['walker', 45],
@@ -47,27 +61,22 @@ const ITEM_WEIGHTS = [
   ['barricade', 25],
 ];
 
-const ITEM_META = {
-  medkit: { name: 'Medkit', short: 'HP', desc: '+1 HP/x' },
-  ap: { name: 'AP Rounds', short: 'AP', desc: '+2 AP/x' },
-  freeze: { name: 'Freeze', short: 'ICE', desc: 'Freeze horde' },
-  barricade: { name: 'Barricade', short: 'GATE', desc: '+3 Gate/x' },
+// Short names for the hint, translated where they are shown.
+const ITEM_SHORT = {
+  medkit: () => t('HP'), ap: () => t('AP'), freeze: () => t('ICE'), barricade: () => t('GATE'),
 };
 
-const ENEMY_META = {
-  walker: { name: 'Walker', short: 'WLK' },
-  looter: { name: 'Looter', short: 'LOT' },
-  tank: { name: 'Tank', short: 'TNK' },
-  runner: { name: 'Runner', short: 'RUN' },
-  boss: { name: 'Abomination', short: 'BOSS' },
-};
-
-const cfgOf = opts => DIFFS[opts?.diff] ?? DIFFS.normal;
+function cfgOf(opts) {
+  const diff = Object.hasOwn(DIFFS, opts?.diff) ? opts.diff : 'normal';
+  const rules = opts?.rules ?? 1;
+  return (rules < 2 ? RULES_1 : rules < 4 ? RULES_3 : DIFFS)[diff];
+}
 const isRealtime = opts => (opts?.pace ?? 'realtime') === 'realtime';
 const isVersus = opts => (opts?.mode ?? 'versus') === 'versus';
 const extractDayOf = opts => (opts?.goal === 'extract3' ? 4 : opts?.goal === 'extract5' ? 6 : 0);
-const speedMultOf = (w, cfg) => +(1 + (w - 1) * 0.04 + Math.max(0, w - cfg.escWave) * 0.03).toFixed(2);
-const waveInterval = (w, cfg) => +Math.max(5.5, cfg.rtWaveSec - (w - 1) * 0.18).toFixed(2);
+const speedMultOf = (w, cfg) => +(1 + (w - 1) * cfg.rtSlope + Math.max(0, w - cfg.escWave) * cfg.rtEsc).toFixed(2);
+const waveInterval = (w, cfg) => +Math.max(cfg.rtMinSec, cfg.rtWaveSec - (w - 1) * cfg.rtSecDrop).toFixed(2);
+export const waveGap = s => waveInterval(s.wave, cfgOf(s.opts));  // the whole wait the next-wave bar fills over
 const streakMult = n => (n >= 10 ? 3 : n >= 6 ? 2 : n >= 3 ? 1.5 : 1);
 
 function rankPlayers(s) {
@@ -123,8 +132,22 @@ function occupiedSegments(s) {
   return used;
 }
 
+// From rules 3 a wave is dealt without looking at the street, so how someone plays never changes who comes next: each
+// zombie has dice of its own, and a number or lane in use is passed over for the next in an order fixed beforehand.
+// (Only a street already full still turns zombies away.)
+const fixedWaves = s => (s.opts?.rules ?? 1) >= 3;
+function firstFree(all, used, count, rand) {
+  const order = [];
+  while (all.length) order.push(all.splice(Math.floor(rand() * all.length), 1)[0]);
+  return order.filter(n => !used.has(n)).slice(0, count);
+}
+
 function pickFreeSegments(s, count, rand) {
   const used = occupiedSegments(s);
+  if (fixedWaves(s)) {
+    const segs = firstFree(Array.from({ length: 20 }, (_, i) => i + 1), used, count, rand);
+    return segs.length < count ? null : segs;
+  }
   const free = [];
   for (let seg = 1; seg <= 20; seg++) if (!used.has(seg)) free.push(seg);
   if (free.length < count) return null;
@@ -138,6 +161,10 @@ function pickFreeSegments(s, count, rand) {
 
 function pickFreeLane(s, rand) {
   const used = new Set(s.zombies.map(z => z.lane));
+  if (fixedWaves(s)) {
+    const [lane] = firstFree(Array.from({ length: MAX_ZOMBIES }, (_, i) => i), used, 1, rand);
+    if (lane != null) return lane;
+  }
   const free = [];
   for (let lane = 0; lane < MAX_ZOMBIES; lane++) if (!used.has(lane)) free.push(lane);
   if (!free.length) return Math.floor(rand() * MAX_ZOMBIES);
@@ -155,7 +182,9 @@ function pickWeighted(pool, rand) {
 }
 
 function syncDay(s) {
-  const idx = isRealtime(s.opts) ? Math.max(1, s.wave) : Math.max(1, s.round ?? 1);
+  // Before rules 4 a turn-based day went by rounds, and with 3 or 4 players nobody lived to see the helicopter.
+  const byWave = isRealtime(s.opts) || (s.opts?.rules ?? 1) >= 4;
+  const idx = Math.max(1, (byWave ? s.wave : s.round) ?? 1);
   s.day = 1 + Math.floor((idx - 1) / 4);
   s.dayTime = DAY_TIMES[(idx - 1) % 4];
   const needDay = extractDayOf(s.opts);
@@ -202,20 +231,22 @@ function spawnWave(s) {
     return false;
   });
 
-  const hasBoss = () => s.zombies.some(z => z.type === 'boss');
+  // Before rules 3 a boss still up kept the next one away, and shifted every roll after it.
+  const hasBoss = () => !fixedWaves(s) && s.zombies.some(z => z.type === 'boss');
 
   for (let spawnIdx = 0; spawnIdx < count; spawnIdx++) {
     if (s.zombies.length >= MAX_ZOMBIES) break;
     const segRng = rng(mix32(seed, 0x53454753, w, spawnIdx));
+    const kindRng = fixedWaves(s) ? rng(mix32(seed, 0x4b494e44, w, spawnIdx)) : waveRng;
 
     let type;
     if (spawnIdx === 0 && w >= cfg.bossW && !hasBoss()) {
       const bossChance = s.dayTime === 'Midnight' ? 0.35 : 0.12;
-      if (waveRng() < bossChance) type = 'boss';
+      if (kindRng() < bossChance) type = 'boss';
     }
-    if (!type) type = pickWeighted(unlocked, waveRng);
+    if (!type) type = pickWeighted(unlocked, kindRng);
 
-    const lane = pickFreeLane(s, waveRng);
+    const lane = pickFreeLane(s, kindRng);
     if (type === 'boss') {
       const seq = pickFreeSegments(s, cfg.bossSeq, segRng);
       if (!seq) continue;
@@ -275,7 +306,7 @@ function spawnWave(s) {
     }
   }
 
-  maybeSpawnBarrel(s, w, waveRng);
+  maybeSpawnBarrel(s, w, fixedWaves(s) ? rng(mix32(seed, 0x4241524d, w)) : waveRng);
 }
 
 function maybeDropItem(s, z) {
@@ -326,8 +357,9 @@ function killZombie(s, z, playerIdx, headshot = false) {
     seg: z.type === 'boss' ? z.seq[z.seq.length - 1] : z.seg, points: pts, headshot,
   });
   maybeDropItem(s, z);
-  if (isRealtime(s.opts) && s.zombies.length === 0 && s.nextWaveIn > 1.2) {
-    s.nextWaveIn = 1.2;
+  const { clearSec } = cfgOf(s.opts);
+  if (isRealtime(s.opts) && s.zombies.length === 0 && s.nextWaveIn > clearSec) {
+    s.nextWaveIn = clearSec;
     s.score += 15;
     s.lastEvents.push({ type: 'speed-clear', points: 15 });
   }
@@ -567,31 +599,31 @@ export default {
       label: 'Format',
       default: 'versus',
       choices: [['versus', 'Most Kills'], ['coop', 'Co-op Team']],
-      brief: v => (v === 'coop' ? 'Co-op' : 'Most Kills'),
+      brief: v => (v === 'coop' ? t('Co-op') : t('Most Kills')),
       help: v => (v === 'coop'
-        ? 'Work together to survive as long as possible for the highest shared score.'
-        : 'With 2–4 players, defend the same street and compete to wipe out the most zombies.'),
+        ? t('Work together to survive as long as possible for the highest shared score.')
+        : t('With 2–4 players, defend the same street and compete to wipe out the most zombies.')),
     },
     {
       key: 'pace',
       label: 'Pace',
       default: 'realtime',
       choices: [['realtime', 'Real-time'], ['turn', 'Turn-based']],
-      brief: v => (v === 'turn' ? 'Turn-based' : 'Real-time'),
+      brief: v => (v === 'turn' ? t('Turn-based') : t('Real-time')),
       help: v => (v === 'turn'
-        ? 'Zombies only advance at the end of each 3-dart visit.'
-        : 'Zombies move toward the safehouse in real time while you throw, speeding up each wave.'),
+        ? t('Zombies only advance at the end of each 3-dart visit.')
+        : t('Zombies move toward the safehouse in real time while you throw, speeding up each wave.')),
     },
     {
       key: 'diff',
       label: 'Difficulty',
       default: 'normal',
       choices: [['casual', 'Casual'], ['normal', 'Normal'], ['hardcore', 'Hardcore']],
-      brief: v => DIFFS[v]?.label ?? 'Normal',
+      brief: v => t(DIFFS[v]?.label ?? 'Normal'),
       help: v => {
-        if (v === 'casual') return 'Start with 7 safehouse HP, slower zombies, and later elite waves.';
-        if (v === 'hardcore') return 'Start with 3 safehouse HP, fast zombies, and 3-number Abomination bosses.';
-        return 'Start with 5 safehouse HP with balanced wave speed and enemy unlocks.';
+        if (v === 'casual') return t('Start with 7 safehouse HP, slower zombies, and later elite waves.');
+        if (v === 'hardcore') return t('Start with 3 safehouse HP, fast zombies, and 3-number Abomination bosses.');
+        return t('Start with 5 safehouse HP with balanced wave speed and enemy unlocks.');
       },
     },
     {
@@ -599,11 +631,11 @@ export default {
       label: 'Mission',
       default: 'endless',
       choices: [['endless', 'Endless'], ['extract3', '3-Day Extract'], ['extract5', '5-Day Extract']],
-      brief: v => (v === 'extract3' ? '3-Day Extract' : v === 'extract5' ? '5-Day Extract' : 'Endless'),
+      brief: v => (v === 'extract3' ? t('3-Day Extract') : v === 'extract5' ? t('5-Day Extract') : t('Endless')),
       help: v => {
-        if (v === 'extract3') return 'Survive 3 full days, then hit either Bull to board the rescue chopper and win.';
-        if (v === 'extract5') return 'Survive 5 full days, then hit either Bull to board the rescue chopper and win.';
-        return 'Survive as many waves as possible for the highest team score.';
+        if (v === 'extract3') return t('Survive 3 full days, then hit either Bull to board the rescue chopper and win.');
+        if (v === 'extract5') return t('Survive 5 full days, then hit either Bull to board the rescue chopper and win.');
+        return t('Survive as many waves as possible for the highest team score.');
       },
     },
   ],
@@ -623,7 +655,7 @@ export default {
   init(playerCount, opts) {
     const cfg = cfgOf(opts);
     return {
-      rules: opts?.rules ?? CURRENT_RULES,
+      rules: opts?.rules ?? 1,  // unstamped: from before there were versions, as cfgOf reads it
       started: false,
       wave: 1,
       day: 1,
@@ -658,6 +690,7 @@ export default {
   },
 
   tick(s, dtSec) {
+    s.advanceEvents = [];  // a quiet tick must not show the last breach or wave again
     return advanceRealtime(s, dtSec);
   },
 
@@ -846,26 +879,21 @@ export default {
   },
 
   summary(s, i) {
+    const stand = { wave: s.wave, hp: s.hp, max: s.maxHp };
     if (s.players.length === 1) {
-      return { big: s.score, small: `Wave ${s.wave} · ${s.kills[i] ?? 0} kills` };
+      return { big: s.score, small: t('Wave {wave} · {hp}/{max} HP · {kills} kills', { ...stand, kills: s.kills[i] ?? 0 }) };
     }
-    return { big: s.kills[i] ?? 0, small: `${s.dmg[i] ?? 0} dmg · Team ${s.score}` };
+    return { big: s.kills[i] ?? 0, small: t('Wave {wave} · {hp}/{max} HP · Team {score}', { ...stand, score: s.score }) };
   },
 
   hint(s) {
-    if (s.chopper) return 'CHOPPER READY! Hit 25 or Bull to Extract & Win!';
-    const threats = s.zombies
-      .slice()
-      .sort((a, b) => b.y - a.y)
-      .slice(0, 4)
-      .map(z => z.type === 'boss'
-        ? `${z.seq[z.prog]} (Boss ${z.prog}/${z.seq.length})`
-        : `${z.seg} (${ENEMY_META[z.type].short} ${z.hp}HP)`);
+    if (s.chopper) return t('CHOPPER READY! Hit 25 or Bull to Extract & Win!');
+    const aims = s.zombies.slice().sort((a, b) => b.y - a.y).slice(0, 4).map(z => String(activeSeg(z)));
     const parts = [];
-    if (threats.length) parts.push(`Hit: ${threats.join(', ')}`);
-    if (s.barrel) parts.push(`Barrel: ${s.barrel.seg}`);
-    if (s.items.length) parts.push(`Items: ${s.items.map(it => `${it.seg} ${ITEM_META[it.type].short}`).join(', ')}`);
-    parts.push('25 Snap · Bull Grenade');
+    if (aims.length) parts.push(t('Aim for {targets}', { targets: new Intl.ListFormat(localeFor(), { type: 'disjunction' }).format(aims) }));
+    if (s.barrel) parts.push(t('Barrel: {seg}', { seg: s.barrel.seg }));
+    if (s.items.length) parts.push(t('Items: {items}', { items: s.items.map(it => `${it.seg} ${ITEM_SHORT[it.type]()}`).join(', ') }));
+    parts.push(t('25 Snap · Bull Grenade'));
     return parts.join(' · ');
   },
 
@@ -875,16 +903,16 @@ export default {
       const ranked = rankPlayers(s);
       if (s.winner >= 0) {
         const w = ranked.find(r => r.i === s.winner) ?? ranked[0];
-        return `${w.name} wins Most Kills! (${w.kills} kills) · Wave ${s.wave}`;
+        return t('{name} wins Most Kills! ({kills} kills) · Wave {wave}', { name: w.name, kills: w.kills, wave: s.wave });
       }
-      return `Draw! (${ranked[0].kills} kills each) · Wave ${s.wave}`;
+      return t('Draw! ({kills} kills each) · Wave {wave}', { kills: ranked[0].kills, wave: s.wave });
     }
     const prefix = s.extracted
-      ? `Extracted on Day ${s.day} (Wave ${s.wave})`
-      : `Survived to Day ${s.day} (Wave ${s.wave})`;
-    const base = `${prefix} · Score ${s.score.toLocaleString('en')}`;
+      ? t('Extracted on Day {day} (Wave {wave})', { day: s.day, wave: s.wave })
+      : t('Survived to Day {day} (Wave {wave})', { day: s.day, wave: s.wave });
+    const base = `${prefix} · ${t('Score {score}', { score: fmtNum(s.score) })}`;
     if (s.players.length <= 1) return base;
     const top = rankPlayers(s)[0];
-    return `${base} · Top: ${top.name} (${top.kills} kills)`;
+    return `${base} · ${t('Top: {name} ({kills} kills)', { name: top.name, kills: top.kills })}`;
   },
 };

@@ -40,6 +40,19 @@ test('the local server has no /api/me: not hosted', async () => {
   await account.load();
   assert.equal(account.hosted, false);
 });
+test('who is signed in is not known until the server has answered, and can be asked again', async () => {
+  const routes = { 'GET /api/me': new Error('Failed to fetch') };
+  const { account, mem } = setup(routes);
+  mem.set('hosted', true); mem.set('owner', 'a1');
+  await account.load();
+  assert.equal(account.known, false);
+  routes['GET /api/me'] = Object.assign(new Error('Bad Gateway'), { status: 502 });  // the site restarting
+  await account.load();
+  assert.deepEqual([account.known, mem.get('hosted')], [false, true]);
+  routes['GET /api/me'] = { hosted: true, account: { id: 'a1', nickname: 'Ann' } };
+  await account.load();
+  assert.deepEqual([account.known, account.account.id], [true, 'a1']);
+});
 test('the first sign-in makes the account: no form in between', async () => {
   const { account, calls, mem } = setup({
     'GET /api/me': { hosted: true, google_client_id: 'c', apple_client_id: 'a', facebook_app_id: 'f', email: true, account: null },

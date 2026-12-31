@@ -51,7 +51,8 @@ def save(db_path: Path, match_id: str, visit: str, body: bytes):
         raise Refused("the picture is too big")
     if not path.exists() and sum(1 for _ in folder(db_path).glob("*/*.jpg")) >= MOST_KEPT:
         raise Refused("no room for more pictures")
-    path.parent.mkdir(parents=True, exist_ok=True)
+    folder(db_path).mkdir(exist_ok=True)  # (not the folder the database is in: that is gone with a deleted account)
+    path.parent.mkdir(exist_ok=True)
     tmp = path.with_suffix(".part")
     tmp.write_bytes(body)
     tmp.replace(path)

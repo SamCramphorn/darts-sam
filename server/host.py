@@ -15,23 +15,29 @@ import asyncio
 import hmac
 import ipaddress
 import json
+import logging
+import os
 import re
 import shutil
 import sqlite3
 import sys
+import threading
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
+from functools import partial
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.websockets import WebSocketState
 
-from . import admin, auth, build, data_api, db, hoststore, limits, mail, reportsync, rooms, seo, subscriptions, syncdata
+from . import admin, auth, build, data_api, dataexport, db, featurecounts, features, headers, hoststore, leagues, limits, mail, onlinesafety, playerreports, reportsync, rooms, seo, subscriptions, syncdata, tournaments
 from .relay import FORGOTTEN, NoHelper, Relay, TimedOut
-from .version import Compress, WebFiles, vision_files, web_version
+from .version import NOT_FOUND, Compress, WebFiles, vision_files, web_stamp
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -61,6 +67,19 @@ class EmailLink(BaseModel):
     token: str  # from the link in the email
 
 
+class TvScan(BaseModel):
+    scan: str = Field(pattern=r"^[A-Za-z0-9_-]{32}$")
+
+
+class TvApproval(TvScan):
+    number: str = Field(pattern=r"^[0-9]{6}$")
+    account: str = Field(pattern=r"^[0-9a-f]{16}$")
+
+
+class TvDevice(BaseModel):
+    secret: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
+
+
 class Nickname(BaseModel):
     nickname: str
     player: bool = False  # their player of the old name takes the new one too (a new account naming itself)
@@ -84,6 +103,12 @@ class HelperSync(BaseModel):
 
 class Events(BaseModel):
     events: list
+
+
+class AppCount(BaseModel):
+    """Something that went wrong in an app: one of a few fixed names (featurecounts.py) and nothing else."""
+    model_config = ConfigDict(extra="forbid")
+    what: str = Field(max_length=32)
 
 
 class GuestGame(BaseModel):
@@ -131,7 +156,9 @@ class RoomInvite(BaseModel):
 
 
 MATCH_MOST = 4 * 2**20  # bytes in one game sent by an install
-ACCOUNT_MOST = 256 * 2**20  # bytes one account's (or install's) games may fill; past it nothing more is saved
+ACCOUNT_MOST = 256 * 2**20  # bytes one account's games may fill; past it nothing more is saved
+INSTALL_MOST = 32 * 2**20  # ...and one install's, which anyone can make without signing in (was ACCOUNT_MOST)
+WS_MOST = 64 * 1024  # characters in one message from an app on /ws (the longest, a video offer, is under 40,000)
 REPORTS_KEPT_MS = 60 * 24 * 3600 * 1000  # problem reports are deleted after 60 days
 REVIEW_WRONG = 50  # wrong codes for the reviewers' address before it stops working until a restart
 TALLY_KEPT = 60  # seconds the welcome page's totals stand before they are counted again
@@ -172,16 +199,33 @@ def _parse_ice_servers(raw) -> list[dict]:
 
 
 class Tries:
-    """No more than `most` of something in any minute (kept in memory: a restart forgives)."""
+    """No more than `most` of something in any minute, or `seconds` (kept in memory: a restart forgives)."""
 
-    def __init__(self, most: int):
-        self.most, self.times = most, {}
+    def __init__(self, most: int, seconds: int = 60, count_refused: bool = True):
+        """count_refused=False: only what was let through counts, so that something trying again and again
+        by itself (an app with a backlog) still gets its `most` a minute."""
+        self.most, self.seconds, self.times, self.count_refused = most, seconds, {}, count_refused
 
     def another(self, who: str = "") -> bool:
         now = time.time()
-        recent = [t for t in self.times.get(who, []) if now - t < 60]
-        self.times[who] = recent + [now]
-        return len(recent) < self.most
+        recent = [t for t in self.times.get(who, []) if now - t < self.seconds]
+        if len(self.times) > 10_000:  # those with nothing that recent are forgotten
+            self.times = {w: t for w, t in self.times.items() if now - t[-1] < self.seconds}
+        ok = len(recent) < self.most
+        if ok or self.count_refused:
+            self.times[who] = (recent + [now])[-self.most:]  # (the latest `most` are all that decide)
+        return ok
+
+
+async def next_text(ws: WebSocket) -> str:
+    """What the line says next; WebSocketDisconnect once it has gone. A send that failed marks the line closed
+    before its goodbye is read, and ws.receive_text() then raises an error of its own. A frame that isn't text is ""."""
+    if ws.application_state is not WebSocketState.CONNECTED:
+        raise WebSocketDisconnect(1006)
+    message = await ws.receive()
+    if message["type"] == "websocket.disconnect":
+        raise WebSocketDisconnect(message.get("code") or 1005)
+    return message.get("text") or ""
 
 
 def create(folder: Path, settings: dict, check_google=auth.check_google, check_apple=auth.check_apple,
@@ -213,9 +257,14 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
     address bar (left out: no /.well-known/assetlinks.json); "review", sign-in
     details for app store reviewers, who cannot be sent an email, {"email": "...",
     "code": "123456"}: that address signs in by email with that fixed code, and is
-    sent no email (left out: no such address); "dev", true when run on a laptop over
+    sent no email (left out: no such address); "features", the unreleased features
+    that are on, "all" or a list of names (left out: none; see features.py); "strict_csp", true to have
+    browsers refuse what the site's content policy doesn't name, instead of only reporting it (headers.py);
+    "dev", true when run on a laptop over
     plain http."""
     store = hoststore.Store(folder)
+    flags = features.Site(settings, store)
+    store.counting = "featureCounts" in flags.names  # not on a "dev" site that names no features
     relay = Relay()
     hub = rooms.RoomsHub(
         store,
@@ -234,32 +283,58 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        store.hold()
         await hub.sweep_idle()
+        await hub.resume()
 
         async def _sweep_loop():
             while True:
                 await asyncio.sleep(ROOM_SWEEP_SECONDS)
                 await hub.sweep_idle()
+                player_reports.expire()
+
+        async def _tournament_loop():  # scheduled starts, and the rooms of their matches; seasons that are over
+            while True:
+                try:
+                    _app.state.tournaments.sweep()
+                    await _app.state.tournaments.announce()
+                except Exception:
+                    logging.getLogger("tournaments").exception("the sweep failed")
+                try:
+                    await _app.state.leagues.sweep()
+                except Exception:
+                    logging.getLogger("leagues").exception("the sweep failed")
+                await asyncio.sleep(tournaments.SWEEP_SECONDS)
 
         task = asyncio.create_task(_sweep_loop())
+        cup_task = asyncio.create_task(_tournament_loop())
         try:
             yield
         finally:
+            cup_task.cancel()
             task.cancel()
             try:
                 await task
             except asyncio.CancelledError:
                 pass
             await hub.close()
+            store.release()
 
-    app = FastAPI(lifespan=lifespan)
+    app = FastAPI(lifespan=lifespan, openapi_url=None)  # no public /docs: it runs a script from elsewhere at the app's address
     app.add_middleware(Compress)  # before the others: innermost, see version.py
-    app.state.store, app.state.relay, app.state.rooms = store, relay, hub
+    app.state.store, app.state.relay, app.state.rooms, app.state.flags = store, relay, hub, flags
     store.expire_reports(REPORTS_KEPT_MS)
+    player_reports = playerreports.Reports(store)
     code_tries, pairings, emails, installs = Tries(5), Tries(20), Tries(30), Tries(10)
     room_creates, room_joins, room_invites = Tries(10), Tries(20), Tries(15)
     friend_requests, friend_rotates = Tries(10), Tries(10)
+    email_askers = Tries(10)  # by address on the internet, so that one can't use up everyone's emails (kept a minute, in memory)
+    events_sent, feedback_sent = Tries(30), Tries(10)
+    exports, export_going = Tries(5, 3600), threading.Lock()  # one is made at a time: it is work for a small server
+    unpacking = asyncio.Lock()  # one report at a time, and no account deleted meanwhile: see take_report
+    reports_sent = Tries(30, count_refused=False)  # by account or install; an app sends the rest of its backlog a little later
     guest_games = Tries(60)  # everyone's together: nothing is kept of who sent one, not even for a minute
+    app_counts = Tries(60)  # everyone's together too
     send_email = send_email or mail.sender(settings)
     review = settings.get("review") or {}
     review_sub = hoststore.email_sub(hoststore.clean_email(str(review["email"]))) if review.get("email") else None
@@ -315,12 +390,30 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
             return JSONResponse({"detail": "Wrong origin."}, status_code=403)
         return await call_next(request)
 
+    def barred(who: dict | None) -> tuple[str, str] | None:
+        return onlinesafety.barred(who, "onlineRules" in flags.names)
+
+    def rules_due(who: dict | None) -> dict:
+        """For the app: the version of the rules for online play it has to ask about, if it has to."""
+        return {"rulesDue": onlinesafety.RULES} if "onlineRules" in flags.names and onlinesafety.rules_due(who) else {}
+
+    @app.middleware("http")
+    async def online_gate(request: Request, call_next):
+        # Suspended, or the rules not agreed to yet: every way into online play is refused here, in one place.
+        if onlinesafety.gated(request.method, request.url.path) and (why := barred(account(request))):
+            return JSONResponse({"detail": why[1], "code": why[0]}, status_code=403)
+        return await call_next(request)
+
     # Every request's size is counted as it arrives, not taken from its headers.
     app.add_middleware(limits.BodyLimit, most=MATCH_MOST, bigger={"/api/helper/reports/": reportsync.MOST,
                                                                    "/api/phone/reports/": reportsync.MOST})
 
-    def full(path: Path) -> bool:
-        return path.exists() and path.stat().st_size > ACCOUNT_MOST
+    @app.exception_handler(hoststore.Gone)
+    def account_gone(request: Request, _e: hoststore.Gone):
+        return JSONResponse({"detail": "That account is gone."}, status_code=401)
+
+    def full(path: Path, most: int | None = None) -> bool:
+        return path.exists() and path.stat().st_size > (ACCOUNT_MOST if most is None else most)
 
     def account_file(request: Request) -> Path:
         """The signed-in account's games, refusing anything new once they fill their room."""
@@ -364,7 +457,7 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
             store.event(acc["id"], "signin")  # a sign-up is the first sign-in, so is not counted twice
             acc["admin"] = admin
         start_session(response, acc["id"])
-        return {"account": acc, "new": new, "named": named}
+        return {"account": acc, "new": new, "named": named, **rules_due(acc)}
 
     @app.post("/auth/google")
     def sign_in(request: Request, body: SignIn, response: Response):
@@ -399,7 +492,7 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
     # By email: 1. the person gives their address and is sent a code and a link
     # 2. they type the code where they asked for it, or open the link anywhere.
     @app.post("/auth/email/start")
-    def email_start(body: Email):
+    def email_start(request: Request, body: Email):
         if not send_email:
             raise HTTPException(404, "Signing in by email is not set up here.")
         try:
@@ -408,7 +501,7 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
             raise HTTPException(400, str(e))
         if hoststore.email_sub(address) == review_sub:
             return {"sent": True}  # the reviewers were given the code: nothing is sent
-        if not emails.another():
+        if not email_askers.another(request.client.host if request.client else "") or not emails.another():
             raise HTTPException(429, "Too many sign-in emails just now. Try again in a minute.")
         sub = hoststore.email_sub(address)
         made = store.email_code(sub, is_admin(address))
@@ -439,6 +532,8 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
         except ValueError:
             who = None
         if who is None:
+            if sub is not None and store.codes_spent(sub):
+                raise HTTPException(429, "Too many wrong codes for this address today. Open the link in the email instead.")
             raise HTTPException(401, "That code isn't right, or it has run out. Check the email, or ask for a new one.")
         return enter(request, who["sub"], None, who["admin"], response)
 
@@ -448,6 +543,67 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
         if who is None:
             raise HTTPException(401, "That link has been used or has run out. Ask for a new email.")
         return enter(request, who["sub"], None, who["admin"], response)
+
+    # The packaged LG launcher checks availability before leaving its offline menu.
+    # Only this public yes/no answer can be read from another origin.
+    @app.get("/api/tv-login")
+    def tv_available(response: Response):
+        response.headers["Access-Control-Allow-Origin"] = "*"
+        response.headers["Cache-Control"] = "no-store"
+        return {"available": "tvLogin" in flags.names}
+
+    if "tvLogin" in flags.names:
+        tv_starts, tv_total = Tries(10), Tries(100)
+
+        def tv_gone():
+            return HTTPException(410, "This QR code is no longer valid. Get a new one on the TV.")
+
+        @app.post("/auth/tv/start")
+        def tv_start(request: Request, response: Response):
+            if account(request):
+                raise HTTPException(409, "Already signed in.")
+            if not tv_starts.another(request.client.host if request.client else "") or not tv_total.another():
+                raise HTTPException(429, "Too many QR codes. Try again in a minute.")
+            response.headers["Cache-Control"] = "no-store"
+            return store.start_tv()
+
+        @app.post("/auth/tv/check")
+        def tv_check(request: Request, body: TvScan):
+            who = signed_in(request)
+            number = store.tv_number(body.scan)
+            if not number:
+                raise tv_gone()
+            return {"number": number, "account": who["id"], "nickname": who["nickname"]}
+
+        @app.post("/auth/tv/approve")
+        def tv_approve(request: Request, body: TvApproval):
+            who = signed_in(request)
+            if who["id"] != body.account or not store.approve_tv(body.scan, body.number, request.cookies[COOKIE], body.account):
+                raise tv_gone()
+            return {"ok": True}
+
+        @app.post("/auth/tv/status")
+        def tv_status(body: TvDevice):
+            who = store.tv_account(body.secret)
+            if who is None:
+                raise tv_gone()
+            return {"nickname": who.get("nickname")}
+
+        @app.post("/auth/tv/cancel")
+        def tv_cancel(body: TvDevice):
+            store.cancel_tv(body.secret)
+            return {"ok": True}
+
+        @app.post("/auth/tv/collect")
+        def tv_collect(request: Request, body: TvDevice, response: Response):
+            if account(request):
+                raise HTTPException(409, "Already signed in.")
+            who = store.tv_account(body.secret, collect=True)
+            if not who:
+                raise tv_gone()
+            start_session(response, who["id"])
+            store.event(who["id"], "signin")
+            return {"account": who, "new": False, **rules_due(who)}
 
     @app.post("/auth/signout")
     def sign_out(request: Request, response: Response):
@@ -463,8 +619,11 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
         who = account(request)
         return {"hosted": True, "google_client_id": client_id, "apple_client_id": apple_id, "facebook_app_id": facebook_id, "email": bool(send_email),
                 "cast_app_id": cast_app_id,
+                **({"counting": True} if store.counting else {}),  # the app may send /api/count
                 "ice_servers": ice_servers if who else [],
+                "features": sorted(flags.names),  # (an admin's app shows the others too)
                 "home": home, "app": site if home else None,  # the two addresses, when the home page has its own
+                **rules_due(who),
                 "account": who, "helper": who and helper_of(who["id"])}
 
     def helper_of(account_id: str) -> dict | None:
@@ -512,11 +671,41 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
         """Everything of the account's goes: its games, its sign-ins, its record."""
         account_id = signed_in(request)["id"]
         former_friends = store.accepted_friend_ids(account_id)
-        store.delete_account(account_id)
+        await hub.account_leaving(account_id)
+        async with unpacking:  # not while a report of its is being stored: its files would arrive after this
+            closed = store.delete_account(account_id)
         await relay.drop_helper(account_id)
         await hub.account_deleted(account_id, former_friends)
+        for room_id in closed:
+            await hub.close_room(room_id)
         response.delete_cookie(COOKIE)
         return {"ok": True}
+
+    @app.get("/api/me/export")
+    def export(request: Request):
+        """Everything of the account's, as one zip to download (dataexport.py)."""
+        who = signed_in(request)
+        if not flags.on("dataExport", who):
+            raise HTTPException(403, "This isn't open yet.")
+        if not export_going.acquire(blocking=False):
+            raise HTTPException(429, "Someone else's download is being made. Try again in a minute.")
+        try:
+            if not exports.another(who["id"]):
+                raise HTTPException(429, "Too many downloads. Try again in an hour.")
+            made = dataexport.build(store, app.state.tournaments, app.state.leagues, who["id"], hub.pending_invites(who["id"]))
+        except dataexport.NoRoom:
+            raise HTTPException(503, "The site can't make your file just now. Try again later.")
+        finally:
+            export_going.release()
+
+        def sent():
+            with made:
+                while part := made.read(2**16):
+                    yield part
+
+        return StreamingResponse(sent(), media_type="application/zip", headers={
+            "Content-Length": str(os.fstat(made.fileno()).st_size), "Cache-Control": "no-store",
+            "Content-Disposition": 'attachment; filename="darts-sam-my-data.zip"'})
 
     # ---------- pairing the computer the cameras are plugged into (the "helper") ----------
     # 1. the helper asks for a code and shows it   2. the signed-in person types it here
@@ -553,14 +742,20 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
         return {"ok": True}
 
     # ---------- what the trial records (see insight.py and admin.py) ----------
+    def not_too_often(tries: Tries, account_id: str) -> str:
+        if not tries.another(account_id):
+            raise HTTPException(429, "Too many just now. Try again in a minute.")
+        return account_id
+
     @app.post("/api/events")
     def events(request: Request, body: Events):
         """Small notes from the app on how it is being used, such as a camera dart put right by hand."""
-        return {"kept": store.add_events(signed_in(request)["id"], body.events)}
+        return {"kept": store.add_events(not_too_often(events_sent, signed_in(request)["id"]), body.events)}
 
     @app.post("/api/feedback")
     def feedback(request: Request, body: Feedback):
         who = signed_in(request)
+        not_too_often(feedback_sent, who["id"])
         try:
             store.add_feedback(who["id"], body.text, {"app": body.app or {}, "helper": store.helper(who["id"])})
         except ValueError as e:
@@ -596,16 +791,29 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
 
     @app.post("/api/install/events")
     def install_events(request: Request, body: Events):
-        return {"kept": store.add_events(install(request), body.events)}
+        return {"kept": store.add_events(not_too_often(events_sent, install(request)), body.events)}
 
     @app.post("/api/install/feedback")
     def install_feedback(request: Request, body: Feedback):
-        account_id = install(request)
+        account_id = not_too_often(feedback_sent, install(request))
         try:
             store.add_feedback(account_id, body.text, {"app": body.app or {}, "helper": store.helper(account_id)})
         except ValueError as e:
             raise HTTPException(400, str(e))
         return {"ok": True}
+
+    @contextmanager
+    def games_of(account_id: str):
+        """An install's own database. Deleted while a game of its is being saved, its file goes from under the
+        save, which SQLite calls a disk error: that is no fault of the site's, only an account that is gone."""
+        try:
+            path = store.account_db(account_id)
+            with db.at(path):
+                yield path
+        except (sqlite3.Error, OSError):
+            if store.account_exists(account_id):
+                raise
+            raise hoststore.Gone from None
 
     @app.put("/api/install/matches/{match_id}")
     def install_match(request: Request, match_id: str, body: data_api.MatchIn):
@@ -614,10 +822,10 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
         account_id = install(request)
         if len(body.players) > 12 or len(match_id) > 64:  # the bytes themselves are counted by limits.BodyLimit
             raise HTTPException(413, "That game is too big.")
-        if full(store.account_db(account_id)):
-            raise HTTPException(507, "No room left for more games.")
         m = body.model_dump()
-        with db.at(store.account_db(account_id)):
+        with games_of(account_id) as path:
+            if full(path, INSTALL_MOST):
+                raise HTTPException(507, "No room left for more games.")
             try:
                 m["players"] = [db.player_named(f"Player {n}") for n in m["players"]]
                 return {"ok": True, "saved": db.save_match(match_id, m)}
@@ -627,13 +835,15 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
     @app.delete("/api/install/matches/{match_id}")
     def install_match_gone(request: Request, match_id: str):
         """A game that was quit part-way and thrown away in the app."""
-        with db.at(store.account_db(install(request))):
+        with games_of(install(request)):
             return {"ok": True, "deleted": db.delete_match(match_id)}
 
     @app.delete("/api/install")
-    def install_delete(request: Request):
+    async def install_delete(request: Request):
         """Everything the app has sent goes, and its token stops working."""
-        store.delete_account(install(request))
+        account_id = install(request)
+        async with unpacking:  # (as for an account)
+            await run_in_threadpool(store.delete_account, account_id)
         return {"ok": True}
 
     # ---------- account sync with a paired home server (syncdata.py) ----------
@@ -705,21 +915,37 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
             folder = store.report_folder(account_id, report_id)
         except ValueError:
             raise HTTPException(400, "Not a report.")
+        if not reports_sent.another(account_id):
+            raise HTTPException(429, "Too many reports. Try again in a minute.")
         data = await request.body()  # no bigger than reportsync.MOST: limits.BodyLimit counts it
-        store.expire_reports(REPORTS_KEPT_MS)
-        had = store.report(account_id, report_id)
-        room = store.report_room(account_id) + (had["bytes"] if had else 0)
-        if len(data) > min(room, reportsync.MOST):
-            raise HTTPException(413, "No room left for reports.")
-        try:
-            reportsync.unpack(data, folder, most=min(room, reportsync.MOST))
-        except ValueError as e:
-            raise HTTPException(413 if str(e) == "too big" else 400, "That report could not be read.")
-        store.save_report(account_id, report_id, reportsync.folder_size(folder), reportsync.meta(folder))
+        async with unpacking:  # the next one's room is only known once this one is counted
+            if not store.account_exists(account_id):
+                raise HTTPException(401, "That account is gone.")  # deleted while this one waited
+            store.expire_reports(REPORTS_KEPT_MS)
+            had = store.report(account_id, report_id)
+            room = store.report_room(account_id) + (had["bytes"] if had else 0)
+            if len(data) > min(room, reportsync.MOST):
+                raise HTTPException(413, "No room left for reports.")
+            try:
+                await run_in_threadpool(reportsync.receive, data, folder, store.folder / "reports" / ".unpacking", room,
+                                        partial(store.save_report, account_id, report_id))
+            except ValueError as e:
+                raise HTTPException(413 if str(e) in ("too big", "too many files") else 400, "That report could not be read.")
         return {"ok": True}
 
     app.include_router(subscriptions.router(store, signed_in, send_email, Tries(10)))
+    cup_routes, app.state.tournaments = tournaments.router(store, hub, signed_in, Tries(10), Tries(20), Tries(20),
+                                                           bool(settings.get("online_admin_only")), flags, room_creates)
+    app.include_router(cup_routes)
+    league_routes, app.state.leagues = leagues.router(store, hub, signed_in, Tries(10), Tries(20), Tries(120),
+                                                      Tries(60), bool(settings.get("online_admin_only")), flags, room_creates)
+    app.include_router(league_routes)
     app.include_router(admin.make_router(store, relay, account))
+    app.include_router(playerreports.router(player_reports, hub, signed_in, account,
+                                            lambda who: flags.on("playerReports", who), Tries(5),
+                                            lambda: flags.on("accountSuspend")))
+    hub.keeps_apart = lambda a, b: flags.on("playerBlock", owner=a) or flags.on("playerBlock", owner=b)
+    app.include_router(onlinesafety.router(store, hub, signed_in, account, flags, Tries(10)))
 
     @app.websocket("/helper")
     async def helper_line(ws: WebSocket):
@@ -731,7 +957,7 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
         await relay.helper_joined(account_id, ws)
         try:
             while True:
-                hello = await relay.helper_said(account_id, await ws.receive_text(), ws)
+                hello = await relay.helper_said(account_id, await next_text(ws), ws)
                 if hello:
                     store.helper_seen(account_id, hello)
         except WebSocketDisconnect:
@@ -787,7 +1013,7 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
         store.cache_career(acc["id"], holder, value)
 
     app.include_router(data_api.make_router(account_file, rename=rename_in_account,
-                                         settings_saved=settings_saved,
+                                         settings_saved=settings_saved, given_up=lambda kind: store.count(f"quit.{kind}"),
                                          wrote=lambda request: relay.poke(signed_in(request)["id"])))
 
     # ---------- online play rooms (server/rooms.py) ----------
@@ -804,6 +1030,10 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
             return HTTPException(429, str(e))
         return HTTPException(400, str(e))
 
+    def must_be_on(name: str, who: dict, owner: str | None = None, why: str = "This isn't open yet."):
+        if not flags.on(name, who, owner):
+            raise HTTPException(403, why)
+
     preview_tries = Tries(120)
 
     @app.get("/invite/{code}", include_in_schema=False)
@@ -814,13 +1044,38 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
         room = None
         if code and preview_tries.another(request.client.host if request.client else ""):
             room = store.room_by_code(code)
+        if room and not flags.on("invitePreviews", owner=room["hostId"]):
+            room = None  # the link still opens the room; it says nothing about it
         return seo.invite_page(site, code, room)
+
+    invited_tries = Tries(30)
+
+    @app.get("/api/invited/{kind}/{code}")
+    def invited(kind: str, code: str, request: Request):
+        """Is this invite still open, and to what? Asked by its page before anyone signs in, so it says only what
+        the link preview does. By address and few a minute: codes are not to be tried out here."""
+        if not invited_tries.another(request.client.host if request.client else ""):
+            raise HTTPException(429, "Too many tries. Wait a minute.")
+        if kind not in ("room", "cup"):
+            raise HTTPException(404)
+        found = None
+        if re.fullmatch(r"[A-Za-z0-9]{6}", code):
+            found = hub.glance(code) if kind == "room" else app.state.tournaments.glance(code, db.now_ms())
+        # (one that could not be joined, its feature being off, is not open)
+        if not found or not flags.on("online" if kind == "room" else "onlineTournaments", owner=found.pop("hostId")):
+            return {"open": False}
+        return {"open": True, **found}
 
     @app.post("/api/rooms")
     async def room_create(request: Request, body: RoomCreate):
         who = signed_in(request)
         if settings.get("online_admin_only") and not who.get("admin"):
-            raise HTTPException(403, "Creating online rooms is currently invite-only.")
+            raise HTTPException(403, "Only invited players can make rooms for now. You can still join one with its code.")
+        must_be_on("online", who, why="Only invited players can make rooms for now. You can still join one with its code.")
+        if body.gameId == "zombies":
+            must_be_on("zombies", who)
+        if isinstance(body.opts, dict) and body.opts.get("first") == "bull":
+            must_be_on("bullOff", who)
         if not room_creates.another(who["id"]):
             raise HTTPException(429, "Too many rooms created. Try again in a minute.")
         try:
@@ -834,11 +1089,14 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
         who = signed_in(request)
         if not room_joins.another(who["id"]):
             raise HTTPException(429, "Too many join attempts. Try again in a minute.")
+        there = store.room_by_code(body.code)
+        if there and not any(s.get("controllerAccountId") == who["id"] for s in there["seats"]):
+            must_be_on("online", who, there["hostId"])  # an admin's room is open to whoever has its code
         try:
             room = await hub.join_room(who, body.code, body.displayName, body.inputMode)
         except rooms.RoomError as e:
             raise room_http_error(e)
-        return {"room": room}
+        return {"room": room, "now": db.now_ms()}
 
     @app.get("/api/rooms/active")
     async def rooms_active(request: Request):
@@ -850,7 +1108,14 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
             room = await hub.get_room(who["id"], active["id"])
         except rooms.RoomError:
             return {"room": None}
-        return {"room": room}
+        return {"room": room, "now": db.now_ms()}
+
+    @app.get("/api/invites")
+    async def invites_pending(request: Request):
+        who = signed_in(request)
+        if not flags.on("inviteBell", who):
+            raise HTTPException(404, "This isn't open yet.")  # (the app takes a 404 for none)
+        return {"invites": hub.pending_invites(who["id"])}
 
     @app.get("/api/rooms/pending")
     async def rooms_pending(request: Request):
@@ -864,7 +1129,7 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
             room = await hub.get_room(who["id"], room_id)
         except rooms.RoomError as e:
             raise room_http_error(e)
-        return {"room": room}
+        return {"room": room, "now": db.now_ms()}
 
     @app.post("/api/rooms/{room_id}/ack")
     async def room_ack(request: Request, room_id: str):
@@ -882,7 +1147,7 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
             room = await hub.manage_seats(who, room_id, body.action, body.displayName, body.seat)
         except rooms.RoomError as e:
             raise room_http_error(e)
-        return {"room": room}
+        return {"room": room, "now": db.now_ms()}
 
     @app.post("/api/rooms/{room_id}/start")
     async def room_start(request: Request, room_id: str):
@@ -891,13 +1156,17 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
             room = await hub.start_room(who["id"], room_id)
         except rooms.RoomError as e:
             raise room_http_error(e)
-        return {"room": room}
+        return {"room": room, "now": db.now_ms()}
 
     @app.get("/api/profiles/{account_id}")
     def online_profile(request: Request, account_id: str):
-        profile = store.online_profile(signed_in(request)["id"], account_id)
+        who = signed_in(request)
+        profile = store.online_profile(who["id"], account_id)
         if profile is None:
             raise HTTPException(404, "Profile unavailable.")
+        for name, part in (("career", "career_tier"), ("zombies", "zombie_wave")):
+            if not flags.on(name, who):
+                profile[part] = None
         return profile
 
     @app.post("/api/rooms/{room_id}/forfeit")
@@ -951,6 +1220,7 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
         y: float | None = Query(None),
     ):
         who = signed_in(request)
+        must_be_on("boardSnaps", who)
         body = await request.body()
         if len(body) > rooms.SNAP_MAX_BYTES:
             raise HTTPException(413, "Snapshot exceeds 60 KB limit.")
@@ -977,7 +1247,8 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
             jpg = hub.get_snap(who["id"], room_id, snap_id)
         except rooms.RoomError as e:
             raise room_http_error(e)
-        return Response(content=jpg, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=300"})
+        # no-store: a board snapshot is held in memory and never written to a disk, a browser's cache included
+        return Response(content=jpg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
     # ---------- friends & rotatable friend codes ----------
     @app.get("/api/friends")
@@ -991,6 +1262,7 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
     @app.post("/api/friends/code/rotate")
     def friends_code_rotate(request: Request):
         who = signed_in(request)
+        must_be_on("online", who)
         if not friend_rotates.another(who["id"]):
             raise HTTPException(429, "Too many code rotations. Try again in a minute.")
         return {"code": store.rotate_friend_code(who["id"])}
@@ -1000,6 +1272,7 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
         who = signed_in(request)
         if not friend_requests.another(who["id"]):
             raise HTTPException(429, "Too many friend requests. Try again in a minute.")
+        must_be_on("online", who, (store.account_by_friend_code(body.code) or {}).get("id"))
         try:
             status, target_id = store.request_friend(who["id"], body.code)
         except ValueError as e:
@@ -1013,6 +1286,8 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
             return {"ok": True, "status": "pending"}
         if status == "accepted" and target_id:
             await hub.notify_friends_accepted(who["id"], target_id)
+        if target_id:
+            await hub.tell(target_id, {"type": "friends"})  # their list has changed (never told of one that was dropped)
         return {"ok": True, "status": status}
 
     @app.post("/api/friends/{other_id}/accept")
@@ -1021,6 +1296,7 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
         if not store.accept_friend(who["id"], other_id):
             raise HTTPException(404, "Friend request not found.")
         await hub.notify_friends_accepted(who["id"], other_id)
+        await hub.tell(other_id, {"type": "friends"})
         return {"ok": True}
 
     @app.post("/api/friends/{other_id}/decline")
@@ -1040,6 +1316,7 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
         if not ok:
             raise HTTPException(404, "Player not found.")
         await hub.notify_friend_removed(who["id"], other_id)
+        await hub.blocked(who["id"], other_id)  # (nothing while "playerBlock" is off)
         return {"ok": True}
 
     @app.delete("/api/friends/{other_id}")
@@ -1054,22 +1331,32 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
     async def ws_endpoint(ws: WebSocket):
         """An app's live line: a hello (which also lets an open app see its files
         have changed), then, for someone signed in, their cameras' darts and online rooms."""
+        origin = ws.headers.get("origin")
+        if origin and urlsplit(origin).netloc != ws.headers.get("host"):
+            return await ws.close(1008)  # a page on another site: as same_origin above, for the live line
         await ws.accept()
         who = store.session_account(ws.cookies.get(COOKIE))
-        if who is None:
-            await ws.send_json({"type": "hello", "cameras": 0, "helper": False, "version": web_version(WEB)})
-        else:
-            await relay.app_joined(who["id"], ws, web_version(WEB))
-            await hub.socket_joined(who["id"], ws)
         try:
+            if who is None:
+                await ws.send_json({"type": "hello", "cameras": 0, "helper": False, "version": web_stamp(WEB)})
+            else:
+                await relay.app_joined(who["id"], ws, web_stamp(WEB))
+                await hub.socket_joined(who["id"], ws)
             while True:
                 try:
-                    text = await asyncio.wait_for(ws.receive_text(), timeout=ws_silence)
+                    text = await asyncio.wait_for(next_text(ws), timeout=ws_silence)
                 except asyncio.TimeoutError:
-                    await ws.close(code=1001)
+                    if ws.application_state is WebSocketState.CONNECTED:
+                        await ws.close(code=1001)
+                    break
+                if len(text) > WS_MOST:
+                    continue  # nothing the app says is that long: not read
+                as_now = who and store.session_account(ws.cookies.get(COOKIE))
+                if who is not None and as_now is None:
+                    await ws.close(1008)  # signed out, or the account deleted, since the line opened (an app pings every 15 s)
                     break
                 if who is not None and not await relay.app_said(who["id"], ws, text):
-                    await hub.handle_message(who["id"], ws, text)
+                    await hub.handle_message(who["id"], ws, text, barred(as_now))
         except WebSocketDisconnect:
             pass
         finally:
@@ -1095,6 +1382,18 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
         if not guest_games.another():
             raise HTTPException(429, "Too many just now. Try again later.")
         store.add_guest_game(body.game, body.legs, body.darts)
+        return {"ok": True}
+
+    @app.post("/api/count")
+    def app_count(body: AppCount):
+        """One more of something only an app can see, on /admin. As above, nothing of who sent it is kept."""
+        if not store.counting:
+            raise HTTPException(404, "Not Found")
+        if body.what not in featurecounts.FROM_APP:
+            raise HTTPException(422, "Not something that is counted.")
+        if not app_counts.another():
+            raise HTTPException(429, "Too many just now. Try again later.")
+        store.count(body.what)
         return {"ok": True}
 
     # ---------- the apps to download (no signing in needed) ----------
@@ -1170,7 +1469,7 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
         """version: the stamp for the app's files (web/update.js). release, build,
         commit: which code the site is running (server/build.py)."""
         b = build.info()
-        return Response(json.dumps({"version": web_version(WEB), "release": b["version"], "build": b["build"],
+        return Response(json.dumps({"version": web_stamp(WEB), "release": b["version"], "build": b["build"],
                                     "commit": b["commit"]}), media_type="application/json",
                         headers={"Cache-Control": "no-cache"})
 
@@ -1197,7 +1496,18 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
     search = seo.Search(WEB, site, home)  # robots.txt, the sitemap, and which address is listed
     search.install(app)
     vision_files(app)
-    app.mount("/", WebFiles(directory=WEB, html=True, head=lambda scope: page_head(scope) + search.head(scope)), name="web")
+    files = WebFiles(directory=WEB, html=True, head=lambda scope: page_head(scope) + search.head(scope))
+
+    @app.get("/terms.html", include_in_schema=False)
+    async def terms(request: Request):
+        """The rules for online play: a draft for the owner to approve, so only an admin sees it until it is asked for."""
+        if "onlineRules" not in flags.names and not (account(request) or {}).get("admin"):
+            return HTMLResponse(NOT_FOUND, status_code=404, headers={"Cache-Control": "no-cache"})
+        return await files.get_response("terms.html", request.scope)
+
+    app.mount("/", files, name="web")
+    app.add_middleware(headers.Headers, web=WEB, addresses=[a for a in (site, home) if a],
+                       strict=settings.get("strict_csp") is True)  # last: outermost, so refusals have them too
     return app
 
 

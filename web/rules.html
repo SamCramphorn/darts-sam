@@ -35,7 +35,8 @@
   <p class="jump">Matches: <a href="#x01">X01</a> · <a href="#cricket">Cricket</a> · <a href="#killer">Killer</a> · <a href="#gotcha">Gotcha</a> · World of Sports (<a href="#aussie-rules">Aussie Rules</a>, <a href="#football-soccer">Football (Soccer)</a>, <a href="#english-cricket">English Cricket</a>, <a href="#baseball">Baseball / Dartball</a>, <a href="#golf">Golf</a>, <a href="#snooker">Snooker</a>, <a href="#bowling">Ten-Pin Bowling</a>, <a href="#curling">Curling</a>, <a href="#sumo">Sumo / Oshidashi</a>, <a href="#petanque">Pétanque / Bocce</a>)<br>
     Training: <a href="#clock">Around the Clock</a> · <a href="#bobs27">Bob's 27</a> · <a href="#shanghai">Shanghai</a> · <a href="#bermuda">Bermuda</a> ·
     <a href="#segment">Segment Training</a> · <a href="#d99">99 Darts</a> · <a href="#bullseye">Bullseye</a> · <a href="#rcheckout">Random Checkout</a> · <a href="#c121">121 Checkout</a> · <a href="#countup">Count Up</a> ·
-    <a href="#random">Random Targets</a> · <a href="#free">Free Mode</a></p>
+    <a href="#random">Random Targets</a> · <a href="#free">Free Mode</a><span hidden data-feature="career"><br>
+    Career: <a href="#career">Career Mode</a></span></p>
 
   <section id="words">
     <h2>A few words first</h2>
@@ -407,6 +408,45 @@
     <p>Just throw. Each dart and visit total is called out, the score doesn't add up from one visit to the next, and there's no target or winner. Play until you end it.</p>
     <p>Each player's 3-dart average for the game is shown beside their visit, with every dart counted, misses too. You can show or hide it under View.</p>
   </section>
+
+  <!-- Zombie Siege and Career Mode are not released yet (server/features.py), so the page keeps
+       their rules hidden until the app on this device has been told they are on (site-toc.js); the
+       app's "How to play" still reads them. At launch, drop the wrappers and add #zombies to the
+       list at the top. -->
+  <div hidden data-feature="zombies">
+  <section id="zombies">
+    <h2>Zombie Siege</h2>
+    <p>For 1 to 4 players. Zombies march on your safehouse and each one carries a number: hit it to hurt it. A single does 1 damage, a double 2, and a treble is a headshot for 6. The safehouse loses HP when a zombie reaches it, and at 0 the game is over.</p>
+    <ul>
+      <li><b>Zombies:</b> walkers, looters (halfway down the street they steal your oldest item), fast runners, and tanks, which take more hits and do 2 damage.</li>
+      <li><b>Abomination:</b> the boss does 3 damage. Hit its numbers in the order shown; any ring counts as one step.</li>
+      <li><b>25 (snap shot):</b> 2 damage to the closest zombie. <b>Bull (grenade):</b> 2 damage to every zombie, and one step on a boss.</li>
+      <li><b>Explosive barrel:</b> hit its number for 5 damage to the zombies in its lane and the lanes either side (one step on a boss).</li>
+      <li><b>Items:</b> dropped zombie loot gets a number of its own. A medkit restores HP, AP rounds triple the damage of a dart, freeze stops the horde and frozen zombies take double damage, and a barricade takes hits before the safehouse does. Doubles and trebles give more. If you are already full, the item stays where it is.</li>
+      <li><b>Streaks:</b> every 5 hits in a row earns an AP round. Points count 1.5 times from 3 in a row, twice from 6 and three times from 10. A miss ends the streak.</li>
+    </ul>
+    <h3>Options</h3>
+    <ul>
+      <li><b>Run:</b> Random, or Daily: the same waves for everyone using the same settings and player count on the same day. A zombie's number can differ if yours is already in use, and a street holds six zombies at most: any more are turned away.</li>
+      <li><b>Format:</b> Most Kills (ties are settled by headshots, then damage) or Co-op Team.</li>
+      <li><b>Pace:</b> Real-time, where zombies keep coming while you throw and wait while you pull your darts, or Turn-based, where they move and a new wave arrives after each visit. Online games are always turn-based.</li>
+      <li><b>Difficulty:</b> Casual, Normal or Hardcore: you start with 7, 5 or 3 HP, and the harder settings bring faster zombies sooner.</li>
+      <li><b>Mission:</b> Endless, or survive 3 or 5 days and then hit 25 or the Bull to board the helicopter and win. A day has four times of day, and each one lasts a wave.</li>
+    </ul>
+  </section>
+  </div>
+
+  <div hidden data-feature="career">
+  <section id="career">
+    <h2>Career Mode</h2>
+    <p>A career for one player: 501, double out, against 30 made-up computer pros. Each player has their own.</p>
+    <p>There are five tiers: Pub League, County Circuit, Challenge Tour, Pro Tour and World Championship. You pick where to start; with an X01 average on record, a tier is suggested.</p>
+    <p>A season is a few league matches (three or four), then a knockout cup (four players in the Pub League, eight above it). Matches get longer as you climb, the cup final is longer still, and the World Championship is played in sets.</p>
+    <p>Winning, and going further in the cup, earns ranking points. A lost match earns a few too. The Order of Merit ranks you against the pros.</p>
+    <p>You earn promotion by reaching the tier's points target (25, 95, 210 and 380 from the bottom up) or by winning its cup. Finish the season, then move up or play the same tier again. If you move up with fewer points than the new tier starts at (30, 100, 220 and 400), you are given that many.</p>
+    <p>A match you quit does not count. Undo after the winning dart takes the result back too. Resetting a career deletes its trophies and match history for good.</p>
+  </section>
+  </div>
 
   <p class="acts"><a href="play" class="btn primary go">Open the app</a> <a href="faq.html">Questions and answers</a></p>
   </main>

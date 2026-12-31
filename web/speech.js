@@ -395,12 +395,12 @@ export function createSpeech({
         if (rec !== r) return;
         const err = e?.error || '';
         if (err === 'not-allowed' || err === 'service-not-allowed') {
-          lastError = t('Microphone permission denied');
+          lastError = t('The microphone is blocked. Allow it for this site in your browser\'s settings, then turn voice scoring on again.');
           active = false;
           running = false;
           emit();
         } else if (err === 'audio-capture') {
-          lastError = t('No microphone found');
+          lastError = t('No microphone found. Plug one in or choose one in your device\'s settings.');
           active = false;
           running = false;
           emit();

@@ -267,6 +267,7 @@ export function newCareer(playerId, { startTier = 0, random = Math.random } = {}
     fixtures: makeFixtures(tier, random),
     cup: null,
     stats: { played: 0, won: 0, lost: 0, bestAvg: 0, cupsWon: 0 },
+    id: Math.floor(random() * 2 ** 40).toString(36),  // tells it from the one after a reset (none in careers from before this)
   };
 }
 
@@ -305,6 +306,18 @@ export function nextCareerMatch(career) {
     };
   }
   return null;
+}
+
+// Where the career's next match has its place in it, kept with the match (match.opts.career).
+export const careerPlace = (career, up) => ({
+  careerId: career.id ?? null, season: career.season, tier: career.tier, kind: up.kind, proId: up.pro.id,
+  fixtureIdx: up.fixtureIdx ?? null, slotIdx: up.slotIdx ?? null,
+});
+// Whether the match with that place is still the career's next one: not once it has been played on another
+// device, or the career was reset meanwhile. (A match from an earlier version goes by what it has of it.)
+export function careerMatchFits(career, info) {
+  const up = nextCareerMatch(career);
+  return !!up && Object.entries(careerPlace(career, up)).every(([k, v]) => info[k] === undefined || info[k] === v);
 }
 
 // Whether the player can promote to the next tier or start the next season.
@@ -368,8 +381,8 @@ export function startNextSeason(career, { tierIndex = career.tier, random = Math
   return next;
 }
 
-// Record the outcome of the current career match. Returns a brand-new career object.
-export function recordCareerResult(career, { won, legs = [0, 0], avg = 0, now = Date.now(), random = Math.random }) {
+// Record the outcome of the current career match (matchId: the game it was). Returns a brand-new career object.
+export function recordCareerResult(career, { won, legs = [0, 0], avg = 0, matchId, now = Date.now(), random = Math.random }) {
   const next = structuredClone(career);
   const tier = tierByIndex(next.tier);
   const up = nextCareerMatch(next);
@@ -457,6 +470,7 @@ export function recordCareerResult(career, { won, legs = [0, 0], avg = 0, now = 
     score: `${legs[0]}–${legs[1]}`,
     avg: avgNum,
     ptsEarned,
+    ...(matchId != null && { match: matchId }),
   });
   if (next.history.length > 50) next.history.length = 50;
   return next;

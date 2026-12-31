@@ -8,7 +8,9 @@ import {
   PROS, TIERS, applyRecommendedTier, canPromote, careerMatchSummary, careerUndoKeep, dropUnnumberedResets, formatCareerEvent, mergeCareers, moveCareers, newCareer, nextCareerMatch,
   orderOfMerit, recommendedTier, recordCareerResult, seasonComplete, seasonReview, selectCareerPlayer, startNextSeason
 } from '../web/career.js';
-import { setLang, t } from '../web/i18n.js';
+import { loadLang, setLang, t } from '../web/i18n.js';
+
+await Promise.all(['de', 'it', 'nl', 'ja'].map(loadLang));  // fetched when asked for: here all are used at once
 
 const seeded = (seed = 1) => () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
 

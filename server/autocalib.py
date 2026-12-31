@@ -531,7 +531,8 @@ def _flat(img, twenty_px, number: int = 20, seeds=None, blue=False) -> Result:
                      "evenly lit and fully in view.")
     inliers, rms, H, bias = best[0], -best[1], best[2], best[3]
     if inliers < MIN_JOINS or rms > MAX_RMS_PX:
-        raise Failed(f"The fit wasn't good enough to trust ({inliers}/40 joins, {rms:.1f} px off). Calibrate by tapping instead.")
+        raise Failed(f"The fit wasn't good enough to trust ({inliers}/40 joins, {rms:.1f} px off). Try again, or "
+                     "press Mark it by hand if it is there.")
 
     if twenty_px is None:
         # No tap: the 20 is whichever way is straight up the picture from the bull.

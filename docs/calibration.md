@@ -274,7 +274,9 @@ and mind the [licence](#licence).
 `"usb:port-1-8"` for identical cameras told apart by their USB port, see `server/camlist.py`;
 or a stream's address). A name by port follows the port, not the camera: after cables are
 moved a calibration can sit on the wrong camera. Cameras whose old `"usb:<number>"` calibration
-was renamed are listed in `"needs_lineup"` until the player lines them up again.
+was renamed are listed in `"needs_lineup"` until the player lines them up again. On Windows and macOS
+nothing is renamed by number: a camera takes the system's id for it as its name when it is next lined up,
+or found again by itself where the picture saved with its line-up shows it.
 `--json` prints the same with `"joins"`, `"rms_px"` and `"homography"` added:
 
 ```json

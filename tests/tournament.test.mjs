@@ -288,3 +288,9 @@ test('tournament: a match given up puts the other through by the whole count of 
   assert.equal(f.finished, 5000);
   assert.deepEqual(f.data.slots[2].legs, [3, 0]);
 });
+
+test('a pasted list of names: numbering, spare spaces, empty lines and repeats go', async () => {
+  const { pastedNames } = await import('../web/tournament.js');
+  assert.deepEqual(pastedNames('1. Amy\r\n2) Bea  Jones\n\n  Cal \namy\n180 Kid'), ['Amy', 'Bea Jones', 'Cal', '180 Kid']);
+  assert.deepEqual(pastedNames(undefined), []);
+});

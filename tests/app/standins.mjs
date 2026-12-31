@@ -24,7 +24,7 @@ export async function request(fetchFn, url, method = 'GET', body) {
 }
 
 // ---------- the app's other parts ----------
-export const createAccount = () => ({ hosted: false, account: null, locked: false, undecided: false, load: async () => {}, expired() {} });
+export const createAccount = () => ({ hosted: false, account: null, known: true, features: [], setFeatures() {}, locked: false, undecided: false, load: async () => {}, expired() {} });
 export const createTracker = () => ({ track() {}, flush() {} });
 export const createUpdater = () => ({ running() {}, seen() {}, check() {} });
 export const said = [];
@@ -45,3 +45,13 @@ export const tourView = { id: null, setup: null, abandoning: false, past: false,
 
 // The test lineups fit within the normal player limit.
 export const limitLineup = ids => ids;
+
+// ---------- online play ----------
+// wired.online: what the app gave the online client to call back. isOnlineMatch and inBull are the screens' own rules, in short.
+export const wired = {};
+export const createOnlineClient = given => { wired.online = given; return { room: null, leaveEnded() {}, backToEnded() {}, onWsOpen() {}, onWsClose() {}, loadInvites() {} }; };
+export const createRtcManager = () => ({ syncRoom() {} });
+export const isOnlineMatch = m => !!m?.online?.roomId;
+export const inBull = room => room?.status === 'lobby' && !!room.bull && !room.bull.done;
+export const throwOff = { showing: false };
+export const bulloffShowing = () => throwOff.showing;

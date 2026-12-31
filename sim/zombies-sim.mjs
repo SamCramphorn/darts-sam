@@ -5,6 +5,8 @@
 
 // Reproducible Monte Carlo balance harness for Zombie Siege (provisional v1).
 // Uses web/board.js rings and web/bot.js spreads across solo, 2P, and 4P co-op.
+// Turn-based only, endless, one visit counted as 30 seconds. The target is a median of 8 to 12
+// minutes on matched difficulty (MATCHED below); a matched cell outside it is marked "!".
 //
 // Usage:
 //   node sim/zombies-sim.mjs                (100 runs/cell — quick check)
@@ -15,6 +17,7 @@ import { compute, newMatch } from '../web/engine.js';
 
 const args = process.argv.slice(2);
 const runsIdx = args.indexOf('--runs');
+const MATCHED = { casual: [2], normal: [4, 6], hardcore: [10] };  // bot levels
 const RUNS = runsIdx >= 0 ? Math.max(10, parseInt(args[runsIdx + 1], 10) || 100) : 100;
 
 // Simple tactical aiming heuristic for simulated human throwers:
@@ -60,7 +63,7 @@ function pickAim(s, level) {
 
 function simulateRun(diff, level, playerCount, seed) {
   const players = Array.from({ length: playerCount }, (_, i) => `P${i + 1}`);
-  const match = newMatch('zombies', players, { diff, pace: 'turn', seed });
+  const match = newMatch('zombies', players, { diff, pace: 'turn', mode: 'coop', seed });
   const spread = botLevel(level).spread;
   const rand = rng((seed ^ 0x9e3779b9) >>> 0);
 
@@ -82,8 +85,8 @@ function quantile(sorted, q) {
 function runGrid(playerCount) {
   const levels = [2, 4, 6, 10];
   const diffs = ['casual', 'normal', 'hardcore'];
-  console.log(`\n=== Zombie Siege Sim (${playerCount}P, ${RUNS} runs/cell) ===`);
-  console.log('Level'.padEnd(10) + diffs.map(d => d.toUpperCase().padEnd(28)).join(''));
+  console.log(`\n=== Zombie Siege Sim (${playerCount === 1 ? 'solo' : `${playerCount}P co-op`}, ${RUNS} runs/cell) ===`);
+  console.log('Level'.padEnd(10) + diffs.map(d => d.toUpperCase().padEnd(30)).join(''));
   for (const lvl of levels) {
     const cells = diffs.map((diff, di) => {
       const res = [];
@@ -96,7 +99,8 @@ function runGrid(playerCount) {
       const p90W = quantile(waves, 0.9);
       const medS = quantile(scores, 0.5);
       const mins = ((medW * 30) / 60).toFixed(1);
-      return `${medW}w (~${mins}m) p90:${p90W}w sc:${medS}`.padEnd(28);
+      const miss = MATCHED[diff].includes(lvl) && (medW < 16 || medW > 24) ? '!' : '';  // 16-24 waves = 8-12 min
+      return `${medW}w (~${mins}m)${miss} p90:${p90W}w sc:${medS}`.padEnd(30);
     });
     console.log(`Lvl ${lvl}`.padEnd(10) + cells.join(''));
   }

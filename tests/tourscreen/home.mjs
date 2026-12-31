@@ -5,3 +5,4 @@
 // Stand-in for web/screens/home.js: the menu is only said to be on screen.
 import { setScreen } from './app.mjs';
 export const renderHome = () => setScreen('home'), startOpts = () => ({});
+export const onlineEnabled = () => false, cupsEnabled = () => false, onlineFeature = () => false;

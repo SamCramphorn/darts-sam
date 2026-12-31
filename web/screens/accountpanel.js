@@ -6,6 +6,7 @@
 // deleting the account, and the feedback box.
 
 import { account, appVersion, call, cameraCount, data, esc } from '../app.js';
+import { dataExportEnabled } from './home.js';
 import { onAccountTab, renderSettings } from './settings.js';
 import { t, tp } from '../i18n.js';
 
@@ -41,6 +42,8 @@ export function accountPanel() {
     : acct.deleting ? '' : `<div class="rows"><button class="srow" data-act="acct-signout"><span><b>${t('Sign out')}</b></span></button></div>`}
     <p class="muted small"><a href="privacy.html" target="_blank" rel="noopener">${t('What is stored about you')}</a>${
       account.account.admin ? ` · <a href="/admin">${t("The trial's admin pages")}</a> · <a href="#/accuracy">${t('Accuracy test')}</a>` : ''}</p>
+    ${dataExportEnabled() ? `<div class="row"><a class="btn ghost" href="/api/me/export" download>${t('Download my data')}</a></div>
+    <p class="muted small">${t('Your profile, games, stats, photos and settings in one zip file. It can take a minute to start.')}</p>` : ''}
     <div class="setend">${acct.deleting ? `<p>${t('This deletes your account, games and stats for good.')}</p>
     <div class="row"><button class="danger" data-act="acct-delete-yes">${t('Delete')}</button><button data-act="acct-delete-no">${t('Keep')}</button></div>`
     : `<button class="ghost danger" data-act="acct-delete">${t('Delete my account')}</button>`}</div></div>`;
@@ -56,7 +59,7 @@ export async function accountDo(what) {
     if (what === 'signout') {
       // Signing out empties this device, so anything not yet saved to the account would be lost.
       if (data.waiting() && !(await data.sync()) || data.waiting()) {
-        throw new Error(tp(data.waiting(), "{n} change hasn't been saved yet. Connect to the internet and try again.", "{n} changes haven't been saved yet. Connect to the internet and try again."));
+        throw new Error(tp(data.waiting(), "{n} change isn't saved to your account yet, so signing out would lose it. Check your connection and try again in a minute.", "{n} changes aren't saved to your account yet, so signing out would lose them. Check your connection and try again in a minute."));
       }
       await account.signOut();
     }

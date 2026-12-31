@@ -202,6 +202,56 @@ function makeFogPuffTexture(THREE) {
   return new THREE.CanvasTexture(c);
 }
 
+// One bank of mist: densest a little above the road and fading to nothing at its foot, so it never cuts the tarmac in a line.
+function makeMistBankTexture(THREE) {
+  const W = 128, H = 64;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const img = g.createImageData(W, H);
+  const ease = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  for (let y = 0; y < H; y++) {
+    const up = 1 - (y + 0.5) / H;
+    for (let x = 0; x < W; x++) {
+      const u = ((x + 0.5) / W) * 2 - 1;
+      const body = Math.exp(-2.6 * u * u) * ease(1, 0.72, Math.abs(u)) * ease(0, 0.24, up) * ease(1, 0.2, up);
+      const i = (y * W + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+      img.data[i + 3] = Math.round(255 * 0.34 * body);
+    }
+  }
+  g.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// Lamp light hanging in damp air: left half the shaft under a lantern, right half the halo round it.
+function makeLampGlowTexture(THREE) {
+  const W = 256, H = 256;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const img = g.createImageData(W, H);
+  for (let y = 0; y < H; y++) {
+    const v = (y + 0.5) / H;
+    for (let x = 0; x < W; x++) {
+      let a;
+      if (x < W / 2) {
+        const u = ((x + 0.5) / (W / 2)) * 2 - 1;
+        const wide = 0.07 + 0.93 * v;
+        a = 0.8 * Math.exp(-3.4 * (u / wide) ** 2) * Math.min(1, (1 - Math.abs(u)) * 5) * (1 - v) ** 1.5 * Math.min(1, v * 14) / (1 + 3.2 * v);
+      } else {
+        const r = Math.hypot(((x + 0.5 - W / 2) / (W / 2)) * 2 - 1, v * 2 - 1);
+        a = 0.75 * Math.max(0, 1 - r) ** 2.8;
+      }
+      const i = (y * W + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+      img.data[i + 3] = Math.round(255 * Math.min(1, a));
+    }
+  }
+  g.putImageData(img, 0, 0);
+  return new THREE.CanvasTexture(c);
+}
+
 function makeSkyTexture(THREE, p) {
   const c = document.createElement('canvas'); c.width = 32; c.height = 256;
   const g = c.getContext('2d');
@@ -854,14 +904,426 @@ function buildEnvironment(THREE, scene) {
   return { cruiser, lampLights, lampCones, barricadePlanks, mistSprites, rainPoints, rainPos };
 }
 
+// Today's street, with what the day and the clock change about it put in the same shape as the Blender-made street's
+// (buildSiegeStreet), so the rest of the view treats the two alike.
+function todaysStreet(THREE, scene) {
+  const env = buildEnvironment(THREE, scene);
+  return {
+    ...env,
+    setPhase(name) {
+      const p = PHASE_PALETTE[name] ?? PHASE_PALETTE.morning;
+      for (const pl of env.lampLights) pl.intensity = p.lampInt;
+      for (const cm of env.lampCones) cm.opacity = p.coneOp;
+    },
+    drift(dt) {
+      for (const m of env.mistSprites) {
+        m.sp.position.x += dt * m.speed;
+        if (m.sp.position.x > 13) m.sp.position.x = -13;
+      }
+    },
+    flicker(k, p) { env.lampLights[2].intensity = Math.max(1.2, p.lampInt * k); },
+    rain(dt) {
+      if (!env.rainPoints.visible) return;
+      const pos = env.rainPos;
+      for (let i = 0; i < pos.length; i += 3) {
+        pos[i + 1] -= dt * 26;
+        pos[i] -= dt * 2.2;
+        if (pos[i + 1] < 0) {
+          pos[i + 1] = 18 + Math.random() * 3;
+          pos[i] = (Math.random() - 0.5) * 30;
+        }
+      }
+      env.rainPoints.geometry.attributes.position.needsUpdate = true;
+    },
+  };
+}
+
+// ---------- The Blender-made street (only with the siegeModels feature on) ----------
+// The place itself is modelled in Blender by our own scripts (tools/arcade_models/stage_*.py) and comes as one file whose
+// parts are found by name. Lights, light shafts, mist and rain stay here, because the day phases drive them. If the file
+// does not load, the code-made shapes in STAND_INS take the place of the parts that are missing.
+const STAGE_MODEL = 'arcade/models/stage/stage.glb';
+const LAMP_ROWS = [-28, -12, 3];
+const LAMP_X = ROAD_HALF_W + 0.7;      // the column; the lantern hangs 1.85 m further in over the road
+const FLICKER_LAMP = 2;                // the one with the bad ballast (left side, middle row)
+
+const STAND_INS = {
+  ground(THREE, group) {
+    const roadTex = makeRoadTextures(THREE);
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(160, 160),
+      new THREE.MeshStandardMaterial({ color: 0x0b0c0e, roughness: 0.94 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = -0.04;
+    ground.receiveShadow = true;
+    group.add(ground);
+
+    // Wet rain-slicked PBR asphalt
+    const road = new THREE.Mesh(
+      new THREE.PlaneGeometry(ROAD_HALF_W * 2, 74),
+      new THREE.MeshStandardMaterial({
+        map: roadTex.map,
+        roughnessMap: roadTex.roughnessMap,
+        bumpMap: roadTex.bumpMap,
+        bumpScale: 0.09,
+        roughness: 1.0,
+        metalness: 0.18,
+      })
+    );
+    road.rotation.x = -Math.PI / 2;
+    road.position.set(0, 0, -18);
+    road.receiveShadow = true;
+    group.add(road);
+
+    const walkMat = new THREE.MeshStandardMaterial({ color: 0x202328, roughness: 0.88, metalness: 0.06 });
+    for (const side of [-1, 1]) {
+      const walk = new THREE.Mesh(new THREE.BoxGeometry(6, 0.34, 74), walkMat);
+      walk.position.set(side * (ROAD_HALF_W + 3), 0.17, -18);
+      walk.receiveShadow = true;
+      group.add(walk);
+    }
+
+    // Subtle painted caution line on the tarmac for 50% Looter steal line (NO sci-fi green laser!)
+    const midLine = new THREE.Mesh(
+      new THREE.PlaneGeometry(ROAD_HALF_W * 1.92, 0.24),
+      new THREE.MeshStandardMaterial({ color: 0x8f7a42, roughness: 0.9, transparent: true, opacity: 0.42 })
+    );
+    midLine.rotation.x = -Math.PI / 2;
+    midLine.position.set(0, 0.02, yToZ(50));
+    group.add(midLine);
+  },
+
+  lamps(THREE, group, { glow }) {
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x262a30, metalness: 0.6, roughness: 0.5 });
+    const mats = [0, 1].map(() => new THREE.MeshStandardMaterial({ color: 0xffdca8, emissive: 0xe69535, emissiveIntensity: 3.0 }));
+    glow.steady.push(mats[0]);
+    glow.flicker.push(mats[1]);
+    LAMP_ROWS.forEach((z, row) => [-1, 1].forEach((side, k) => {
+      const px = side * LAMP_X;
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 7.6, 8), poleMat);
+      pole.position.set(px, 3.8, z);
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.12, 0.12), poleMat);
+      arm.position.set(px - side * 1.0, 7.5, z);
+      const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.14, 0.34), mats[row * 2 + k === FLICKER_LAMP ? 1 : 0]);
+      bulb.position.set(px - side * 1.85, 7.38, z);
+      group.add(pole, arm, bulb);
+    }));
+  },
+
+  // Physical Safehouse Gate: concrete Jersey barriers, sandbags & REAL stacked timber barricade planks!
+  gate(THREE, group, { barricadePlanks }) {
+    const gateZ = Z_GATE + 0.9;
+    const concreteMat = new THREE.MeshStandardMaterial({ color: 0x292b2e, roughness: 0.92, metalness: 0.05 });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x2e3338, roughness: 0.55, metalness: 0.65 });
+    const sandMat = new THREE.MeshStandardMaterial({ color: 0x5c5342, roughness: 0.95 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x523924, roughness: 0.9 });
+
+    for (let bx = -6.8; bx <= 6.81; bx += 3.4) {
+      const blk = new THREE.Mesh(new THREE.BoxGeometry(3.15, 0.86, 0.95), concreteMat);
+      blk.position.set(bx, 0.43, gateZ);
+      blk.castShadow = true;
+      blk.receiveShadow = true;
+      group.add(blk);
+
+      // Sandbag clusters stacked along the concrete barrier
+      for (let sb = -1; sb <= 1; sb++) {
+        const bag = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.55, 4, 7), sandMat);
+        bag.rotation.z = Math.PI / 2;
+        bag.position.set(bx + sb * 0.92, 0.96, gateZ - 0.15);
+        bag.castShadow = true;
+        group.add(bag);
+      }
+    }
+    for (let bx = -8.2; bx <= 8.21; bx += 3.28) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.85, 0.3), steelMat);
+      post.position.set(bx, 0.92, gateZ);
+      post.castShadow = true;
+      group.add(post);
+    }
+    barricadePlanks.forEach((row, i) => {
+      const plank = new THREE.Mesh(new THREE.BoxGeometry(ROAD_HALF_W * 2.02, 0.24, 0.12), woodMat);
+      plank.position.set(0, 1.05 + i * 0.28, gateZ - 0.18);
+      plank.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.008;
+      plank.castShadow = true;
+      row.add(plank);
+    });
+  },
+};
+
+// How much of the sky each part of the model gathers. The sky here is far darker than the eye expects of a night street,
+// so walls, road and barricade are given more of it than the zombies are, which keeps the zombies reading as figures.
+const STAGE_FILL = { street: 8, props: 6, ground: 1.6, gate: 4.5, lit: 1 };
+const PHASE_FILL = { morning: 1, midday: 1.35, evening: 0.85, midnight: 0.55 };
+// The lamp over the safehouse door, behind the player: it is what lights the near side of the barricade
+const PHASE_DOOR_LAMP = { morning: 9, midday: 7, evening: 15, midnight: 17 };
+// The air is thinner than in today's street, so the far zombies keep their shape (see moonEdge for the zombies' own part)
+const FOG_THIN = 0.72;
+
+// The street's second picture holds what is unique to each wall and stretch of road: grime, corner shadow and, on the
+// ground (red shade, green water), the puddles. three.js alone would only use it to dim ambient light.
+function dressStageMaterial(mat, envMap) {
+  mat.envMap = envMap;                          // its own copy of the scene's, so its strength can be set by itself
+  const wet = mat.name === 'ground';
+  if (!mat.aoMap) return;
+  mat.aoMapIntensity = 0.5;
+  mat.onBeforeCompile = shader => {
+    const add = (chunk, code) => { shader.fragmentShader = shader.fragmentShader.replace(`#include <${chunk}>`, `#include <${chunk}>\n${code}`); };
+    if (!wet) {
+      add('map_fragment', 'diffuseColor.rgb *= texture2D( aoMap, vAoMapUv ).rgb;');
+      return;
+    }
+    add('map_fragment', `vec3 stageGrime = texture2D( aoMap, vAoMapUv ).rgb;
+      float stagePool = smoothstep( 0.30, 0.62, stageGrime.g );
+      diffuseColor.rgb *= stageGrime.r * mix( 1.0, 0.5, stagePool );`);
+    add('roughnessmap_fragment', 'roughnessFactor = mix( roughnessFactor, 0.25, stagePool );');
+    add('normal_fragment_maps', 'normal = normalize( mix( normal, nonPerturbedNormal, stagePool * 0.94 ) );');
+    // Standing water mirrors the pale mist at the end of the street, more the flatter it is looked at
+    add('emissivemap_fragment', `#ifdef USE_FOG
+      totalEmissiveRadiance += fogColor * stagePool * ( 0.04 + 1.5 * pow( 1.0 - saturate( dot( normalize( vViewPosition ), nonPerturbedNormal ) ), 4.0 ) );
+      #endif`);
+  };
+  mat.customProgramCacheKey = () => `stage-${wet ? 'ground' : 'grime'}`;
+}
+
+function buildSiegeStreet(THREE, scene) {
+  const bldgTex = makeBuildingTextures(THREE);
+
+  // Gritty abandoned apartment blocks lining both sides
+  const bldgMat = new THREE.MeshStandardMaterial({
+    map: bldgTex.map,
+    emissive: 0xffffff,
+    emissiveMap: bldgTex.emissiveMap,
+    emissiveIntensity: 1.15,
+    roughness: 0.9,
+    metalness: 0.06,
+  });
+
+  let seed = 2026;
+  const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+
+  const blocks = [];
+  for (const side of [-1, 1]) {
+    for (let z = -48; z <= 8; z += 7.2) {
+      const w = 5.2 + rand() * 3.5;
+      const h = 8 + rand() * 15;
+      const d = 6 + rand() * 2.4;
+      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), bldgMat);
+      b.position.set(side * (ROAD_HALF_W + 4.8 + w * 0.45), h * 0.5, z + (rand() - 0.5) * 1.4);
+      b.receiveShadow = true;
+      scene.add(b);
+      blocks.push(b);
+    }
+  }
+
+  const farMat = new THREE.MeshStandardMaterial({ color: 0x0b0d10, roughness: 0.96 });
+  for (let x = -34; x <= 34; x += 6.2) {
+    const h = 11 + rand() * 20;
+    const fb = new THREE.Mesh(new THREE.BoxGeometry(5.6, h, 4.5), farMat);
+    fb.position.set(x, h * 0.5, -58 - rand() * 10);
+    scene.add(fb);
+  }
+
+  // Roadside Abandoned Police Cruiser (left curb, angled into street) + Wrecked Car (right curb)
+  const cruiser = buildPoliceCruiser(THREE);
+  cruiser.group.position.set(-ROAD_HALF_W - 0.8, 0.16, -9.5);
+  cruiser.group.rotation.y = 0.46;
+  scene.add(cruiser.group);
+
+  const wreck = buildWreckedCar(THREE);
+  wreck.position.set(ROAD_HALF_W + 0.9, 0.16, -21);
+  wreck.rotation.y = -0.35;
+  scene.add(wreck);
+
+  // Warm sodium-vapour streetlamps: a light each, and the shaft and halo it throws in the mist (drawn in two goes, so
+  // the bad one can flicker by itself)
+  const lampLights = [];
+  const glow = { steady: [], flicker: [] };   // the materials of the lit lanterns
+  const glowTex = makeLampGlowTexture(THREE);
+  const shafts = [[], []];
+  LAMP_ROWS.forEach((z, row) => [-1, 1].forEach((side, k) => {
+    const lx = side * (LAMP_X - 1.85);
+    const pl = new THREE.PointLight(0xe69535, 3.2, 22, 1.65);
+    pl.position.set(lx, 6.6, z);
+    scene.add(pl);
+    lampLights.push(pl);
+    shafts[row * 2 + k === FLICKER_LAMP ? 1 : 0].push({ lx, z, dim: [0.42, 0.72, 1][row] });
+  }));
+  const lampCones = shafts.map(list => {
+    const pos = [], uv = [], col = [], idx = [];
+    for (const { lx, z, dim } of list) {
+      for (const [x0, x1, y0, y1, u0, u1] of [[lx - 4.6, lx + 4.6, 0.15, 7.32, 0, 0.5], [lx - 1.7, lx + 1.7, 5.62, 9.02, 0.5, 1]]) {
+        const n = pos.length / 3;
+        pos.push(x0, y0, z, x1, y0, z, x1, y1, z, x0, y1, z);
+        uv.push(u0, 0, u1, 0, u1, 1, u0, 1);
+        for (let i = 0; i < 4; i++) col.push(dim, dim, dim);
+        idx.push(n, n + 1, n + 2, n, n + 2, n + 3);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geo.setIndex(idx);
+    const mat = new THREE.MeshBasicMaterial({
+      map: glowTex, color: new THREE.Color(0xe8a44a).multiplyScalar(4), vertexColors: true, transparent: true, opacity: 0.06,
+      depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+    });
+    scene.add(new THREE.Mesh(geo, mat));
+    return mat;
+  });
+
+  const doorLamp = new THREE.PointLight(0xffb978, PHASE_DOOR_LAMP.morning, 15, 1.5);
+  doorLamp.position.set(1.6, 5.4, 12.6);
+  scene.add(doorLamp);
+
+  // The four rows of boards, shown one after another as the barricade gets stronger: empty until the model (or its
+  // stand-in) puts something in them
+  const barricadePlanks = [0, 1, 2, 3].map(() => {
+    const row = new THREE.Group();
+    row.visible = false;
+    scene.add(row);
+    return row;
+  });
+
+  // Drifting low-lying mist banks crawling across the road, all in one draw. They keep to the far end: the zombies stand
+  // in front of them and show as dark shapes, and the near road stays dark behind the ones that are close
+  const mistMat = new THREE.MeshBasicMaterial({ map: makeMistBankTexture(THREE), color: 0x9aa4aa, transparent: true, opacity: 0.8, depthWrite: false });
+  const puffGeo = new THREE.PlaneGeometry(1, 1);
+  puffGeo.translate(0, 0.5, 0);
+  const mist = new THREE.InstancedMesh(puffGeo, mistMat, 16);
+  mist.frustumCulled = false;
+  const puffs = [];
+  for (let i = 0; i < 16; i++) {
+    const sz = 9 + rand() * 10;
+    puffs.push({ x: (rand() - 0.5) * 20, z: Z_FAR - 1 + rand() * 15, w: sz * 1.6, h: sz * (0.18 + rand() * 0.3), speed: 0.45 + rand() * 0.7 });
+  }
+  puffs.sort((a, b) => a.z - b.z);             // far ones first, so near ones lie over them
+  const puffM = new THREE.Matrix4();
+  function drift(dt) {
+    puffs.forEach((p, i) => {
+      p.x += dt * p.speed;
+      if (p.x > 15) p.x = -15;
+      mist.setMatrixAt(i, puffM.makeScale(p.w, p.h, 1).setPosition(p.x, 0.02, p.z));
+    });
+    mist.instanceMatrix.needsUpdate = true;
+  }
+  drift(0);
+  scene.add(mist);
+
+  // 500-drop 3D Slanted Rain, each drop a short streak along its own fall
+  const RAIN = 500, FALL = 26, SLANT = 2.2;
+  const rainPos = new Float32Array(RAIN * 6);
+  const dropRain = (i, y) => {
+    const x = (Math.random() - 0.5) * 30;
+    const z = Z_FAR + Math.random() * (Z_GATE - Z_FAR + 8);
+    const long = 0.35 + Math.random() * 0.35;
+    rainPos.set([x, y, z, x + long * SLANT / FALL, y + long, z], i * 6);
+  };
+  for (let i = 0; i < RAIN; i++) dropRain(i, Math.random() * 20);
+  const rainGeo = new THREE.BufferGeometry();
+  rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
+  const rainPoints = new THREE.LineSegments(
+    rainGeo,
+    new THREE.LineBasicMaterial({ color: 0xb0c4d4, transparent: true, opacity: 0.3, depthWrite: false })
+  );
+  rainPoints.frustumCulled = false;
+  rainPoints.visible = false;
+  scene.add(rainPoints);
+  function rain(dt) {
+    if (!rainPoints.visible) return;
+    for (let i = 0; i < RAIN; i++) {
+      const k = i * 6;
+      if (rainPos[k + 1] < 0) { dropRain(i, 18 + Math.random() * 3); continue; }
+      rainPos[k] -= dt * SLANT; rainPos[k + 3] -= dt * SLANT;
+      rainPos[k + 1] -= dt * FALL; rainPos[k + 4] -= dt * FALL;
+    }
+    rainGeo.attributes.position.needsUpdate = true;
+  }
+
+  // ----- the model, or what stands in for it -----
+  const standing = {};                          // part name -> its code-made group, while one is up
+  let modelled = {};                            // part name -> true once the file has brought it
+  const stageMats = new Set();
+  let phase = 'morning';
+
+  function standIn() {
+    for (const [name, build] of Object.entries(STAND_INS)) {
+      if (modelled[name] || standing[name]) continue;
+      const group = new THREE.Group();
+      build(THREE, group, { glow, barricadePlanks });
+      scene.add(group);
+      standing[name] = group;
+    }
+    setPhase(phase);
+  }
+
+  function useModels(gltf) {
+    const parts = [];
+    gltf.scene.updateMatrixWorld(true);
+    gltf.scene.traverse(o => { if (o.isMesh) parts.push(o); });
+    const names = new Set(parts.map(o => o.name));
+    modelled = { ground: names.has('ground'), lamps: names.has('lamps'), gate: names.has('gate') };
+    for (const name of Object.keys(standing)) {
+      if (!modelled[name]) continue;
+      scene.remove(standing[name]);
+      delete standing[name];
+      if (name === 'gate') for (const row of barricadePlanks) row.clear();
+      if (name === 'lamps') glow.steady.length = glow.flicker.length = 0;
+    }
+    for (const o of parts) {
+      o.receiveShadow = true;
+      o.castShadow = o.material.name === 'gate' || o.material.name === 'props';
+      if (!stageMats.has(o.material)) dressStageMaterial(o.material, scene.environment);
+      stageMats.add(o.material);
+      // The ground the model covers: code-made blocks standing there make way for it
+      for (const [x0, x1, z0, z1] of o.userData.clears ?? []) {
+        for (const b of blocks) if (b.position.x > x0 && b.position.x < x1 && b.position.z > z0 && b.position.z < z1) scene.remove(b);
+      }
+      const board = /^board_([1-4])$/.exec(o.name);
+      if (o.name === 'lit_flicker') glow.flicker.push(o.material = o.material.clone());
+      else if (o.material.name === 'lit') glow.steady.push(o.material);
+      (board ? barricadePlanks[board[1] - 1] : scene).attach(o);
+    }
+    setPhase(phase);
+    if (names.size === 0) standIn();
+  }
+
+  // What the time of day changes about the place, besides the sun and sky
+  function setPhase(name) {
+    phase = name in PHASE_PALETTE ? name : 'morning';
+    const p = PHASE_PALETTE[phase];
+    doorLamp.intensity = PHASE_DOOR_LAMP[phase];
+    scene.fog.density = p.fogDensity * FOG_THIN;
+    for (const m of stageMats) m.envMapIntensity = (STAGE_FILL[m.name] ?? 1) * PHASE_FILL[phase];
+    for (const pl of lampLights) pl.intensity = p.lampInt;
+    for (const cm of lampCones) cm.opacity = p.coneOp;
+    for (const m of [...glow.steady, ...glow.flicker]) m.emissiveIntensity = 0.55 + p.lampInt * 0.24;
+    mistMat.color.setHex(p.fog).lerp(new THREE.Color(0x9aa4aa), 0.42);
+  }
+
+  // The bad lamp: its light, shaft and lantern go together (k = 1 is steady)
+  function flicker(k, p) {
+    lampLights[FLICKER_LAMP].intensity = Math.max(1.2, p.lampInt * k);
+    lampCones[1].opacity = p.coneOp * Math.max(0.15, k);
+    for (const m of glow.flicker) m.emissiveIntensity = (0.55 + p.lampInt * 0.24) * Math.max(0.12, k);
+  }
+
+  return { cruiser, barricadePlanks, rainPoints, drift, rain, setPhase, flicker, useModels, standIn };
+}
+
 const ENEMY_TYPES = ['walker', 'runner', 'tank', 'looter', 'boss'];
 const TARGET_HEIGHT = { walker: 2.3, runner: 2.2, looter: 2.25, tank: 2.85, boss: 3.9 };
 const MODEL_PACK_BASE = {
+  siege: 'arcade/models/siege',
   realistic: 'arcade/models/realistic-v2',
   zombies: 'arcade/models',
   undead: 'arcade/models/undead',
   mini: 'arcade/models/mini',
 };
+// Our own set ('siege') is made one character at a time: a type it has not got yet, or whose file fails to load, is
+// shown from the realistic pack instead.
+const SIEGE_TYPES = ['walker', 'runner', 'looter', 'tank', 'boss'];
 
 function findClip(clips, patterns) {
   if (!clips?.length) return null;
@@ -936,6 +1398,19 @@ function measureSkinnedBox(THREE, obj) {
   return box;
 }
 
+// Our own zombies are told apart two ways: far off they are dark shapes against the mist, and as they near the barricade
+// they pick up a little light of their own and a thin cool edge, as from the moon, against the dark road.
+function moonEdge(mat) {
+  mat.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      float zombieNear = 1.0 - smoothstep(26.0, 40.0, length(vViewPosition));   // metres from the camera
+      diffuseColor.rgb *= 0.3 + 0.7 * zombieNear;
+      totalEmissiveRadiance += zombieNear * (diffuseColor.rgb * 0.24
+        + vec3(0.08, 0.10, 0.14) * pow(1.0 - saturate(dot(normalize(vViewPosition), normal)), 3.0));`);
+  };
+  mat.customProgramCacheKey = () => 'zombie-edge';
+}
+
 function buildGlbZombieRig(THREE, cloneSkinned, tpl, type) {
   const root = new THREE.Group();
   const pelvis = new THREE.Group();
@@ -956,6 +1431,10 @@ function buildGlbZombieRig(THREE, cloneSkinned, tpl, type) {
   model.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
   pelvis.add(model);
 
+  // Our own models say how fast their walk covers the ground (m/s at life size), so the feet can keep pace with the road.
+  let pace = 0;
+  model.traverse(node => { pace ||= node.userData?.pace ?? 0; });
+
   const flashMats = [];
   const ownedMats = [];
   model.traverse(node => {
@@ -967,6 +1446,7 @@ function buildGlbZombieRig(THREE, cloneSkinned, tpl, type) {
       if (!m?.clone) return m;
       const cm = m.clone();
       if ('envMapIntensity' in cm) cm.envMapIntensity = 0.9;
+      if (pace) moonEdge(cm);
       ownedMats.push(cm);
       if (cm.emissive) {
         flashMats.push({
@@ -992,7 +1472,7 @@ function buildGlbZombieRig(THREE, cloneSkinned, tpl, type) {
   let walkAction = null;
   if (walkClip) {
     walkAction = mixer.clipAction(walkClip);
-    walkAction.timeScale = type === 'runner' ? 1.35 : type === 'looter' ? 1.15 : type === 'tank' || type === 'boss' ? 0.85 : 1.0;
+    walkAction.timeScale = pace ? 1 : type === 'runner' ? 1.35 : type === 'looter' ? 1.15 : type === 'tank' || type === 'boss' ? 0.85 : 1.0;
     walkAction.play();
     if (walkClip.duration > 0.05) walkAction.time = Math.random() * walkClip.duration;
   }
@@ -1012,10 +1492,12 @@ function buildGlbZombieRig(THREE, cloneSkinned, tpl, type) {
 
   return {
     isGlb: true,
+    pace: pace * scale,
+    groundSpeed: 0,
     root, pelvis, iceShell, flashMats, ownedMats,
     mixer, walkAction, hitAction, deathAction,
     deathDur: deathClip ? Math.min(1.8, Math.max(0.75, deathClip.duration + 0.2)) : 0,
-    headHeight: desiredH + 0.2,
+    headHeight: pace ? desiredH * 0.92 : desiredH + 0.2,   // ours walk bent over: the number sits nearer the head
     type,
     phase: Math.random() * Math.PI * 2,
     hitFlash: 0,
@@ -1034,7 +1516,7 @@ function disposeRig(rig) {
   }
 }
 
-export async function createZombies3D(container, { onProject, cameraActive = false, modelPack = 'realistic' } = {}) {
+export async function createZombies3D(container, { onProject, cameraActive = false, modelPack = 'realistic', siegeModels = false } = {}) {
   const [
     THREE,
     { EffectComposer },
@@ -1096,6 +1578,7 @@ export async function createZombies3D(container, { onProject, cameraActive = fal
   gltfLoader.setMeshoptDecoder(MeshoptDecoder);
   const templateCache = new Map(); // `${pack}:${type}` -> gltf
   const loadingKeys = new Set();
+  const lost = new Set();           // siege types whose file did not load
   let curPack = modelPack in MODEL_PACK_BASE || modelPack === 'procedural' ? modelPack : 'realistic';
   let destroyed = false;
 
@@ -1127,7 +1610,15 @@ export async function createZombies3D(container, { onProject, cameraActive = fal
   }
 
   const grimeBump = makeGrimeTexture(THREE);
-  const env = buildEnvironment(THREE, scene);
+  const env = siegeModels ? buildSiegeStreet(THREE, scene) : todaysStreet(THREE, scene);
+  if (siegeModels) {
+    // The street's model file; its stand-in goes up if it fails, or meanwhile if it is slow to come
+    const slowStage = setTimeout(() => { if (!destroyed) env.standIn(); }, 2500);
+    gltfLoader.loadAsync(STAGE_MODEL)
+      .then(gltf => { if (!destroyed) env.useModels(gltf); })
+      .catch(() => { if (!destroyed) env.standIn(); })
+      .finally(() => clearTimeout(slowStage));
+  }
   const chopper = buildChopperMesh(THREE);
   scene.add(chopper.group);
 
@@ -1151,8 +1642,11 @@ export async function createZombies3D(container, { onProject, cameraActive = fal
   let lastRender = 0;
   let width = 1, height = 1;
 
+  // Which pack's file shows this type when `pack` is the one chosen
+  const sourcePack = (pack, type) => (pack === 'siege' && (!SIEGE_TYPES.includes(type) || lost.has(type)) ? 'realistic' : pack);
+
   function makeZombieRig(type) {
-    const tpl = curPack === 'procedural' ? null : templateCache.get(`${curPack}:${type}`);
+    const tpl = curPack === 'procedural' ? null : templateCache.get(`${sourcePack(curPack, type)}:${type}`);
     return tpl
       ? buildGlbZombieRig(THREE, cloneSkinned, tpl, type)
       : buildHorrorZombieRig(THREE, type, grimeBump);
@@ -1162,7 +1656,7 @@ export async function createZombies3D(container, { onProject, cameraActive = fal
     if (destroyed) return;
     for (const [id, oldRig] of rigs.entries()) {
       if (filterType && oldRig.type !== filterType) continue;
-      const wantGlb = curPack !== 'procedural' && templateCache.has(`${curPack}:${oldRig.type}`);
+      const wantGlb = curPack !== 'procedural' && templateCache.has(`${sourcePack(curPack, oldRig.type)}:${oldRig.type}`);
       if (filterType && wantGlb && oldRig.isGlb && oldRig.pack === curPack) continue;
       const freshRig = makeZombieRig(oldRig.type);
       freshRig.pack = curPack;
@@ -1177,22 +1671,27 @@ export async function createZombies3D(container, { onProject, cameraActive = fal
     }
   }
 
+  function loadModel(pack, type) {
+    const from = sourcePack(pack, type);
+    const key = `${from}:${type}`;
+    if (templateCache.has(key) || loadingKeys.has(key)) return;
+    loadingKeys.add(key);
+    gltfLoader.loadAsync(`${MODEL_PACK_BASE[from]}/${type}.glb`).then(gltf => {
+      loadingKeys.delete(key);
+      if (destroyed || !gltf?.scene) return;
+      templateCache.set(key, gltf);
+      if (sourcePack(curPack, type) === from) swapLiveRigs(type);
+    }).catch(() => {
+      loadingKeys.delete(key);
+      if (destroyed || from !== 'siege') return;
+      lost.add(type);
+      loadModel(pack, type);
+    });
+  }
+
   function loadPack(pack) {
-    const base = MODEL_PACK_BASE[pack];
-    if (!base) return;
-    for (const type of ENEMY_TYPES) {
-      const key = `${pack}:${type}`;
-      if (templateCache.has(key) || loadingKeys.has(key)) continue;
-      loadingKeys.add(key);
-      gltfLoader.loadAsync(`${base}/${type}.glb`).then(gltf => {
-        loadingKeys.delete(key);
-        if (destroyed || !gltf?.scene) return;
-        templateCache.set(key, gltf);
-        if (curPack === pack) swapLiveRigs(type);
-      }).catch(() => {
-        loadingKeys.delete(key);
-      });
-    }
+    if (!MODEL_PACK_BASE[pack]) return;
+    for (const type of ENEMY_TYPES) loadModel(pack, type);
   }
 
   function setModelPack(pack) {
@@ -1314,8 +1813,7 @@ export async function createZombies3D(container, { onProject, cameraActive = fal
     hemi.color.setHex(p.hemiSky);
     hemi.groundColor.setHex(p.hemiGnd);
     hemi.intensity = p.hemiInt;
-    for (const pl of env.lampLights) pl.intensity = p.lampInt;
-    for (const cm of env.lampCones) cm.opacity = p.coneOp;
+    env.setPhase(phaseName);
     env.rainPoints.visible = !!p.rain && !reducedMotion;
   }
 
@@ -1395,7 +1893,7 @@ export async function createZombies3D(container, { onProject, cameraActive = fal
             rig.hitFlash = 0.2;
             rig.recoil = ev.headshot ? 1.2 : 0.7;
             if (rig.isGlb && rig.hitAction) {
-              rig.hitAction.reset().setEffectiveWeight(1).play();
+              rig.hitAction.reset().setEffectiveWeight(rig.pace ? 6 : 1).play();  // ours moves only the upper body: let it win over the walk
             }
           }
           if (ev.headshot) { shake = Math.max(shake, 0.34); fovKick = Math.max(fovKick, 2.0); }
@@ -1481,11 +1979,7 @@ export async function createZombies3D(container, { onProject, cameraActive = fal
       env.cruiser.redLight.intensity = redOn ? 8.5 * pulse : 0;
       env.cruiser.blueLight.intensity = !redOn ? 8.5 * pulse : 0;
 
-      // Drifting low-lying ground mist banks
-      for (const m of env.mistSprites) {
-        m.sp.position.x += dt * m.speed;
-        if (m.sp.position.x > 13) m.sp.position.x = -13;
-      }
+      env.drift(dt);
     }
 
     for (const fl of flashLights) {
@@ -1496,9 +1990,8 @@ export async function createZombies3D(container, { onProject, cameraActive = fal
     }
 
     const pal = PHASE_PALETTE[curPhase] ?? PHASE_PALETTE.morning;
-    if (curPhase === 'midnight' && env.lampLights.length) {
-      const flk = 0.88 + Math.sin(clockT * 19) * 0.1 + (Math.sin(clockT * 3.1) > 0.93 ? -0.58 : 0);
-      env.lampLights[2].intensity = Math.max(1.2, pal.lampInt * flk);
+    if (curPhase === 'midnight') {
+      env.flicker(0.88 + Math.sin(clockT * 19) * 0.1 + (Math.sin(clockT * 3.1) > 0.93 ? -0.58 : 0), pal);
     }
     if (pal.lightning && !reducedMotion) {
       lightningTimer -= dt;
@@ -1512,18 +2005,7 @@ export async function createZombies3D(container, { onProject, cameraActive = fal
       lightningLight.intensity = lightningVal;
     }
 
-    if (env.rainPoints.visible) {
-      const pos = env.rainPos;
-      for (let i = 0; i < pos.length; i += 3) {
-        pos[i + 1] -= dt * 26;
-        pos[i] -= dt * 2.2;
-        if (pos[i + 1] < 0) {
-          pos[i + 1] = 18 + Math.random() * 3;
-          pos[i] = (Math.random() - 0.5) * 30;
-        }
-      }
-      env.rainPoints.geometry.attributes.position.needsUpdate = true;
-    }
+    env.rain(dt);
 
     if (chopper.group.visible) {
       chopper.rotor.rotation.y += dt * 20;
@@ -1538,9 +2020,15 @@ export async function createZombies3D(container, { onProject, cameraActive = fal
     const projected = [];
     for (const [id, rig] of rigs.entries()) {
       rig.root.position.x += (rig.targetX - rig.root.position.x) * Math.min(1, dt * 12);
-      rig.root.position.z += (rig.targetZ - rig.root.position.z) * Math.min(1, dt * 10);
+      const dz = (rig.targetZ - rig.root.position.z) * Math.min(1, dt * 10);
+      rig.root.position.z += dz;
 
       if (rig.isGlb) {
+        if (rig.pace && rig.walkAction) {
+          rig.groundSpeed += (dz / dt - rig.groundSpeed) * Math.min(1, dt * 5);
+          const rate = rig.groundSpeed / rig.pace;
+          rig.walkAction.timeScale = rate > 0.08 ? Math.min(2.6, Math.max(0.45, rate)) : 1;
+        }
         if (rig.mixer) {
           rig.mixer.timeScale = (moving && !frozen && !reducedMotion) ? 1 : 0;
           rig.mixer.update(dt);
@@ -1715,6 +2203,7 @@ export async function createZombies3D(container, { onProject, cameraActive = fal
     envTex?.dispose?.();
     composer.dispose();
     renderer.dispose();
+    renderer.forceContextLoss();   // dispose() keeps the context and its memory: without this every siege left its pictures on the graphics card
     renderer.domElement.remove();
   }
 

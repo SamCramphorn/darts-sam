@@ -43,7 +43,7 @@
   --bg: #0a0a0c; --panel: #1a1a1e; --panel2: #1a1a1e; --line: #55555e;
   --text: #f2e9d0; --muted: #a8a8b0; --accent: #ffd21f; --on-accent: #0a0a0c; --warn: #ff6b6b; --gold: #ffd21f;
   --font: 'Barlow Condensed', 'Arial Narrow', sans-serif; --display: 'Anton', Impact, sans-serif;
-  --b-surround: #050506; --b-dark: #121214; --b-light: #f2e9d0; --b-red: #d3252b; --b-green: #0e8a4b;
+  --b-surround: #050506; --b-dark: #121214; --b-light: #f2e9d0; --b-red: #d3252b; --b-green: #0e8a4b; --green-ink: #3fcf85;
   --b-wire: #c9c9cf; --b-num: #f2e9d0; --mark: #fff; --round: 2px;
 }
 .t-stage body { font-size: 20px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
@@ -61,7 +61,7 @@
 .t-stage .online-chat-toggle.on, .t-stage .online-rtc-pill.on { border-color: var(--accent); color: var(--accent); }
 .t-stage .online-chat-msg, .t-stage .online-chat-input, .t-stage .online-rtc-err { text-transform: none; letter-spacing: 0; }
 .t-stage .online-rtc-tile { border-radius: 0; }
-.t-stage :is(input[type=text], input[type=number], input[type=date]), .t-stage .tile, .t-stage .banner, .t-stage table.cricket { border-radius: 0; }
+.t-stage :is(input[type=text], input[type=number], input[type=date], input[type=datetime-local]), .t-stage .tile, .t-stage .banner, .t-stage table.cricket { border-radius: 0; }
 .t-stage .chip i { border-radius: 0; }
 .t-stage .camstate, .t-stage .camoff, .t-stage .camhealth, .t-stage .camswap { border-radius: 0; }
 .t-stage .setgroup { background: #121216; border-radius: 2px; }
@@ -106,8 +106,9 @@
 .t-stage .turn { padding: 0 8px; }
 .t-stage .slot { border-radius: 0; transform: skewX(-9deg); font-weight: 400; font-size: 34px; }
 .t-stage .lastvisit b { font-weight: 400; }  /* Anton has the one weight */
-.t-stage .slot.empty { background: none; border: 2px solid #33333a; }
+.t-stage .slot.empty { background: none; border: 2px solid #33333a; color: #71717c; }  /* the dash at 3:1 (was --line: 2.35) */
 .t-stage .slot.total { background: #0e7a43; border: 0; color: #fff; }
+.t-stage .slot.total small { opacity: 1; }  /* 4.5:1 on the green */
 .t-stage .slot.bust { background: var(--b-red); color: #fff; }
 .t-stage .hint:not(:empty) { background: var(--gold); color: #0a0a0c; font: 400 28px/1.2 var(--display); padding: 8px; }
 .t-stage .banner.win { background: var(--gold); color: #0a0a0c; font-family: var(--display); font-weight: 400; }
@@ -150,7 +151,7 @@
   --sz-title: 24px;      /* a screen's title */
   --sz-name: 28px;       /* the name; the darts of the visit */
   --sz-score: 68px;      /* the scores */
-  --b-surround: #0d0d0c; --b-dark: #1b1a18; --b-light: #e6d9b8; --b-red: #c5362f; --b-green: #2d7f4c;
+  --b-surround: #0d0d0c; --b-dark: #1b1a18; --b-light: #e6d9b8; --b-red: #c5362f; --b-green: #2d7f4c; --green-ink: #6fcf97;
   --b-wire: #b9b6aa; --b-num: #efeadb; --mark: #efeadb;
   --board: #1e2623; --raised: #2a3631; --sunk: #151b19; --hair: rgba(239, 234, 219, .12);
   --frame: 10px solid #6b4423;
@@ -283,8 +284,8 @@
 .t-chalk button.ghost { background: none; text-decoration: underline; text-underline-offset: 4px; }
 .t-chalk .tabs button { white-space: nowrap; }
 /* somewhere to write: a ruled line on the board, gold while it is being written on */
-.t-chalk :is(input[type=text], input[type=number], input[type=date]) { background: none; border: 0; border-bottom: 2px solid var(--line); border-radius: 0; padding-left: 4px; padding-right: 4px; }
-.t-chalk :is(input[type=text], input[type=number], input[type=date]):focus { border-bottom-color: var(--accent); outline: none; }
+.t-chalk :is(input[type=text], input[type=number], input[type=date], input[type=datetime-local]) { background: none; border: 0; border-bottom: 2px solid var(--line); border-radius: 0; padding-left: 4px; padding-right: 4px; }
+.t-chalk :is(input[type=text], input[type=number], input[type=date], input[type=datetime-local]):focus { border-bottom-color: var(--accent); outline: none; }
 .t-chalk .opt > span { color: var(--text); }
 .t-chalk .tile { border-bottom-color: var(--hair); }
 .t-chalk .chart-card { background: var(--sunk); border: 0; border-radius: var(--wobble); }
@@ -364,7 +365,7 @@
   --bg: #1b1b1f; --panel: #050505; --panel2: #2a2a30; --line: #2f2f35;
   --text: #d6d6dc; --muted: #a4a4ad; --accent: #38f26b; --on-accent: #04180a; --warn: #ff5a4f; --gold: #ffb21a;
   --font: 'Russo One', 'Arial Black', sans-serif; --display: 'VT323', 'Courier New', monospace;
-  --b-surround: #08080a; --b-dark: #1f1f24; --b-light: #e4dfd0; --b-red: #e3271f; --b-green: #2a6fe0;
+  --b-surround: #08080a; --b-dark: #1f1f24; --b-light: #e4dfd0; --b-red: #e3271f; --b-green: #2a6fe0; --green-ink: #38f26b;
   --b-wire: #08080a; --b-num: #d6d6dc; --mark: #fff;
   --led: inset 0 0 18px #000; --round: 8px;
 }
@@ -393,7 +394,7 @@
 .t-arcade .online-chat-msg, .t-arcade .online-chat-input, .t-arcade .online-rtc-err { text-transform: none; letter-spacing: 0; font-family: system-ui, sans-serif; }
 .t-arcade button.resume { border-color: #7a5200; background: var(--gold); color: #0a0a0b; box-shadow: 0 4px 0 #000, 0 0 16px rgba(255, 178, 26, .45); }
 .t-arcade button.ghost { background: var(--panel2); }
-.t-arcade :is(input[type=text], input[type=number], input[type=date]) {
+.t-arcade :is(input[type=text], input[type=number], input[type=date], input[type=datetime-local]) {
   background: #050505; border: 3px solid var(--line); border-radius: 8px; box-shadow: var(--led);
   font: 26px/1 var(--display); color: var(--gold); text-transform: none;
 }
@@ -405,6 +406,7 @@
 .t-arcade .tile.tap::after { top: 14px; right: 10px; }
 .t-arcade .tile b { font-size: 46px; line-height: 1; font-weight: 400; color: var(--gold); text-shadow: 0 0 12px rgba(255, 178, 26, .7); }
 .t-arcade .career-tiles .tile b { font-size: clamp(20px, 5vw, 30px); line-height: 1.1; }
+.t-arcade .tile.tile-name b { font-size: clamp(20px, 5vw, 30px); line-height: 1.1; }
 .t-arcade .career-next, .t-arcade .cup-slot, .t-arcade .banter { border-width: 2px; box-shadow: var(--led); }
 .t-arcade .boardwrap { background: #111114; border: 3px solid var(--line); border-radius: 18px; }
 .t-arcade .pcard { border: 4px solid var(--line); border-radius: 10px; box-shadow: var(--led); opacity: 1; padding: 8px 12px; }
@@ -427,7 +429,7 @@
   font-weight: 400; font-size: 46px; line-height: 46px; color: var(--gold); text-shadow: 0 0 12px rgba(255, 178, 26, .7);
 }
 .t-arcade .slot.empty { color: rgba(255, 178, 26, .5); text-shadow: none; }  /* was .28: under 3:1 */
-.t-arcade .slot.empty small { opacity: 1; }  /* dimmed once, not twice */
+.t-arcade .slot.empty small { color: rgba(255, 178, 26, .7); }  /* the display's own amber, at 4.5:1 */
 .t-arcade .slot.total { background: #050505; border-color: var(--line); color: #fff; text-shadow: 0 0 12px rgba(255, 255, 255, .6); }
 .t-arcade .slot.bust { color: var(--warn); border-color: var(--warn); text-shadow: 0 0 12px rgba(255, 90, 79, .7); }
 .t-arcade .hint:not(:empty) {
@@ -444,8 +446,8 @@
   background: radial-gradient(ellipse at 36% 22%, #fff3a8 0%, #f6c61a 45%, #b88f00 100%);
   box-shadow: 0 0 0 3px #44444c, 0 7px 0 3px #000;
 }
-.t-arcade .actions button:nth-child(2) { color: #fff; background: radial-gradient(ellipse at 36% 22%, #7fb0ff 0%, #2a6fe0 45%, #123a80 100%); }
-.t-arcade .actions button:nth-child(3) { color: #fff; background: radial-gradient(ellipse at 36% 22%, #ff8a80 0%, #e3271f 45%, #7d0f0a 100%); }
+.t-arcade .actions button:nth-child(2) { color: #fff; background: radial-gradient(ellipse at 36% 22%, #7fb0ff 0%, #2263d0 40%, #123a80 100%); }
+.t-arcade .actions button:nth-child(3) { color: #fff; background: radial-gradient(ellipse at 36% 22%, #ff8a80 0%, #d3211a 40%, #7d0f0a 100%); }
 .t-arcade .actions button:active { transform: translateY(5px); box-shadow: 0 0 0 3px #44444c, 0 2px 0 3px #000; }
 .t-arcade table.cricket { border: 4px solid var(--line); }
 .t-arcade .chart-tip { background: var(--panel); border: 2px solid var(--accent); border-radius: 8px; box-shadow: var(--led), 0 4px 12px rgba(0, 0, 0, .55); }
@@ -460,7 +462,7 @@
   --text: #17130f; --muted: #5a5146; --accent: #17693b; --on-accent: #fff; --warn: #b3261e; --gold: #b3261e;
   --font: 'Rokkitt', Rockwell, Georgia, serif; --display: 'Rokkitt', Rockwell, Georgia, serif;
   --type: 'Special Elite', 'Courier New', monospace;
-  --b-surround: #17130f; --b-dark: #17130f; --b-light: #eadfc4; --b-red: #b3261e; --b-green: #17693b;
+  --b-surround: #17130f; --b-dark: #17130f; --b-light: #eadfc4; --b-red: #b3261e; --b-green: #17693b; --green-ink: #17693b;
   --b-wire: #eadfc4; --b-num: #eadfc4; --mark: #17130f; --round: 0px;
 }
 .t-sheet body {
@@ -505,7 +507,7 @@
 .t-sheet .career-next, .t-sheet .cup-slot, .t-sheet .banter { border: 2px solid var(--text); border-radius: 0; }
 .t-sheet .fixture { border-bottom: 1px solid var(--text); border-radius: 0; }
 .t-sheet .chip i { background: var(--bg); color: var(--text); border-radius: 0; line-height: 24px; }
-.t-sheet :is(input[type=text], input[type=number], input[type=date]) { background: none; border: 2px solid var(--text); border-radius: 0; font-family: var(--type); font-weight: 400; }
+.t-sheet :is(input[type=text], input[type=number], input[type=date], input[type=datetime-local]) { background: none; border: 2px solid var(--text); border-radius: 0; font-family: var(--type); font-weight: 400; }
 .t-sheet .banner { border: 2px solid var(--text); }
 .t-sheet .tile { border-bottom: 1px solid var(--text); }
 .t-sheet .tile b { font-weight: 800; }
@@ -524,7 +526,6 @@
 .t-sheet .pcard .score-row .big { padding-top: 0; font-size: clamp(36px, 13cqi, 76px); }
 .t-sheet .slot { border: 2px solid var(--text); border-radius: 0; font-weight: 800; font-size: 34px; }
 .t-sheet .slot.empty { color: #7d7361; }  /* was #8a7f6c */
-.t-sheet .slot.empty small { opacity: 1; }  /* dimmed once, not twice */
 /* the game screen's small print on the paper: at least 4.5:1 */
 .t-sheet .game .kbd-hint, .t-sheet .game .slot.total small { opacity: 1; }
 .t-sheet .game .micbtn { background: color-mix(in srgb, currentColor 5%, var(--panel)); }  /* the usual 14% fill swallowed its own lettering */
@@ -573,15 +574,20 @@
 .t-classic .game-card.on b, .t-classic .pickrow.on u { color: var(--on-accent); }
 .t-classic button.on :is(span, small, .muted) { color: inherit; }
 .t-classic button.on :is(small, .muted), .t-classic .game-card.on span { opacity: .75; }
+/* small print at 4.5:1 at least: on the green, who is waiting to throw, the keys, and over the board's flash */
+.t-classic :is(.hub-kicker, .hub-hero-primary p) { color: #fff; }
+.t-classic button.pickrow.on small { opacity: 1; }
+.t-classic .pcard:not(.cur, .win, .out) { opacity: .85; }  /* was .65 */
+.t-classic .game .kbd-hint, .t-arcade .game .kbd-hint { opacity: 1; }
+.t-classic .vflash .small { color: color-mix(in srgb, var(--text) 80%, transparent); }
 .t-classic .chip.on i { background: var(--on-accent); color: var(--accent); }
 .t-classic [aria-checked=true] > .switch { background: var(--go); }
 .t-classic [aria-checked=true] > .switch::after { background: #fff; }
 .t-classic .signin button.mail { background: var(--go); border-color: var(--go); color: #fff; }
 .t-classic .top .soundbtn.on { color: var(--on-accent); }
-.t-classic .tier-card.on .career-atm { color: var(--on-accent); }
+.t-classic .tier-card.on :is(.muted, .career-atm, .badge) { color: var(--on-accent); opacity: 1; }
 /* an empty dart slot: 3:1 on its box, far under a thrown dart (style.css's --line is for borders) */
 .t-classic .game .slot.empty { color: #6b6964; }
-.t-classic .game .slot.empty small { opacity: 1; }
 
 /* ================= the site's pages, in each theme ================= */
 /* What style.css's .site needs changing for a theme. #app, as there: to outrank the headings. */
@@ -1071,19 +1077,14 @@ body:has(> #app > .site) {
   color: var(--s-on-forest); overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; text-align: left;
 }
 #app > .page .hub-hero-sec:hover { background: var(--s-forest-mid); }
-#app > .page .hub-hero-sec.soon { background: var(--s-charcoal-2); border: 1px dashed var(--s-hair-strong); }
-#app > .page .hub-hero-sec.soon:hover { background: var(--s-charcoal-3); }
-#app > .page .hub-hero-sec.soon h2 { color: var(--s-cream); }
 .hub-sec-tag {
   display: inline-flex; align-items: center; gap: 6px; align-self: flex-start;
   font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
   padding: 4px 9px; border-radius: 5px; background: var(--s-charcoal-0); color: var(--s-cream); position: relative; z-index: 2;
 }
-.hub-hero-sec.soon .hub-sec-tag { color: var(--s-muted); background: var(--s-charcoal-1); }
 .hub-live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--s-forest-bright); }
 #app > .page .hub-hero-sec h2 { font-size: 21px; line-height: 1.15; color: var(--s-on-forest); margin: 0 0 3px; }
 .hub-hero-sec p { font-size: 14px; color: color-mix(in srgb, var(--s-on-forest) 80%, transparent); margin: 0; line-height: 1.35; }
-.hub-hero-sec.soon p { color: var(--s-muted); }
 .hub-sec-art { position: absolute; right: 12px; bottom: 10px; width: 76px; height: 76px; opacity: 0.38; pointer-events: none; }
 
 @media (min-width: 720px) {
@@ -1156,15 +1157,6 @@ body:has(> #app > .site) {
 #app > .page .hub-wstep:hover { border-color: var(--s-hair-strong); background: var(--s-charcoal-3); }
 #app > .page .hub-wstep.done { background: var(--s-forest-deep); border-color: var(--s-forest-line); color: var(--s-on-forest); }
 
-#app > .page .hub-teaser {
-  width: 100%; min-height: 52px; padding: 12px 14px; background: var(--s-charcoal-2);
-  border: 1px dashed var(--s-hair-strong); border-radius: 10px; box-shadow: none;
-  display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--s-cream); text-align: left;
-}
-#app > .page .hub-teaser:hover { background: var(--s-charcoal-3); }
-.hub-teaser b { display: block; font-size: 14px; }
-.hub-teaser small { display: block; font-size: 13px; color: var(--s-muted); }
-.hub-teaser-badge { font-size: 12px; font-weight: 600; color: var(--s-forest-bright); background: var(--s-charcoal-1); padding: 4px 8px; border-radius: 4px; white-space: nowrap; }
 
 /* Hub Modal Sheet */
 .modal-card.hub-sheet { gap: 0; }
@@ -1598,7 +1590,7 @@ body:has(> #app > :is(.page, .site)) .install button.ghost { border-color: trans
   --bg: #0B0E14; --panel: #12161F; --panel2: #18202C; --line: #334155;
   --text: #F1F5F9; --muted: #acbbcf; --accent: #38BDF8; --on-accent: #0B0E14; --warn: #FB5474; --gold: var(--accent);
   --font: "Segoe UI", "Source Sans 3", system-ui, sans-serif; --display: var(--font);
-  --b-surround: #080A0F; --b-dark: #12161F; --b-light: #18202C; --b-red: #E11D48; --b-green: #10B981;
+  --b-surround: #080A0F; --b-dark: #12161F; --b-light: #18202C; --b-red: #E11D48; --b-green: #10B981; --green-ink: #34d399;
   --b-wire: #64748B; --b-num: #94A3B8; --mark: var(--accent); --round: 6px;
 }
 .t-dark-blue body { font-weight: 400; }
@@ -2079,6 +2071,9 @@ html.t-dark-blue #app > .page .home-body .home-tabs {
 html.t-dark-blue #app > .page .home-body .home-tabs button {
   min-height: clamp(44px, 6vh, 60px);
   white-space: normal; overflow-wrap: anywhere; box-shadow: none;
+}
+@media (max-width: 540px) {  /* a word is never broken: tabs that don't fit abreast go two by two (style.css has that for Arcade) */
+  html.t-dark-blue #app > .page .home-body .home-tabs:has([data-hometab="arcade"]) { grid-template-columns: 1fr 1fr; }
 }
 html.t-dark-blue #app > .page .home-body .home-tabs button,
 html.t-dark-blue #app > .page:has(.home-body) .start.primary,

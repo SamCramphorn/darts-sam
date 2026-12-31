@@ -7,6 +7,7 @@ Run: python -m tests.test_online
 """
 import asyncio
 import json
+import re
 import socket
 import sys
 import tempfile
@@ -22,7 +23,7 @@ import uvicorn  # noqa: E402
 import websockets  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from server import auth, host, hoststore, rooms  # noqa: E402
+from server import auth, host, hoststore, rooms, seo  # noqa: E402
 
 PEOPLE = {
     "tok-ann": {"sub": "g-1", "email": "ann@example.com", "name": "Ann"},
@@ -112,6 +113,10 @@ def test_validate_ev():
         {"t": "dart", "seg": 20, "mult": 1, "ts": -1},
         {"t": "dart", "seg": 20, "mult": 1, "ts": True},
         {"t": "dart", "seg": 20, "mult": 1, "src": "x" * 17},
+        {"t": "dart", "seg": 20, "mult": 1, "src": "<img id=x>"},
+        {"t": "dart", "seg": 20, "mult": 1, "ts": 10**30},
+        {"t": "dart", "seg": 20, "mult": 1, "ts": 10**17},
+        {"t": "dart", "seg": 20, "mult": 1, "x": 10**400},
         {"t": "next", "force": 1},
         {"t": "visit", "total": -1},
         {"t": "visit", "total": 181},
@@ -162,11 +167,11 @@ def test_hoststore_rooms():
         store.update_room(r1["id"], seats=[seat0, seat1])
         assert store.active_room_for(bob["id"])["id"] == r1["id"]
 
-        # 64 KB log_json cap & 8 KB opts_json cap
-        big_log = [{"t": "dart", "seg": 20, "mult": 3, "src": "x" * 16} for _ in range(1600)]
+        # ROOM_LOG_MAX log_json cap & 8 KB opts_json cap
+        big_log = [{"t": "dart", "seg": 20, "mult": 3, "src": "x" * 16} for _ in range(hoststore.ROOM_LOG_MAX // 40)]
         try:
             store.update_room(r1["id"], log=big_log)
-            raise AssertionError("log_json > 64 KB must fail")
+            raise AssertionError("log_json > ROOM_LOG_MAX must fail")
         except ValueError:
             pass
         try:
@@ -394,6 +399,121 @@ async def test_http_and_ws():
             stop()
 
 
+def two_people(tmp):
+    """A site with Ann and Bob signed in; an error of the site is a 500, as it would be over the line."""
+    app = host.create(Path(tmp), {"google_client_id": "client-123", "dev": True}, check_google=check)
+    people = [TestClient(app, raise_server_exceptions=False) for _ in range(2)]
+    for c, who in zip(people, ("ann", "bob")):
+        c.post("/auth/google", json={"credential": f"tok-{who}"})
+    return app, *people
+
+
+JSON_BODY = {"content-type": "application/json"}
+
+
+def test_room_options_are_plain_values():
+    good = {"start": 501, "in": "straight", "loseBall": False, "batterBullOut": "both", "first": "bull", "goalDouble": None, "x": 1.5}
+    assert rooms.validate_opts(good) is good
+    for bad in ("<img src=x onerror=alert(1)>", "a b", "\ud800", "x" * 33, {"a": 1}, [1], float("nan"), float("inf"), 10**400, "ok\n"):
+        for opts in ({"start": bad}, {"start": 501, "career": {"proCountry": bad}}):
+            try:
+                rooms.validate_opts(opts)
+            except ValueError:
+                continue
+            raise AssertionError(f"taken: {opts!r:.80}")
+    for key in ("", "a b", "<b>", "__proto__", "a\n"):
+        try:
+            rooms.validate_opts({key: 1})
+        except ValueError:
+            continue
+        raise AssertionError(f"taken: {key!r}")
+    with tempfile.TemporaryDirectory() as tmp:
+        _, ann, _ = two_people(tmp)
+        for body in ('{"gameId":"x01","opts":{"start":"<img src=x onerror=alert(1)>"}}', '{"gameId":"x01","opts":{"maxDarts":"<b>"}}',
+                     '{"gameId":"x01","opts":{"start":NaN}}', '{"gameId":"x01","opts":{"start":"\\ud800"}}'):
+            r = ann.post("/api/rooms", content=body, headers=JSON_BODY)
+            assert r.status_code == 400, (body, r.status_code)
+            assert ann.get("/api/rooms/active").json() == {"room": None}
+
+
+def test_a_room_is_for_a_game_the_app_has():
+    files = (Path(__file__).parent.parent / "web/games").glob("*.js")
+    ids = {m for f in files for m in re.findall(r"^  id: '([a-z0-9-]+)'", f.read_text(encoding="utf-8"), re.M)}
+    assert ids == set(seo.GAMES), ids ^ set(seo.GAMES)
+    with tempfile.TemporaryDirectory() as tmp:
+        _, ann, _ = two_people(tmp)
+        for game in ("new-game", "x01\n", "constructor"):
+            assert ann.post("/api/rooms", json={"gameId": game}).status_code == 400, game
+
+
+def test_half_an_emoji_never_breaks_the_room():
+    assert rooms.clean_chat_text("well \U0001f3af") == "well \U0001f3af"
+    assert rooms.clean_chat_text("nice\ud83c") == "nice"
+    assert hoststore.clean_nickname("Al\ud800f") == "Alf"
+    with tempfile.TemporaryDirectory() as tmp:
+        _, ann, bob = two_people(tmp)
+
+        def post(c, url, body):  # (json.dumps writes the half out as an escape, as a browser does)
+            return c.post(url, content=json.dumps(body), headers=JSON_BODY)
+
+        r = post(ann, "/api/rooms", {"gameId": "x01", "displayName": "Ann\ud800"})
+        assert r.status_code == 200 and r.json()["room"]["seats"][0]["displayName"] == "Ann"
+        room, code = r.json()["id"], r.json()["code"]
+        assert post(bob, "/api/rooms/join", {"code": code, "displayName": "\ud800"}).status_code == 400
+        assert post(bob, "/api/rooms/join", {"code": code, "displayName": "Bob\ud800"}).status_code == 200
+        r = post(ann, f"/api/rooms/{room}/seats", {"action": "add_local", "displayName": "Guest\udfff"})
+        assert r.status_code == 200 and r.json()["room"]["seats"][2]["displayName"] == "Guest"
+        post(ann, f"/api/rooms/{room}/seats", {"action": "remove_local"})
+        assert post(ann, f"/api/rooms/{room}/invite", {"accountId": "\ud800"}).status_code == 403
+        assert post(ann, f"/api/rooms/{room}/start", {}).status_code == 200
+        with bob.websocket_connect("/ws") as line:
+            line.receive_json()
+            for text in ("\ud800", "gg\ud83c"):
+                line.send_text(json.dumps({"type": "room.chat", "roomId": room, "text": text}))
+            line.send_text("ping")
+            assert line.receive_json()["code"] == "invalid_chat" and line.receive_json()["type"] == "pong"
+        with ann.websocket_connect("/ws") as line:
+            line.receive_json()
+            line.send_text(json.dumps({"type": "room.act", "roomId": room, "baseSeq": 0,
+                                       "ev": {"t": "dart", "seg": 20, "mult": 1, "src": "\ud800"}}))
+            assert line.receive_json()["code"] == "invalid_event"
+        for c in (ann, bob):
+            got = c.get(f"/api/rooms/{room}")
+            assert got.status_code == 200 and [m["text"] for m in got.json()["room"]["chat"]] == ["gg"]
+            assert c.get("/api/rooms/active").status_code == 200
+
+
+def test_a_line_that_goes_or_talks_nonsense_is_no_error_of_the_site():
+    async def line(app, cookie, frames, sends):
+        """The app's /ws as the server runs it: these frames come in, and only so many sends still get through."""
+        came = iter([{"type": "websocket.connect"}, *frames, {"type": "websocket.disconnect", "code": 1006}])
+        sent = []
+
+        async def receive():
+            return next(came)
+
+        async def send(message):
+            if len(sent) >= sends:
+                raise OSError("gone")  # (what uvicorn's ClientDisconnected is)
+            sent.append(message)
+
+        await app({"type": "websocket", "path": "/ws", "raw_path": b"/ws", "query_string": b"", "root_path": "", "scheme": "ws",
+                   "headers": [(b"host", b"testserver"), (b"cookie", cookie)], "client": ("127.0.0.1", 1),
+                   "server": ("testserver", 80), "subprotocols": [], "state": {}}, receive, send)
+        return [json.loads(m["text"]).get("type") for m in sent if m["type"] == "websocket.send"]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        app, ann, _ = two_people(tmp)
+        cookie = f"ds_session={ann.cookies.get('ds_session')}".encode()
+        ping = {"type": "websocket.receive", "text": "ping"}
+        for who in (cookie, b""):
+            for sends in (1, 2):  # gone before the hello, and while its ping is answered
+                asyncio.run(line(app, who, [ping, ping], sends))
+        odd = [{"type": "websocket.receive", "bytes": b"\x00\xff"}, {"type": "websocket.receive", "text": "[" * 200_000},
+               {"type": "websocket.receive", "text": '{"a":' * 200_000}, ping]
+        assert asyncio.run(line(app, cookie, odd, 99)) == ["hello", "pong"]
+
+
 def test_rate_limits_sweep_and_broken_socket():
     # Direct hub tests for broken socket detachment, WS rate limit, and sweep_idle notification
     async def run_hub_checks():
@@ -414,7 +534,9 @@ def test_rate_limits_sweep_and_broken_socket():
 
             await hub.start_room(ann["id"], r["id"])
             assert good.sent[-1]["type"] == "room.state" and good.sent[-1]["room"]["status"] == "playing"
-            assert broken not in hub._subs[r["id"]]  # broken socket detached cleanly
+            assert broken in hub._subs[r["id"]]  # a failed send changes nothing by itself: the line's end does,
+            await hub.socket_left(bob["id"], broken)  # and so knows whose seat it was
+            assert broken not in hub._subs[r["id"]]
 
             # WS rate limit: 30 actions allowed, 31st returns rate_limited
             for i in range(30):
@@ -436,6 +558,7 @@ def test_rate_limits_sweep_and_broken_socket():
             await hub.handle_message(cat["id"], cat_sock, json.dumps({"type": "room.sub", "roomId": r_idle["id"]}))
             now = 2_000_000_000_000
             store.update_room(r_idle["id"], updated=now - hoststore.ROOM_IDLE_MS - 1000)
+            store.update_room(r["id"], updated=now)  # (the match above is not a day old)
             swept = await hub.sweep_idle(now_ms=now)
             assert swept["abandoned"] == [r_idle["id"]]
             assert cat_sock.sent[-1]["type"] == "room.state"
@@ -503,7 +626,7 @@ def test_opid_dedupe_and_since_seq():
                     "type": "room.act", "roomId": r["id"], "baseSeq": 0, "opId": "op-turn-end",
                     "ev": {"t": "next"}, "turnEnd": True,
                 }))
-                assert s_ann.sent[-1] == first_ack
+                assert {**s_ann.sent[-1], "now": 0} == {**first_ack, "now": 0}
                 assert store.room(r["id"])["seq"] == 1 and len(store.room(r["id"])["log"]) == 1
 
                 # Fill 32 more opIds on Bob's turn to evict "op-turn-end"
@@ -553,7 +676,7 @@ def test_opid_dedupe_and_since_seq():
                     "type": "room.act", "roomId": r["id"], "baseSeq": 33, "opId": "op-win",
                     "ev": {"t": "visit", "total": 40, "darts": 1}, "finished": True, "winnerSeat": 1,
                 }))
-                assert s_bob.sent[-1] == win_ack
+                assert {**s_bob.sent[-1], "now": 0} == {**win_ack, "now": 0}
 
                 # _clear_room clears _op_cache
                 hub._clear_room(r["id"])
@@ -816,7 +939,7 @@ def test_phase1_visithold_undo_and_edit():
                     "type": "room.edit", "roomId": r["id"], "baseSeq": 2, "opId": "e1",
                     "index": 1, "ev": {"t": "dart", "seg": 19, "mult": 3},
                 }))
-                assert s_ann.sent[-1] == st_edit
+                assert {**s_ann.sent[-1], "now": 0} == {**st_edit, "now": 0}
 
                 # During visithold: opponent room.act -> not_your_turn; thrower room.act -> visit_holding
                 await hub.handle_message(bob["id"], s_bob, json.dumps({
@@ -855,7 +978,7 @@ def test_phase1_visithold_undo_and_edit():
                 await hub.handle_message(ann["id"], s_ann, json.dumps({
                     "type": "room.undo", "roomId": r["id"], "baseSeq": 4, "opId": "u1", "index": 0,
                 }))
-                assert s_ann.sent[-1] == st_undo
+                assert {**s_ann.sent[-1], "now": 0} == {**st_undo, "now": 0}
 
                 # Finish visit with holdMs=120 -> auto-commits handoff after timer expires
                 await hub.handle_message(ann["id"], s_ann, json.dumps({
@@ -933,6 +1056,11 @@ def test_phase2_and_phase3_correction_protocol():
                     "index": 2, "ev": {"t": "dart", "seg": 20, "mult": 3},
                 }))
                 assert s_bob.sent[-1]["type"] == "room.correct.req" and s_bob.sent[-1]["reqId"] == "req-1"
+                # (half a character in the id can't be sent on: refused, and nothing is pending because of it)
+                await hub.handle_message(ann["id"], s_ann, json.dumps({
+                    "type": "room.correct.req", "roomId": r["id"], "reqId": "\ud800", "index": 2, "ev": {"t": "dart", "seg": 20, "mult": 3},
+                }))
+                assert s_ann.sent[-1]["type"] == "room.err" and s_ann.sent[-1]["code"] == "invalid_event"
                 assert s_bob.sent[-1]["oldEv"] == {"t": "dart", "seg": 20, "mult": 1}
 
                 # Bob cannot act while correction is pending
@@ -1199,6 +1327,43 @@ def test_multi_seat_local_guests_and_authority():
         asyncio.run(ws_checks())
 
 
+def test_room_from_before_options_were_checked():
+    """A room already in the database with markup in its options never passes it on: not on joining, starting or a rematch."""
+    async def run():
+        with tempfile.TemporaryDirectory() as tmp:
+            store = hoststore.Store(Path(tmp))
+            hub = rooms.RoomsHub(store, host.Relay(), ws_rate=100, grace_seconds=0.5, confirm_seconds=0.5)
+            try:
+                ann, bob = store.create_account("g-1", "Ann", False), store.create_account("g-2", "Bob", False)
+                r = await hub.create_room(ann, "x01", opts={"start": 501, "out": "double"})
+                bad = {"start": "<img src=x onerror=a()>", "out": "double", "<b>": 1, "career": {"proCountry": "<b>"}}
+                with store.connect() as c:
+                    c.execute("UPDATE online_matches SET opts_json = ? WHERE id = ?", (json.dumps(bad), r["id"]))
+                await hub.join_room(bob, r["code"])
+                assert store.room(r["id"])["opts"] == {"out": "double"}
+                started = await hub.start_room(ann["id"], r["id"])
+                assert set(started["opts"]) == {"out", "seed"}, started["opts"]
+                with store.connect() as c:  # (as if it had been started before too)
+                    c.execute("UPDATE online_matches SET opts_json = ?, status = 'finished' WHERE id = ?", (json.dumps(bad), r["id"]))
+                s_ann, s_bob = Sock(), Sock()
+                for who, s in ((ann, s_ann), (bob, s_bob)):
+                    await hub.handle_message(who["id"], s, json.dumps({"type": "room.sub", "roomId": r["id"]}))
+                for who, s in ((ann, s_ann), (bob, s_bob)):
+                    await hub.handle_message(who["id"], s, json.dumps({"type": "room.rematch", "roomId": r["id"], "accept": True}))
+                new = s_bob.sent[-1]["newRoom"]
+                assert new["id"] != r["id"] and set(new["opts"]) == {"out", "seed"}, new["opts"]
+                assert "<" not in json.dumps([s_ann.sent, s_bob.sent])
+                # the site's own marks on a tournament's room stay, of plain values too
+                mark = {"kind": "tournament", "ref": "ab12", "slot": 0, "round": 1, "rounds": 2}
+                closed = {"by": "award", "winner": "Ann of the Oche"}
+                assert hoststore.plain_opts({**bad, "fixture": {**mark, "x": "<b>"}, "closed": {**closed, "by2": "<b>"}}) \
+                    == {"out": "double", "fixture": mark, "closed": closed}
+                assert hoststore.plain_opts({"fixture": "<b>", "closed": ["<b>"]}) == {}
+            finally:
+                await hub.close()
+    asyncio.run(run())
+
+
 def test_seeded_zombies_and_rematch_handoff():
     async def run():
         with tempfile.TemporaryDirectory() as tmp:
@@ -1443,6 +1608,45 @@ def test_friend_block_silent_drop_and_unblock():
             assert c_ann.delete(f"/api/friends/{bob['id']}").status_code == 200
             assert c_ann.get("/api/friends").json()["blocked"] == []
             assert app.state.store.friendship(ann["id"], bob["id"]) is None
+            await app.state.rooms.close()
+
+    asyncio.run(run())
+
+
+def test_blocked_player_cannot_join_by_code():
+    async def run():
+        with tempfile.TemporaryDirectory() as tmp:
+            app = host.create(Path(tmp), {"google_client_id": "client-123", "dev": True}, check_google=check)
+            c_ann, ann = _signin_client(app, "tok-ann")
+            c_bob, bob = _signin_client(app, "tok-bob")
+            c_cat, cat = _signin_client(app, "tok-cat")
+            join = lambda c, code: c.post("/api/rooms/join", json={"code": code})  # noqa: E731
+            assert c_ann.post(f"/api/friends/{bob['id']}/block").status_code == 200
+            nobody_has = join(c_bob, "ZZZZZZ")
+            assert nobody_has.status_code == 404
+
+            # the host blocked him: the same answer as for a code nobody has, and no seat
+            room = c_ann.post("/api/rooms", json={"gameId": "x01"}).json()
+            r = join(c_bob, room["code"])
+            assert (r.status_code, r.json()) == (nobody_has.status_code, nobody_has.json())
+            assert len(app.state.store.room(room["id"])["seats"]) == 1
+            # still so once the room is full, when anyone else hears that it is
+            assert join(c_cat, room["code"]).status_code == 200
+            assert join(c_bob, room["code"]).json() == nobody_has.json()
+            assert c_ann.post(f"/api/rooms/{room['id']}/leave").status_code == 200
+            assert c_cat.get("/api/rooms/active").json()["room"] is None
+
+            # it was not the host who blocked him, but somebody seated
+            room = c_cat.post("/api/rooms", json={"gameId": "killer"}).json()
+            assert join(c_ann, room["code"]).status_code == 200
+            assert join(c_bob, room["code"]).json() == nobody_has.json()
+            assert join(c_ann, room["code"]).status_code == 200  # a player already seated comes back as before
+            assert c_ann.post(f"/api/rooms/{room['id']}/leave").status_code == 200
+
+            # unblocked, he gets in
+            assert c_ann.delete(f"/api/friends/{bob['id']}").status_code == 200
+            room = c_ann.post("/api/rooms", json={"gameId": "x01"}).json()
+            assert join(c_bob, room["code"]).status_code == 200
             await app.state.rooms.close()
 
     asyncio.run(run())
@@ -2063,6 +2267,7 @@ def test_room_dart_closeup_snaps_and_purge():
 
             # GET returns exact JPEG bytes + image/jpeg for both members; non-member gets 403
             g_a = c_a.get(f"/api/rooms/{rid}/snap/{snap_ids_v1[0]}")
+            assert g_a.headers["cache-control"] == "no-store"  # never onto a disk, a browser cache included
             assert g_a.status_code == 200 and g_a.content == jpg and g_a.headers["content-type"] == "image/jpeg"
             g_b = c_b.get(f"/api/rooms/{rid}/snap/{snap_ids_v1[2]}")
             assert g_b.status_code == 200 and g_b.content == jpg
@@ -2169,6 +2374,8 @@ def test_room_dart_closeup_snaps_and_purge():
             created2 = c_a2.post("/api/rooms", json={"gameId": "x01", "displayName": "Ann"}).json()
             rid2, code2 = created2["id"], created2["code"]
             assert c_b2.post("/api/rooms/join", json={"code": code2, "displayName": "Bob"}).status_code == 200
+            for who in (_a2, _b2):  # both there, as the app is
+                await hub2.handle_message(who["id"], Sock(), json.dumps({"type": "room.sub", "roomId": rid2}))
             assert c_a2.post(f"/api/rooms/{rid2}/start").status_code == 200
             for slot in range(3):
                 assert c_a2.post(f"/api/rooms/{rid2}/snap?slot={slot}", content=jpg).status_code == 200
@@ -2223,6 +2430,9 @@ def test_profiles_and_forfeit():
                 result = ca.post(url).json()["room"]
                 assert result["status"] == "abandoned" and result["log"] == ev
                 assert result["winnerSeat"] == (0 if mode == "confirmed" else None)
+                # Whoever loads it later is told who was missing, and why it ended.
+                later = cb.get(f"/api/rooms/{rid}").json()["room"]
+                assert (later["leftBy"], later["leftHow"]) == (b, "timeout")
                 assert ca.post(url).status_code == 409
             assert ca.get(path).status_code == 404
             ca.post("/api/friends/request", json={"code": cb.get("/api/friends").json()["code"]})
@@ -2293,6 +2503,245 @@ def test_result_counted_once_and_forfeit_dnf():
         assert not list(Path(tmp).rglob("darts.db"))
 
 
+def test_leaver_is_remembered():
+    async def run():
+        with tempfile.TemporaryDirectory() as tmp:
+            app = host.create(Path(tmp), {"google_client_id": "client-123", "dev": True}, check_google=check)
+            hub = app.state.rooms
+            ca, ann = _signin_client(app, "tok-ann")
+            cb, bob = _signin_client(app, "tok-bob")
+            r = await hub.create_room(ann, "x01")
+            await hub.join_room(bob, r["code"])
+            assert (await hub.get_room(ann["id"], r["id"]))["leftBy"] is None
+            await hub.start_room(ann["id"], r["id"])
+            assert cb.post(f"/api/rooms/{r['id']}/leave").status_code == 200
+            later = ca.get(f"/api/rooms/{r['id']}").json()["room"]
+            assert (later["status"], later["leftBy"], later["leftHow"]) == ("abandoned", bob["id"], "left")
+            assert later["winnerSeat"] is None
+            # A host closing a lobby is not somebody leaving a match.
+            r = await hub.create_room(ann, "x01")
+            await hub.join_room(bob, r["code"])
+            await hub.leave_room(ann["id"], r["id"])
+            assert cb.get(f"/api/rooms/{r['id']}").json()["room"]["leftBy"] is None
+            await hub.close()
+    asyncio.run(run())
+    # A database made before these columns existed gains them.
+    with tempfile.TemporaryDirectory() as tmp:
+        store = hoststore.Store(Path(tmp))
+        with store.connect() as c:
+            c.execute("ALTER TABLE online_matches DROP COLUMN left_by")
+            c.execute("ALTER TABLE online_matches DROP COLUMN left_how")
+        store = hoststore.Store(Path(tmp))
+        ann = store.create_account("g-1", "Ann", False)
+        room = store.create_room(ann["id"], "x01", {}, [])
+        assert room["leftBy"] is None and room["leftHow"] is None
+
+
+def test_first_throw_choices_and_bull_off():
+    """Who throws first: host, random or closest to the bull, refereed by the server."""
+    async def run():
+        with tempfile.TemporaryDirectory() as tmp:
+            app = host.create(Path(tmp), {"google_client_id": "client-123", "dev": True}, check_google=check)
+            store, hub = app.state.store, app.state.rooms
+            ca, ann = _signin_client(app, "tok-ann")
+            cb, bob = _signin_client(app, "tok-bob")
+            a, b = ann["id"], bob["id"]
+            sa, sb = Sock(), Sock()
+
+            async def room(first=None, game="x01"):
+                opts = {"start": 501, **({"first": first} if first else {})}
+                r = await hub.create_room(ann, game, opts)
+                await hub.join_room(bob, r["code"])
+                for aid, sock in ((a, sa), (b, sb)):
+                    await hub.handle_message(aid, sock, json.dumps({"type": "room.sub", "roomId": r["id"]}))
+                await hub.start_room(a, r["id"])
+                return r["id"]
+
+            async def throw(aid, sock, rid, rnd, seg, mult, x=None, y=None, **extra):
+                ev = {"t": "dart", "seg": seg, "mult": mult}
+                if x is not None:
+                    ev.update(x=x, y=y)
+                sock.sent.clear()
+                await hub.handle_message(aid, sock, json.dumps(
+                    {"type": "room.bull.dart", "roomId": rid, "round": rnd, "ev": ev, **extra}))
+                return [m for m in sock.sent if m["type"] == "room.err"]
+
+            async def done(rid):
+                for aid in (a, b):
+                    if store.active_room_for(aid):
+                        await hub.leave_room(aid, rid)
+
+            seats = lambda rid: [s["controllerAccountId"] for s in store.room(rid)["seats"]]
+            unfinished = lambda aid: ca.get(f"/api/profiles/{aid}").json()["matches_dnf"] if aid == a \
+                else cb.get(f"/api/profiles/{aid}").json()["matches_dnf"]
+
+            # A room made before the setting, and "host": the first seat throws first, at once.
+            for first in (None, "host"):
+                rid = await room(first)
+                assert store.room(rid)["status"] == "playing" and store.room(rid)["bull"] is None
+                assert seats(rid) == [a, b] and store.room(rid)["turnSeat"] == 0
+                await done(rid)
+            # Random: the server picks, and the picked seat is moved to the front.
+            picked = rooms.secrets.randbelow
+            rooms.secrets.randbelow = lambda n: 1 if n == 2 else picked(n)
+            try:
+                rid = await room("random")
+            finally:
+                rooms.secrets.randbelow = picked
+            assert store.room(rid)["status"] == "playing" and seats(rid) == [b, a]
+            assert [s["seat"] for s in store.room(rid)["seats"]] == [0, 1]
+            await done(rid)
+
+            before = (unfinished(a), unfinished(b))
+            # Closest to the bull: nobody plays yet, and the first dart stays hidden.
+            rid = await room("bull")
+            assert store.room(rid)["status"] == "lobby" and store.room(rid)["bull"]["round"] == 1
+            assert await throw(a, sa, rid, 1, 20, 1, 0.0, 40.0) == []
+            seen = [m["room"]["bull"] for m in sb.sent if m["type"] == "room.state"][-1]
+            assert seen["thrown"] == [a] and seen["last"] == {} and "mine" not in seen and "held" not in seen
+            assert cb.get(f"/api/rooms/{rid}").json()["room"]["bull"].get("mine") is None
+            assert ca.get(f"/api/rooms/{rid}").json()["room"]["bull"]["mine"]["y"] == 40.0  # back after a reload
+            assert cb.post("/api/rooms/join", json={"code": store.room(rid)["code"]}).json()["room"]["bull"].get("held") is None
+            # Nobody claims a result, throws twice, or throws for a round that isn't on.
+            assert (await throw(a, sa, rid, 1, 25, 2, 0.0, 0.0))[0]["code"] == "bull_dart"
+            assert (await throw(b, sb, rid, 7, 25, 2, 0.0, 0.0))[0]["code"] == "bull_dart"
+            sb.sent.clear()
+            await hub.handle_message(b, sb, json.dumps({"type": "room.act", "roomId": rid, "baseSeq": 0,
+                                                        "ev": {"t": "dart", "seg": 20, "mult": 1}}))
+            assert sb.sent[-1]["code"] == "not_playing"
+            for change in (hub.start_room(a, rid), hub.manage_seats(ann, rid, "add_local", "Guest")):
+                try:
+                    await change
+                except rooms.RoomConflict:
+                    pass
+                else:
+                    raise AssertionError("the lobby is closed while they throw")
+            # Level (same distance to the millimetre): both throw again; the claim of a winner is ignored.
+            assert await throw(b, sb, rid, 1, 5, 1, 40.0, 0.0, winner=b) == []
+            bull = store.room(rid)["bull"]
+            assert bull["round"] == 2 and bull["again"] and bull["thrown"] == [] and set(bull["last"]) == {a, b}
+            # Typed darts with no position: the 25 ring beats a miss, and the winner throws first.
+            assert await throw(a, sa, rid, 2, 0, 0) == []
+            assert await throw(b, sb, rid, 2, 25, 1) == []
+            r = store.room(rid)
+            assert (r["status"], r["turnSeat"], r["bull"]["done"], r["bull"]["winner"]) == ("playing", 0, True, b)
+            assert seats(rid) == [b, a] and r["log"] == []
+            for sock in (sa, sb):  # both are told who won
+                assert [m for m in sock.sent if m["type"] == "room.state"][-1]["room"]["bull"]["winner"] == b
+            # Play again: no second throw-off, and the other one starts.
+            store.update_room(rid, status="finished", code=None)
+            for aid, sock in ((a, sa), (b, sb)):
+                await hub.handle_message(aid, sock, json.dumps({"type": "room.rematch", "roomId": rid, "accept": True}))
+            again = [m for m in sa.sent if m["type"] == "room.rematch" and "newRoom" in m][-1]["newRoom"]
+            assert again["status"] == "playing" and again["bull"] is None
+            assert [s["controllerAccountId"] for s in again["seats"]] == [a, b]
+            await done(again["id"])
+
+            # Leaving during the throw-off: nobody wins, and nobody has a match left unfinished.
+            before = (unfinished(a), unfinished(b))
+            for quitter, client in ((b, cb), (a, ca)):
+                rid = await room("bull")
+                assert client.post(f"/api/rooms/{rid}/leave").status_code == 200
+                r = store.room(rid)
+                assert (r["status"], r["leftBy"], r["winnerSeat"]) == ("abandoned", quitter, None)
+            assert (unfinished(a), unfinished(b)) == before
+
+            # A disconnect: the other's dart stands; once the grace time is up the match can be ended.
+            rid = await room("bull")
+            await throw(a, sa, rid, 1, 25, 2, 0.0, 0.0)
+            await hub.socket_left(b, sb)
+            seat = store.room(rid)["seats"][1]
+            assert seat["connected"] is False and seat["graceUntil"]
+            assert ca.post(f"/api/rooms/{rid}/forfeit").status_code == 409
+            await hub.handle_message(b, sb, json.dumps({"type": "room.sub", "roomId": rid}))  # back in time
+            assert store.room(rid)["bull"]["thrown"] == [a] and "graceUntil" not in store.room(rid)["seats"][1]
+            await hub.socket_left(b, sb)
+            held = store.room(rid)["seats"]
+            held[1]["graceUntil"] = 1
+            store.update_room(rid, seats=held)
+            r = ca.post(f"/api/rooms/{rid}/forfeit").json()["room"]
+            assert (r["status"], r["leftBy"], r["leftHow"], r["winnerSeat"]) == ("abandoned", b, "timeout", None)
+            assert (unfinished(a), unfinished(b)) == before
+
+            # Not two players on two boards: the match just starts.
+            r = await hub.create_room(ann, "x01", {"first": "bull"})
+            await hub.manage_seats(ann, r["id"], "add_local", "Guest")
+            await hub.start_room(a, r["id"])
+            assert store.room(r["id"])["status"] == "playing" and store.room(r["id"])["bull"] is None
+            await hub.close()
+    asyncio.run(run())
+
+
+def test_bell_invites_wait_until_the_room_goes():
+    """An invite waits for somebody away or in a match, and goes when answered, started or closed."""
+    async def run():
+        with tempfile.TemporaryDirectory() as tmp:
+            app = host.create(Path(tmp), {"google_client_id": "client-123", "dev": True}, check_google=check)
+            store, hub = app.state.store, app.state.rooms
+            ca, ann = _signin_client(app, "tok-ann")
+            cb, bob = _signin_client(app, "tok-bob")
+            cc, cat = _signin_client(app, "tok-cat")
+            a, b, c = ann["id"], bob["id"], cat["id"]
+            for other, client in ((ann, ca), (cat, cc)):
+                other["code"] = client.get("/api/friends").json()["code"]
+                cb.post("/api/friends/request", json={"code": other["code"]})
+                client.post(f"/api/friends/{b}/accept")
+            waiting = lambda: cb.get("/api/invites").json()["invites"]
+            assert TestClient(app).get("/api/invites").status_code == 401 and waiting() == []
+            sb = Sock()
+
+            async def invited(who=ann, **opts):
+                r = await hub.create_room(who, "x01", {"start": 301, **opts})
+                await hub.invite_friend(who, r["id"], b)
+                return r
+
+            # Bob is away (no socket) when it is sent; it waits for him.
+            r = await invited()
+            got = waiting()
+            assert [(i["roomId"], i["code"], i["gameId"], i["opts"]["start"], i["from"]["nickname"]) for i in got] == [
+                (r["id"], r["code"], "x01", 301, "Ann")]
+            assert got[0]["sentAt"] > 0 and ca.get("/api/invites").json()["invites"] == []
+            # A second friend's comes first: newest at the top.
+            r2 = await invited(cat)
+            assert [i["roomId"] for i in waiting()] == [r2["id"], r["id"]]
+            # In a match of his own it still waits.
+            await hub.socket_joined(b, sb)
+            mine = await hub.create_room(bob, "x01")
+            await hub.manage_seats(bob, mine["id"], "add_local", "Guest")
+            await hub.start_room(b, mine["id"])
+            assert len(waiting()) == 2
+            await hub.leave_room(b, mine["id"])
+            # Declined: gone, and the sender hears.
+            assert cb.post(f"/api/rooms/{r2['id']}/invite/decline").status_code == 200
+            assert [i["roomId"] for i in waiting()] == [r["id"]]
+            # Accepted: gone.
+            await hub.join_room(bob, r["code"])
+            assert waiting() == []
+            await hub.leave_room(a, r["id"])
+            # The room closes, or starts without him: gone, and he is told which.
+            for why, end in (("closed", lambda rid: hub.leave_room(a, rid)), ("started", lambda rid: hub.start_room(a, rid))):
+                r = await invited()
+                await hub.manage_seats(ann, r["id"], "add_local", "Guest")
+                sb.sent.clear()
+                await end(r["id"])
+                assert {"type": "invite-gone", "roomId": r["id"], "why": why} in sb.sent
+                assert waiting() == []
+                if why == "started":
+                    await hub.leave_room(a, r["id"])
+            r = await invited()
+            await hub.sweep_idle(idle_ms=-1000)
+            assert store.room(r["id"])["status"] == "abandoned" and waiting() == []
+            # Blocked, either way round, is never shown.
+            r = await invited()
+            assert len(waiting()) == 1
+            cb.post(f"/api/friends/{a}/block")
+            assert waiting() == []
+            await hub.invite_friend(ann, r["id"], b)
+            assert waiting() == []
+            await hub.close()
+    asyncio.run(run())
+
+
 def test_abandoned_rooms_reach_both_players():
     """Void before Leg 1, forfeit after it: each player is handed the room once, with the log kept."""
     def seat(i, acct):
@@ -2358,10 +2807,17 @@ def test_profile_career_tier():
 
 def main():
     test_result_counted_once_and_forfeit_dnf()
+    test_leaver_is_remembered()
+    test_bell_invites_wait_until_the_room_goes()
+    test_first_throw_choices_and_bull_off()
     test_abandoned_rooms_reach_both_players()
     test_profile_career_tier()
     test_profiles_and_forfeit()
     test_validate_ev()
+    test_room_options_are_plain_values()
+    test_a_room_is_for_a_game_the_app_has()
+    test_half_an_emoji_never_breaks_the_room()
+    test_a_line_that_goes_or_talks_nonsense_is_no_error_of_the_site()
     test_hoststore_rooms()
     asyncio.run(test_http_and_ws())
     test_rate_limits_sweep_and_broken_socket()
@@ -2374,10 +2830,12 @@ def main():
     test_input_badge_reverification_and_reactions()
     test_football_seats()
     test_multi_seat_local_guests_and_authority()
+    test_room_from_before_options_were_checked()
     test_seeded_zombies_and_rematch_handoff()
     test_friend_code_lazy_and_rotate()
     test_friend_request_accept_decline_remove()
     test_friend_block_silent_drop_and_unblock()
+    test_blocked_player_cannot_join_by_code()
     test_friend_presence_privacy_and_transitions()
     test_friend_rate_limits_and_account_delete()
     test_room_chat_ring_limits_auth_and_purge()

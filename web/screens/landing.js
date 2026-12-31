@@ -8,8 +8,10 @@
 import { LISTED_GAMES } from '../games/index.js';
 import { buildBoard } from '../board.js';
 import { pairing } from './cameras.js';
-import { $app, SOURCE, THEMES, account, data, esc, liveLine, screen, setScreen, store, tracker } from '../app.js';
+import { $app, SOURCE, THEMES, account, data, esc, goStore, liveLine, screen, setScreen, store, tracker } from '../app.js';
+import { keepGoing, keptGoing, pageIn } from '../pairkeep.js';
 import { renderWelcome } from './welcome.js';
+import { showTvLogin } from './tvlogin.js';
 import { getLang, langPickerHtml, localeFor, t, tp } from '../i18n.js';
 
 // ---------- the welcome page ----------
@@ -149,6 +151,7 @@ function wireLandingExtras() {
       zoomBox.setAttribute('role', 'dialog');
       zoomBox.setAttribute('aria-modal', 'true');
       zoomBox.innerHTML = `<button type="button" class="btn">${t('Close')}</button><img alt=""><p></p>`;
+      zoomBox.addEventListener('keydown', ev => { if (ev.key === 'Escape') zoomBox.hidden = true; });
       zoomBox.addEventListener('click', ev => { if (ev.target === zoomBox || ev.target.closest('button')) zoomBox.hidden = true; });
     }
     const zImg = zoomBox.querySelector('img');
@@ -174,6 +177,9 @@ function wireLandingExtras() {
 
 export function renderLanding() {
   setScreen('landing');
+  if (!account.front && location.hash === '#/tv-login' && account.features.includes('tvLogin')) {
+    return showTvLogin(signIn, landing.note);
+  }
   const pic = (file, alt, w, h, lazy = true, id = '') =>
     `<img${id ? ` id="${id}"` : ''} src="shots/${file}" alt="${alt}" width="${w}" height="${h}"${lazy ? ' loading="lazy"' : ''}>`;
   // The home page at an address of its own (account.front) has no signing in: it sends people to the app's.
@@ -326,7 +332,7 @@ export function renderLanding() {
         <p class="maker-line">${t('Built by Sam Cramphorn, a 40 average home casual darts player who is sick of paying for subscriptions!')}</p>
         <p>${t('The code is open source under AGPL-3.0, and {repo}. See {compare}.', {
           repo: `<a href="${SOURCE}" target="_blank" rel="noopener">${t('the repository is on GitHub')}</a>`,
-          compare: `<a href="compare.html">${t('how it compares with Autodarts and DartCounter')}</a>`,
+          compare: `<a href="compare.html">${t('how it compares with other darts scorers')}</a>`,
         })}</p>
       </div>
       <figure class="maker-photo"><img src="shots/sam.webp" alt="" width="900" height="1200" loading="lazy"></figure>
@@ -352,16 +358,18 @@ const script = src => scripts[src] ??= new Promise((done, fail) => {
   tag.onerror = () => { delete scripts[src]; tag.remove(); fail(); };
   document.head.append(tag);
 });
+// The maker's code didn't come: no connection, or something on this device (a blocker) stops it.
+const noScript = () => t('That sign-in button didn\'t load. Check your connection or ad blocker, or use Continue with email.');
 // Google draws its own button.
 function googleButton() {
   const box = document.getElementById('gbtn');
-  const offline = () => { if (box.isConnected) box.innerHTML = `<p class="muted">${t('Signing in needs the internet.')}</p>`; };
-  if (!account.clientId) return navigator.onLine ? null : offline();  // the server has not said yet: drawn again when it has
+  const say = words => { if (box.isConnected) box.innerHTML = `<p class="muted">${words}</p>`; };
+  if (!account.clientId) return navigator.onLine ? null : say(t('Signing in needs the internet.'));  // the server has not said yet: drawn again when it has
   script('https://accounts.google.com/gsi/client').then(() => {
     if (!box.isConnected) return;
     window.google.accounts.id.initialize({ client_id: account.clientId, callback: r => signIn('google', { credential: r.credential }) });
     window.google.accounts.id.renderButton(box, { theme: 'outline', size: 'large', text: 'continue_with', width: 280 });
-  }, offline);
+  }, () => say(noScript()));
 }
 // Apple's opens a window of its own when the button is pressed, so it has to be ready before then.
 function appleReady() {
@@ -375,7 +383,7 @@ export async function appleSignIn() {
     r = await window.AppleID.auth.signIn();
   } catch (e) {
     if (e?.error === 'popup_closed_by_user') return;  // they changed their mind
-    landing.note = window.AppleID ? t('Apple sign-in did not finish. Try again.') : t('Signing in needs the internet.');
+    landing.note = window.AppleID ? t('Apple sign-in did not finish. Try again.') : noScript();
     return renderLanding();
   }
   // Apple says the person's name only the first time they sign in to a site, and only to the page.
@@ -392,7 +400,7 @@ export async function facebookSignIn() {
   try {
     r = await new Promise(done => window.FB.login(done, { scope: 'public_profile' }));
   } catch (e) {
-    landing.note = t('Signing in needs the internet.');  // the SDK never loaded
+    landing.note = noScript();  // the SDK never loaded
     return renderLanding();
   }
   if (!r?.authResponse?.accessToken) {
@@ -402,9 +410,15 @@ export async function facebookSignIn() {
   }
   signIn('facebook', { credential: r.authResponse.accessToken });
 }
+// Opened at Online's address, or the tournaments', and asked to sign in first: that is where they were going.
+function noteGoing() {
+  const page = pageIn(location.hash);
+  if (page && !keptGoing(goStore, Date.now())) keepGoing(goStore, { page }, Date.now());
+}
 // By email: they give their address, are sent a code and a link, and type the
 // code here (the link does the same on whatever device it is opened on: see the end of this file).
 export async function sendCode() {
+  noteGoing();
   mailTo = document.getElementById('mail-addr').value.trim();
   if (!mailTo) return;
   landing.note = '';
@@ -423,15 +437,19 @@ export async function signIn(provider, details) {
   landing.note = '';
   try {
     const had = store.get('owner', null);
+    noteGoing();
+    const going = !!keptGoing(goStore, Date.now()), was = goStore.getItem('going');  // now: signed in, the app opens and uses it up
     const how = await account.signIn(provider, details);
     landing.newcomer = how !== 'in';
     landing.mailStep = mailTo = '';  // the app opens: see createAccount above
     // New here: ask about a camera before the menu (see renderWelcome). Not when they came by
     // the link their cameras' computer showed: that has answered it, and opens the cameras.
     // Signed up without a name (by email): their name is asked first, whichever way they came.
-    if (how === 'unnamed') store.set('unnamed', account.account.id);
-    if (landing.newcomer && !pairing.code) store.set('newcomer', account.account.id);
-    if (how === 'unnamed' || (landing.newcomer && !pairing.code)) renderWelcome();
+    // Nor when they were on their way somewhere (a friend's invite, a tournament): a name, and they are there.
+    if (how === 'unnamed') { store.set('unnamed', account.account.id); if (going) goStore.setItem('going', was); }
+    const askCamera = landing.newcomer && !pairing.code && !going;
+    if (askCamera) store.set('newcomer', account.account.id);
+    if (how === 'unnamed' || askCamera) renderWelcome();
     // someone else's games were cleared from this device: start again from what is saved
     if (had && had !== account.account.id) return location.reload();
     liveLine?.close();  // it reconnects, now as this person: their cameras' darts come down it

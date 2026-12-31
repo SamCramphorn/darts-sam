@@ -50,3 +50,21 @@ test('accepting an invite joins the room by its code', async () => {
   assert.match(calls[0][0], /^\/rooms/);
   assert.equal(client.room.id, 'r1');
 });
+
+test('the bell holds the invites until they are answered or their room goes', async () => {
+  const calls = [], counts = [];
+  const waiting = [{ roomId: 'r1', code: 'ABC234', from: { nickname: 'Ann' } }, { roomId: 'r2', code: 'DEF567', from: { nickname: 'Cat' } }, { roomId: 'r3', code: 'bad' }];
+  const client = createOnlineClient({
+    api: async (path, method) => { calls.push([path, method]); return path === '/invites' ? { invites: waiting } : { ok: true }; },
+    onInvites: () => counts.push(client.invites.filter(i => !i.gone).length),
+  });
+  await client.loadInvites();
+  assert.deepEqual(client.invites.map(i => i.roomId), ['r1', 'r2']);
+  client.onWsMessage({ type: 'invite-gone', roomId: 'r1', why: 'started' });
+  assert.equal(client.invites[0].gone, 'started');  // kept, so an open list can say why
+  await client.declineInvite('r2');
+  assert.deepEqual(counts, [2, 1, 0]);
+  const older = createOnlineClient({ api: async () => { throw Object.assign(new Error('Not Found'), { status: 404 }); } });
+  await older.loadInvites();
+  assert.deepEqual(older.invites, []);
+});

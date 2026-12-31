@@ -6,10 +6,11 @@
 // of darts, removing them), and the box for a new player, which the menu has too.
 
 import {
-  addToLineup, MAX_PLAYERS, cleanSetup, countriesFor, data, esc, flagCode, flagHtml, grams, loadPlayers, nameOf, players, saveSetup, screen, seats, setDarts,
+  account, addToLineup, MAX_PLAYERS, cleanSetup, countriesFor, data, esc, flagCode, flagHtml, grams, loadPlayers, nameOf, players, saveSetup, screen, seats, setDarts,
   setPlayerFlag, setsOf, setup, store
 } from '../app.js';
 import { DARTS_DETAILS } from '../sync.js';
+import { teamSetup } from '../teams.js';
 import { stillIn } from '../tournament.js';
 import { renderHome } from './home.js';
 import { renderSettings } from './settings.js';
@@ -17,10 +18,10 @@ import { t } from '../i18n.js';
 
 export const roster = {
   formError: '',  // shown under the "new player" box
-  invalid: 'name',  // and which of its two fields that is about: 'name' or 'flag'
   tournament: null,  // {added(id), draw()}: the box on the Tournament screen (set by screens/tournament.js)
   adding: false,  // home: the "new player" box is out of sight until asked for
-  draftName: '',  // kept if adding is refused (e.g. country not picked yet)
+  naming: false,  // home: a guest's own name is being changed where it stands ("you · tap to rename")
+  draftName: '',  // kept if adding is refused (e.g. a name already taken)
   draftFlag: '',
   removeArmed: false,  // the id of the player whose Remove has been tapped once
   renameFailed: null,  // the id of the player whose new name was refused (formError says why)
@@ -48,16 +49,17 @@ const choiceText = (key, v) => {
 export const detailsLine = d => d?.details
   ? [d.details.brand, ...PICKED.map(k => d.details[k] != null && choiceText(k, d.details[k]))].filter(Boolean).join(' · ') : '';
 
+// The box: a name and Add side by side, what was wrong right under them, and the country, which nobody has to give.
 export function newPlayerRow() {
-  const error = roster.formError && roster.renameFailed == null && roster.refused == null ? roster.formError : '';
-  const bad = field => (error && roster.invalid === field ? 'aria-invalid="true" aria-describedby="newplayer-error"' : '');
-  return `<div class="player-row newplayer-row"><input type="text" id="newplayer" placeholder="${esc(t('New player name'))}" aria-label="${esc(t('New player name'))}" maxlength="16" value="${esc(roster.draftName)}" ${bad('name')}>
-    <select class="plain" id="newplayer-flag" aria-label="${esc(t('Country'))}" ${bad('flag')}>
-      <option value="">${t('Country…')}</option>
-      ${countriesFor().map(([code, , name]) => `<option value="${code}" ${code === roster.draftFlag ? 'selected' : ''}>${esc(name)}</option>`).join('')}
-    </select>
+  const error = roster.formError && roster.renameFailed == null && roster.refused == null && !roster.naming ? roster.formError : '';
+  return `<div class="newplayer-box"><div class="player-row newplayer-row"><input type="text" id="newplayer" placeholder="${esc(t('New player name'))}" aria-label="${esc(t('New player name'))}" maxlength="16" autocomplete="off" enterkeyhint="done" value="${esc(roster.draftName)}" ${error ? 'aria-invalid="true" aria-describedby="newplayer-error"' : ''}>
     <button data-act="addplayer">${t('Add')}</button></div>
-    ${error ? `<p class="warn" id="newplayer-error" role="alert">${esc(error)}</p>` : ''}`;
+    ${error ? `<p class="warn" id="newplayer-error" role="alert">${esc(error)}</p>` : ''}
+    <details class="dmore" ${roster.draftFlag ? 'open' : ''}><summary>${t('+ Country (optional)')}</summary>
+      <select class="plain" id="newplayer-flag" aria-label="${esc(t('Country'))}">
+        <option value="">${t('Country…')}</option>
+        ${countriesFor().map(([code, , name]) => `<option value="${code}" ${code === roster.draftFlag ? 'selected' : ''}>${esc(name)}</option>`).join('')}
+      </select></details></div>`;
 }
 // The screen the box is on, drawn again.
 function redrawBox() {
@@ -65,12 +67,12 @@ function redrawBox() {
   if (screen === 'tournament') return roster.tournament.draw();
   renderHome();
 }
-// The box's answer to what can't be added: said under it, with the field it is about marked and focused.
-function refuse(field, message) {
-  roster.invalid = field;
+// The box's answer to what can't be added: said under it, with the name marked and focused, and both in sight.
+function refuse(message) {
   roster.formError = message;
   redrawBox();
-  document.getElementById(field === 'flag' ? 'newplayer-flag' : 'newplayer')?.focus();
+  document.getElementById('newplayer')?.focus();
+  document.getElementById('newplayer-error')?.scrollIntoView?.({ block: 'nearest' });
 }
 export function addPlayer() {
   const input = document.getElementById('newplayer');
@@ -80,29 +82,46 @@ export function addPlayer() {
   const flag = flagEl?.value ?? '';
   roster.draftName = name;
   roster.draftFlag = flag;
-  if (!name) return refuse('name', t('Type a name.'));
+  if (!name) return refuse(t('Type a name.'));
   const same = store.get('players', []).find(p => p.name.toLowerCase() === name.replace(/\s+/g, ' ').toLowerCase());
-  if (same) return refuse('name', t('There is already a player called {name}.', { name: same.name }));
-  if (!flag) return refuse('flag', t('Pick a country.'));
+  if (same) return refuse(t('There is already a player called {name}.', { name: same.name }));
   try {
     const p = data.addPlayer(name);
     loadPlayers();
-    setPlayerFlag(p.id, flag);
+    if (flag) setPlayerFlag(p.id, flag);
     roster.formError = '';
     roster.draftName = '';
     roster.draftFlag = '';
-    roster.adding = false;
-    // Added on the menu, they are playing; added in the settings, they are only on the list
-    // and their card opens, ready for their darts.
-    if (screen === 'home' && seats().length < MAX_PLAYERS) { addToLineup(p.id); saveSetup(); }
+    // Added on the menu, they are playing, and the box stays for the next name while there is room;
+    // added in the settings, they are only on the list and their card opens, ready for their darts.
+    const room = () => seats().length < (teamSetup(setup) ? 4 : MAX_PLAYERS);
+    if (screen === 'home' && room()) { addToLineup(p.id); saveSetup(); }
+    roster.adding = screen === 'home' && room();
     if (screen === 'settings') { roster.open = p.id; roster.dartsForm = null; }
     if (screen === 'tournament') roster.tournament.added(p.id);  // added there, they are in it
     data.sync();
   } catch (e) {
-    roster.invalid = 'name';
-    roster.formError = e.message;
+    return refuse(e.message);
   }
   redrawBox();
+  if (roster.adding) document.getElementById('newplayer')?.focus();
+}
+
+// A guest's own player ("Guest", guestplay.js), renamed where it stands on the menu. It is still the one
+// that takes the account's name if they sign in, so its new name is noted there too.
+export const isGuestSelf = id => !!account.guest && store.get('guestPlayer', null)?.id === id;
+export function nameGuest() {
+  const kept = store.get('guestPlayer', null), name = document.getElementById('guestname')?.value.trim();
+  try {
+    if (kept && name && name !== nameOf(kept.id)) {
+      if (!data.renameUnsent(kept.id, name)) data.renamePlayer(kept.id, name);
+      loadPlayers();
+      store.set('guestPlayer', { ...kept, name: nameOf(kept.id) });
+    }
+    roster.naming = false;
+    roster.formError = '';
+  } catch (e) { roster.formError = e.message; }
+  renderHome();
 }
 
 // The settings' Players tab: a card for each player, saying who they are and what they throw.

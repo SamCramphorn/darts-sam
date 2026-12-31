@@ -5,11 +5,8 @@
 // Internationalisation (i18n): active language state, locale-aware number/date
 // formatting, and synchronous string/rules lookup. English (`en`) is the built-in
 // base language so every module works with zero overhead or test breakage.
-
-import de from './locales/de.js';
-import it from './locales/it.js';
-import nl from './locales/nl.js';
-import ja from './locales/ja.js';
+// The others are fetched when they are first asked for (loadLang): about 95 KB each,
+// which nobody reading another language needs. Until one is here, t() answers in English.
 
 export const LANGUAGES = [
   { id: 'en', name: 'English', native: 'English', locale: 'en-GB', speech: 'en-GB' },
@@ -19,8 +16,25 @@ export const LANGUAGES = [
   { id: 'ja', name: 'Japanese', native: '日本語', locale: 'ja-JP', speech: 'ja-JP' },
 ];
 
-const DICTS = { de, it, nl, ja };
+const DICTS = {};    // the languages fetched so far
+const coming = {};   // those on their way: {id: promise}
+const told = new Set();
 const IDS = new Set(LANGUAGES.map(l => l.id));
+
+// Fetch a language. Resolves to whether it is here; one that could not be fetched is asked for again next time.
+export function loadLang(id) {
+  if (id === 'en' || DICTS[id]) return Promise.resolve(true);
+  if (!IDS.has(id)) return Promise.resolve(false);
+  return coming[id] ??= import(`./locales/${id}.js`).then(m => {
+    DICTS[id] = m.default;
+    if (id === currentLang) for (const fn of told) fn(id);
+    return true;
+  }).catch(() => false).finally(() => { delete coming[id]; });
+}
+// What to wait for before drawing in this language: null when it is here already.
+export const langReady = (id = currentLang) => (id === 'en' || DICTS[id] ? null : loadLang(id));
+// Told each time the language in use has just arrived, to draw again in it.
+export const onLangLoaded = fn => { told.add(fn); };
 
 let currentLang = 'en';
 
@@ -49,6 +63,7 @@ export const speechLangFor = (id = currentLang) => langInfo(id).speech;
 
 export function setLang(id, { persist = true } = {}) {
   currentLang = normalizeLang(id) ?? 'en';
+  langReady();
   if (globalThis.document?.documentElement) {
     globalThis.document.documentElement.lang = currentLang;
   }

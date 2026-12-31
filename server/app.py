@@ -39,7 +39,7 @@ from fastapi.responses import FileResponse, RedirectResponse, Response
 from pydantic import BaseModel
 from websockets.exceptions import ConnectionClosed
 
-from . import accountsync, autocalib, board, boardowner, build, cameras, camhealth, camlist, data_api, db, detect_nn, guard, limits, link, paths, release, report, reportsync, share, syncdata
+from . import accountsync, autocalib, board, boardowner, build, cameras, camhealth, camlist, data_api, db, detect_nn, features, guard, limits, link, paths, release, report, reportsync, share, syncdata
 from .awake import keep_awake
 from . import calib, omni, visitvideo
 from .tracker import STABLE_FRAMES, Tracker
@@ -57,6 +57,9 @@ CONFIG_PATH = paths.HOME / "config.json"
 # number-based names and is unverified until the player lines them up again;
 # "legacy": what the one-time rename (camlist.migrate) kept aside;
 # "cameras_named": that rename has run.
+# "last_names": Windows and macOS, camera number -> name at the last start that could read the system's
+# list; "standing_in": the numbers going by temporary names since one that could not (camlist._stand_in).
+# "features": unreleased features that are on (features.py); DARTSSAM_FEATURES goes first.
 # "anchors": USB camera name -> a small grey picture of its view when its line-up
 # was saved (camhealth.pack), what a knock is measured against.
 # "detector": "nn" (trained ONNX pose model) or "classic"
@@ -188,14 +191,16 @@ def start_cameras():
     else:
         # First launch on Windows is manual. Do not probe every capture device
         # before the user has even chosen a scoring source.
+        camlist.choose_names(config, "cameraIds" in features.home(config))
         scan = sys.platform != "win32" or config.get("usb_enabled", bool(config["calibration"]))
         found = cameras.discover() if scan and not config.get("omni_ip") else []
         camlist.identify(found)
-        renamed = _name_cameras()  # before "order" and "off" are read below
+        renamed = camlist.settle(config) or _name_cameras()  # before "order" and "off" are read below
         devices = camlist.ordered(camlist.running(found, config["added"], config["off"]), config["order"])
     print("cameras:", devices)
     global resting, wanted
     resting, wanted = False, time.time()
+    _strangers.clear()
     moved = camlist.adopt(config["calibration"], [camlist.name(dev) for dev in devices]) or renamed  # from before cameras had names
     cams = {i: cameras.Camera(i, dev, config["width"], config["height"], config["fps"],
                               controls=_controls_for(camlist.name(dev)),
@@ -205,6 +210,9 @@ def start_cameras():
         save_config()
     health.reset_swaps()
     rebuild_tracker()
+
+
+_strangers: set[int] = set()  # cameras whose picture is not the one saved under their number
 
 
 def _name_cameras() -> bool:
@@ -312,7 +320,7 @@ async def omni_control(body: OmniCommand, request: Request):
         try:
             return {"ip": await omni.discover()}
         except (TimeoutError, OSError):
-            raise HTTPException(404, "No Omni announcement heard. Type its IP address instead.")
+            raise HTTPException(404, "Couldn't find an Omni on this network. Type its IP address instead.")
     async with ring.control:
         try:
             if body.action in ("connect", "disconnect"):
@@ -572,12 +580,12 @@ def check_health(active, now: float | None = None) -> list[dict]:
             # unverified (it may be where its line-up was never made), so nothing is taken from it.
             if not empty:
                 _health_log(name, now, "skip: no anchor, waiting", "skip: no anchor, waiting for an empty board")
-            elif name not in (config.get("needs_lineup") or []) and health.due(name, now):
+            elif not _needs_lineup(c, name) and health.due(name, now):
                 config.setdefault("anchors", {})[name] = camhealth.pack(c.frame.copy())
                 save_config()
                 _health_log(name, now, "anchor", "no anchor: took this picture as it")
             else:
-                _health_log(name, now, "skip: no anchor", "skip: no anchor" + (", needs_lineup" if name in (config.get("needs_lineup") or []) else ""))
+                _health_log(name, now, "skip: no anchor", "skip: no anchor" + (", needs_lineup" if _needs_lineup(c, name) else ""))
             continue
         if not health.due(name, now):
             continue
@@ -803,7 +811,7 @@ def status():
     return {
         "targets": [p["label"] for p in board.CALIBRATION_POINTS],
         "cameras": [{"id": c.id, "ok": c.ok, "points": config["calibration"].get(n),
-                     "needs_lineup": n in (config.get("needs_lineup") or []), "health": health.flag(n), "held": health.held(n),
+                     "needs_lineup": _needs_lineup(c, n), "health": health.flag(n), "held": health.held(n),
                      "diagnostics": _diagnostics(c, n), **_about(n)}
                     for c in cams.values() for n in [camlist.name(c.device)]],
         # switched off, but there to be switched back on
@@ -811,6 +819,7 @@ def status():
                 if n in config["added"] or n in map(camlist.name, found)],
         "fixed": fixed(),
         "resting": resting,
+        "features": sorted(features.home(config)),  # the unreleased ones that are on
         "settings": {"width": config["width"], "height": config["height"], "fps": config["fps"],
                      "standby": config.get("standby") or 0, "detector": _detector(),
                      "auto_calibrate_on_start": bool(config.get("auto_calibrate_on_start", True)),
@@ -822,6 +831,12 @@ def status():
                     "detectors": ["nn", "classic"] if detect_nn.available() else ["classic"],
                     "exposure": cameras.EXPOSURE_RANGE},
     }
+
+
+def _needs_lineup(cam, name: str) -> bool:
+    """Flagged, or going by a number (camlist.settle) with nothing to show that what is saved there is this camera's."""
+    return name in (config.get("needs_lineup") or []) or cam.id in _strangers or (
+        camlist.waiting(cam.device) and name in config["calibration"] and name not in (config.get("anchors") or {}))
 
 
 def _controls_for(name: str) -> dict:
@@ -942,7 +957,7 @@ def enable_camera(body: CameraOn):
         elif body.name not in off:
             if body.name not in config["added"] and body.name not in map(camlist.name, found):
                 raise HTTPException(404, "No such camera.")
-            off.append(body.name)
+            off.append(camlist.own(body.name))
     return change_cameras(switch)
 
 
@@ -963,13 +978,13 @@ def place_camera(body: Place):
             raise HTTPException(404, "No camera there.")
         here, off = names[body.place], config["off"]
         if body.name is None:
-            off.append(here)
+            off.append(camlist.own(here))
         elif body.name in names:
             there = names.index(body.name)
             names[body.place], names[there] = names[there], names[body.place]
         elif body.name in off:
             off.remove(body.name)
-            off.append(here)
+            off.append(camlist.own(here))
             names[body.place] = body.name
         else:
             raise HTTPException(404, "No such camera.")
@@ -1268,6 +1283,27 @@ def snapshot(cam_id: int, overlay: bool = False):
     return _jpeg(img)
 
 
+def _same_camera(name: str, img) -> bool:
+    """Whether the picture is of the board as in the one saved with the line-up under `name` (a small knock is allowed)."""
+    anchor, saved = camhealth.unpack((config.get("anchors") or {}).get(name)), config["calibration"].get(name)
+    if anchor is None or not saved or img is None:
+        return False
+    try:
+        got = camhealth.measure(anchor, img, calib.view(fit_to(saved, [img.shape[1], img.shape[0]])))
+    except Exception as e:  # pictures that can't be compared show nothing
+        print("cameras:", name, "could not be compared with its saved picture:", e)
+        return False
+    return got is not None and got["match"] >= camhealth.SWAP_MATCH_MIN and got["frac"] <= camhealth.FAR_FRAC
+
+
+def _take_own_name(cam_id: int, sure: bool):
+    """A line-up is about to be saved: a camera still going by its number (camlist.settle) gets its own name first."""
+    if camlist.waiting(cams[cam_id].device):
+        _reset_health(key(cam_id))  # darts held under the old name are let go
+        camlist.take_own_name(config, cams[cam_id].device, sure)
+    _strangers.discard(cam_id)
+
+
 def _save_anchor(name: str, img):
     """A line-up was saved for this camera: its picture goes with it (what a knock is measured
     against, camhealth.py) and it no longer looks moved."""
@@ -1299,6 +1335,8 @@ class Calibration(BaseModel):
 def calibrate(cam_id: int, body: Calibration):
     if len(body.points) != 4:
         raise HTTPException(400, "need exactly 4 points")
+    name = key(cam_id)
+    _take_own_name(cam_id, camlist.waiting(cams[cam_id].device) and _same_camera(name, cams[cam_id].frame))
     config["calibration"][key(cam_id)] = body.points
     _lined_up(key(cam_id))
     try:
@@ -1340,6 +1378,11 @@ def _calibrate(cam_id, body, frames=None):
         twenty = calib.view(old).to_picture([board.polar(0, 130)])[0].tolist()
     if body.number not in board.SEGMENTS:
         raise HTTPException(400, "Not a number on the board.")
+    same = camlist.waiting(cams[cam_id].device) and _same_camera(key(cam_id), img)
+    if body.twenty is None and camlist.waiting(cams[cam_id].device) and not same:
+        # The old line-up may be another camera's, and its 20 another number here.
+        _strangers.add(cam_id)
+        raise HTTPException(422, "This may not be the camera that was lined up here. Line it up again.")
     try:
         board_found = autocalib.detect(img, twenty, body.number if body.twenty is not None else 20)
     except autocalib.Failed as e:
@@ -1349,6 +1392,7 @@ def _calibrate(cam_id, body, frames=None):
         if (latest.keys() != frames.keys() or any(latest[i].shape != f.shape for i, f in frames.items())
                 or not tracker.unchanged(frames, latest)):
             raise HTTPException(409, "Board changed during calibration.")
+    _take_own_name(cam_id, same)
     config["calibration"][key(cam_id)] = board_found.saved()
     _save_anchor(key(cam_id), img)
     if body.twenty is not None:  # a tap by the player; the old line-up's own 20 proves nothing
@@ -1616,7 +1660,7 @@ async def _pair(announce=False):
     try:
         token = await link.pair(site(), show)
     except OSError as e:
-        pairing = {"error": f"Couldn't reach the online site at {site()}."}
+        pairing = {"error": f"Couldn't reach the online site at {site()}. Check this computer's internet connection, then try again."}
         print("link:", e, flush=True)
         return
     pairing = None
@@ -1680,7 +1724,7 @@ def start_pairing(body: PairIn | None = None):
         while pairing is None and time.time() < deadline:
             time.sleep(0.1)  # until the site has given a code, or could not be reached
         if pairing is None or "error" in pairing:
-            message, pairing = (pairing or {}).get("error", "The online site didn't answer."), None
+            message, pairing = (pairing or {}).get("error", "The online site didn't answer. Check this computer's internet connection, then try again."), None
             raise HTTPException(502, message)
     return link_status()
 
@@ -1717,9 +1761,10 @@ def link_players():
     try:
         status, answer = share.call(site() + "/api/helper/players", paired["token"], "GET", timeout=10)
     except OSError:
-        raise HTTPException(502, "The online site didn't answer.")
+        raise HTTPException(502, "The online site didn't answer. Check this computer's internet connection, then try again.")
     if status != 200 or not isinstance(answer, list):
-        raise HTTPException(502, f"The online site answered {status}.")
+        print(f"link: the site answered {status} for its players", flush=True)
+        raise HTTPException(502, "The online site couldn't do that just now. Try again in a minute.")
     holder = paired.get("holder")
     with db.connect() as c:
         here = {r["uid"]: r["id"] for r in c.execute("SELECT id, uid FROM players")}
@@ -1741,7 +1786,8 @@ def confirm_players(body: PairsIn):
     try:
         syncdata.join([tuple(p) for p in body.pairs if len(p) == 2], hashlib.sha256(token.encode()).hexdigest()[:16])
     except (db.Invalid, db.NotFound, ValueError, KeyError) as e:
-        raise HTTPException(400, f"Those people could not be matched: {e}")
+        print("link: players not matched:", e, flush=True)
+        raise HTTPException(400, "Those players couldn't be matched. Close this, open it again and check each row.")
     config["link"] = {**_linked(token, body.holder, True), "everyone": True, "push": 0, "pull": 0}
     save_config()
     start_sync()

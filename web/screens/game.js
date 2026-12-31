@@ -11,6 +11,8 @@ import { sportRules } from '../games/sportRules.js';
 import { teamName, won as playerWon } from '../teams.js';
 import { boardDarts, clock, compute, elapsed, gameById, ghostDarts, ghostDartsOn, pauseMatch, previousVisit, resumeMatch } from '../engine.js';
 import { buildBoard, dartLabel, label, spoken, value } from '../board.js';
+import { announce, gameNews, tell } from '../announce.js';
+import { typeKey, typedDart } from '../typedart.js';
 import { rulesHtml, t, tp } from '../i18n.js';
 import { clipsFor, followVisit, replayDart, replayOffer, stopReplay } from '../replay.js';
 import { captureCheckout, checkoutFor } from '../sharecard.js';
@@ -24,16 +26,17 @@ import {
   canOnlineUndo, canRequestCorrection, cleanChatText, focusCropUrlFor, hasCameraSeat,
   roomToMatch, sanitizeEv, shouldShowChat, shouldShowDartCams, shouldShowReactions, shouldShowRtc, snapUrlFor,
 } from '../online.js';
-import { inputBadgeLabel, openOnline } from './online.js';
 import { openViewSheet } from '../camchip.js';
 import { renderLanding } from './landing.js';
 import { knockFlashing, knockedBanner } from './cameras.js';
 import { knockHold } from '../knockhold.js';
 import { boardAskBanner } from '../boardclaim.js';
-import { loadRules, menu, renderHome } from './home.js';
+import { featureOn, loadRules, menu, noRulesHtml, onlineFeature, phoneScoringEnabled, renderHome } from './home.js';
 import { summaryHtml } from './stats.js';
 import { onMatchQuit, onMatchUndone, onMatchWon, openTournament, quitTerms } from './tournament.js';
-import { careerResultHtml, onCareerUndone, onCareerWon, openCareer } from './career.js';
+import {
+  askStopCamera, blockPlayerButton, careerResultHtml, inputBadgeLabel, leagueBannerHtml, leagueHolds, onCareerUndone, onCareerWon, openCareer, openOnline, reportMessageButton, reportPlayerButton
+} from '../gated.js';
 import { publishLive } from './overlay.js';
 import { accentFor, banterClipUrl, careerIntensity, coughPlan, pickBanterEntry, tierAtmosphere } from '../banter.js';
 import { resultHtml, savePractice } from '../practice.js';
@@ -43,7 +46,7 @@ import {
   loadBases, photoAsk, photosOn, slipHtml
 } from './earned.js';
 import {
-  $app, account, atmosphereOn, autoScoreOn, boardClaim, boardScoring, cameraCount, careerOpt, castButtonHtml, connected, dartsName, data, esc, fit, flagHtml, flagHtmlFor, flagOf, gameEvent, goHome, guestGameWon, icon, mark, match, online, phone, publishTv, queueSync,
+  $app, account, atmosphereOn, autoScoreOn, boardClaim, boardScoring, cameraCount, careerOpt, castButtonHtml, connected, countError, dartsName, data, esc, fit, flagHtml, flagHtmlFor, flagOf, gameEvent, goHome, guestGameWon, icon, mark, markQuit, match, online, phone, publishTv, queueSync, quitElsewhere,
   wsSend, refreshStatus, replayStatus, rtc, saveSettings, say, sayBanter, screen, setMatch, setScreen, setsOf, settings, setup, sfx, sfxOn, speech, store, tracker
 } from '../app.js';
 
@@ -61,11 +64,64 @@ export function isMyOnlineTurn(m = match, s = m ? compute(m) : null) {
 export function onlineWait(m = match, s = m ? compute(m) : null) {
   if (!isOnlineMatch(m)) return false;
   const status = m.online?.status;
-  if (!connected || status === 'confirming' || status === 'disputed') return true;
+  if (!connected || status === 'confirming' || status === 'disputed' || status === 'abandoned') return true;
   if (m.online?.pendingCorrection) return true;
-  if (onlineHolding(m)) return true;
+  if (onlineHolding(m) && !(m === match && online.undoing)) return true;  // (an undo on its way ends the pause)
+  if (leagueHolds(m, s)) return true;
   return !!s && s.winner == null && !isMyOnlineTurn(m, s);
 }
+// The match as it will be once the site has answered everything entered here (online.js, enter).
+const aheadMatch = () => (isOnlineMatch(match) && online.sending ? { ...match, log: online.aheadLog(match.log) } : match);
+const canUndoSent = () => isOnlineMatch(match)
+  && canOnlineUndo(match.online, match.online.myAccountId ?? account.account?.id ?? null, match.log.length);
+const canEditSent = () => match.online?.status === 'playing' && canUndoSent();
+const canUndoOnline = () => connected && (online.sending ? isMyOnlineTurn(match) : canUndoSent());
+// The log with the dart at `idx` changed. If that dart now ends the visit (a bust, a leg won), the visit's darts after
+// it were never thrown: they go, or the next player would have them. cut: whether any did.
+function editedLog(m, idx, ev) {
+  const upTo = [...m.log.slice(0, idx), ev], rest = m.log.slice(idx + 1);
+  const before = compute({ ...m, log: m.log.slice(0, idx) }), after = compute({ ...m, log: upTo });
+  const ended = after.winner != null || after.turnOver || after.current !== before.current
+    || after.visitStarts.length > before.visitStarts.length + (before.turnOver ? 1 : 0);
+  const cut = ended && rest.some(e => e.t === 'dart');
+  return { cut, log: [...upTo, ...(cut ? rest.filter(e => e.t !== 'dart') : rest)] };
+}
+const sameVisit = (a, b) => a.visitStarts.length === b.visitStarts.length && a.current === b.current;
+// Send one dart (or typed visit) of mine, worked out against the match as it now stands. `at` is the match it was
+// entered in: if that visit is over by now it is not sent (null), so it can never score for somebody else.
+function sendOnlineEv(ev, at) {
+  if (!connected) return false;
+  if (!isOnlineMatch(match)) return null;
+  const before = compute(match);
+  if (before.winner != null || !sameVisit(before, at) || onlineWait(match, before)) return null;
+  const tentative = compute({ ...match, log: [...match.log, ev] });
+  // (the visit, not the thrower: whoever wins a leg may also start the next)
+  const turnEnd = !sameVisit(tentative, before) || tentative.winner != null;
+  const finished = tentative.winner != null;
+  const camDarts = ev.t === 'dart' && (ev.src === 'cam' || before.turn.some(d => d.src === 'cam'));
+  const advanceNow = settings.advanceAfterThree === true && camDarts && !before.turnOver && before.turn.length === 2 && usingCamera();
+  return online.sendAct({
+    baseSeq: match.online.seq ?? match.seq ?? 0,
+    ev,
+    turnEnd,
+    nextSeat: tentative.current,
+    finished,
+    winnerSeat: finished && tentative.winner >= 0 ? tentative.winner : null,
+    holdMs: turnEnd && !finished && !advanceNow ? ONLINE_VISIT_HOLD_MS : 0,
+  });
+}
+// Say so when an answer is slow to come: what was entered is safe, and on its way.
+const SENDING_AFTER_MS = 1500;
+let sendingTimer = 0;
+function watchSending() {
+  clearTimeout(sendingTimer);
+  if (!online.sending) return;
+  sendingTimer = setTimeout(() => { if (screen === 'game' && isOnlineMatch(match) && online.sending) renderGame(); }, SENDING_AFTER_MS + 50);
+}
+export function applyOnlineDropped(evs) {
+  if (isOnlineMatch(match)) showOnlineToast(t('Not counted, the visit had ended: {darts}', { darts: evs.map(formatEvLabel).join(' ') }), true);
+}
+const FINAL_UNDO_MS = 5000;  // shorter than the site's own wait (server/rooms.py CONFIRM_SECONDS)
 let lastConfirmedKey = '';
 let onlineGraceTick = 0;
 let onlineHoldTick = 0;
@@ -73,7 +129,7 @@ let onlineCorrectTick = 0;
 let onlineEdit = null; // { mode: 'edit' | 'correct', index: number | null, slotNum: number, ev: object | null }
 let localEdit = null;  // { mode?: 'pick', darts?: Array, index?: number, slotNum?: number, ev?: object }
 let bouncePrompt = null;  // { id, at, until } while asking whether a bounce-out should count as Miss
-let onlineReaction = null; // { fromName, emoji, label, seq, until }
+let onlineReaction = null; // { fromName, emoji, label, seq, until }, or { fromName, text, seq, until } for a message
 let onlineReactionTimer = 0;
 let onlineToast = null; // { text, bad, until }
 let onlineToastTimer = 0;
@@ -149,6 +205,8 @@ async function captureAndUploadOnlineDartSnap(ev, slot, seq, visitKey) {
     localDartSnapUrls[slot] = null;
   }
   if (screen === 'game' && match?.online?.roomId === roomId) renderGame();
+  // ONL-06: nothing from this camera leaves the device unless its player has opted in
+  if (settings.shareDartCams !== true || !onlineFeature('boardSnaps')) return;
   await online.uploadDartSnap({ slot, seq, ev, blob });
 }
 const SHOT_TIMER_BONUS_MS = 10_000;
@@ -200,6 +258,7 @@ function extendShotClock(secs = 10) {
     shotClock.bonusUntil = Date.now() + 2600;
   } else {
     shotClock.deadline = Math.max(Date.now(), shotClock.deadline) + addMs;
+    shotClock.expiredKey = '';  // (it can run out again)
     shotClock.totalMs = Math.max(shotClock.totalMs, shotClock.deadline - Date.now());
     shotClock.bonusUntil = Date.now() + 2600;
   }
@@ -220,7 +279,7 @@ function updateShotClockDom() {
   el.classList.toggle('urgent', !paused && sec <= 5);
   el.classList.toggle('paused', paused);
   const val = el.querySelector('.shot-clock-sec');
-  if (val) val.textContent = `${sec}s`;
+  if (val) val.textContent = sec ? `${sec}s` : t('Time!');
   const tag = el.querySelector('.shot-clock-bonus');
   if (tag) tag.hidden = !bonus;
 }
@@ -236,7 +295,7 @@ function shotClockHtml(s) {
   else if (sec <= 10) cls.push('warn');
   return `<div class="${cls.join(' ')}" role="timer" aria-live="off">
     <span class="shot-clock-label">${t('Shot clock')}</span>
-    <b class="shot-clock-sec">${sec}s</b>
+    <b class="shot-clock-sec">${sec ? `${sec}s` : t('Time!')}</b>
     <span class="shot-clock-bonus"${bonus ? '' : ' hidden'}>+10s</span>
     ${paused ? `<span class="shot-clock-state">${t('Paused')}</span>` : ''}
   </div>`;
@@ -292,13 +351,11 @@ function syncShotClock(s = match ? compute(match) : null) {
       shotClock.expiredKey = key;
       clearShotClock();
       if (sfxOn()) sfx.shotBuzzer();
+      // One device scoring for everyone: the darts may be in the board and not entered yet, so it says "Time!" and
+      // records nothing. Online each player enters their own and the other is waiting: the rest are misses.
+      if (!isOnlineMatch(match)) { updateShotClockDom(); return showOnlineToast(t('Time!'), true); }
       showOnlineToast(t("Time's up — remaining darts missed"), true);
-      const game = gameById(match.gameId);
-      if (!isOnlineMatch(match) && usingPad(game) && !cur.turn.length && !numPad.ask) {
-        padCommit(0, 3);
-      } else {
-        push({ t: 'next', force: true });
-      }
+      push({ t: 'next', force: true });
     }
   }, 200);
 }
@@ -359,12 +416,21 @@ function maybeConfirmOnline(m) {
   lastConfirmedKey = key;
   const s = compute(m);
   const winnerSeat = s.winner != null && s.winner >= 0 ? s.winner : null;
-  online.sendConfirm({ seq, winnerSeat });
+  if (isMyOnlineTurn(m, s)) return void online.sendConfirm({ seq, winnerSeat });
+  // The other board agrees only after a pause: until it does, the winner can still undo a mis-tapped last dart.
+  setTimeout(() => {
+    const { roomId } = m.online;
+    // (gone from the end screen, their board still agrees: the result need not wait for the site's own time-out)
+    if (match?.online?.roomId === roomId ? match.online.status !== 'confirming' || (match.online.seq ?? match.seq) !== seq : online.leftConfirming !== roomId) return;
+    if (!online.sendConfirm({ seq, winnerSeat, roomId })) lastConfirmedKey = '';  // (the line is down: asked again once back)
+  }, FINAL_UNDO_MS);
 }
 function disconnectedOpponentSeat(m = match) {
   if (!isOnlineMatch(m)) return null;
   const myId = m.online.myAccountId ?? account.account?.id ?? null;
-  return (m.online.seats ?? []).find(s => s.controllerAccountId !== myId && s.connected === false) ?? null;
+  // with several away, the one gone longest: the one "End match" is about (server/rooms.py claim_forfeit)
+  return (m.online.seats ?? []).filter(s => s.controllerAccountId !== myId && s.connected === false)
+    .sort((a, b) => (a.graceUntil ?? Infinity) - (b.graceUntil ?? Infinity))[0] ?? null;
 }
 function onlineBannerHtml(s) {
   if (!isOnlineMatch(match)) return '';
@@ -372,15 +438,19 @@ function onlineBannerHtml(s) {
   const myId = match.online.myAccountId ?? account.account?.id ?? null;
   const parts = [];
   if (status === 'disputed') {
-    parts.push(`<div class="online-banner bad" role="alert">${t('Match result disputed — scores did not match.')}</div>`);
+    parts.push(`<div class="online-banner bad" role="alert">${t("The two boards don't agree on the result, so this match isn't saved. Start a new one.")}</div>`);
   } else if (!connected && (status === 'playing' || status === 'confirming')) {
     parts.push(`<div class="online-banner warn" role="status">${t('Reconnecting… darts paused')}</div>`);
   } else if (status === 'confirming') {
-    parts.push(`<div class="online-banner info" role="status">${t('Confirming match result…')}</div>`);
+    parts.push(`<div class="online-banner info" role="status">${t(canUndoOnline() ? 'Match won. If that dart was wrong, tap Undo now.' : 'Confirming match result…')}</div>`);
   } else if (status === 'finished') {
     const rematch = match.online.rematch;
     const votes = rematch?.votes ?? [];
     const iVoted = myId != null && votes.includes(myId);
+    if (rematch?.gone) {
+      const name = match.online.seats?.[rematch.fromSeat]?.displayName ?? t('Opponent');
+      parts.push(`<div class="online-banner info" role="status">${t('No rematch: {name} has gone.', { name: esc(name) })}</div>`);
+    }
     if (rematch && !rematch.declined && votes.length > 0 && !iVoted) {
       const reqSeat = rematch.fromSeat != null
         ? match.online.seats?.[rematch.fromSeat]
@@ -395,6 +465,9 @@ function onlineBannerHtml(s) {
       </div>`);
     }
   } else if (status === 'playing') {
+    if (online.sendingSince && Date.now() - online.sendingSince >= SENDING_AFTER_MS) {
+      parts.push(`<div class="online-banner info" role="status">${t('Slow connection. Sending your darts…')}</div>`);
+    }
     const disc = disconnectedOpponentSeat(match);
     if (disc && disc.graceUntil != null) {
       const leftSec = Math.ceil((disc.graceUntil - Date.now()) / 1000);
@@ -404,9 +477,11 @@ function onlineBannerHtml(s) {
           time: `<b>${fmtGrace(leftSec)}</b>`,
         })}</div>`);
       } else {
-        const claim = match.online.seats.length === 2 && match.gameId !== 'zombies'
-          ? `<button class="ghost" data-act="online-forfeit" data-id="${esc(match.online.roomId)}">${t('End match')}</button>` : '';
-        parts.push(`<div class="online-banner bad" role="status">${t('{name} disconnected · Grace window expired.', { name: esc(disc.displayName) })} ${claim}</div>`);
+        const winnable = match.online.seats.length === 2 && match.gameId !== 'zombies';
+        const words = winnable && legCounts(match) ? '{name} has not come back. End the match to win it.'
+          : '{name} has not come back. If you end it now, nobody wins.';
+        const claim = `<button class="ghost" data-act="online-forfeit" data-id="${esc(match.online.roomId)}">${t('End match')}</button>`;
+        parts.push(`<div class="online-banner warn" role="status">${esc(t(words, { name: disc.displayName }))} ${claim}</div>`);
       }
     }
     const pc = match.online.pendingCorrection;
@@ -429,11 +504,13 @@ function onlineBannerHtml(s) {
             <span class="online-correct-title"><span class="online-correct-bell" aria-hidden="true">🔔</span> ${t('Correction request')}</span>
             <b class="correct-sec">${sec}s</b>
           </div>
-          <div class="online-correct-diff">${t('{name}: {old} → {new} ({s}s)', {
+          <div class="online-correct-diff">${pc.ev == null ? t('{name} says {old} should not count.', {
+            name: esc(fromName),
+            old: `<b>${esc(formatEvLabel(pc.oldEv))}</b>`,
+          }) : t('{name} says the dart was {new}, not {old}.', {
             name: esc(fromName),
             old: `<b>${esc(formatEvLabel(pc.oldEv))}</b>`,
             new: `<b>${esc(formatEvLabel(pc.ev))}</b>`,
-            s: `<span class="correct-sec-inline">${sec}</span>`,
           })}</div>
           <div class="online-correct-bar"><span style="width:${pct}%"></span></div>
           <span class="online-correct-acts">
@@ -487,6 +564,7 @@ function onlineBannerHtml(s) {
       }
     }
   }
+  parts.push(leagueBannerHtml(match));
   if (onlineToast && Date.now() < onlineToast.until) {
     parts.push(`<div class="online-banner ${onlineToast.bad ? 'bad' : 'info'}" role="status">${esc(onlineToast.text)}</div>`);
   }
@@ -515,8 +593,9 @@ function localEditBannerHtml() {
     </span>
   </div>`;
 }
+const bounceAsking = () => !!bouncePrompt && bouncePrompt.id === match?.id && bouncePrompt.at === match.log.length && Date.now() < bouncePrompt.until;
 function bounceBannerHtml() {
-  if (!bouncePrompt || !match || bouncePrompt.id !== match.id || bouncePrompt.at !== match.log.length || Date.now() >= bouncePrompt.until) {
+  if (!bounceAsking()) {
     bouncePrompt = null;
     return '';
   }
@@ -579,6 +658,7 @@ function finishLocalEdit(prevWon, hadPull, hadHeld) {
   forgetEnded(match.id);
   dropPictures();
   if (after.winner != null) {
+    gameEvent('game_end', 'finished');
     endedHere();
     recordPracticeDay(store);
     if (match.opts?.routine) recordWarmupStep(store, WARMUP_STEPS[match.opts.routine.step]?.gameId ?? match.gameId);
@@ -608,11 +688,14 @@ export function commitLocalBoardEdit(d) {
   const oldEv = match.log[idx];
   const newEv = { t: 'dart', seg: d.seg, mult: d.mult, ts: oldEv.ts ?? Date.now(), src: d.src ?? 'tap' };
   if (d.x != null && d.y != null) { newEv.x = d.x; newEv.y = d.y; }
-  match.log[idx] = newEv;
+  match.log = editedLog(match, idx, newEv).log;
   tracker.undone(match.id, oldEv);
   tracker.entered(match.id, newEv);
   finishLocalEdit(prevWon, hadPull, hadHeld);
 }
+// The dart being put right is still the one in the log. (By what it is, not which object: a sync that ends meanwhile
+// gives the app a fresh copy of the match, app.js synced.)
+const stillThere = d => JSON.stringify(match.log[d.idx ?? d.index]) === JSON.stringify(d.ev);
 export const localEditing = () => !!localEdit && localEdit.index != null && !!match && !isOnlineMatch(match);
 export function localGameAct(act, dataset = {}) {
   if (act === 'bounce-miss') {
@@ -717,40 +800,41 @@ function syncOnlineCorrectTimer() {
     const sec = Math.max(0, Math.ceil((pc.expiresAt - Date.now()) / 1000));
     const el = document.querySelector('.online-banner .correct-sec');
     if (el) el.textContent = el.closest('.online-correct-alert') ? `${sec}s` : sec;
-    const inlineEl = document.querySelector('.online-correct-alert .correct-sec-inline');
-    if (inlineEl) inlineEl.textContent = sec;
     const bar = document.querySelector('.online-correct-bar > span');
     if (bar) bar.style.width = `${Math.max(0, Math.min(100, Math.round(((pc.expiresAt - Date.now()) / 15000) * 100)))}%`;
     if (sec <= 0) clearOnlineCorrectTimer();
   }, 250);
 }
-function commitOnlineBoardEdit(d) {
+export function commitOnlineBoardEdit(d) {
   if (!onlineEdit || !isOnlineMatch(match) || onlineEdit.index == null) return;
   const idx = onlineEdit.index;
   if (idx < 0 || idx >= match.log.length) { onlineEdit = null; return renderGame(); }
   const newEv = sanitizeEv({ t: 'dart', seg: d.seg, mult: d.mult, x: d.x, y: d.y, ts: Date.now(), src: 'tap' });
-  const tentativeLog = match.log.map((ev, i) => (i === idx ? newEv : ev));
-  const tentative = compute({ ...match, log: tentativeLog });
-  const finished = tentative.winner != null;
-  const winnerSeat = finished && tentative.winner >= 0 ? tentative.winner : null;
-  const nextSeat = tentative.current;
+  const outcome = () => {
+    const { log, cut } = editedLog(match, idx, newEv);
+    const tentative = compute({ ...match, log });
+    const finished = tentative.winner != null;
+    const start = Math.min(match.online.visitStart ?? 0, idx);
+    const ended = !sameVisit(tentative, compute({ ...match, log: match.log.slice(0, start) }));
+    return { cut, nextSeat: tentative.current, turnEnd: ended || finished, finished, winnerSeat: finished && tentative.winner >= 0 ? tentative.winner : null };
+  };
   if (onlineEdit.mode === 'edit') {
     extendShotClock(10);
-    const throwerSeat = match.online.turnSeat ?? 0;
-    const turnEnd = nextSeat !== throwerSeat || finished;
-    const holdMs = turnEnd && !finished ? ONLINE_VISIT_HOLD_MS : 0;
-    online.sendEdit({
-      baseSeq: match.online.seq ?? match.seq ?? 0,
-      index: idx,
-      ev: newEv,
-      turnEnd,
-      nextSeat,
-      finished,
-      winnerSeat,
-      holdMs,
-    });
+    online.enter('room.edit', { index: idx, ev: newEv, send: () => {
+      if (!connected) return false;
+      if (!canEditSent() || idx < (match.online.visitStart ?? 0) || match.log[idx]?.t !== 'dart') return null;
+      const out = outcome();
+      return online.sendEdit({
+        baseSeq: match.online.seq ?? match.seq ?? 0,
+        index: idx,
+        ev: newEv,
+        holdMs: out.turnEnd && !out.finished ? ONLINE_VISIT_HOLD_MS : 0,
+        ...out,
+      });
+    } });
+    watchSending();
   } else if (onlineEdit.mode === 'correct') {
-    online.sendCorrectReq({ index: idx, ev: newEv, nextSeat, finished, winnerSeat });
+    online.sendCorrectReq({ index: idx, ev: newEv, ...outcome() });
   }
   onlineEdit = null;
   renderGame();
@@ -759,7 +843,7 @@ export function onlineGameAct(act, dataset = {}) {
   if (!isOnlineMatch(match)) return;
   const myId = match.online.myAccountId ?? account.account?.id ?? null;
   if (act === 'online-edit-slot') {
-    if (!connected || !canOnlineUndo(match.online, myId, match.log.length)) return;
+    if (!connected || !canEditSent()) return;
     const idx = +dataset.idx;
     const slotNum = +dataset.slot || 1;
     const ev = match.log[idx];
@@ -777,7 +861,7 @@ export function onlineGameAct(act, dataset = {}) {
     if (!connected || !canOnlineUndo(match.online, myId, match.log.length) || !Number.isInteger(idx)) {
       return renderGame();
     }
-    online.sendUndo({ baseSeq: match.online.seq ?? match.seq ?? 0, index: idx });
+    enterOnlineUndo(idx);
     return renderGame();
   }
   if (act === 'online-correct-open') {
@@ -840,6 +924,7 @@ export function onlineGameAct(act, dataset = {}) {
     rtc.retryAutoplay();
     return;
   }
+  if (askStopCamera(act)) return;
   if (act === 'online-rtc-cam') {
     rtc.toggleCamera('cam');
     return;
@@ -901,17 +986,25 @@ export function onlineGameAct(act, dataset = {}) {
     saveSettings();
     return renderGame();
   }
+  if (act === 'online-dart-share') {
+    settings.shareDartCams = settings.shareDartCams !== true;
+    saveSettings();
+    return renderGame();
+  }
+  if (act === 'online-dart-zoom') return zoomDartSnap(dataset.slot);
 }
 export function applyOnlineSnap(msg) {
   if (!match || !isOnlineMatch(match)) return;
   if (msg?.roomId && msg.roomId !== match.online.roomId) return;
   if (screen === 'game') renderGame();
 }
-export function applyOnlineState(room) {
-  if (!room) return;
+// kind: why it came (online.js onRoom); 'load' when this player asked for the room.
+export function applyOnlineState(room, kind = '') {
+  if (!room || !gameById(room.gameId)) return;  // (a game newer than this app: every page of the match would fail)
   const myId = account.account?.id ?? online.getAccountId?.() ?? null;
   if (room.status === 'playing' || room.status === 'confirming' || room.status === 'finished' || room.status === 'disputed') {
     const switchedRoom = match?.online?.roomId && match.online.roomId !== room.id;
+    const news = kind === 'load' || match?.online?.roomId !== room.id;
     onlineEdit = null;
     if (switchedRoom) {
       clearOnlineToast();
@@ -930,11 +1023,13 @@ export function applyOnlineState(room) {
       }
     }
     const nextMatch = roomToMatch(room, myId);
+    const begins = room.status === 'playing' && match?.online?.roomId !== room.id && !nextMatch.log.length;  // (not a reconnect)
     setMatch(nextMatch);
+    if (begins) gameEvent('game_start');
     store.set('match', nextMatch);
     maybeConfirmOnline(nextMatch);
     if (room.status === 'finished') data.sync(true);
-    if (screen === 'online' || screen === 'game') {
+    if ((screen === 'online' && news) || screen === 'game') {  // (on any other page they are left where they are)
       const wasGame = screen === 'game';
       renderGame();
       mark(!wasGame);
@@ -946,7 +1041,8 @@ export function applyOnlineEvent(msg) {
   if (msg.roomId && msg.roomId !== match.online.roomId) return;
   const prevTurnSeat = match.online.turnSeat ?? 0;
   const prevVisitStart = match.online.visitStart ?? match.log.length;
-  onlineEdit = null;
+  // (A dart of the same visit, answered late, leaves the edit open: the next tap is still for it.)
+  if (onlineEdit?.mode !== 'edit' || msg.turnSeat !== prevTurnSeat || msg.visitStart !== prevVisitStart || msg.status !== 'playing') onlineEdit = null;
   match.online.seq = msg.seq;
   if (msg.turnSeat != null) match.online.turnSeat = msg.turnSeat;
   if (msg.status != null) match.online.status = msg.status;
@@ -1021,18 +1117,16 @@ export function applyOnlineReact(msg) {
   const pill = REACTION_PILLS.find(p => p.code === msg.code);
   if (!pill) return;
   const fromName = match.online.seats?.[msg.fromSeat]?.displayName ?? match.players?.[msg.fromSeat] ?? t('Player');
-  onlineReaction = {
-    fromName,
-    emoji: pill.emoji,
-    label: pill.label,
-    seq: (onlineReaction?.seq ?? 0) + 1,
-    until: Date.now() + 2500,
-  };
+  showOnlineSaid({ fromName, emoji: pill.emoji, label: pill.label }, 2500);
+}
+// What the other player has just sent, a reaction or a message, up for a moment over the scores.
+function showOnlineSaid(said, ms) {
+  onlineReaction = { ...said, seq: (onlineReaction?.seq ?? 0) + 1, until: Date.now() + ms };
   clearTimeout(onlineReactionTimer);
   onlineReactionTimer = setTimeout(() => {
     if (onlineReaction && Date.now() >= onlineReaction.until) onlineReaction = null;
     if (screen === 'game' && match) renderGame();
-  }, 2550);
+  }, ms + 50);
   if (screen === 'game') renderGame();
 }
 export function applyOnlineChat(msg) {
@@ -1046,7 +1140,12 @@ export function applyOnlineChat(msg) {
   if (screen === 'game') {
     const game = gameById(match.gameId);
     const s = compute(match);
-    if (!usingTv(game, s)) renderGame();
+    if (usingTv(game, s)) return;
+    // Chat closed: on a phone its button is below the fold, so the message itself comes up.
+    const said = online.chatOpen ? null : online.chat.at(-1);
+    const myId = match.online.myAccountId ?? account.account?.id ?? null;
+    if (said?.text && said.fromAccountId !== myId) return showOnlineSaid({ fromName: said.fromName || t('Player'), text: said.text }, 6000);
+    renderGame();
   }
 }
 export function applyOnlineError(msg) {
@@ -1061,11 +1160,12 @@ export function applyOnlineRematch(msg) {
     votes: Array.isArray(msg.votes) ? [...msg.votes] : [],
     needed: msg.needed ?? 2,
     declined: !!msg.declined,
+    gone: !!msg.gone,
     fromSeat: msg.fromSeat ?? null,
     fromAccountId: msg.fromAccountId ?? null,
   };
   const myId = match.online.myAccountId ?? account.account?.id ?? null;
-  if (msg.declined && msg.fromAccountId && msg.fromAccountId !== myId) {
+  if (msg.declined && !msg.gone && msg.fromAccountId && msg.fromAccountId !== myId) {
     showOnlineToast(t('Rematch declined'), false);
     return;
   }
@@ -1073,10 +1173,10 @@ export function applyOnlineRematch(msg) {
 }
 function onlineReactionToastHtml() {
   if (!isOnlineMatch(match) || simpleOn() || settings.muteReactions === true) return '';
-  if (!onlineReaction || Date.now() >= onlineReaction.until) return '';
-  return `<div class="banter online-react" data-seq="${onlineReaction.seq}" role="status">
-    <div class="banter-head"><b>${esc(onlineReaction.fromName)}</b><span>${t('Reaction')}</span></div>
-    <div class="banter-text">${onlineReaction.emoji} ${esc(t(onlineReaction.label))}</div>
+  if (!onlineReaction || Date.now() >= onlineReaction.until || (onlineReaction.text && online.chatOpen)) return '';
+  return `<div class="banter online-react${onlineReaction.text ? ' said' : ''}" data-seq="${onlineReaction.seq}" role="status">
+    <div class="banter-head"><b>${esc(onlineReaction.fromName)}</b><span>${onlineReaction.text ? t('Chat') : t('Reaction')}</span></div>
+    <div class="banter-text">${onlineReaction.text ? esc(onlineReaction.text) : `${onlineReaction.emoji} ${esc(t(onlineReaction.label))}`}</div>
   </div>`;
 }
 function onlineReactBarHtml(s, simple) {
@@ -1088,12 +1188,12 @@ function onlineReactBarHtml(s, simple) {
   if (!finished && isMyTurn) return '';
   const muted = settings.muteReactions === true;
   if (!shouldShowReactions({ isOnline: true, simple, muted, isMyTurn, finished })) {
-    return `<div class="online-react-bar muted"><button class="ghost online-react-mute" data-act="online-react-mute">${t('Unmute chat & reactions')}</button></div>`;
+    return `<div class="online-react-bar muted"><button class="ghost online-react-mute" data-act="online-react-mute">${t('Show chat & reactions')}</button></div>`;
   }
   const pills = REACTION_PILLS.map(p =>
     `<button class="online-react-pill" data-act="online-react" data-code="${p.code}" ${connected ? '' : 'disabled'}>${p.emoji} ${esc(t(p.label))}</button>`
   ).join('');
-  return `<div class="online-react-bar">${pills}<button class="ghost online-react-mute" data-act="online-react-mute">${t('Mute')}</button></div>`;
+  return `<div class="online-react-bar">${pills}<button class="ghost online-react-mute" data-act="online-react-mute">${t('Hide chat')}</button></div>`;
 }
 function onlineRtcHtml(simple, tv) {
   if (!isOnlineMatch(match) || !shouldShowRtc({ isOnline: true, simple, tv }) || !rtc?.supported) return '';
@@ -1113,12 +1213,14 @@ function onlineRtcHtml(simple, tv) {
     return seat?.displayName || t('Player');
   };
 
+  const others = [...new Set((match.online.seats ?? []).map(s => s.controllerAccountId))].filter(aid => aid && aid !== myId);
+  const only = others.length === 1 ? { name: esc(nameFor(others[0])) } : null;  // the one person this reaches
   const micPills = local.audio
-    ? `<button type="button" class="ghost online-rtc-pill ${local.muted ? 'muted' : 'on'}" data-act="online-rtc-mute" aria-pressed="${!local.muted}">${local.muted ? t('Mic muted') : t('Mic on')}</button>
+    ? `<button type="button" class="ghost online-rtc-pill ${local.muted ? 'muted' : 'on'}" data-act="online-rtc-mute">${local.muted ? t('Unmute my mic') : t('Mute my mic')}</button>
        <button type="button" class="ghost online-rtc-pill" data-act="online-rtc-mic">${t('Leave voice')}</button>`
-    : `<button type="button" class="ghost online-rtc-pill" data-act="online-rtc-mic" ${connected ? '' : 'disabled'}>${t('Voice chat')}</button>`;
+    : `<button type="button" class="ghost online-rtc-pill" data-act="online-rtc-mic" ${connected ? '' : 'disabled'}>${only ? t('Talk to {name}', only) : t('Voice chat')}</button>`;
   const remoteMutePill = hasRemoteAudio
-    ? `<button type="button" class="ghost online-rtc-pill${rtc.remoteAudioMuted ? ' muted' : ''}" data-act="online-rtc-remote-mute" aria-pressed="${rtc.remoteAudioMuted}">${rtc.remoteAudioMuted ? t('Unmute audio') : t('Mute audio')}</button>`
+    ? `<button type="button" class="ghost online-rtc-pill${rtc.remoteAudioMuted ? ' muted' : ''}" data-act="online-rtc-remote-mute">${rtc.remoteAudioMuted ? (only ? t('Unmute {name}', only) : t('Unmute audio')) : (only ? t('Mute {name}', only) : t('Mute audio'))}</button>`
     : '';
   const camPill = `<button type="button" class="ghost online-rtc-pill${local.video && local.source === 'cam' ? ' on' : ''}" data-act="online-rtc-cam" aria-pressed="${local.video && local.source === 'cam'}" ${connected ? '' : 'disabled'}>${local.video && local.source === 'cam' ? t('Stop camera') : t('Share camera')}</button>`;
   const multiPill = hasMulti
@@ -1158,15 +1260,18 @@ function onlineRtcHtml(simple, tv) {
 function onlineChatHtml(s, simple, tv) {
   if (!isOnlineMatch(match) || simple || tv) return '';
   const status = match.online.status;
+  const report = reportPlayerButton() + blockPlayerButton();
+  const reportBar = report && `<div class="online-chat in-match muted"><div class="online-chat-bar">${report}</div></div>`;
+  if (status === 'disputed') return reportBar;  // the chat is closed, but the scores may be what is wrong
   if (status !== 'playing' && status !== 'confirming' && status !== 'finished') return '';
   const muted = settings.muteReactions === true;
   const isMyTurn = isMyOnlineTurn(match, s);
   const finished = s.winner != null || status === 'finished';
   if (!shouldShowChat({ isOnline: true, simple, tv, muted })) {
     if (!finished && isMyTurn) {
-      return `<div class="online-chat in-match muted"><div class="online-chat-bar"><button type="button" class="ghost online-chat-mute" data-act="online-chat-mute">${t('Unmute chat & reactions')}</button></div></div>`;
+      return `<div class="online-chat in-match muted"><div class="online-chat-bar"><button type="button" class="ghost online-chat-mute" data-act="online-chat-mute">${t('Show chat & reactions')}</button>${report}</div></div>`;
     }
-    return '';
+    return reportBar;
   }
   const open = online.chatOpen;
   const unread = online.chatUnread;
@@ -1178,14 +1283,15 @@ function onlineChatHtml(s, simple, tv) {
       const mine = myId != null && m.fromAccountId === myId;
       return `<div class="online-chat-msg ${mine ? 'mine' : 'other'}">
         <span class="online-chat-sender">${esc(m.fromName || t('Player'))}</span>
-        <span class="online-chat-text">${esc(m.text || '')}</span>
+        <span class="online-chat-text">${esc(m.text || '')}</span>${mine ? '' : reportMessageButton(m)}
       </div>`;
     }).join('')
     : `<p class="online-chat-empty muted small">${t('No messages yet.')}</p>`;
   return `<div class="online-chat in-match${open ? ' open' : ''}">
     <div class="online-chat-bar">
       <button type="button" class="ghost online-chat-toggle${open ? ' on' : ''}" data-act="online-chat-toggle" aria-expanded="${open}">${t('Chat')}${badge}</button>
-      ${!finished && isMyTurn ? `<button type="button" class="ghost online-chat-mute" data-act="online-chat-mute">${t('Mute')}</button>` : ''}
+      ${open && !finished && isMyTurn ? `<button type="button" class="ghost online-chat-mute" data-act="online-chat-mute">${t('Hide chat')}</button>` : ''}
+      ${report}
     </div>
     ${open ? `<div class="online-chat-drawer">
       <div class="online-chat-list" role="log" aria-live="polite" aria-label="${esc(t('Room chat'))}">${listHtml}</div>
@@ -1324,7 +1430,10 @@ export const flashOn = () => settings.visitFlash !== false;
 export const flashHoldOn = () => settings.flashHold !== false;
 // The markup of the View sheet's options, from the latest render (app.js opens the sheet with it).
 let viewOptsHtml = '';
-export const viewOptions = () => viewOptsHtml;
+export const viewOptions = () => {
+  if (isArcadeGame()) renderGame();  // the stage goes to 2D by itself where 3D fails: the switch must say so
+  return viewOptsHtml;
+};
 export const simpleOn = () => settings.simple === true;
 const freeAvgOn = () => settings.freeAvg !== false;
 // What summary() is told about how this viewer wants it (only Free Mode listens).
@@ -1410,7 +1519,7 @@ function showRemovalStatus(s) {
 // the manual override also release holds, but are not physical takeouts.
 export function cameraRemoval(clear) {
   if (!match || screen !== 'game' || warmupActive(match)) return;
-  const s = compute(match);
+  const s = compute(aheadMatch());
   // A delayed removal from the previous visit must not end the next player's turn.
   const lateTakeout = advancedVisit && advancedVisit.id === match.id
     && match.log[advancedVisit.index]?.ts === advancedVisit.ts;
@@ -1521,7 +1630,7 @@ const flashHtml = (s, game, darts = [], nextText = flash.next) => {
   const chips = darts.length ? `<div class="vflash-darts">${darts.map(d => `<span>${esc(dartLabel(d))}</span>`).join('')}</div>` : '';
   const next = nextText ? `<div class="vflash-next">${esc(nextText)}</div>` : '';
   const pull = flash.onPull ? `<div class="vflash-pull">${t('Pull darts out to continue')}</div>` : '';
-  return `<div class="vflash ${cls}" role="status">
+  return `<div class="vflash ${cls}">
   ${s.players.length > 1 ? `<div class="name">${playerFlag(flash.player)}${esc(s.players[flash.player])}</div>` : ''}
   <div class="big">${esc(String(flash.text))}</div>${chips}${sub ? `<div class="small">${esc(String(sub))}</div>` : ''}${next}${pull}</div>`;
 };
@@ -1635,7 +1744,7 @@ export function turnHoldSecs() {
   const n = Math.round(Number(settings.turnHold ?? TURN_HOLD_USUAL));
   return Number.isFinite(n) ? Math.min(TURN_HOLD_MAX, Math.max(0, n)) : TURN_HOLD_USUAL;
 }
-let turnWait = null;  // {id, until} while waiting between players' turns
+let turnWait = null;  // {id, since, until} while waiting between players' turns
 let turnWaitTimer = 0;
 let turnWaitTick = 0;
 const turnWaiting = () => !!turnWait && turnWait.id === match?.id && Date.now() < turnWait.until;
@@ -1650,7 +1759,7 @@ function startTurnWait() {
   const secs = turnHoldSecs();
   if (!secs || !match || match.players.length < 2) return;
   const ms = secs * 1000;
-  turnWait = { id: match.id, until: Date.now() + ms };
+  turnWait = { id: match.id, since: Date.now(), until: Date.now() + ms };
   turnWaitTimer = setTimeout(() => {
     clearTurnWait();
     if (screen === 'game' && match) renderGame();
@@ -1666,6 +1775,20 @@ function startTurnWait() {
   }, 250);
 }
 
+// With phoneScoring on, a press in the pause ends it and counts. Only the second tap of a double tap
+// is still dropped, or the last player's score would be the next one's too.
+const DOUBLE_TAP_MS = 400;
+function pauseHolds() {
+  if (!turnWaiting()) return false;
+  if (!phoneScoringEnabled() || Date.now() - turnWait.since < DOUBLE_TAP_MS) return true;
+  clearTurnWait();
+  return false;
+}
+// "tap to start now", and a press that has nothing to score: the pause ends, and that is all.
+export function startTurnNow() {
+  if (turnWaiting() && !pauseHolds()) renderGame();
+}
+
 // ---------- Career Mode atmosphere, banter & coughing ----------
 let banter = null;      // { matchId, text, kind, intensity, seq }
 let banterSpeakTimer = 0;
@@ -1673,6 +1796,11 @@ let coughTimer = 0;
 let coughKey = '';      // visit key so we schedule at most one cough per human visit
 
 const careerActive = (m = match) => !!m?.opts?.career && atmosphereOn();
+// Its card line, 'legs 1 · 24 darts · avg 45.0', with the darts marked: a small phone has no room for them.
+const thrownApart = small => {
+  const parts = small.split(' · ');
+  return parts.length < 3 ? small : `${parts.slice(0, -2).join(' · ')} · <span class="thrown">${parts.at(-2)} · </span>${parts.at(-1)}`;
+};
 const careerLvl = (m = match) => careerIntensity(m?.opts?.career);
 
 function setBanter(kind, intensity, m = match, { delayMs = 0 } = {}) {
@@ -1748,7 +1876,7 @@ function banterHtml() {
   return `<div class="banter${cls}" data-seq="${banter.seq}" role="status">
     <div class="banter-head"><span>${flagHtmlFor(c.proCountry ?? c.proFlag)}<b>${esc(c.proName)}</b></span>
       <span class="banter-heat" title="${esc(t(atm.venue))}">${atm.heat} ${esc(t(atm.vibe))}</span></div>
-    <div class="banter-text">“${esc(t(banter.text))}”</div>
+    <div class="banter-text">“${esc(t(banter.text).replace(/\*/g, ''))}”</div>
   </div>`;
 }
 
@@ -1776,10 +1904,29 @@ function loadArcadeMods() {
   });
   return arcadeModsLoading;
 }
+// View and Quit are in the scoreboard, which a siege hides: the stage's own bar gets them. The helicopter's banner
+// goes in the bar as well, as its last row, for the bar wraps over a banner at a fixed height.
+function dressStage(stageEl) {
+  stageEl.querySelector('.zs-top-r')?.insertAdjacentHTML('beforeend',
+    `<button class="zs-btn" data-act="view-open">${t('View')}</button><button class="zs-btn" data-act="quit">${t('Quit game')}</button>`);
+  const banner = stageEl.querySelector('.zs-chopper-banner');
+  const bar = stageEl.querySelector('.zs-top');
+  if (banner) bar?.append(banner);
+  // On a phone the street starts under the bar (style.css), whose height goes by language, players and buffs.
+  if (bar && globalThis.ResizeObserver) new ResizeObserver(() => stageEl.style.setProperty('--zs-bar', `${bar.offsetHeight}px`)).observe(bar);
+}
+// The stage's own 2D/3D switch, which phones reach through the View sheet.
+const gfxBtn = () => document.querySelector('.arcade-stage .gfx-btn');
+const street3d = () => gfxBtn()?.textContent !== t('2D Lite');
+export function toggleStreet3d() { gfxBtn()?.click(); renderGame(); }
 export function unmountArcade() {
   stopRtCountdown();
   stopRtTimer();
-  if (screen !== 'game') { revokeAllLocalDartSnaps(); stopReplay(); }
+  if (screen !== 'game') {
+    revokeAllLocalDartSnaps(); stopReplay();
+    saveSiegeClock();
+    rt.id = null;  // come back to, a siege waits for Resume, as after a reload
+  }
   if (arcadeStage) { arcadeStage.unmount(); arcadeStage = null; }
   arcadeKey = '';
 }
@@ -1795,6 +1942,11 @@ export function toggleArcadeBoard() {
 // actual event happens (breach, steal, wave spawn, or game over).
 const rt = { id: null, running: false, paused: false, countdown: 0, cdTimer: 0, goFlashUntil: 0, lastMs: 0, pendingSec: 0, timer: 0 };
 const isRealtimeGame = (m = match) => !!m && !!gameById(m.gameId)?.realtime?.(m.opts);
+// Without a camera nobody sees the darts come out, so the street waits this long after a visit. The next dart ends it.
+// A guess from the simulation behind the real-time numbers (games/zombies.js).
+const SIEGE_PULL_MS = 10000;
+let siegePull = null;  // {id, at: match.log.length, until}
+const siegePulling = () => !!siegePull && siegePull.id === match?.id && siegePull.at === match.log.length && Date.now() < siegePull.until;
 const isArcadeGame = (m = match) => !!m && gameById(m.gameId)?.kind === 'arcade';
 function stopRtTimer() {
   if (rt.timer) { clearInterval(rt.timer); rt.timer = 0; }
@@ -1858,12 +2010,13 @@ function syncRtMatch() {
   }
 }
 function rtStatus(s) {
-  const waiting = warmupActive(match) || pullWaiting() || turnWaiting() || cameraWaiting();
+  const waiting = warmupActive(match) || pullWaiting() || siegePulling() || bounceAsking() || turnWaiting() || cameraWaiting();
   const active = isRealtimeGame(match) && s.winner == null && rt.running && !rt.paused && !waiting && rt.countdown === 0;
   return {
     running: rt.running,
     paused: rt.paused,
     waiting,
+    asking: bounceAsking(),
     active,
     countdown: rt.countdown,
     goFlash: Date.now() < rt.goFlashUntil,
@@ -1880,6 +2033,23 @@ function flushRtTick() {
   rt.lastMs = Date.now();
   match.log.push({ t: 'tick', dt, ts: Date.now() });
 }
+// The time since the last dart or wave is only in memory: written down when the page goes, or a reload gives it back.
+function saveSiegeClock() {
+  if (!match || rt.id !== match.id || !isRealtimeGame(match) || rt.pendingSec < 0.05) return;
+  flushRtTick();
+  store.set('match', match);
+  queueSync();
+}
+// The horde waits while a question or the View sheet covers it.
+export function pauseSiege() {
+  if (match && rt.id === match.id && isRealtimeGame(match) && (rt.countdown > 0 || (rt.running && !rt.paused))) {
+    const starting = rt.countdown > 0;
+    toggleRealtime();
+    if (starting) toggleRealtime();
+  }
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveSiegeClock(); });
+globalThis.addEventListener?.('pagehide', saveSiegeClock);
 export function toggleRealtime() {
   if (!match || !isRealtimeGame(match)) return;
   syncRtMatch();
@@ -1950,6 +2120,7 @@ function syncRtLoop(game, s) {
       flushRtTick();
       const after = compute(match);
       if (after.winner != null) {
+        gameEvent('game_end', 'finished');
         endedHere();
         recordPracticeDay(store);
         guestGameWon(after);
@@ -1978,8 +2149,13 @@ export function finishWarmup() {
   renderGame();
 }
 export function push(ev, fromPreviousVisit = false) {
+  if (quitElsewhere()) return;
   if (cameraWaiting() && !fromPreviousVisit && !ev._remote && ['dart', 'visit', 'next', 'bust'].includes(ev.t)) return;
-  if (!ev._remote && ev.src !== 'bot' && turnWaiting()) return;
+  if (!ev._remote && ev.src !== 'bot' && turnWaiting()) {
+    if (ev.src === 'cam' || ev.src === 'voice') return;  // not a press: darts being pulled out, people talking
+    if (ev.t === 'next' && !ev.force) return startTurnNow();  // End turn again: never the next player's turn
+    if (pauseHolds()) return;
+  }
   if (!ev._remote && ev.src === 'cam' && pullWaiting()) return;
   if (warmupActive(match)) {
     const w = match.warmup;
@@ -2003,7 +2179,8 @@ export function push(ev, fromPreviousVisit = false) {
     }
     return;
   }
-  const before = compute(match);
+  const entering = isOnlineMatch(match) && !ev._remote;
+  const before = compute(entering ? aheadMatch() : match);
   if (before.winner != null || (before.chooser != null && ev.t !== 'nominate')) return;
   if (ev.t === 'next' && usingCamera() && !ev._remote && ev.src !== 'bot') removalNotice('');
   if (ev.t === 'dart' && ev.src !== 'bot') removal = null;
@@ -2016,31 +2193,23 @@ export function push(ev, fromPreviousVisit = false) {
   if (ev.t === 'dart' && ev.src === 'cam' && !ev._remote) awaitingClear.add(match);
   localEdit = null;
   bouncePrompt = null;
-  if (isOnlineMatch(match) && !ev._remote) {
+  if (entering) {
     if (onlineWait(match, before)) return;
     if (ev.t === 'next' && !ev.force && before.lastVisit?.auto) return;
+    if (online.sending) {  // still in the visit the site has open?
+      const start = Math.min(match.online.visitStart ?? match.log.length, match.log.length);
+      if (before.turnOver || !sameVisit(before, compute({ ...match, log: match.log.slice(0, start) }))) return;
+    }
     const cleanEv = sanitizeEv({ ...ev, ts: Date.now() });
-    const tentative = compute({ ...match, log: [...match.log, cleanEv] });
-    const turnEnd = tentative.current !== before.current || tentative.winner != null;
-    const nextSeat = tentative.current;
-    const finished = tentative.winner != null;
-    const winnerSeat = finished && tentative.winner >= 0 ? tentative.winner : null;
-    online.sendAct({
-      baseSeq: match.online.seq ?? match.seq ?? 0,
-      ev: cleanEv,
-      turnEnd,
-      nextSeat,
-      finished,
-      winnerSeat,
-      holdMs: turnEnd && !finished && !advanceNow ? ONLINE_VISIT_HOLD_MS : 0,
-    });
-    return;
+    if (!online.enter('room.act', { ev: cleanEv, send: () => sendOnlineEv(cleanEv, before) })) return;
+    watchSending();
+    return true;
   }
   syncRtMatch();
   if (rt.countdown > 0 && ev.t === 'dart') stopRtCountdown();
   if (isRealtimeGame(match)) {
     if (rt.running && !rt.paused) flushRtTick();
-    if (ev.t === 'dart' && !rt.running) {
+    if (ev.t === 'dart' && (!rt.running || rt.paused)) {  // or darts would count against a street that stands still
       rt.running = true;
       rt.paused = false;
       rt.lastMs = Date.now();
@@ -2225,20 +2394,47 @@ export function push(ev, fromPreviousVisit = false) {
   } else {
     pullWait = null;
   }
-  renderGame();
+  const threw = ev.t === 'dart' || (ev.t === 'next' && before.turn.length > 0);
+  siegePull = isRealtimeGame(match) && threw && visitEnded && after.winner == null && !waitForPull && !advanceNow
+    && !fromPreviousVisit ? { id: match.id, at: match.log.length, until: Date.now() + SIEGE_PULL_MS } : null;
+  if (!ev._remote || screen === 'game') renderGame();  // (the other player's darts don't fetch this one from another page)
+}
+// In a real-time siege Undo takes back the dart and leaves the clock alone, or it would send the horde back too.
+// Only where that leaves the safehouse fallen does it go back to the moment of the dart (with none thrown: to the start).
+const siegeDart = log => log.findLastIndex(e => e.t !== 'tick' && e.src !== 'bot');
+const canUndoSiege = () => siegeDart(match.log) >= 0 || compute(match).winner != null;
+function undoInSiege() {
+  const at = siegeDart(match.log);
+  const gone = match.log[at];
+  const since = match.log.splice(Math.max(0, at)).filter(e => e.t === 'tick');
+  if (gone && compute({ ...match, log: [...match.log, ...since] }).winner == null) match.log.push(...since);
+  return gone;
+}
+function enterOnlineUndo(index = null) {
+  online.enter('room.undo', { index, send: () => {
+    if (!connected) return false;
+    if (!canUndoSent()) return null;
+    return online.sendUndo({ baseSeq: match.online.seq ?? match.seq ?? 0, index });
+  } });
+  watchSending();
 }
 export function undo() {
   if (isOnlineMatch(match)) {
-    const myId = match.online.myAccountId ?? account.account?.id ?? null;
-    if (!connected || !canOnlineUndo(match.online, myId, match.log.length)) return;
+    if (!canUndoOnline()) return;
     onlineEdit = null;
     extendShotClock(10);
-    online.sendUndo({ baseSeq: match.online.seq ?? match.seq ?? 0 });
+    enterOnlineUndo();
     return;
   }
+  const siege = isRealtimeGame(match) && !warmupActive(match);
+  if (siege && !canUndoSiege()) return;
   clearTurnWait();
   if (isRealtimeGame(match)) {
     stopRtTimer();
+    if (rt.running && !rt.paused) {
+      flushRtTick();
+      seen.len = match.log.length;  // or that tick would hide from the next render that a dart has gone
+    }
     rt.pendingSec = 0;
     rt.paused = true;
     rt.lastMs = Date.now();
@@ -2251,9 +2447,12 @@ export function undo() {
   // Undo is for the people playing: the computer's darts since go with the dart being undone
   // (it throws again when its turn comes back round).
   const won = compute(match).winner != null;
-  while (match.log.at(-1)?.src === 'bot' || match.log.at(-1)?.t === 'tick') match.log.pop();
-  const gone = match.log.pop();
-  while (match.log.at(-1)?.t === 'tick') match.log.pop();
+  let gone;
+  if (siege) gone = undoInSiege();
+  else {
+    while (match.log.at(-1)?.src === 'bot') match.log.pop();
+    gone = match.log.pop();
+  }
   flash = null;
   pullWait = null;
   held = null;
@@ -2279,6 +2478,8 @@ export function undo() {
 // kept, here or on the server.
 let quitAsk = null;  // the question, while it is on screen
 let quitNext = null;  // what to do after quitting (e.g. starting a new game)
+let quitAbout = '';  // the game it asks about, still open then: another window can put a different one here, or finish it
+const quitKey = m => (m ? `${m.id} ${compute(m).winner == null}` : '');
 export const thrown = m => m.log.some(e => e.t === 'dart' || e.t === 'visit' || e.t === 'bust' || (e.t === 'next' && e.force));
 // Whether to keep what has been thrown: the settings' switch, on until it is turned off.
 const saveSwitch = label => `<button class="switchtick quit-save" role="switch" aria-checked="true" data-quit="save"><span>${label}</span><i class="switch"></i></button>`;
@@ -2288,16 +2489,32 @@ function forfeitHtml(terms, replacing = false) {
   const [a, b] = terms.seats, other = p => (p === a ? b : a);
   const quitters = terms.seats.filter(p => !p.bot);
   const line = p => t('{name} goes through {a}–{b}', { name: esc(other(p).name), a: terms.full, b: Math.min(p.legs, terms.full - 1) });
-  return `<h1>${t(replacing ? 'You have a game open' : 'Give up the match?')}</h1>
+  return `<h1 id="quitTitle">${t(replacing ? 'You have a game open' : 'Give up the match?')}</h1>
     <p class="muted">${quitters.length > 1 ? t('Whoever gives up is') : t('{name} is', { name: esc(quitters[0].name) })}${t(' out of {name}', { name: esc(terms.name) })}${quitters.length > 1 ? t(', and the other goes through') : t(', and {line}', { line: line(quitters[0]) })}.</p>
     ${thrown(match) ? `${saveSwitch(t(replacing ? 'Save your stats' : 'Save your results?'))}
       <p class="muted small">${t('Saved, the darts thrown in this game count in your stats. Unticked, they are thrown away.')}</p>` : ''}
     <div class="row">${quitters.map(p => `<button class="danger" data-quit="yes" data-loser="${p.id}" title="${line(p)}">${t('{name} gives up', { name: esc(p.name) })}</button>`).join('')}
       <button class="primary" data-quit="no">${t(replacing ? 'Cancel' : 'Keep playing')}</button></div>`;
 }
+// Whether the match has a winner if it ends now: with somebody away the site says, as it may not have
+// had their board's word that the leg ended.
+const legCounts = m => ((m.online.seats ?? []).some(s => s.connected === false) && m.online.legDone != null
+  ? m.online.legDone : compute(m).legsEnded > 0);
+// What walking out of this online match costs, said before they do (server/rooms.py _abandon).
+export function leaveTerms(m) {
+  if (m.online.status !== 'playing') return t('You will leave this room and return to Online play.');
+  const me = m.online.myAccountId ?? account.account?.id ?? null;
+  const seats = m.online.seats ?? [];
+  const other = seats.find(s => s.controllerAccountId !== me);
+  const wins = seats.length === 2 && other && m.gameId !== 'zombies' && legCounts(m);
+  return wins ? t('{name} wins, and it counts as a match you left unfinished.', { name: other.displayName })
+    : t('Nobody wins, and it counts as a match you left unfinished.');
+}
 export function askQuit(onDone = null) {
   closeQuit();
+  pauseSiege();
   quitNext = onDone;
+  quitAbout = quitKey(match);
   const replacing = !!onDone;
   const terms = match.opts?.tournament ? quitTerms(match) : null;
   const careerNote = match.opts?.career ? `<p class="muted small">${t('Quit now and this career match will not count in your career.')}</p>` : '';
@@ -2305,7 +2522,7 @@ export function askQuit(onDone = null) {
   quitAsk.className = 'modal quitask';
   quitAsk.innerHTML = `<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="quitTitle">${isOnlineMatch(match) ? `
     <h1 id="quitTitle">${t('Leave this online match?')}</h1>
-    <p class="muted">${t('You will leave this room and return to Online play.')}</p>
+    <p class="muted">${esc(leaveTerms(match))}</p>
     <div class="modal-actions"><button class="primary" data-quit="no">${t('Keep playing')}</button>
       <button class="danger" data-quit="yes">${t('Leave match')}</button></div>` : terms ? forfeitHtml(terms, replacing) : replacing ? `
     <h1 id="quitTitle">${t('You have a game open')}</h1>
@@ -2339,7 +2556,7 @@ document.addEventListener('click', e => {
   const save = quitAsk.querySelector('.quit-save')?.getAttribute('aria-checked') === 'true';
   const next = quitNext;
   closeQuit();
-  if (answer === 'yes' && match) quitGame(save, button.dataset.loser ?? null, next);
+  if (answer === 'yes' && match && quitKey(match) === quitAbout) quitGame(save, button.dataset.loser ?? null, next);
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeQuit(); });
 export function quitGame(save, loser = null, onDone = null) {
@@ -2354,10 +2571,35 @@ export function quitGame(save, loser = null, onDone = null) {
   const ofTournament = match.opts?.tournament?.id;
   const ofCareer = match.opts?.career?.playerId;
   if (ofTournament) onMatchQuit(match, loser, save);  // given up: the other goes through
+  markQuit(match.id);  // (first: another window hears of the next line at once)
+  if (store.get('match', null)?.id === match.id) store.set('match', null);  // (not another window's)
   setMatch(null);
-  store.set('match', null);
   publishLive({ active: false });
   publishTv(null);
+  clearGame();
+  if (!wasOnline) data.sync();
+  if (onDone) {
+    if (screen === 'home') renderHome();
+    return onDone();
+  }
+  if (wasOnline) { openOnline(); return mark(); }
+  leaveTo(ofCareer, ofTournament);
+}
+// The match `was`, on this window's game screen, was quit in another window (app.js, dropQuit): that one has told the
+// server, the bracket and the big screen, so this one only leaves.
+export function leaveQuit(was) {
+  closeQuit();
+  clearGame();
+  leaveTo(was.opts?.career?.playerId, was.opts?.tournament?.id);
+}
+function leaveTo(career, tournament) {
+  if (career != null) { openCareer(career); return mark(); }
+  if (!tournament) return goHome();
+  openTournament(tournament);
+  mark();
+}
+// What the game screen held of the match just let go of.
+function clearGame() {
   flash = null;
   pullWait = null;
   clearTimeout(flashTimer);
@@ -2383,16 +2625,6 @@ export function quitGame(save, loser = null, onDone = null) {
   sfx.ambienceStop();
   speech.stop();
   numPad.value = ''; numPad.ask = null; numPad.error = '';
-  if (!wasOnline) data.sync();
-  if (onDone) {
-    if (screen === 'home') renderHome();
-    return onDone();
-  }
-  if (wasOnline) { openOnline(); return mark(); }
-  if (ofCareer != null) { openCareer(ofCareer); return mark(); }
-  if (!ofTournament) return goHome();
-  openTournament(ofTournament);
-  mark();
 }
 
 // ---------- number entry ----------
@@ -2403,12 +2635,34 @@ export const numPad = {
   ask: null,
   error: '',
 };
-const usingPad = game => !!game.visit && settings.entry === 'pad';
+// How darts are entered: 'total' (the number pad), 'darts' (each on a grid of numbers) or 'board'. With
+// phoneScoring on (server/features.py) the switch over the input says, kept on this device only. Off, it is
+// the setting "entry" ('pad' or 'board'), which the switch never changes.
+export function entryMode() {
+  const setting = settings.entry === 'pad' ? 'total' : 'board';
+  const kept = phoneScoringEnabled() ? store.get('entryMode', null) : null;
+  return ['total', 'darts', 'board'].includes(kept) ? kept : setting;
+}
+export function setEntry(mode) {
+  numPad.value = ''; numPad.ask = null; numPad.error = '';
+  dartGrid.mult = 1;
+  if (phoneScoringEnabled()) store.set('entryMode', mode);
+  else {
+    settings.entry = mode === 'total' ? 'pad' : 'board';
+    saveSettings();
+  }
+  renderGame();
+}
+export const usingPad = game => !!game.visit && entryMode() === 'total';
+const hasSwitch = game => phoneScoringEnabled() && game.kind !== 'arcade' && game.collection !== 'world-of-sports';
+const usingGrid = game => hasSwitch(game) && entryMode() === 'darts';
 // Totals up to 180 that no three darts can make (the highest three-dart scores skip these).
 const IMPOSSIBLE_TOTALS = new Set([163, 166, 169, 172, 173, 175, 176, 178, 179]);
 export function padKey(key) {
   if (botUp() || onlineWait()) return;
+  if (numPad.error && /^\d$/.test(key)) numPad.value = '';  // a total just refused: a digit begins the next one
   numPad.error = '';
+  if (key === 'enter' && !numPad.value && turnWaiting()) return startTurnNow();  // nothing typed: not a score of 0
   if (key === 'back') numPad.value = numPad.value.slice(0, -1);
   else if (key === 'enter') return padEnter();
   else if (numPad.value.length < 3) numPad.value = String(+(numPad.value + key));
@@ -2417,28 +2671,29 @@ export function padKey(key) {
 function padEnter() {
   const game = gameById(match.gameId), s = compute(match), total = +numPad.value;
   const finish = game.visitDarts?.(s, total);  // null unless this total wins the leg
-  if (total > 180 || IMPOSSIBLE_TOTALS.has(total)) numPad.error = t('180 is the most three darts can score');
+  if (total > 180) numPad.error = t('180 is the most three darts can score');
+  else if (IMPOSSIBLE_TOTALS.has(total)) numPad.error = t("{total} can't be scored with three darts.", { total });
   else if (finish && !finish.length) numPad.error = t("{total} can't be finished from here", { total });
   else if (finish && finish.length > 1) numPad.ask = { total, darts: finish };
   else return padCommit(total, finish ? finish[0] : 3);
   renderGame();
 }
 export function padQuick(total) {
-  if (botUp() || onlineWait() || turnWaiting()) return;
+  if (botUp() || onlineWait() || pauseHolds()) return;
   numPad.error = '';
   numPad.value = String(total);
   padEnter();
 }
 const QUICK_SCORES = [26, 41, 45, 60, 81, 85, 100];
 export function padCommit(total, darts) {
-  if (onlineWait() || turnWaiting()) return;
+  if (onlineWait() || pauseHolds()) return;
   numPad.value = ''; numPad.ask = null; numPad.error = '';
   push({ t: 'visit', total, darts });
 }
 export function noScore() {
   if (!match) return;
   const game = gameById(match.gameId), s = compute(match);
-  if (s.winner != null || botUp(s) || onlineWait(match, s) || turnWaiting() || s.turn.length || s.turnOver) return;
+  if (s.winner != null || botUp(s) || onlineWait(match, s) || s.turn.length || s.turnOver || pauseHolds()) return;
   if (usingPad(game)) {
     if (numPad.ask) return;
     return padCommit(0, 3);
@@ -2448,7 +2703,7 @@ export function noScore() {
 export function bustVisit() {
   if (!match) return;
   const game = gameById(match.gameId), s = compute(match);
-  if (s.winner != null || botUp(s) || onlineWait(match, s) || turnWaiting() || s.turnOver || !game.bust || !game.canBust?.(s)) return;
+  if (s.winner != null || botUp(s) || onlineWait(match, s) || s.turnOver || !game.bust || !game.canBust?.(s) || pauseHolds()) return;
   if (usingPad(game) && (s.turn.length || numPad.ask)) return;
   numPad.value = ''; numPad.ask = null; numPad.error = '';
   push({ t: 'bust' });
@@ -2488,8 +2743,7 @@ export function handleVoice(alts) {
   }
   if (parsed.kind === 'cmd' && parsed.cmd === 'undo') {
     if (isOnlineMatch(match)) {
-      const myId = match.online.myAccountId ?? account.account?.id ?? null;
-      if (!connected || !canOnlineUndo(match.online, myId, match.log.length)) {
+      if (!canUndoOnline()) {
         return showGameToast(t('Undo is only available before your turn ends.'), true);
       }
       numPad.value = ''; numPad.ask = null; numPad.error = '';
@@ -2522,15 +2776,15 @@ export function handleVoice(alts) {
     const warmup = warmupActive(match) ? match.warmup : null;
     const log = warmup?.log ?? match.log;
     for (const d of parsed.darts) {
-      const cur = compute(match);
+      const cur = compute(aheadMatch());
       // A transcript belongs to one physical visit, even when the same player goes again.
       if (cur.winner != null || cur.turnOver || cur.current !== s.current ||
           cur.visitStarts.length !== s.visitStarts.length || cur.chooser != null ||
           game.needsChoice?.(cur) || botUp(cur) || onlineWait(match, cur) || turnWaiting()) break;
       const count = log.length;
-      push({ t: 'dart', ...d, src: 'voice' });
-      // Online play waits for the server echo. Never acknowledge an unrecorded dart.
-      if (log.length === count) break;
+      const sent = push({ t: 'dart', ...d, src: 'voice' });
+      // Online the log grows when the server answers. Never acknowledge a dart that was neither recorded nor sent.
+      if (log.length === count && !sent) break;
       entered.push(dartLabel(d));
       if (warmup && (warmup.done || !warmup.turn.length)) break;
     }
@@ -2562,12 +2816,105 @@ function padHtml(s) {
     <div class="pad-msg ${numPad.error ? 'warn' : ''}">${msg}</div>${quick}<div class="pad-keys">${keys}</div>`;
 }
 
+// ---------- a dart entered by hand ----------
+// On the board, or typed: it puts right the dart being corrected, or it is the next one.
+function enterDart(d) {
+  if (onlineEdit && onlineEdit.index != null && isOnlineMatch(match)) return commitOnlineBoardEdit(d);
+  if (localEdit && localEdit.index != null && !isOnlineMatch(match)) return commitLocalBoardEdit(d);
+  if (!botUp() && !onlineWait()) return push({ t: 'dart', src: 'tap', ...d });
+}
+// Typed on a keyboard (typedart.js): 20, T20, D16, 25, 50, then Enter.
+let typed = { text: '', bad: false, id: null, at: 0 };
+const typedText = () => (typed.id === match?.id && typed.at === entered() ? typed.text : '');  // (another dart since: it was for that one)
+const entered = () => match.log.length + (match.warmup?.log?.length ?? 0);
+const correcting = () => (isOnlineMatch(match) ? onlineEdit?.index != null : localEdit?.index != null);
+// Whether numbers typed now are darts, not the total of a visit.
+export const typesDarts = game => !usingPad(game) || warmupActive(match) || correcting();
+function setTyped(text, bad = false) {
+  typed = { text, bad, id: match.id, at: entered() };
+  announce(bad ? t("{dart} isn't on the board.", { dart: text }) : text);
+  renderGame();
+}
+// True if the key was for a dart being typed.
+export function typeDart(e, s) {
+  const game = gameById(match.gameId), text = typedText();
+  if (!typesDarts(game) || (!correcting() && (s.winner != null || s.chooser != null || botUp(s) || onlineWait(match, s)))) return false;
+  if (!text && e.shiftKey && /^[a-z]$/i.test(e.key)) return false;  // Shift+T is the TV view
+  const next = typeKey(text, e.key, { bust: !!game.bust });
+  if (next != null) { if (next !== text || typed.bad) setTyped(next); return true; }
+  if (!text) return false;
+  if (e.key === 'Backspace') { setTyped(text.slice(0, -1)); return true; }
+  if (e.key === 'Escape') { setTyped(''); return true; }
+  if (e.key === ' ') return true;  // End turn, with a dart half typed: finish it or take it back first
+  if (e.key !== 'Enter') return false;
+  const dart = typedDart(text);
+  if (!dart) { setTyped(text, true); return true; }
+  const was = typed, n = entered(), fixing = correcting();
+  typed = { ...was, text: '' };
+  const sent = enterDart(dart);
+  if (sent || fixing || entered() !== n) announce(spoken(dart), true);
+  else typed = was;  // not taken (the pause between turns): it stays typed
+  return true;
+}
+const typedHtml = () => (typedText() ? `<div class="micbar ${typed.bad ? 'bad' : 'ok'} typed-dart"><b>${esc(typedText())}</b> ${typed.bad
+  ? t("{dart} isn't on the board.", { dart: esc(typedText()) }) : t('Enter scores this dart, Backspace takes it back.')}</div>` : '');
+
+// ---------- each dart on a grid of numbers ----------
+const GRID = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];  // round the board from the top
+const dartGrid = { mult: 1 };  // Single, Double or Treble, for the next dart only
+export function gridRing(mult) {
+  dartGrid.mult = mult;
+  renderGame();
+}
+export function gridDart(bed) {  // 1 to 20, 25, or 50 for the bull
+  if (!match || botUp() || onlineWait()) return;
+  const mult = dartGrid.mult, log = () => match.log.length + (match.warmup?.log?.length ?? 0), was = log();
+  const dart = bed === 50 ? { seg: 25, mult: 2 } : { seg: bed, mult: bed === 25 ? 1 : mult };
+  dartGrid.mult = 1;  // back to Single: a Treble left on would score the next dart wrong
+  const sent = push({ t: 'dart', ...dart, src: 'tap' });
+  if (!sent && log() === was) dartGrid.mult = mult;  // not taken: the screen still says Treble
+}
+function gridHtml(s) {
+  const off = botUp(s) || onlineWait(match, s) || s.winner != null || s.chooser != null ? 'disabled' : '';
+  const rings = [[1, t('Single')], [2, t('Double')], [3, t('Treble')]].map(([m, name]) =>
+    `<button class="${m === dartGrid.mult ? 'on' : ''}" data-ring="${m}" aria-pressed="${m === dartGrid.mult}" ${off}>${name}</button>`).join('');
+  const beds = GRID.map(n => `<button data-bed="${n}" ${off}>${dartLabel({ seg: n, mult: dartGrid.mult })}</button>`).join('');
+  return `<div class="grid-rings" role="group">${rings}</div><div class="grid-beds">${beds}</div>
+    <div class="grid-bulls"><button data-bed="25" ${off}>25</button><button data-bed="50" ${off}>${t('Bull')}</button></div>`;
+}
+// One line for somebody's first visit on the board.
+function boardTip(game, warming) {
+  if (!hasSwitch(game) || usingGrid(game) || (usingPad(game) && !warming) || usingCamera() || store.get('boardTipSeen', false)) return '';
+  if (!warming && match.log.length >= 3) { store.set('boardTipSeen', true); return ''; }
+  return `<p class="entry-tip">${t('Tap where each dart landed. Hold to zoom.')}</p>`;
+}
+// The switch over the input. It is made when it is first wanted: with the flag off the page is as it was.
+function drawEntrySwitch(game, shown, warming) {
+  const wrap = document.querySelector('.boardwrap');
+  let box = wrap?.querySelector?.('.entry-switch');
+  if (!shown) return box?.remove();
+  if (!box) {
+    box = document.createElement('div');
+    box.className = 'entry-switch';
+    box.setAttribute('role', 'group');
+    wrap.prepend(box);
+  }
+  box.setAttribute('aria-label', t('How to enter scores'));
+  box.innerHTML = entrySwitchHtml(game, warming);
+}
+function entrySwitchHtml(game, warming) {
+  const total = !!game.visit && !warming;
+  const now = usingGrid(game) ? 'darts' : total && usingPad(game) ? 'total' : 'board';
+  return `${[total && ['total', t('Total')], ['darts', t('Each dart')], ['board', t('Board')]]
+    .filter(Boolean).map(([mode, name]) => `<button class="${mode === now ? 'on' : ''}" data-act="entry" data-entry="${mode}" aria-pressed="${mode === now}">${name}</button>`).join('')}`;
+}
+
 // ---------- TV view ----------
 // Another way to see a game (for one or two players): the board gets the screen
 // and the scores go in one scoreboard along the bottom, a line per player, the
 // way a match is shown on television.
-const canTv = (game, s) => game.id === 'zombies' ? s.players.length <= 4 : game.kind !== 'arcade' && s.players.length <= 2;
-const autoTv = () => settings.view == null && settings.entry !== 'pad' && (boardScoring() || phone.scoring());
+export const canTv = (game, s) => game.id === 'zombies' ? s.players.length <= 4 : game.kind !== 'arcade' && s.players.length <= 2;
+const autoTv = () => settings.view == null && entryMode() === 'board' && (boardScoring() || phone.scoring());
 const usingTv = (game, s) => canTv(game, s) && (settings.view === 'tv' || autoTv());
 const tvCamOn = () => settings.tvCam !== false;
 const tvPipOn = () => settings.tvPip !== false;
@@ -2712,7 +3059,7 @@ function dartCamsStageHtml(inSlots, roomId, visitKey) {
     if (i === latestIdx) cls.push('latest');
     if (dartEv || imgSrc) cls.push('landed');
     const body = imgSrc
-      ? `<img src="${esc(imgSrc)}" alt="${esc(t('Dart {n}', { n: i + 1 }))}: ${esc(bed)}" loading="eager">`
+      ? `<button type="button" class="dart-cam-zoom" data-act="online-dart-zoom" data-slot="${i}"><img src="${esc(imgSrc)}" alt="${esc(t('Dart {n}', { n: i + 1 }))}: ${esc(bed)}" loading="eager"></button>`
       : `<div class="dart-cam-empty"><span>${esc(dartEv ? t('No camera snap') : t('Waiting for dart'))}</span></div>`;
     return `<div class="${cls.join(' ')}" data-slot="${i}">
       <div class="dart-cam-head"><span class="dart-cam-slot">${t('Dart {n}', { n: i + 1 })}</span><b class="dart-cam-bed">${esc(bed)}</b></div>
@@ -2721,12 +3068,32 @@ function dartCamsStageHtml(inSlots, roomId, visitKey) {
   }).join('');
 }
 
-let said = [];  // each player's score as last read out
+// The lightbox: one close-up, large, until tapped or Escape. It is on the body, so scoring that redraws the
+// cards leaves it up.
+function zoomDartSnap(slot) {
+  const img = document.querySelector(`.dart-cam-card[data-slot="${Number(slot)}"] img`);
+  if (!img) return;
+  const box = document.createElement('dialog');
+  box.className = 'dart-zoom';
+  const big = document.createElement('img');
+  big.src = img.src;
+  big.alt = img.alt;
+  const shut = document.createElement('button');
+  shut.className = 'ghost';
+  shut.textContent = t('Close');
+  box.append(big, shut);
+  box.addEventListener('click', () => box.close());
+  box.addEventListener('close', () => box.remove());
+  document.body.append(box);
+  box.showModal();
+}
+
+let said = null;  // the match as last read out (gameNews)
 // Keep the dialog outside .side so scoring and timers never replace the reader's DOM.
 function ruleText(game) {
   return rulesHtml(game.id)
     ?? (menu.rules instanceof Promise ? `<p class="muted">${t('Loading the rules…')}</p>`
-    : menu.rules?.[game.id] ?? `<p class="muted">${t('The rules couldn\'t be loaded. Try again when you are back online.')}</p>`);
+    : menu.rules?.[game.id] ?? noRulesHtml(game));
 }
 function gameRulesHtml(game) {
   return `<div class="modal game-rules-back" data-act="game-rules-close">
@@ -2790,7 +3157,7 @@ export function renderGame() {
   menu.rulesOpen = false;  // the menu, when it is next seen, starts from its games
   if (screen !== 'game' || !document.querySelector('.game')) {
     setScreen('game');
-    $app.innerHTML = `<div class="game"><div class="arcade-stage" hidden></div><div class="side"></div>
+    $app.innerHTML = `<div class="game"><div class="arcade-stage" hidden></div><div class="arcade-asks" hidden></div><div class="side"></div>
       <div class="boardwrap"><button class="conn camera-corner" data-act="cam-quick" aria-haspopup="dialog"></button><div class="camera-wait" role="alert" hidden></div><div class="takeout-status" role="status"></div><div class="dart-cams-stage" hidden></div><div class="board-stage"><div class="tvcam-tag" hidden></div><div class="tvpip" hidden><div class="tvpip-head"><span class="dot"></span><b>${t('Camera')}</b><button class="ghost" data-act="tvpip-off" title="${esc(t('Hide camera preview'))}" aria-label="${esc(t('Hide camera preview'))}">×</button></div><img alt="${esc(t('Live camera close-up'))}"></div><svg id="board"></svg><div class="pad"></div><div class="matchstats" hidden></div></div></div><div class="tvbar"></div></div><div class="game-rules-host"></div>`;
     unmountArcade();
     const onPan = () => {
@@ -2809,9 +3176,7 @@ export function renderGame() {
       renderGame();
     });
     gameBoard.ui = buildBoard(document.getElementById('board'), d => {
-      if (onlineEdit && onlineEdit.index != null && isOnlineMatch(match)) return commitOnlineBoardEdit(d);
-      if (localEdit && localEdit.index != null && !isOnlineMatch(match)) return commitLocalBoardEdit(d);
-      if (!botUp() && !onlineWait()) push({ t: 'dart', ...d, src: 'tap' });
+      enterDart(d);
     }, { onPan });
   }
   const game = gameById(match.gameId);
@@ -2829,7 +3194,7 @@ export function renderGame() {
   if (rulesHost?.dataset?.matchId != null && rulesHost.dataset.matchId !== String(match.id)) closeGameRules();
   const s = landingPreview || compute(match);
   if (!landingPreview && boardScoring()) boardClaim.matchState?.(String(match.id ?? match.started), s.winner != null);
-  if (careerActive(match) && banter?.matchId !== match.id) setBanter('intro', careerLvl(match), match);
+  if (careerActive(match) && s.winner == null && banter?.matchId !== match.id) setBanter('intro', careerLvl(match), match);
   loadBases();  // (once a game: what everyone held before it)
   if (s.winner != null && photoAsk && photosOn() === null) askPhotos();
   if (flash && flash.onPull && (!usingCamera() || !flashHoldOn())) {
@@ -2838,8 +3203,10 @@ export function renderGame() {
   if (flash && (flash.id !== match.id || (flash.until != null && Date.now() >= flash.until))) flash = null;
   if (pullWait && (pullWait.id !== match.id || pullWait.at !== match.log.length || !usingCamera())) pullWait = null;
   clearTimeout(flashTimer);
+  flashTimer = 0;
   if (focus && (focus.event !== match.log.at(-1) || Date.now() >= focus.until)) focus = null;
-  const refreshAt = Math.min(flash?.until ?? Infinity, focus?.until ?? Infinity, landingWait?.until ?? Infinity);
+  const refreshAt = Math.min(flash?.until ?? Infinity, focus?.until ?? Infinity, landingWait?.until ?? Infinity,
+    siegePulling() ? siegePull.until : Infinity, bounceAsking() ? bouncePrompt.until : Infinity);
   if (Number.isFinite(refreshAt)) flashTimer = setTimeout(() => { if (screen === 'game' && match) renderGame(); }, refreshAt - Date.now());
   if (held && !holding()) held = null;
   clearInterval(heldTick);
@@ -2854,15 +3221,19 @@ export function renderGame() {
   const review = endReview(s);
   const newEnd = game.reviewBout && gameBoard.reviewedEvent === match.log.at(-1);
   const view = landingPreview || (pulling && s.winner == null ? pullWait.preview : s);
-  // Score changes are read out (index.html's live region): only the players whose score has changed.
-  const say = document.getElementById('scoresay');
-  if (say) {
-    const now = view.players.map((p, i) => `${p} ${String(game.summary(view, i).big).replace(/<[^>]*>/g, ' ')}`);
-    const news = now.filter((line, i) => line !== said[i]).join(', ');
-    said = now;
-    if (news) say.textContent = news;
+  // Scores, busts, wins and whose throw it is are read out (announce.js).
+  if (!warming) {
+    said = tell(gameNews, said, {
+      id: match.id, view, at: match.log.findLastIndex(e => e.t !== 'next' || e.force) + 1,
+      scores: view.players.map((p, i) => `${p} ${String(game.summary(view, i).big).replace(/<[^>]*>/g, ' ')}`),
+      result: s.winner == null ? '' : s.capWin ? t('Max darts hit — {name} wins!', { name: s.players[s.winner] }) : game.result?.(s) ?? t('{name} wins!', { name: s.players[s.winner] }),
+    });
+  } else if (said?.id !== match.id || said.up !== w.current) {
+    said = { id: match.id, scores: [], what: '', up: w.current };
+    if (s.players.length > 1) announce(t('{name} to throw', { name: s.players[w.current] }));
   }
   const pad = !warming && usingPad(game);
+  const grid = usingGrid(game);
   // The TV view: the player cards give way to one scoreboard along the bottom.
   const tv = !warming && usingTv(game, s);
   const simple = !warming && simpleOn();
@@ -2880,6 +3251,12 @@ export function renderGame() {
   const stageEl = document.querySelector('.arcade-stage');
   if (stageEl) stageEl.toggleAttribute('hidden', !arcade);
   if (!arcade) unmountArcade();
+  // What the hidden scoreboard would ask or say, over the street.
+  const asksEl = document.querySelector('.arcade-asks');
+  if (asksEl) {
+    asksEl.innerHTML = arcade ? onlineBannerHtml(s) + bounceBannerHtml() + typedHtml() : '';
+    asksEl.toggleAttribute('hidden', !asksEl.innerHTML);
+  }
   const tvBar = document.querySelector('.tvbar');
   tvBar.toggleAttribute('hidden', !tv);
   tvBar.innerHTML = tv ? tvHtml(game, view, simple) : '';
@@ -2896,21 +3273,23 @@ export function renderGame() {
     arcade,
     enabled: settings.onlineDartCams ?? null,
     hasCameras,
-    pad,
+    pad: pad || grid,
     summary,
   });
   if (localEdit && (isOnlineMatch(match)
       || (localEdit.mode === 'pick'
-        ? !(localEdit.darts?.length && localEdit.darts.every(d => match.log[d.idx] === d.ev))
-        : (localEdit.index < 0 || localEdit.index >= match.log.length || match.log[localEdit.index] !== localEdit.ev)))) {
+        ? !(localEdit.darts?.length && localEdit.darts.every(stillThere))
+        : (localEdit.index < 0 || localEdit.index >= match.log.length || !stillThere(localEdit))))) {
     localEdit = null;
   }
   const forceBoardForEdit = ((isOnline && !!onlineEdit && onlineEdit.index != null && onlineEdit.ev?.t === 'dart')
     || (!isOnline && !!localEdit && localEdit.index != null)) && !summary;
-  document.getElementById('board').toggleAttribute('hidden', (pad && !forceBoardForEdit) || summary);
+  document.getElementById('board').toggleAttribute('hidden', ((pad || grid) && !forceBoardForEdit) || summary);
   const padBox = document.querySelector('.pad');
-  padBox.toggleAttribute('hidden', !pad || forceBoardForEdit || summary);
-  padBox.innerHTML = pad && !forceBoardForEdit && !summary ? padHtml(view) : '';
+  padBox.toggleAttribute('hidden', !(pad || grid) || forceBoardForEdit || summary);
+  padBox.classList.toggle('dartgrid', grid);
+  padBox.innerHTML = forceBoardForEdit || summary ? '' : pad ? padHtml(view) : grid ? gridHtml(view) : '';
+  if (phoneScoringEnabled()) drawEntrySwitch(game, hasSwitch(game) && s.winner == null && !forceBoardForEdit, warming);
   const statsBox = document.querySelector('.matchstats');
   statsBox.toggleAttribute('hidden', !summary);
   if (summary) {
@@ -2938,7 +3317,7 @@ export function renderGame() {
   const boardWrap = document.querySelector('.boardwrap');
   const dartCamsEl = document.querySelector('.dart-cams-stage');
   if (boardWrap) boardWrap.classList.toggle('dart-cams-on', dartCamsOn);
-  const ringOnBoard = !arcade && !summary && !dartCamsOn && (!pad || forceBoardForEdit);
+  const ringOnBoard = !arcade && !summary && !dartCamsOn && (!(pad || grid) || forceBoardForEdit);
   document.querySelector('.camera-corner')?.toggleAttribute('hidden', !ringOnBoard);
   showRemovalStatus(s);
   if (dartCamsEl) {
@@ -2947,9 +3326,11 @@ export function renderGame() {
       const snapSeat = onlineVisitDarts.length === 0 && match.online.prevVisit ? match.online.prevVisit.seat : curSeat;
       const snapStart = onlineVisitDarts.length === 0 && match.online.prevVisit ? match.online.prevVisit.start : visitStart;
       const snapKey = `${match.online.roomId}:${snapSeat}:${snapStart}`;
-      dartCamsEl.innerHTML = dartCamsStageHtml(inSlots, match.online.roomId, snapKey);
+      const cards = dartCamsStageHtml(inSlots, match.online.roomId, snapKey);
+      // redrawn only when changed: the pictures are not cached (no-store), so new <img>s would ask again
+      if (dartCamsEl.cards !== cards) dartCamsEl.innerHTML = dartCamsEl.cards = cards;
     } else {
-      dartCamsEl.innerHTML = '';
+      dartCamsEl.innerHTML = dartCamsEl.cards = '';
     }
   }
   const total = inSlots.reduce((t, d) => t + value(d), 0);
@@ -2958,7 +3339,7 @@ export function renderGame() {
   const threw = same && s.throws.length > seen.throws;
   // a dart that has just come into its slot drops in; one an Undo has given back fades back in
   const came = i => (grew || shrank) && i >= seen.turn ? (grew ? ' pop' : ' back') : '';
-  const canEditOnlineSlots = isOnlineMatch(match) && connected && canOnlineUndo(match.online, myId, match.log.length) && onlineVisitDarts.length > 0;
+  const canEditOnlineSlots = isOnlineMatch(match) && connected && canEditSent() && onlineVisitDarts.length > 0;
   const localVisitDarts = !isOnline && !warming ? localVisitDartsFor(match, inSlots.length) : [];
   const canEditLocalSlots = localVisitDarts.length > 0;
   const localPrevDarts = !isOnline && !warming && !held && !pulling && !inSlots.length && view.winner == null && !botUp(s) && prev && !prev.typed
@@ -3063,15 +3444,21 @@ export function renderGame() {
   // the view options live in one "View" sheet: each says what it does, with its state after it
   const ghosts = ghostDartsOn(settings, game.id);
   const viewOpts = [
-    `<button class="ghost" data-act="simple" aria-pressed="${simple}">${onOff(t('Simple scoreboard'), simple)}</button>`,
+    !arcade && `<button class="ghost" data-act="simple" aria-pressed="${simple}">${onOff(t('Simple scoreboard'), simple)}</button>`,
     game.id === 'free' && `<button class="ghost" data-act="free-avg" aria-pressed="${freeAvgOn()}">${onOff(t('3-dart average'), freeAvgOn())}</button>`,
     canTv(game, s) && `<button class="ghost" data-act="tv" aria-pressed="${tv}">${onOff(t('TV view'), tv)}</button>`,
     `<button class="ghost" data-act="ghost-darts" aria-pressed="${ghosts}">${onOff(t('Ghost darts'), ghosts)}<small>${t('After your first dart, show the previous visit in grey. Saved for this game.')}</small></button>`,
-    tv && !pad && !summary && (game.tvCamera || game.target) && `<button class="ghost" data-act="tvcam" aria-pressed="${tvCamOn()}">${onOff(t('TV camera zoom'), tvCamOn())}</button>`,
+    tv && !pad && !grid && !summary && (game.tvCamera || game.target) && `<button class="ghost" data-act="tvcam" aria-pressed="${tvCamOn()}">${onOff(t('TV camera zoom'), tvCamOn())}</button>`,
+    arcade && s.winner == null && `<button class="ghost" data-act="arcade-board" aria-pressed="${boardOpen}">${onOff(t('Board'), boardOpen)}</button>`,
+    arcade && arcadeStage && `<button class="ghost" data-act="arcade-gfx" aria-pressed="${street3d()}">${onOff(t('3D street'), street3d())}</button>`,
+    arcade && `<button class="ghost" data-act="sfx-toggle" aria-pressed="${sfxOn()}">${onOff(t('Sound effects'), sfxOn())}</button>`,
     !simple && isOnline && !arcade && `<button class="ghost${dartCamsOn ? ' on' : ''}" data-act="online-dart-cams" aria-pressed="${dartCamsOn}">${onOff(t('Dart cams'), dartCamsOn)}</button>`,
-    !simple && game.visit && `<button class="ghost" data-act="entry" aria-pressed="${!!pad}">${onOff(t('Type scores instead of keypad'), pad)}</button>`,
+    // (shown in Simple mode too: sending goes on there, so it must be possible to stop it)
+    isOnline && !arcade && connected && cameraCount > 0 && onlineFeature('boardSnaps') && `<button class="ghost" data-act="online-dart-share" aria-pressed="${settings.shareDartCams === true}">${onOff(t('Share my dart close-ups'), settings.shareDartCams === true)}<small>${t('Sends a close-up of each of your darts to the others in every online room you play in, from any of your devices, until you turn it off. Kept in memory only, and gone when the match ends.')}</small></button>`,
+    !simple && game.visit && !hasSwitch(game) && `<button class="ghost" data-act="entry" aria-pressed="${!!pad}">${onOff(t('Type scores instead of keypad'), pad)}</button>`,
     !simple && camsOn && `<button class="ghost" data-act="cam-toggle" aria-pressed="${autoScoreOn()}">${onOff(t('Camera scoring'), autoScoreOn())}</button>`,
     camsOn && `<button class="ghost" data-act="report" title="${esc(t('A dart was scored wrongly: save what the cameras saw'))}">${t('Report a dart')}</button>`,
+    arcade && quitTool,
   ].filter(Boolean).join('');
   viewOptsHtml = viewOpts;
   const rulesTool = game.collection === 'world-of-sports'
@@ -3079,7 +3466,7 @@ export function renderGame() {
   const shortcuts = splitVisit && !simple && !pad && settings.theme === 'dark-blue';
   const keyHint = !review && !simple && s.winner == null ? (pad
     ? t('Keys: 0–9 type · Enter submit · N no score{bust} · P board · Z undo{voice}', { bust: game.bust ? t(' · B bust') : '', voice: speech.supported() ? t(' · V voice') : '' })
-    : t('Keys: M miss · N no score{bust} · Space end turn · Z undo · T TV · P keypad{voice}', { bust: game.bust ? t(' · B bust') : '', voice: speech.supported() ? t(' · V voice') : '' })) : '';
+    : t('Keys: 20, T20, D16, 25 or 50, then Enter: a dart · M miss · N no score{bust} · Space end turn · Z undo · Shift+T TV · P keypad{voice}', { bust: game.bust ? t(' · B bust') : '', voice: speech.supported() ? t(' · V voice') : '' })) : '';
   const tools = [...matchTools, rulesTool, `<button class="ghost" data-act="view-open">${t('View')}</button>`,
     shortcuts && `<details class="sport-keys"><summary>${t('Shortcuts')}</summary>${keyHint}</details>`, quitTool,
     offer && `<div class="replay-offer">
@@ -3149,7 +3536,7 @@ export function renderGame() {
         ? `<div class="score-row"><div class="big">${v.big}</div><div class="pcard-co${coClass}">${esc(hintText)}</div></div>`
         : `<div class="big">${v.big}</div>`;
       return `<div class="pcard ${!warming && !onlineDisputed && view.winner != null && view.winner >= 0 && view.winner === i ? 'win' : cur ? 'cur' : ''}${v.out ? ' out' : ''}${warming ? '' : moved(i)}">
-        <div class="name">${playerFlag(i)}${esc(p)}${playingWith(i)}${onlineSeatBadge(i)}</div>${cur && !warming ? onlineTurnPill(view) : ''}${big}<div class="small${game.id === 'free' && freeAvgOn() ? ' twoline' : ''}">${v.small}</div></div>`;
+        <div class="name">${playerFlag(i)}${esc(p)}${playingWith(i)}${onlineSeatBadge(i)}</div>${cur && !warming ? onlineTurnPill(view) : ''}${big}<div class="small${game.id === 'free' && freeAvgOn() ? ' twoline' : ''}">${careerActive() ? thrownApart(v.small) : v.small}</div></div>`;
     }).join('')}</div>`;
   const cardSelector = '.quarter-scores, .sport-table:has(.bowl-frame), .sport-golf .sport-table, .baseball-card';
   const oldQuarters = same ? document.querySelector(cardSelector) : null;
@@ -3185,7 +3572,8 @@ export function renderGame() {
       ? `<div class="hint${coClass}${hintText.length > 32 ? ' long' : ''}">${esc(hintText)}</div>` : ''}
     ${s.winner != null && match.opts?.career ? careerResultHtml(match) : ''}${s.winner != null ? earnedLine() : ''}
     <div class="statusslot"><div class="statusslot-in">
-    ${micBar}
+    ${boardTip(game, warming)}
+    ${micBar}${arcade ? '' : typedHtml()}
     ${!warming && s.winner == null && !autoScoreOn() && (boardScoring() || phone.scoring())
       ? `<div class="micbar bad pausedbar" role="status">${t('Camera scoring is paused for this game.')}<button data-act="cam-toggle">${t('Resume')}</button></div>` : ''}
     ${knockDarts.length ? `<div class="knock-note">${t('Camera may have moved: darts held until it reads still')}</div>` : ''}
@@ -3205,7 +3593,8 @@ export function renderGame() {
       ? `<div class="botwait online-correct-prompt"><span>${t('Spotted a wrong dart?')}</span><button data-act="online-correct-open">${t('Fix last visit')}</button></div>` : ''}
     ${!isOnline && !localEdit && localPrevDarts.length > 0
       ? `<div class="botwait online-correct-prompt"><span>${t('Spotted a wrong dart?')}</span><button data-act="local-fix-open">${t('Fix last visit')}</button></div>` : ''}
-    ${turnWaiting() ? `<div class="botwait turnwait"><span>${t('{name} throws in {s}s.', { name: esc(s.players[s.current]), s: `<b>${turnWaitLeft()}</b>` })}</span></div>` : ''}
+    ${turnWaiting() && phoneScoringEnabled() ? `<div class="botwait turnwait"><button data-act="turn-now">${t("{name}'s turn starts in {s}, tap to start now", { name: esc(s.players[s.current]), s: `<b>${turnWaitLeft()}</b>` })}</button></div>`
+      : turnWaiting() ? `<div class="botwait turnwait"><span>${t('{name} throws in {s}s.', { name: esc(s.players[s.current]), s: `<b>${turnWaitLeft()}</b>` })}</span></div>` : ''}
     ${!review && botPullWaiting(s) ? `<div class="botwait"><span>${t('{name} is waiting for you to pull your darts.', {
       name: esc(s.players[s.current]),
     })}</span>
@@ -3222,11 +3611,15 @@ export function renderGame() {
     ${tv ? '' : onlineChatHtml(s, simple, tv)}
     ${tv ? '' : onlineReactBarHtml(s, simple)}
     <div class="actions ${pad && s.winner == null ? 'solo' : ''}">
-      ${s.winner != null && isOnlineMatch(match) ? '' : `<button data-act="undo" ${(isOnlineMatch(match) ? (!connected || !canOnlineUndo(match.online, myId, match.log.length)) : !(warming ? w.log.length : match.log.length)) ? 'disabled' : ''}>${t('Undo')}</button>`}
+      ${s.winner != null && isOnlineMatch(match) && !canUndoOnline() ? '' : `<button data-act="undo" ${(isOnlineMatch(match) ? !canUndoOnline() : !(warming ? w.log.length : match.log.length)) ? 'disabled' : ''}>${t('Undo')}</button>`}
       ${warming
         ? `<button data-act="miss">${t('Miss')}</button><button class="primary" data-act="warmup-skip">${t('Start match')}</button>`
         : s.winner != null
-          ? `<button data-act="home">${t('Menu')}</button>${isOnlineMatch(match)
+          ? `<button data-act="home">${t('Menu')}</button>${isOnlineMatch(match) && match.opts?.fixture
+            ? match.opts.fixture.kind === 'league'
+              ? `<button class="primary" data-act="league-back" data-id="${esc(match.opts.fixture.ref)}">${t('Back to the league')}</button>`
+              : `<button class="primary" data-act="tour-cup-back" data-id="${esc(match.opts.fixture.ref)}">${t('Back to the tournament')}</button>`
+            : isOnlineMatch(match)
             ? (() => {
               const rematch = match.online.rematch;
               const iVoted = myId != null && (rematch?.votes ?? []).includes(myId);
@@ -3328,14 +3721,15 @@ export function renderGame() {
     if (!arcadeMods) {
       loadArcadeMods().then(() => {
         if (screen === 'game' && match && gameById(match.gameId)?.kind === 'arcade') renderGame();
-      }).catch(() => {});
+      }).catch(() => countError('zombies3d'));
     } else {
       const key = `${match.id}:${game.id}`;
       if (arcadeKey !== key) {
         unmountArcade();
         arcadeBoardOpen = null;
-        arcadeStage = arcadeMods.createZombiesStage();
+        arcadeStage = arcadeMods.createZombiesStage({ siegeModels: featureOn('siegeModels') });
         arcadeStage.mount(stageEl);
+        dressStage(stageEl);
         arcadeKey = key;
       }
       const lastEv = match.log.at(-1);
@@ -3356,20 +3750,24 @@ export function renderGame() {
         match, rt: rtStatus(s), boardOpen: openNow, cameraActive: camActive,
         sfxEnabled: sfxOn(), getAudioCtx: () => sfx.context(), grew: grew || pullDone, shrank, newEvents,
       });
+      // The stage turns Undo on as soon as anything is logged, and the clock alone is nothing to undo.
+      const undoBtn = rtMode && stageEl.querySelector('.zs-top [data-act="undo"]');
+      if (undoBtn) undoBtn.disabled = !canUndoSiege();
+      stageEl.querySelector('.zs-top [data-act="quit"]')?.toggleAttribute('hidden', s.winner != null);
     }
   }
   Object.assign(seen, { id: match.id, len: match.log.length, throws: s.throws.length, turn: view.turn.length, current: view.current, targetKey: targetKey || null, pulling });
   const boardState = focus?.before ?? flash?.board ?? view;
   const comparison = ghosts && !warming && !held && !onHold && !focus && !review && !flashing && !newEnd && !pad
     ? ghostDarts(game.id, view, prev) : [];
-  gameBoard.ui.showDarts(focus?.darts ?? shown, sportFinish ? 8 : 5, botFlight && settings.flight !== false && !pad,
-    fresh && !pad && (!landed || !!landingPreview), comparison);
+  gameBoard.ui.showDarts(focus?.darts ?? shown, sportFinish ? 8 : 5, botFlight && settings.flight !== false && !pad && !grid,
+    fresh && !pad && !grid && (!landed || !!landingPreview), comparison);
   gameBoard.ui.showHighlights?.(s.winner == null ? (game.highlights?.(boardState) ?? []) : []);
   const target = sportFinish ? null : game.target?.(boardState) ?? null;
-  const framing = sports && !warming && !pad && !summary && (!tv || tvCamOn()) ? sportCamera(game, boardState, suggested) : null;
+  const framing = sports && !warming && !pad && !grid && !summary && (!tv || tvCamOn()) ? sportCamera(game, boardState, suggested) : null;
   const coOn = settings.checkouts !== false && settings.checkoutHighlight !== false;
   const coTarget = !target && !botUp(s) ? game.checkoutTarget?.(view, { checkouts: coOn }) ?? null : null;
-  let tvCam = tv && !pad && !summary && tvCamOn() ? framing ?? withNeighbours(game.tvCamera?.(boardState) ?? (target ? cameraForBed(target) : null)) : null;
+  let tvCam = tv && !pad && !grid && !summary && tvCamOn() ? framing ?? withNeighbours(game.tvCamera?.(boardState) ?? (target ? cameraForBed(target) : null)) : null;
   const autoCamKey = tvCam ? tvCam.viewBox.map(n => Math.round(n)).join(',') : '';
   if (!tvCam || view.winner != null || arrive || ((grew || shrank) && !view.turn.length) || autoCamKey !== lastAutoCamKey) tvPanned = false;
   lastAutoCamKey = autoCamKey;
@@ -3410,10 +3808,10 @@ export function renderGame() {
       : tvPanned ? `<span class="dot"></span><b>${t('Manual view')}</b><span class="muted"> · ${t('Reset')}</span>`
       : `<span class="dot"></span><b>${esc(tvCam.camTag)}</b>${tvCam.subtitle ? `<span class="muted"> · ${esc(tvCam.subtitle)}</span>` : ''}${leftBadge}`;
   }
-  const on180 = !pad && !summary && view.winner == null && game.id === 'x01'
+  const on180 = !pad && !grid && !summary && view.winner == null && game.id === 'x01'
     && ((view.turn.length === 2 && view.turn.every(d => d.seg === 20 && d.mult === 3))
       || ((view.turn.length === 0 || view.turnOver) && view.lastVisit?.total === 180));
-  const onCheckout = !pad && !summary && view.winner == null && !view.turnOver && CHECKOUT_GAMES.includes(game.id) && !!tvCam?.finishing && !!tvCam?.target;
+  const onCheckout = !pad && !grid && !summary && view.winner == null && !view.turnOver && CHECKOUT_GAMES.includes(game.id) && !!tvCam?.finishing && !!tvCam?.target;
   if (!dartCamsOn && tv && tvCamOn() && tvPipOn() && connected && cameraCount > 0 && (on180 || onCheckout)) {
     const pipBed = on180 ? { seg: 20, mult: 3 } : tvCam.target;
     const pipTitle = on180 ? (view.lastVisit?.total === 180 ? '180!' : t('On 180 · T20')) : t('Checkout · {tag}', { tag: tvCam.camTag });

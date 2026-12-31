@@ -19,16 +19,18 @@
 // One person's data is also kept on the device (see sync.js) so the app works
 // offline. DEVICE_KEYS is that data: it is cleared when they sign out, so the
 // next person to sign in here starts empty instead of inheriting it.
-export const DEVICE_KEYS = ['players', 'ops', 'pending', 'dirty', 'recent', 'settings', 'setup', 'match', 'totals', 'events', 'tournaments', 'tournamentsq', 'tourSeen', 'careerUndo', 'practiceResults', 'dailyDoubles', 'practiceDays'];
+export const DEVICE_KEYS = ['players', 'ops', 'pending', 'dirty', 'settingsSent', 'recent', 'settings', 'setup', 'match', 'totals', 'events', 'tournaments', 'tournamentsq', 'tourSeen', 'careerUndo', 'practiceResults', 'dailyDoubles', 'practiceDays', 'onlinePlayers'];
 
 // request(path, method, body): resolves with the server's reply or rejects.
 // store: {get(key, fallback), set(key, value)}.  onChange(): signed in or out.
 // origin: the address the page is at.
 export function createAccount({ request, store, onChange = () => {}, origin = globalThis.location?.origin }) {
-  let hosted = false, account = null, clientId = null, appleId = null, facebookId = null, email = false, helper = null, castAppId = null, iceServers = [];
+  let hosted = false, account = null, clientId = null, appleId = null, facebookId = null, email = false, helper = null, castAppId = null, iceServers = [], counting = false;
   let home = store.get('home', null);  // kept from last time, like the rest
   let app = store.get('front', null);  // kept from last time at the home page's address: where the app is
   let front = !!app;
+  let rulesDue = null;  // the version of the rules for online play still to be agreed to (server/onlinesafety.py)
+  let features = store.get('features', null) ?? [];  // unreleased features that are on here (server/features.py), as last told
   // Has the server said, this time, whether it is the hosted version and who is
   // signed in? Until it has, the app goes by what it found last time ('hosted'
   // and 'owner' on the device), so it opens on the right page straight away.
@@ -53,6 +55,7 @@ export function createAccount({ request, store, onChange = () => {}, origin = gl
   }
 
   const before = store.get('hosted', null);  // null: this device has never been told
+  let tried = false;  // load() has been answered, or has failed
   const sure = is => { hosted = is; known = true; store.set('hosted', is); };
   const clear = () => { for (const k of DEVICE_KEYS) store.set(k, null); };
   // Playing without an account (the hosted version, nobody signed in). The app opens all the
@@ -66,7 +69,7 @@ export function createAccount({ request, store, onChange = () => {}, origin = gl
   const entered = () => !!home || !!store.get('guest', null);
   function now(acc) {
     account = acc;
-    if (!acc) iceServers = [];
+    if (!acc) { iceServers = []; rulesDue = null; }
     if (acc) asking = false;
     onChange();
   }
@@ -79,13 +82,28 @@ export function createAccount({ request, store, onChange = () => {}, origin = gl
     get facebookId() { return facebookId; },  // null: no "Continue with Facebook" on this site
     get appleId() { return appleId; },  // null: no "Sign in with Apple" on this site
     get castAppId() { return castAppId; },  // null: no Google Cast receiver configured
+    get counting() { return counting; },  // the site counts what goes wrong (countError in app.js)
     get iceServers() { return account ? iceServers : []; },  // STUN/TURN servers for online WebRTC (signed-in only)
+    get rulesDue() { return account ? rulesDue : null; },
+    rulesAgreed() { rulesDue = null; },
+    get features() { return features; },
+    // What the server says is on. Whether that is news.
+    setFeatures(names) {
+      const was = features.join();
+      features = Array.isArray(names) ? names : [];
+      if (features.join() !== was) store.set('features', features);
+      return features.join() !== was;
+    },
     get email() { return email; },      // false: no signing in by email on this site
     get home() { return home; },        // the home page's address, when it is not the app's (else null)
     get app() { return app; },          // and the app's (null too when they are the same)
     get front() { return front; },      // this is the home page's address: the welcome page, whoever they are
+    get known() { return known; },      // the server has said, this time, who is signed in (else: ask again)
     // Nothing to go by yet, from the server or from last time: wait for load() before drawing anything.
     get undecided() { return !known && before === null; },
+    // Not known yet whether this is the hosted version: 'asking' until load() is through, 'unreached' when it
+    // failed where the hosted version was found last time. '' once known (or a home server, by last time).
+    get pending() { return known || before === false ? '' : !tried ? 'asking' : before ? 'unreached' : ''; },
     // The welcome page, and nothing else: always at the home page's own address; and, with nobody
     // signed in on the hosted version, until they choose to play without an account or while they
     // are signing in. With no network, whoever was last signed in on this device plays on.
@@ -107,17 +125,22 @@ export function createAccount({ request, store, onChange = () => {}, origin = gl
 
     async load() {
       let me;
-      try { me = await request('/api/me'); } catch (e) {
-        if (e.status) sure(false);  // answered, with no such address: the server at home
-        return;                     // no network: as last known
+      try { me = await request('/api/me', 'GET', undefined, 15000); } catch (e) {
+        tried = true;
+        if (e.status && e.status < 500) sure(false);  // answered, with no such address: the server at home
+        return;                     // no network, or the site is just restarting: as last known, until asked again
       }
+      tried = true;
       sure(!!me.hosted);
       clientId = me.google_client_id ?? null;
       appleId = me.apple_client_id ?? null;
       facebookId = me.facebook_app_id ?? null;
       castAppId = me.cast_app_id ?? null;
+      counting = me.counting === true;
       iceServers = Array.isArray(me.ice_servers) ? me.ice_servers : [];
       email = !!me.email;
+      this.setFeatures(me.features);
+      rulesDue = me.rulesDue ?? null;
       helper = me.helper ?? null;
       home = me.home ?? null;
       store.set('home', home);
@@ -160,6 +183,7 @@ export function createAccount({ request, store, onChange = () => {}, origin = gl
       tabVisits.delete(key);
       try { sessionStorage.removeItem(key); } catch { /* storage unavailable */ }
       store.set('owner', r.account.id);
+      rulesDue = r.rulesDue ?? null;
       now(r.account);
       return r.new ? (r.named === false ? 'unnamed' : 'new') : 'in';
     },

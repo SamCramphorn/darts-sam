@@ -8,6 +8,7 @@
                     sorted and filtered from the address, e.g. /admin?sort=games&dir=desc&setup=paired
   /admin/reports    problem reports sent up by people's helpers, with the pictures
   /admin/feedback   what people have written
+  /admin/player-reports  players reported by other players (playerreports.py)
 
 Plain pages made here, no scripts. Only accounts signed in with a Google
 address listed under "admins" in host.json see them; to anyone else these
@@ -25,6 +26,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse
 
 from . import build, insight, reportsync, retention, subscriptions
+from .featurecounts import COUNTS
 
 STYLE = """
 body { font: 15px/1.45 system-ui, sans-serif; margin: 0; background: #f6f5f1; color: #1c1c1c; }
@@ -72,7 +74,7 @@ def page(title: str, body: str) -> HTMLResponse:
     return HTMLResponse(f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
 <title>{e(title)} · Darts S.A.M trial</title><style>{STYLE}</style></head><body>
-<header><b>Darts S.A.M trial</b><a href="/admin">People</a><a href="/admin/retention">Retention</a><a href="/admin/reports">Reports</a>
+<header><b>Darts S.A.M trial</b><a href="/admin">People</a><a href="/admin/retention">Retention</a><a href="/admin/reports">Reports</a><a href="/admin/player-reports">Player reports</a>
 <a href="/admin/feedback">Feedback</a><a href="/">The app</a><span style="margin-left:auto;color:#aaa">Version {e(build.label())}</span></header><main><h1>{e(title)}</h1>{body}</main></body></html>""",
                         headers=HEADERS)
 
@@ -364,6 +366,14 @@ def make_router(store, relay, account) -> APIRouter:
                                                            for k, _ in spans) + "</tr>"
                             for key, who in (("signed_in", "Signed in"), ("guests", "Guests")))
                   + "</table><p class=\"muted\">Games: finished games. Today: since midnight UTC.</p>")
+        if store.counting:
+            counts = store.feature_counts(int(time.time() * 1000))
+            played += ("<h2>New features</h2><table style='width:auto'><tr><th></th>"
+                       + "".join(f"<th class=n>{name}</th>" for _, name in spans) + "</tr>"
+                       + "".join(f"<tr><td>{e(label)}</td>" + "".join(f"<td class=n>{n}</td>" for n in counts.get(what, (0, 0, 0)))
+                                 + "</tr>" for what, label in COUNTS.items())
+                       + "</table><p class=\"muted\">Counted by the day (UTC), with nothing of who: admins' own are in here too. "
+                         "The last 7 days include today.</p>")
         return page("People", f'<div class="tiles">{tiles}</div>{played}{form}{table}{legend}{cams}')
 
     @router.get("/admin/feedback")

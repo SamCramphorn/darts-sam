@@ -192,6 +192,8 @@ export function sizeBracket(box, svg, { fill }) {
   const [, , w, h] = svg.getAttribute('viewBox').split(' ').map(Number);
   const fine = parseFloat(getComputedStyle(box).getPropertyValue('--sz-fine')) || 13;
   let k = box.clientWidth / w;
+  // An upright tablet has height to spare: names to be read at arm's length, and it scrolls sideways.
+  if (fill && box.clientWidth > 600 && box.clientHeight > box.clientWidth) k = Math.max(k, 19 / NAME);
   if (fill) k = Math.min(k, box.clientHeight / h);
   k = Math.max(k, fine / NAME);
   // Scrolling (a phone), the box's edge is put where a column starts, not through its boxes: whole rounds

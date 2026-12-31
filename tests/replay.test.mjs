@@ -327,11 +327,11 @@ test('openReplay handles clip selection, choice aria-pressed, 404/409 errors, ba
   assert.equal(dom.els['p'].textContent, 'Another video is being prepared. Try again in a moment.');
   assert.equal(clipsFor(m).length, 2);
 
-  // Switch back to latest clip -> 404 calls missingClip and shows Video unavailable
+  // Switch back to latest clip -> 404 calls missingClip and says there is no video
   nextStatus = 404;
   choices[0].onclick();
   await dom.flush();
-  assert.equal(dom.els['p'].textContent, 'Video unavailable');
+  assert.equal(dom.els['p'].textContent, 'No video for that visit. You can save the next one.');
   assert.deepEqual(clipsFor(m).map(c => c.key), [clip180.key]);
 
   // Clicking inside the dialog does not close; clicking backdrop closes and restores focus to opener
