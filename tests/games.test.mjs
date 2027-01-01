@@ -1590,7 +1590,7 @@ test('Zombie Siege has its rules on web/rules.html, kept hidden while the game i
   const { readFile } = await import('node:fs/promises');
   const page = await readFile(new URL('../web/rules.html', import.meta.url), 'utf8');
   const g = gameById('zombies');
-  const at = page.indexOf('<div hidden data-feature="zombies">\n  <section id="zombies">');
+  const at = page.search(/<div hidden data-feature="zombies">\s+<section id="zombies">/);
   assert.ok(at >= 0, 'rules.html has a hidden section for zombies');
   const section = page.slice(at, page.indexOf('</section>', at));
   assert.ok(section.includes(`<h2>${g.name}</h2>`));
