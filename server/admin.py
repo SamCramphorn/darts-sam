@@ -6,6 +6,8 @@
 
   /admin            every account: set-up, how far along, games, how accurate the cameras were;
                     sorted and filtered from the address, e.g. /admin?sort=games&dir=desc&setup=paired
+  /admin/active     active users dashboard: accounts with human darts on more than 2 days (3+ days)
+  /admin/retention  retention cohorts and device breakdown
   /admin/reports    problem reports sent up by people's helpers, with the pictures
   /admin/feedback   what people have written
   /admin/player-reports  players reported by other players (playerreports.py)
@@ -25,7 +27,7 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse
 
-from . import build, insight, reportsync, retention, subscriptions
+from . import active, build, insight, reportsync, retention, subscriptions
 from .featurecounts import COUNTS
 
 STYLE = """
@@ -42,7 +44,14 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 .steps span.on { background: #2e7d4f; }
 .tiles { display: flex; gap: 12px; flex-wrap: wrap; margin: 0 0 18px; }
 .tile { background: #fff; padding: 10px 14px; min-width: 120px; }
+.tile.accent { border-left: 4px solid #2e7d4f; }
 .tile b { display: block; font-size: 24px; }
+.tile small { display: block; font-size: 12px; color: #666; margin-top: 2px; }
+.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 18px; margin: 0 0 22px; }
+.bar { background: #ebe8df; height: 10px; min-width: 80px; border-radius: 3px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: #2e7d4f; }
+.bar i.soft { background: #9aa0a6; }
+.badge { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 999px; background: #e3f2e9; color: #1f5c39; margin-left: 6px; font-weight: 600; }
 .muted { color: #777; } .quote { white-space: pre-wrap; }
 figure { display: inline-block; margin: 0 10px 14px 0; max-width: 400px; vertical-align: top; }
 figure img { max-width: 100%; display: block; } figcaption { font-size: 13px; color: #555; }
@@ -74,7 +83,7 @@ def page(title: str, body: str) -> HTMLResponse:
     return HTMLResponse(f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
 <title>{e(title)} · Darts S.A.M trial</title><style>{STYLE}</style></head><body>
-<header><b>Darts S.A.M trial</b><a href="/admin">People</a><a href="/admin/retention">Retention</a><a href="/admin/reports">Reports</a><a href="/admin/player-reports">Player reports</a>
+<header><b>Darts S.A.M trial</b><a href="/admin">People</a><a href="/admin/active">Active users</a><a href="/admin/retention">Retention</a><a href="/admin/reports">Reports</a><a href="/admin/player-reports">Player reports</a>
 <a href="/admin/feedback">Feedback</a><a href="/">The app</a><span style="margin-left:auto;color:#aaa">Version {e(build.label())}</span></header><main><h1>{e(title)}</h1>{body}</main></body></html>""",
                         headers=HEADERS)
 
@@ -107,6 +116,71 @@ SORTS = {key: value for key, _, _, value in COLUMNS}
 SETUPS = {"": "Anyone", "none": "No cameras", "paired": "Has cameras", "connected": "Connected now",
           "1": "1 camera", "2": "2 cameras", "3": "3 cameras", "4": "4+ cameras", "phone": "Phone camera"}
 SEEN = {"": "Any time", "1": "Last 24 hours", "7": "Last 7 days", "30": "Last 30 days", "old": "Over 30 days ago"}
+
+ACTIVE_COLUMNS = [
+    ("who", "Who", False, lambda p: (p["nickname"] or "").lower()),
+    ("days", "Days played", True, lambda p: (p["days_played"], p["last_played"] or 0)),
+    ("games", "Games", True, lambda p: p["games"]),
+    ("darts", "Darts", True, lambda p: p["darts"]),
+    ("first", "First played", False, lambda p: p["first_played"]),
+    ("last", "Last played", False, lambda p: p["last_played"]),
+    ("span", "Span (days)", True, lambda p: p["span_days"]),
+    ("setup", "Set-up", False, lambda p: None if not (p["helper"] or p["phone_used"])
+     else ((p["helper"] or {}).get("cameras") or 0, p["phone_games"])),
+    ("joined", "Joined", False, lambda p: p["created"]),
+]
+ACTIVE_SORTS = {key: value for key, _, _, value in ACTIVE_COLUMNS}
+ACTIVE_MIN_DAYS = {
+    "3": "Active (> 2 days / 3+)",
+    "2": "2+ days",
+    "5": "5+ days",
+    "10": "10+ days",
+    "1": "Any play (1+ days)",
+    "0": "All accounts (0+ days)",
+}
+ACTIVE_RECENCY = {"": "Any time", "7": "Played in last 7 days", "30": "Played in last 30 days", "old": "Over 30 days ago"}
+ACTIVE_ADMINS = {"": "Non-admins only", "1": "Include admins"}
+
+
+def sort_active_rows(rows: list[dict], sort: str, desc: bool) -> list[dict]:
+    value = ACTIVE_SORTS.get(sort)
+    if not value:
+        return rows
+    have = [p for p in rows if value(p) is not None]
+    return sorted(have, key=value, reverse=desc) + [p for p in rows if value(p) is None]
+
+
+def filter_active_rows(rows: list[dict], q: str, min_days: int, recency: str, now_ms: int) -> list[dict]:
+    q = q.strip().lower()
+
+    def keep(p):
+        if p["days_played"] < min_days:
+            return False
+        if q and q not in (p["nickname"] or "").lower():
+            return False
+        if recency:
+            lp = p["last_played"]
+            if lp is None:
+                return False
+            ago = now_ms - lp
+            if recency == "old" and ago <= 30 * active.DAY:
+                return False
+            if recency.isdigit() and ago > int(recency) * active.DAY:
+                return False
+        return True
+
+    return [p for p in rows if keep(p)]
+
+
+def rel_day(ms: int | None, now_ms: int) -> str:
+    if not ms:
+        return "–"
+    diff = (now_ms // active.DAY) - (ms // active.DAY)
+    if diff <= 0:
+        return "Today"
+    if diff == 1:
+        return "Yesterday"
+    return f"{diff}d ago"
 
 
 def sort_rows(rows: list[dict], sort: str, desc: bool) -> list[dict]:
@@ -201,6 +275,145 @@ def make_router(store, relay, account) -> APIRouter:
                            if row[key])
         return page("Optional email", f'<p>{e(row["address"])}</p><p>Subscribed to {topics}.</p>'
                     '<p>Use this address only for the selected emails.</p>')
+
+    @router.get("/admin/active")
+    def active_dashboard(request: Request, q: str = "", min_days: str = "3", recency: str = "",
+                         admins: str = "", sort: str = "", dir: str = ""):
+        admin(request)
+        now_ms = int(time.time() * 1000)
+        min_days = min_days if min_days in ACTIVE_MIN_DAYS else "3"
+        recency = recency if recency in ACTIVE_RECENCY else ""
+        admins = "1" if admins == "1" else ""
+        explicit_sort = sort if sort in ACTIVE_SORTS else ""
+        active_sort = explicit_sort or "days"
+        desc = (dir == "desc") if explicit_sort else True
+
+        data = active.summary(store, now_ms, include_admins=(admins == "1"))
+        rows = sort_active_rows(
+            filter_active_rows(data["accounts"], q, int(min_days), recency, now_ms),
+            active_sort,
+            desc,
+        )
+        filters = {k: v for k, v in (
+            ("q", q.strip()),
+            ("min_days", min_days if min_days != "3" else ""),
+            ("recency", recency),
+            ("admins", admins),
+        ) if v}
+
+        total = data["total_accounts"]
+        active_n = data["active_count"]
+        avg_days = f'{data["avg_days_active"]:.1f}' if data["avg_days_active"] is not None else "–"
+        tiles = (
+            f'<div class="tile accent"><b>{active_n}</b>Active users (&gt; 2 days)'
+            f'<small>{pct(data["active_pct"])} of {total} {"accounts" if admins else "non-admin accounts"}</small></div>'
+            f'<div class="tile"><b>{data["active_7d_count"]}</b>Active in last 7 days'
+            f'<small>{pct(data["active_7d_count"] / active_n) if active_n else "–"} of active users</small></div>'
+            f'<div class="tile"><b>{data["active_30d_count"]}</b>Active in last 30 days'
+            f'<small>{pct(data["active_30d_count"] / active_n) if active_n else "–"} of active users</small></div>'
+            f'<div class="tile"><b>{data["almost_active_count"]}</b>Almost active (2 days)'
+            f'<small>1 more play day to qualify</small></div>'
+            f'<div class="tile"><b>{avg_days}</b>Avg play days (active)'
+            f'<small>{data["active_games"]:,} games total</small></div>'
+            f'<div class="tile"><b>{data["active_darts"]:,}</b>Darts by active users'
+            f'<small>Human throws in saved games</small></div>'
+        )
+
+        max_bucket = max((b["accounts"] for b in data["buckets"]), default=0) or 1
+        bucket_rows = "".join(
+            f'<tr><td>{"<b>" + e(b["label"]) + "</b>" if b["is_active"] else e(b["label"])}</td>'
+            f'<td class=n>{b["accounts"]}</td>'
+            f'<td class=n>{pct(b["accounts"] / total) if total else "–"}</td>'
+            f'<td><div class="bar"><i class="{"" if b["is_active"] else "soft"}" style="width:{b["accounts"] * 100 / max_bucket:.1f}%"></i></div></td>'
+            f'<td class=n>{b["games"]:,}</td><td class=n>{b["darts"]:,}</td></tr>'
+            for b in data["buckets"]
+        )
+        bucket_table = (
+            "<div><h2>Play-day distribution</h2>"
+            "<table><tr><th>Play days</th><th class=n>Users</th><th class=n>Share</th><th></th>"
+            f"<th class=n>Games</th><th class=n>Darts</th></tr>{bucket_rows}</table></div>"
+        )
+
+        max_week = max((w["players"] for w in data["weeks"]), default=0) or 1
+        week_rows = "".join(
+            f'<tr><td>{e(w["week"])}</td>'
+            f'<td class=n><b>{w["active_players"]}</b></td>'
+            f'<td class=n>{w["players"]}</td>'
+            f'<td><div class="bar"><i style="width:{w["active_players"] * 100 / max_week:.1f}%"></i></div></td>'
+            f'<td class=n>{w["games"]:,}</td><td class=n>{w["darts"]:,}</td></tr>'
+            for w in data["weeks"]
+        )
+        week_table = (
+            "<div><h2>Weekly activity (last 12 weeks)</h2>"
+            "<table><tr><th>Week of (UTC)</th><th class=n>Active users</th><th class=n>All players</th><th></th>"
+            f"<th class=n>Games</th><th class=n>Darts</th></tr>{week_rows}</table></div>"
+        )
+
+        def setup_label(p):
+            h = p["helper"]
+            parts = []
+            if h:
+                cams = h["cameras"] if h["cameras"] is not None else "?"
+                parts.append(f"{e(str(cams))} cam ({e(str(h['platform'] or '?'))})")
+            if p["phone_used"]:
+                parts.append("phone cam")
+            return "; ".join(parts) or "manual"
+
+        def user_row(p):
+            badge = '<span class="badge">Active</span>' if p["active"] else ""
+            adm = " (admin)" if p["admin"] else ""
+            last_str = f'{when(p["last_played"])} <span class="muted">({e(rel_day(p["last_played"], now_ms))})</span>' if p["last_played"] else "–"
+            return (
+                f'<tr><td><b>{e(p["nickname"])}</b>{adm}{badge}</td>'
+                f'<td class=n><b>{p["days_played"]}</b></td>'
+                f'<td class=n>{p["games"]:,}</td>'
+                f'<td class=n>{p["darts"]:,}</td>'
+                f'<td>{when(p["first_played"])}</td>'
+                f'<td>{last_str}</td>'
+                f'<td class=n>{p["span_days"]}</td>'
+                f'<td>{setup_label(p)}</td>'
+                f'<td>{when(p["created"])}</td></tr>'
+            )
+
+        def heading(key, name, numeric, _):
+            on = key == active_sort
+            down = (not desc) if on else (numeric or key in ("first", "last", "joined", "setup"))
+            link = "/admin/active?" + urlencode({**filters, "sort": key, "dir": "desc" if down else "asc"})
+            mark = (" ▼" if desc else " ▲") if on else ""
+            return f'<th{" class=n" if numeric else ""}><a href="{e(link)}"{" class=on" if on else ""}>{e(name)}{mark}</a></th>'
+
+        hidden = "".join(
+            f'<input type="hidden" name="{k}" value="{e(v)}">'
+            for k, v in (("sort", explicit_sort), ("dir", dir)) if explicit_sort
+        )
+        form = (
+            f'<form class="filter" method="get" action="/admin/active">'
+            f'<label>Name<input type="search" name="q" value="{e(q.strip())}"></label>'
+            f'<label>Threshold<select name="min_days">{options(ACTIVE_MIN_DAYS, min_days)}</select></label>'
+            f'<label>Last played<select name="recency">{options(ACTIVE_RECENCY, recency)}</select></label>'
+            f'<label>Accounts<select name="admins">{options(ACTIVE_ADMINS, admins)}</select></label>'
+            f'{hidden}<button type="submit">Filter</button>'
+            + (f'<span class="muted">Showing {len(rows)} of {total} · <a href="/admin/active">Reset</a></span>'
+               if filters or explicit_sort else f'<span class="muted">Showing {len(rows)} of {total}</span>')
+            + "</form>"
+        )
+        user_table = (
+            "<table><tr>" + "".join(heading(*c) for c in ACTIVE_COLUMNS) + "</tr>"
+            + "".join(user_row(p) for p in rows) + "</table>"
+        ) if rows else '<p class="muted">No users match this filter.</p>'
+
+        legend = (
+            '<p class="muted">Active user: an account that has thrown human darts in saved games on more than 2 distinct UTC days (3+ days). '
+            "Bot throws, remote stand-ins, empty games with no darts, and anonymous desktop-sharing installs are excluded. "
+            "Weekly activity shows how many distinct users threw darts in each UTC week (Monday–Sunday), and how many of them are lifetime active users (&gt; 2 days). "
+            "Span is the number of calendar days from first play to last play, inclusive. Times are UTC.</p>"
+        )
+        return page(
+            "Active users",
+            f'<div class="tiles">{tiles}</div>'
+            f'<div class="grid-2">{bucket_table}{week_table}</div>'
+            f'<h2>Users</h2>{form}{user_table}{legend}',
+        )
 
     @router.get("/admin/retention")
     def retention_report(request: Request):

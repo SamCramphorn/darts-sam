@@ -436,12 +436,18 @@ def main():
 
         # --- the private pages: for admins (Bob), and not there at all for anyone else ---
         ann.patch("/api/me", json={"nickname": "<b>Ann</b>"})
-        pages = ["/admin", "/admin/retention", "/admin/reports", "/admin/feedback", f"/admin/reports/{acc['id']}/r1",
+        pages = ["/admin", "/admin/active", "/admin/retention", "/admin/reports", "/admin/feedback", f"/admin/reports/{acc['id']}/r1",
                  f"/admin/reports/{acc['id']}/r1/frame-01.png", f"/admin/reports/{acc['id']}/r1/download.zip"]
         for path in pages:
             assert ann.get(path).status_code == 404, path
             assert nobody.get(path).status_code == 404, path
             assert bob.get(path).status_code == 200, path
+        act = bob.get("/admin/active")
+        assert "default-src 'none'" in act.headers["content-security-policy"]
+        assert "Active users (&gt; 2 days)" in act.text and "<script" not in act.text.lower()
+        act_all = bob.get("/admin/active?min_days=0&admins=1").text
+        assert "&lt;b&gt;Ann&lt;/b&gt;" in act_all and "<b>Ann</b>" not in act_all and "Bob" in act_all
+        assert bob.get("/admin/active?min_days=bogus&recency=bogus&sort=bogus").status_code == 200
         report = bob.get("/admin/retention").text
         assert "Signup device" in report and "Phone" in report and "windows 1" in report
         got = bob.get("/admin")
