@@ -322,8 +322,9 @@ def _whole(r: dict) -> str:
                 f'<td class=n>{"Bust" if v["bust"] else v["score"]}</td><td class=n>{v["left"]}</td></tr>')
 
     cut = f'<p class="muted">The first {m["left_out"]} visits are not kept.</p>' if m["left_out"] else ""
+    quote = f'<p class=quote>{e(r["text"])}</p>' if r["text"] else ""
     return (f'<p><a href="/admin/player-reports">All player reports</a></p><p>{when(r["ts"])}: <b>{e(r["reported"])}</b> reported by {e(r["reporter"])}, '
-            f'{e(REASONS.get(r["reason"], r["reason"]))}</p>{r["text"] and f"<p class=quote>{e(r['text'])}</p>"}{_short(r)}{_notes([r])}'
+            f'{e(REASONS.get(r["reason"], r["reason"]))}</p>{quote}{_short(r)}{_notes([r])}'
             f'<h2>Every visit ({len(m["visits"])})</h2>{cut}<table><tr><th class=n>Leg</th><th>Player</th><th>Darts</th>'
             f'<th>Entered</th><th class=n>Scored</th><th class=n>Left</th></tr>{"".join(map(visit, m["visits"]))}</table>')
 

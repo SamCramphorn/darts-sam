@@ -214,9 +214,10 @@ def test_the_match_on_the_page_is_escaped():
             con.execute("INSERT INTO online_averages VALUES (?,'before',1,1000,100,1)", (ids["bob"],))
         seats = [{**s, "inputMode": "<img src=x>"} for s in app.state.store.room(room)["seats"]]
         app.state.store.update_room(room, status="playing", log=[{**MATCH[0], "by": 1}, *MATCH[1:]], seats=[*seats, {**seats[1], "seat": 2, "isGuest": True}])
-        assert send(c["ann"], room, ids["bob"]).status_code == 200
+        assert send(c["ann"], room, ids["bob"], text="<script>quote").status_code == 200
         for path in ("", "/1/match"):
             shown = c["cat"].get(f"/admin/player-reports{path}").text
+            assert "&lt;script&gt;quote" in shown
             assert "&lt;script&gt;B&#x27;s guest" in shown and "sent by &lt;script&gt;B's app" in shown and "<script" not in shown and "<img" not in shown
         assert [p["usual"] for p in playerreports.Reports(app.state.store).all()[0]["match"]["players"]] == [None, 30.0, None]  # not his guest's
 
