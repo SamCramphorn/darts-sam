@@ -6,8 +6,9 @@
 // The app sends who, why, any words and which message; the server adds the chat itself.
 // Nothing about it is shown to anyone else in the room.
 import { t } from '../i18n.js';
+import { isRandomMatch } from '../online.js';
 import { account, api, esc, match, online, screen } from '../app.js';
-import { playerReportsEnabled } from './home.js';
+import { findMatchEnabled, playerReportsEnabled } from './home.js';
 
 const TEXT_MAX = 500;  // as the server keeps
 const reasons = () => [
@@ -20,12 +21,14 @@ const reasons = () => [
 
 let sheet = null;
 let opener = null;
-let ended = null;  // the room that has just closed: {id, seats}
+let ended = null;  // the room that has just closed: {id, seats, found, scored}
 
 // The room on screen: a match under way has its own copy of the seats.
+// found: its two players were found for each other (screens/findmatch.js), so they had no chat, voice or camera.
+// scored: its match goes with a report (server/playerreports.py: any X01, while finding a match is on).
 export const roomNow = () => screen === 'game' && match?.online
-  ? { id: match.online.roomId, seats: match.online.seats ?? [] }
-  : { id: online.room?.id ?? null, seats: online.room?.seats ?? [] };
+  ? { id: match.online.roomId, seats: match.online.seats ?? [], found: isRandomMatch(match), scored: match.gameId === 'x01' }
+  : { id: online.room?.id ?? null, seats: online.room?.seats ?? [], found: isRandomMatch(online.room), scored: online.room?.gameId === 'x01' };
 
 // The other accounts in the room, each once, by the name on their own seat rather than a guest's.
 export function othersIn(seats, myId) {
@@ -48,15 +51,23 @@ export function reportPlayerButton(id = null) {
 }
 
 // The room closed with somebody else in it: the words that say so offer a report too, as its page is gone.
-export function roomEnded(id, seats) {
-  ended = { id, seats: seats ?? [] };
+export function roomEnded(id, seats, found = false, scored = false) {
+  ended = { id, seats: seats ?? [], found, scored };
   const words = sheet?.querySelector('.reportgoes');  // begun before they left: its chat has gone meanwhile
-  if (words) words.textContent = goes(true);
+  if (words && !found) words.textContent = goes(true, { scored });
 }
 export function reportEndedButton() {
   const all = othersIn(ended?.seats, account.account?.id);
   if (!playerReportsEnabled() || !all.length) return '';
   return `<button type="button" class="ghost online-report" data-act="online-report" data-ended="1">${esc(all.length === 1 ? t('Report {name}', { name: all[0].name }) : t('Report a player'))}</button>`;
+}
+
+// After a match against somebody who was found: the same sheet, with that reason chosen. The button says which match,
+// as it may be yesterday's.
+export function reportCheatingButton(roomId, seats) {
+  const [other] = othersIn(seats, account.account?.id);
+  if (!playerReportsEnabled() || !other) return '';
+  return `<button type="button" class="ghost online-report" data-act="online-report" data-why="cheating" data-room="${esc(roomId)}" data-id="${esc(other.id)}" data-name="${esc(other.name)}">${t('Report cheating')}</button>`;
 }
 
 // The button on a chat message of somebody else's.
@@ -86,9 +97,9 @@ export function closePlayerReport() {
   // the screen behind may have been drawn again since: the same button there, if so
   const act = opener?.dataset;
   const again = opener?.isConnected ? opener : act && [...document.querySelectorAll('[data-act="online-report"]')]
-    .find(b => b.dataset.id === act.id && b.dataset.msg === act.msg);
+    .find(b => b.dataset.id === act.id && b.dataset.msg === act.msg && b.dataset.why === act.why);
   // (they left while the sheet was open: that dialog is what is on screen now)
-  const left = opener?.closest?.('.leftask') ? null : document.querySelectorAll('.leftask button')[0];
+  const left = opener?.closest?.('.leftask') ? null : document.querySelectorAll('.leftask .primary')[0];
   (left ?? again)?.focus?.();
   opener = null;
 }
@@ -96,8 +107,9 @@ export function closePlayerReport() {
 export function openPlayerReport(from) {
   if (!playerReportsEnabled()) return;
   closePlayerReport();
-  const over = !!from?.dataset.ended;
-  const { id: roomId, seats } = over ? ended : roomNow();
+  const over = !!from?.dataset.ended, why = from?.dataset.why ?? '';
+  const { id: roomId, seats, found, scored } = why ? { id: from.dataset.room, seats: [{ controllerAccountId: from.dataset.id, displayName: from.dataset.name }], found: true }
+    : over ? ended : roomNow();
   const said = from?.dataset.msg ? online.chat.find(m => m.id === from.dataset.msg) : null;
   let people = othersIn(seats, account.account?.id);
   // (somebody who wrote and has left the room since is only in its chat)
@@ -106,9 +118,9 @@ export function openPlayerReport(from) {
   opener = from ?? null;
   sheet = document.body.appendChild(document.createElement('div'));
   sheet.className = 'modal reportsheet';
-  sheet.innerHTML = sheetHtml(people, said, over);
+  sheet.innerHTML = sheetHtml(people, said, over, { found, scored, why });
   sheet.onclick = e => { if (e.target.closest?.('[data-report="close"]')) closePlayerReport(); };
-  sheet.onsubmit = e => { e.preventDefault(); send(roomId, people, said); };
+  sheet.onsubmit = e => { e.preventDefault(); send(roomId, people, said, found); };
   trapKeys(sheet, closePlayerReport);
   sheet.querySelector('select').focus();
   // Which kind of screen, as counted() in app.js tells it: never who, which room or why.
@@ -116,22 +128,32 @@ export function openPlayerReport(from) {
 }
 
 // The site drops a room's chat as it closes (web/privacy.html), so a report made after that goes without.
-const goes = over => over
-  ? t('This goes to the people who run the site. The room has closed and its chat is gone, so write what happened. Nobody in the room is told. It is deleted after 60 days.')
-  : t("This goes to the people who run the site, with the room's latest chat messages. Nobody in the room is told. It is deleted after 60 days.");
+function goes(over, { found, scored, name } = {}) {
+  if (found) return esc(t('This goes to the people who run the site, with the match: every visit, how it was entered, and both averages. A person reads it before anything is done. {name} is not told. It is deleted after 60 days.', { name }));
+  if (scored && findMatchEnabled()) {
+    return over ? t("This goes to the people who run the site, with the match: every visit, how it was entered, and the players' averages. The room has closed and its chat is gone, so write what happened. Nobody in the room is told. It is deleted after 60 days.")
+      : t("This goes to the people who run the site, with the room's latest chat messages and the match: every visit, how it was entered, and the players' averages. Nobody in the room is told. It is deleted after 60 days.");
+  }
+  return over ? t('This goes to the people who run the site. The room has closed and its chat is gone, so write what happened. Nobody in the room is told. It is deleted after 60 days.')
+    : t("This goes to the people who run the site, with the room's latest chat messages. Nobody in the room is told. It is deleted after 60 days.");
+}
 
-export function sheetHtml(people, said, over = false) {
+// found, scored: as roomNow has them. why: the reason that is chosen already, and first. (Between two who were found for
+// each other false scores come first anyway: it is what a stranger can do to them there.)
+export function sheetHtml(people, said, over = false, { found = false, scored = false, why = '' } = {}) {
   const one = people.length === 1 ? people[0] : null;
-  const pick = (id, label, options) => `<label for="${id}">${label}</label>
-    <select id="${id}" class="plain" required><option value="">${t('Choose…')}</option>${options.map(([v, words]) => `<option value="${esc(v)}">${esc(words)}</option>`).join('')}</select>`;
+  const all = reasons().filter(([v]) => !found || v !== 'media');
+  const first = why || (found ? 'cheating' : ''), whys = [...all.filter(([v]) => v === first), ...all.filter(([v]) => v !== first)];
+  const pick = (id, label, options, chosen = '') => `<label for="${id}">${label}</label>
+    <select id="${id}" class="plain" required><option value="">${t('Choose…')}</option>${options.map(([v, words]) => `<option value="${esc(v)}"${v === chosen ? ' selected' : ''}>${esc(words)}</option>`).join('')}</select>`;
   return `<form class="modal-card" role="dialog" aria-modal="true" aria-labelledby="reportTitle" novalidate>
     <h1 id="reportTitle">${esc(one ? t('Report {name}', { name: one.name }) : t('Report a player'))}</h1>
     ${said ? `<p class="reportsaid">${esc(said.text)}</p>` : ''}
     ${one ? '' : pick('reportWho', t('Who?'), people.map(p => [p.id, p.name]))}
-    ${pick('reportWhy', t('What is wrong?'), reasons())}
+    ${pick('reportWhy', t('What is wrong?'), whys, why)}
     <label for="reportText">${t('Anything to add? (optional)')}</label>
     <textarea id="reportText" rows="3" maxlength="${TEXT_MAX}"></textarea>
-    <p class="muted small reportgoes">${goes(over)}</p>
+    <p class="muted small reportgoes">${goes(over, { found, scored, name: one?.name })}</p>
     <p class="warn small" role="alert" hidden></p>
     <div class="modal-actions"><button type="submit" class="primary">${t('Send report')}</button>
       <button type="button" data-report="close">${t('Cancel')}</button></div></form>`;
@@ -145,7 +167,7 @@ export function refusal(status) {
   return t('Could not send the report. Check your connection and try again.');
 }
 
-async function send(roomId, people, said) {
+async function send(roomId, people, said, found) {
   const here = sheet, $ = s => here.querySelector(s);
   const button = $('[type="submit"]'), alert = $('[role="alert"]');
   const problem = words => { alert.textContent = words; alert.hidden = !words; };
@@ -171,7 +193,8 @@ async function send(roomId, people, said) {
   if (sheet !== here) return;  // closed meanwhile
   here.innerHTML = `<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="reportTitle">
     <h1 id="reportTitle">${t('Report sent')}</h1>
-    <p>${t('Thank you. It has gone to the people who run the site.')}</p>
+    <p>${t('Thank you. It has gone to the people who run the site.')}</p>${found ? `
+    <p>${esc(t("You won't be matched with {name} for 60 days.", { name: people[0].name }))}</p>` : ''}
     <div class="modal-actions"><button type="button" class="primary" data-report="close">${t('Close')}</button></div></div>`;
   $('button').focus();
 }

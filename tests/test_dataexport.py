@@ -39,9 +39,9 @@ def make(folder, features, **more):
                       check_google=check)
     clients = [TestClient(app) for _ in NAMES]
     accounts = [ok(c.post("/auth/google", json={"credential": n}))["account"] for c, n in zip(clients, NAMES)]
-    if "onlineRules" in app.state.flags.names:
+    if version := onlinesafety.rules(app.state.flags.names):
         for c in clients:
-            ok(c.post("/api/online-rules", json={"version": onlinesafety.RULES}))
+            ok(c.post("/api/online-rules", json={"version": version}))
     return app, clients, accounts
 
 
@@ -61,12 +61,12 @@ def game(players, note):
 
 def test_off():
     with tempfile.TemporaryDirectory() as tmp:
-        _, (ann, *_), _ = make(tmp, [])
-        assert ok(ann.get("/api/me"))["features"] == []
+        _, (ann, *_), _ = make(tmp, ["-dataExport"])
+        assert "dataExport" not in ok(ann.get("/api/me"))["features"]
         assert ann.get(URL).status_code == 403
         assert TestClient(ann.app).get(URL).status_code == 401
     with tempfile.TemporaryDirectory() as tmp:
-        _, (ann, bob, _), _ = make(tmp, [], admins=["bob@example.com"])
+        _, (ann, bob, _), _ = make(tmp, ["-dataExport"], admins=["bob@example.com"])
         assert (ann.get(URL).status_code, bob.get(URL).status_code) == (403, 200)
 
 
@@ -194,11 +194,55 @@ def test_all_of_its_own_and_none_of_anothers():
         assert not [p for p in Path(tmp).iterdir() if p.is_file() and not p.name.startswith("host.db")]  # nothing left behind
 
 
+def test_online_averages_and_stars():
+    with tempfile.TemporaryDirectory() as tmp:
+        app, (ann, bob, _), (a, b, c) = make(tmp, "all")
+        store, now = app.state.store, db.now_ms()
+        old = now - 2 * 86_400_000  # (the stars somebody was given are a day behind)
+        store.online_form = False
+        got, raw = read(ann.get(URL))
+        assert not {"online_averages", "stars_given"} & set(got) and "stars" not in got["profile"]["online"]
+        assert b"stars" not in raw["README.txt"] and b"{" not in raw["README.txt"]
+
+        store.online_form = True
+        with store.connect() as x:
+            x.executemany("INSERT INTO online_averages VALUES (?,?,?,?,?,?)", [(a["id"], "match-2", now, 1002, 40, 2), (a["id"], "match-1", now - 9, 501, 24, 1),
+                                                                              (b["id"], "match-1", now - 9, 400, 21, 1)])
+            enough = "INSERT INTO account_profiles (account_id, matches_done, updated) VALUES (?,3,1) ON CONFLICT(account_id) DO UPDATE SET matches_done = 3"
+            x.executemany(enough, [(b["id"],), (c["id"],)])
+            stars = "INSERT INTO online_ratings (room_id, rater_id, rated_id, stars, ts) VALUES (?,?,?,?,?)"
+            x.executemany(stars, [("match-1", a["id"], b["id"], 2, now), ("match-1", b["id"], a["id"], 1, old), ("match-9", c["id"], a["id"], 5, old)])
+        app.state.form.sweep()
+        got, raw = read(ann.get(URL))
+        assert got["online_averages"] == [{"match": "match-1", "ended": now - 9, "legs": 1, "points": 501, "darts": 24, "average": 62.62},
+                                          {"match": "match-2", "ended": now, "legs": 2, "points": 1002, "darts": 40, "average": 75.15}]
+        assert got["stars_given"] == [{"match": "match-1", "given": now, "stars": 2}]
+        assert (got["profile"]["online"]["stars"], got["profile"]["online"]["ratings"]) == (None, 0)  # from two people: not said, as in the app
+        assert all(n in raw["README.txt"].decode() for n in raw if n.endswith(".json"))
+        with store.connect() as x:
+            x.execute("INSERT INTO accounts (id, sub, nickname, created, last_seen, agreed) VALUES ('d', 'x-d', 'Dee', 1, 1, 1)")
+            x.execute(enough, ("d",))
+            x.execute(stars, ("match-8", "d", a["id"], 3, old))
+        app.state.form.sweep()
+
+        # what was kept is hers also once it is turned off; and never who gave her stars, or in which match
+        store.online_form = False
+        got, raw = read(ann.get(URL))
+        assert (got["profile"]["online"]["stars"], got["profile"]["online"]["ratings"]) == (3.0, 3) and len(got["online_averages"]) == 2
+        everything = b"\n".join(raw.values()).decode()
+        assert not [word for word in (b["id"], c["id"], "Bob", "Cat", "Dee", "match-9", "match-8", "trust") if word in everything]
+        assert ann.delete("/api/me").status_code == 200
+        with store.connect() as x:
+            assert [tuple(r) for r in x.execute("SELECT account_id, room_id FROM online_averages")] == [(b["id"], "match-1")]
+            assert x.execute("SELECT COUNT(*) FROM online_ratings").fetchone()[0] == 0
+
+
 def test_limits():
     with tempfile.TemporaryDirectory() as tmp:
         _, (ann, bob, _), _ = make(tmp, "all")
         assert [ann.get(URL).status_code for _ in range(6)] == [200] * 5 + [429]
         assert bob.get(URL).status_code == 200  # each account has its own
+        assert bob.get(URL, headers={"sec-fetch-site": "cross-site"}).status_code == 403  # another site can't set it off
     with tempfile.TemporaryDirectory() as tmp:
         _, (ann, *_), _ = make(tmp, ["dataExport"])
         was, dataexport.ROOM_LEFT = dataexport.ROOM_LEFT, 2**60
@@ -212,5 +256,6 @@ def test_limits():
 if __name__ == "__main__":
     test_off()
     test_all_of_its_own_and_none_of_anothers()
+    test_online_averages_and_stars()
     test_limits()
     print("ok")

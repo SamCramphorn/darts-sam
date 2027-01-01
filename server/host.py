@@ -35,9 +35,10 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Streamin
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.websockets import WebSocketState
 
-from . import admin, auth, build, data_api, dataexport, db, featurecounts, features, headers, hoststore, leagues, limits, mail, onlinesafety, playerreports, reportsync, rooms, seo, subscriptions, syncdata, tournaments
+from . import admin, auth, build, data_api, dataexport, db, featurecounts, features, headers, hoststore, leagues, limits, mail, matchmaking, onlinesafety, playerreports, reportsync, rooms, seo, subscriptions, syncdata, tournaments
 from .relay import FORGOTTEN, NoHelper, Relay, TimedOut
 from .version import NOT_FOUND, Compress, WebFiles, vision_files, web_stamp
+from . import onlineform
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -162,6 +163,7 @@ WS_MOST = 64 * 1024  # characters in one message from an app on /ws (the longest
 REPORTS_KEPT_MS = 60 * 24 * 3600 * 1000  # problem reports are deleted after 60 days
 REVIEW_WRONG = 50  # wrong codes for the reviewers' address before it stops working until a restart
 TALLY_KEPT = 60  # seconds the welcome page's totals stand before they are counted again
+EXPORT_SECONDS = 1800  # the longest "Download my data" may take to be fetched: until then its file is on the disk
 ROOM_SWEEP_SECONDS = 300  # seconds between idle lobby & expired room sweeps
 WS_SILENCE_SECONDS = 45.0  # seconds of silence on /ws before the host closes the socket
 DEFAULT_ICE_SERVERS = [
@@ -258,7 +260,7 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
     details for app store reviewers, who cannot be sent an email, {"email": "...",
     "code": "123456"}: that address signs in by email with that fixed code, and is
     sent no email (left out: no such address); "features", the unreleased features
-    that are on, "all" or a list of names (left out: none; see features.py); "strict_csp", true to have
+    that are on, "all" or a list of names (left out: only the released ones; see features.py); "strict_csp", true to have
     browsers refuse what the site's content policy doesn't name, instead of only reporting it (headers.py);
     "dev", true when run on a laptop over
     plain http."""
@@ -292,6 +294,10 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
                 await asyncio.sleep(ROOM_SWEEP_SECONDS)
                 await hub.sweep_idle()
                 player_reports.expire()
+                try:
+                    _app.state.form.sweep()
+                except Exception:
+                    logging.getLogger("onlineform").exception("the sweep failed")
 
         async def _tournament_loop():  # scheduled starts, and the rooms of their matches; seasons that are over
             while True:
@@ -330,7 +336,7 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
     friend_requests, friend_rotates = Tries(10), Tries(10)
     email_askers = Tries(10)  # by address on the internet, so that one can't use up everyone's emails (kept a minute, in memory)
     events_sent, feedback_sent = Tries(30), Tries(10)
-    exports, export_going = Tries(5, 3600), threading.Lock()  # one is made at a time: it is work for a small server
+    exports, export_going = Tries(5, 3600, count_refused=False), threading.Lock()  # one is made at a time: it is work for a small server
     unpacking = asyncio.Lock()  # one report at a time, and no account deleted meanwhile: see take_report
     reports_sent = Tries(30, count_refused=False)  # by account or install; an app sends the rest of its backlog a little later
     guest_games = Tries(60)  # everyone's together: nothing is kept of who sent one, not even for a minute
@@ -391,11 +397,12 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
         return await call_next(request)
 
     def barred(who: dict | None) -> tuple[str, str] | None:
-        return onlinesafety.barred(who, "onlineRules" in flags.names)
+        return onlinesafety.barred(who, onlinesafety.rules(flags.names))
 
     def rules_due(who: dict | None) -> dict:
         """For the app: the version of the rules for online play it has to ask about, if it has to."""
-        return {"rulesDue": onlinesafety.RULES} if "onlineRules" in flags.names and onlinesafety.rules_due(who) else {}
+        version = onlinesafety.rules(flags.names)
+        return {"rulesDue": version} if onlinesafety.rules_due(who, version) else {}
 
     @app.middleware("http")
     async def online_gate(request: Request, call_next):
@@ -685,6 +692,8 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
     def export(request: Request):
         """Everything of the account's, as one zip to download (dataexport.py)."""
         who = signed_in(request)
+        if request.headers.get("sec-fetch-site", "none") not in ("same-origin", "none"):  # a link or a page of another site
+            raise HTTPException(403, "Start this from Settings, Account in the app.")
         if not flags.on("dataExport", who):
             raise HTTPException(403, "This isn't open yet.")
         if not export_going.acquire(blocking=False):
@@ -703,7 +712,16 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
                 while part := made.read(2**16):
                     yield part
 
-        return StreamingResponse(sent(), media_type="application/zip", headers={
+        class Zip(StreamingResponse):
+            """Sent, broken off or not read: the file goes at the end of it, and after EXPORT_SECONDS whatever happens."""
+            async def __call__(self, scope, receive, send):
+                try:
+                    async with asyncio.timeout(EXPORT_SECONDS):
+                        await super().__call__(scope, receive, send)
+                finally:
+                    made.close()
+
+        return Zip(sent(), media_type="application/zip", headers={
             "Content-Length": str(os.fstat(made.fileno()).st_size), "Cache-Control": "no-store",
             "Content-Disposition": 'attachment; filename="darts-sam-my-data.zip"'})
 
@@ -940,10 +958,21 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
     league_routes, app.state.leagues = leagues.router(store, hub, signed_in, Tries(10), Tries(20), Tries(120),
                                                       Tries(60), bool(settings.get("online_admin_only")), flags, room_creates)
     app.include_router(league_routes)
+    # Find a match (matchmaking.py): 501 against somebody you don't know. The averages and stars it goes by are
+    # app.state.form's (onlineform.py), made further down, so it is looked up when asked. Until that is there,
+    # everybody counts as new.
+    match_routes, app.state.matchmaker = matchmaking.router(
+        store, hub, signed_in, flags, barred, matchmaking.LaterForm(lambda: getattr(app.state, "form", None)),
+        Tries(20), Tries(60), Tries(60), Tries(60), bool(settings.get("online_admin_only")))
+    app.include_router(match_routes)
     app.include_router(admin.make_router(store, relay, account))
     app.include_router(playerreports.router(player_reports, hub, signed_in, account,
                                             lambda who: flags.on("playerReports", who), Tries(5),
                                             lambda: flags.on("accountSuspend")))
+    # Online averages and stars (onlineform.py): kept, shown and given only while finding a match is on.
+    store.online_form = "matchmaking" in flags.names or flags.lenient
+    app.state.form = onlineform.Form(store)
+    app.include_router(onlineform.router(app.state.form, hub, signed_in, flags, Tries(20)))
     hub.keeps_apart = lambda a, b: flags.on("playerBlock", owner=a) or flags.on("playerBlock", owner=b)
     app.include_router(onlinesafety.router(store, hub, signed_in, account, flags, Tries(10)))
 
@@ -1327,6 +1356,14 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
         await hub.notify_friend_removed(who["id"], other_id)
         return {"ok": True}
 
+    async def hang_up(ws: WebSocket):
+        """Closes a line. (Without end for an app that has stopped reading, were it waited for.)"""
+        try:
+            async with asyncio.timeout(hub.send_seconds):
+                await ws.close(code=1001)
+        except TimeoutError:
+            pass
+
     @app.websocket("/ws")
     async def ws_endpoint(ws: WebSocket):
         """An app's live line: a hello (which also lets an open app see its files
@@ -1347,7 +1384,10 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
                     text = await asyncio.wait_for(next_text(ws), timeout=ws_silence)
                 except asyncio.TimeoutError:
                     if ws.application_state is WebSocketState.CONNECTED:
-                        await ws.close(code=1001)
+                        await hang_up(ws)
+                    break
+                if who is not None and hub.gave_up(ws):
+                    await hang_up(ws)  # it had stopped reading, and counts as gone: its app connects anew and is told all of it
                     break
                 if len(text) > WS_MOST:
                     continue  # nothing the app says is that long: not read

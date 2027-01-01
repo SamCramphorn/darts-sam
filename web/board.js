@@ -208,9 +208,11 @@ export function settledBox(rect, m, view) {
   const ex = -s * (view[0] + view[2] / 2) / 452 * W, ey = -s * (view[1] + view[2] / 2) / 452 * W;
   return { left: cx + ex - W * s / 2, top: cy + ey - W * s / 2, width: W * s, height: W * s };
 }
-export function buildBoard(svg, onHit, { onPan } = {}) {  // leave onHit out for a display-only board
+const RIM = 225;  // the edge of the round board, past its numbers
+// leave onHit out for a display-only board. still(): true where a swipe is only a swipe, and neither pans nor scores (phonegame.js)
+export function buildBoard(svg, onHit, { onPan, still } = {}) {
   svg.setAttribute('viewBox', '-226 -226 452 452');
-  svg.append(el('circle', { r: 224, class: 'b-surround' }));  // 224 + half its 2 mm ring = 225
+  svg.append(el('circle', { r: RIM - 1, class: 'b-surround' }));  // (its ring is 2 mm, half of it outside)
   SEGMENTS.forEach((n, i) => {
     const a0 = i * 18 - 9, a1 = a0 + 18, dark = i % 2 === 0;
     const single = dark ? 'b-dark' : 'b-light', ring = dark ? 'b-red' : 'b-green';
@@ -291,7 +293,7 @@ export function buildBoard(svg, onHit, { onPan } = {}) {  // leave onHit out for
     // A quick tap scores where it lands. When zoomed in (e.g. TV camera), dragging
     // pans the board so any number can be reached and tapped. Holding still for
     // HOLD ms zooms in around the finger; the dart is scored where it is lifted.
-    const HOLD = 500, ZOOM = 3, DRAG = 10;
+    const HOLD = 500, ZOOM = 3, DRAG = 10, SWIPE = 24;
     const ring = el('circle', { r: 3 }), tag = el('text', { 'text-anchor': 'middle' });
     const aim = el('g', { class: 'b-aim', hidden: '' });
     aim.append(el('path', { d: 'M-9 0H-3M3 0H9M0 -9V-3M0 3V9' }), ring, tag);
@@ -314,7 +316,7 @@ export function buildBoard(svg, onHit, { onPan } = {}) {  // leave onHit out for
       aim.setAttribute('transform', `translate(${p.x.toFixed(1)} ${(-p.y).toFixed(1)})`);
       // the finger covers the spot, so say what is under it; below it when there is no room above
       tag.setAttribute('y', -p.y - 36 < top ? 34 : -24);
-      tag.textContent = label(scoreTapAt(p.x, p.y));
+      tag.textContent = still?.() && Math.hypot(p.x, p.y) > RIM ? '' : label(scoreTapAt(p.x, p.y));
     };
     const zoomIn = e => {
       const base = shown.slice();
@@ -352,6 +354,10 @@ export function buildBoard(svg, onHit, { onPan } = {}) {  // leave onHit out for
       if (e.pointerId !== press?.id) return;
       press.last = e;
       if (press.zoomed) return moveAim(e);
+      if (still?.()) {
+        if (Math.hypot(e.clientX - press.startX, e.clientY - press.startY) >= SWIPE) { clearTimeout(press.timer); press.panned = true; }
+        return;
+      }
       if (press.startView[2] < 451) {
         const dx = e.clientX - press.startX, dy = e.clientY - press.startY;
         if (!press.panned && Math.hypot(dx, dy) >= DRAG) {
@@ -371,11 +377,27 @@ export function buildBoard(svg, onHit, { onPan } = {}) {  // leave onHit out for
         }
       }
     });
+    // After a finger's tap the browser sends a click too, to whatever is under the finger by then: a button of the card this
+    // dart has just opened, say. The tap was the dart, so that click presses nothing. A click with no press before it that is
+    // not the tap's own is let through: Enter on a button (its detail is 0), or one that comes later.
+    const onlyADart = up => {
+      const off = () => { removeEventListener('click', own, true); removeEventListener('pointerdown', off, true); };
+      const own = e => {
+        if (!e.detail) return;
+        off();
+        if (e.timeStamp - up.timeStamp < 1000 && !svg.contains(e.target)) { e.stopPropagation(); e.preventDefault(); }
+      };
+      addEventListener('click', own, true);
+      addEventListener('pointerdown', off, true);
+    };
     svg.addEventListener('pointerup', e => {
       if (e.pointerId !== press?.id) return;
       if (press.panned) return release();
       const { x, y } = at(e);  // read before the zoom is undone
       release();
+      // On a phone the corners of the board's square lie right over the buttons: a thumb just off one of those is not a dart.
+      if (still?.() && Math.hypot(x, y) > RIM) return;
+      onlyADart(e);
       onHit({ ...scoreTapAt(x, y), x: +x.toFixed(1), y: +y.toFixed(1) });
     });
     svg.addEventListener('pointercancel', e => { if (e.pointerId === press?.id) release(); });

@@ -95,19 +95,21 @@ export function camStatusSheet(state) {
 
 // The in-game View sheet: the game's view options (simple scoreboard, TV view, typing scores, camera switches) in one
 // dialog. It reuses the camera sheet's look. `root` is the app element, so node can test it with a stand-in.
-export function viewSheetHtml(optionsHtml) {
-  return `<div class="cam-sheet-back view-sheet-back modal" data-act="view-close"><div class="modal-card cam-sheet view-sheet" role="dialog" aria-modal="true" aria-label="${esc(t('View'))}">
-    <h3>${esc(t('View'))}</h3>
+// `title`: what the sheet is called. A phone's holds Bust and Quit as well, so it is "Options" there.
+export function viewSheetHtml(optionsHtml, title = t('View')) {
+  return `<div class="cam-sheet-back view-sheet-back modal" data-act="view-close"><div class="modal-card cam-sheet view-sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+    <h3>${esc(title)}</h3>
     <div class="view-opts">${optionsHtml}</div>
     <div class="modal-actions"><button class="ghost" data-act="view-close">${t('Close')}</button></div>
   </div></div>`;
 }
 const viewOpeners = new WeakMap();
-export function openViewSheet(root, optionsHtml) {
+export function openViewSheet(root, optionsHtml, title) {
   const existing = root.querySelector('.view-sheet-back');
   const active = globalThis.document?.activeElement;
-  let keepAct = null;
+  let keepAct = null, at = 0;
   if (existing) {
+    at = existing.querySelector?.('.view-opts')?.scrollTop ?? 0;
     if (active && (active.closest?.('.view-sheet') || existing.contains?.(active))) {
       keepAct = active.getAttribute?.('data-act') ?? active.dataset?.act ?? null;
     }
@@ -115,7 +117,8 @@ export function openViewSheet(root, optionsHtml) {
   } else {
     viewOpeners.set(root, active ?? null);
   }
-  root.insertAdjacentHTML('beforeend', viewSheetHtml(optionsHtml));
+  root.insertAdjacentHTML('beforeend', viewSheetHtml(optionsHtml, title));
+  if (at) root.querySelector('.view-opts').scrollTop = at;  // drawn again with the new states: where it was
   const kept = keepAct ? root.querySelector(`.view-sheet [data-act="${keepAct.replace(/["\\]/g, '\\$&')}"]`) : null;
   (kept ?? root.querySelector('.view-sheet .modal-actions button'))?.focus?.();
 }

@@ -507,8 +507,7 @@ function aussieVisitPoints(round, darts) {
   return { goals, behinds, points: goals * 6 + behinds };
 }
 
-// A 121 Checkout or Random Checkout sheet played back through the game's own
-// rules: per player, {hit, darts} of darts thrown at a double to check out.
+// Play a scoresheet back through the game's own rules.
 // No 'next' events are needed: a visit short of three darts ended itself
 // (checkout, bust or no way out).
 function replayVisits(m) {
@@ -577,6 +576,12 @@ export function matchSummary(m) {
     row('Busts', each(p => visits(p).filter(v => v.bust).length), { more: false });
     row('Darts thrown', thrown, { more: null });
   } else {
+    if (m.game === 'd99') {
+      const s = replayVisits(m);
+      row('Hits', s.hits);
+      row('Points', s.points);
+      row('Best run of hits', s.bestStreak);
+    }
     if (m.game === 'football-soccer' && m.opts?.teams) row('Goals', replayVisits(m).scorers);
     if (m.game === 'aussie-rules') {
       const totals = each(p => {

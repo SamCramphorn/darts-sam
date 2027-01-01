@@ -421,7 +421,8 @@ select.plain { min-height: 48px; padding: 10px 36px 10px 14px; }  /* no label in
 }
 /* Career Mode */
 .career-wrap { overflow-y: auto; padding: 12px 0 18px; }
-.career-startbar { position: sticky; bottom: -18px; z-index: 2; padding: 10px 0; background: var(--bg); border-top: 1px solid var(--line); }  /* in reach under the tiers */
+.career-startbar { position: sticky; bottom: -18px; z-index: 2; padding: 10px 0; background: var(--bg); border-top: 1px solid var(--line); flex-wrap: nowrap; }  /* in reach under the tiers */
+.career-suggested { flex: 1; min-width: 0; margin-block: -10px; }  /* its lines may use the bar's padding: the bar is no higher for them */
 #app > .page .career-tiles .tile { padding: 10px 14px; }
 .career-setup { max-width: 640px; display: flex; flex-direction: column; gap: 12px; }
 .tier-list { display: grid; gap: 8px; }
@@ -443,7 +444,7 @@ select.plain { min-height: 48px; padding: 10px 36px 10px 14px; }  /* no label in
 .career-next-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .career-atm { color: var(--accent-ink, var(--gold)); font-weight: 600; }
 .career-taunt { font-style: italic; color: var(--text); opacity: .9; border-left: 3px solid var(--accent); padding: 4px 10px; font-size: 14px; }
-/* Career Mode in-game opponent back-chat bubble */
+/* What a Career opponent says. Its place is there all match, with room for two lines: nothing moves when they speak. */
 .banter { background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: var(--round); padding: 8px 11px; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
 .banter.hot { border-left-color: var(--gold); }
 .banter.cough { border-left-color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, var(--panel)); animation: banter-shake .36s ease; }
@@ -451,6 +452,7 @@ select.plain { min-height: 48px; padding: 10px 36px 10px 14px; }  /* no label in
 .banter-head b { color: var(--text); }
 .banter-heat { color: var(--accent-ink, var(--gold)); font-weight: 600; white-space: nowrap; }
 .banter-text { font-style: italic; line-height: 1.3; }
+.banter:not(.online-react) > .banter-text { min-height: 2.6em; }
 @keyframes banter-shake {
   0%, 100% { transform: translateX(0); }
   20% { transform: translateX(-4px); }
@@ -691,6 +693,9 @@ body:has(> .invitesheet) #online-incoming { display: none; }  /* (the open list 
 .warmup-opt { margin-top: 8px; font-size: 14px; color: var(--muted); }
 .newplayer-box { margin-bottom: 12px; }
 .newplayer-row input { flex: 1 1 140px; min-width: 0; }
+.newplayer-row.wide { flex-wrap: wrap; }  /* easierStart off: name, country and Add in one row */
+.newplayer-row.wide select { flex: 1 1 140px; min-width: 0; }
+.tour-players .newplayer-row.wide { margin-top: 8px; }
 .newplayer-box :is(select, textarea) { width: 100%; min-width: 0; }
 .newplayer-box textarea { box-sizing: border-box; padding: 10px 12px; font: 16px/1.4 var(--font); color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: var(--round); resize: vertical; }
 .newplayer-box :is(.player-row, .warn) { margin: 0 0 8px; }
@@ -1539,7 +1544,9 @@ table.summary td.num b { color: var(--accent-ink, var(--gold)); }
   /* Undo, Miss and End turn stay in view when the scoreboard has to scroll, in every game */
   #app .game:not(.arcade-full) .side > .actions { position: sticky; bottom: 0; z-index: 2; background: var(--bg); }
   #app .game:not(.arcade-full) .statusslot { position: sticky; bottom: 50px; z-index: 2; }  /* over the buttons, where "tap to start now" is */
+  #app .game:not(.arcade-full) .statusslot:has(.modal) { z-index: 30; }  /* a question ("Take over?") lies over View and Quit: they are fixed there at 20, and hid its buttons */
   .t-arcade #app .game:not(.arcade-full) .statusslot { bottom: 90px; }  /* its buttons are taller */
+  #app .game:not(.arcade-full) .side:has(.online-banner:not(.mm-line > *) button) .statusslot { position: static; }  /* or it lies over a question the match waits for (Show your board) */
 }
 @media (orientation: portrait) and (max-width: 359px) {  /* the narrowest phones: two scores side by side, as on any other, so the visit is in view */
   .game .players { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
@@ -1606,6 +1613,58 @@ table.tv tr.win td.name { opacity: 1; background: var(--gold); }
   .game.simple:not(.flashing) .simple-board { flex: 1 1 auto; }
   .game.simple:not(.flashing) .simple-rem { flex: 1 1 auto; }
 }
+/* While the card is up, the lines under it (an award, "Fix last visit", who throws next) have room of their own: they lay
+   over the score. The card has what is left of the side, and its words fit that (--n: how long the score is, flashHtml()). */
+@media (orientation: landscape) and (min-height: 601px) {
+  .game.flashing .side:not(:has(.sports-visit)) > :is(.flashwrap, .tv-flash) { flex: 1 1 0; min-height: 60px; }
+  .game.flashing .side:not(:has(.sports-visit)) > .statusslot { display: flex; flex-direction: column; justify-content: flex-end; height: auto; }
+  .game.flashing:not(.tv) .side:not(:has(.sports-visit)) > .statusslot { min-height: 52px; }
+  .game.flashing .side:not(:has(.sports-visit)) .statusslot-in { position: static; }
+  .game.flashing .flashwrap:not(:has(.sports-visit)) > .underflash { position: absolute; inset: 0; overflow: hidden; }
+  .game.flashing :is(.flashwrap > .players, .tv-flash):not(:has(.sports-visit)) { display: flex; container: flash-card / size; }
+}
+/* The side is short for the big figures of the TV view and Simple in a low window and on an upright tablet: there the lines share rows. (Not at the end of a match: who won has a row of its own.) */
+@media (orientation: landscape) and (min-height: 601px) and (max-height: 820px), (orientation: portrait) and (min-width: 601px) {
+  .game:is(.tv, .simple) .side:not(:has(.sport-progress)) > .statusslot:not(.won) > .statusslot-in:has(> .slip, > .turnwait button) { flex-flow: row wrap; }
+  .game:is(.tv, .simple) .side:not(:has(.sport-progress)) > .statusslot:not(.won) > .statusslot-in:has(> .slip, > .turnwait button) > * { flex: 1 1 100%; }
+  .game:is(.tv, .simple) .side:not(:has(.sport-progress)) > .statusslot:not(.won) > .statusslot-in:has(> .slip, > .turnwait button) > .online-correct-prompt { flex: none; }
+  .game:is(.tv, .simple) .side:not(:has(.sport-progress)) > .statusslot:not(.won) > .statusslot-in:has(> .slip, > .turnwait button) > .online-correct-prompt > span { display: none; }
+  .game:is(.tv, .simple) .side:not(:has(.sport-progress)) > .statusslot:not(.won) > .statusslot-in:has(> .slip, > .turnwait button) > .turnwait { flex: 1 1 240px; }  /* (no room for it: a row of its own) */
+  .game:is(.tv, .simple) .side:not(:has(.sport-progress)) > .statusslot:not(.won) > .statusslot-in:has(> .slip, > .turnwait button) > .slip { flex: 1 1 200px; padding-block: 4px; }
+  .game:is(.tv, .simple) .side:not(:has(.sport-progress)) > .statusslot:not(.won) > .statusslot-in:has(> .slip, > .turnwait button) > .slip small { display: none; }
+  .game:is(.tv, .simple) .side:not(:has(.sport-progress)) > .statusslot:not(.won) > .statusslot-in:has(> .slip, > .turnwait button) > .slip ~ .banner { flex: 1 1 260px; }
+}
+/* Upright, the side is as tall as what is in it, so there the card ends above the lines instead: one row of them, or two (an
+   award and who won the leg share one). --own: the room they have already. With the keypad there is no visit box for a line
+   to lie on, only what the next player has left: one row is held for it. */
+@media (orientation: portrait) and (min-width: 601px) {
+  .game.simple .side { --own: 52px; }
+  .game.simple.tv:not(:has(.pad:not([hidden]))) .side { --own: 0px; }
+  .game.simple.tv:has(.pad:not([hidden])) .side:not(:has(.sport-progress)) > .statusslot:not(.won) { height: 52px; }
+  .t-arcade .game.simple .side { --own: 38px; }  /* its lines are taller */
+  .t-arcade .game.simple.tv:not(:has(.pad:not([hidden]))) .side { --own: -14px; }
+  .game.simple.flashing .flashwrap > .players:not(:has(.sports-visit)) { container: flash-card / size; }
+  .game.simple.flashing .side:has(> .statusslot > .statusslot-in > *) > .flashwrap > .players:not(:has(.sports-visit)) { bottom: max(0px, 46px - var(--own)); }
+  .game.simple.flashing .side:has(> .statusslot .banner) > .flashwrap > .players:not(:has(.sports-visit)) { bottom: min(112px - var(--own), 100% - 56px); }
+}
+/* With the board the TV view holds no line empty, and "Fix last visit" lay across the next visit's empty boxes. It waits in their place until the first dart. */
+@media (min-width: 601px) and (min-height: 601px) {
+  .game.tv.simple .side:has(> .statusslot [data-act="local-fix-open"]) .simple-visit { visibility: hidden; }
+}
+@container flash-card (min-height: 0) {
+  .game.flashing .vflash .big { font-size: clamp(60px, min(22vh, 100cqh - 104px - 8.8vh, 158cqw / var(--n, 3)), 220px); }
+  .game.flashing .vflash:has(.vflash-pull) .big { font-size: clamp(60px, min(22vh, 100cqh - 122px - 11.3vh, 158cqw / var(--n, 3)), 220px); }
+}
+@container flash-card (max-height: 300px) {
+  .game.flashing .vflash { flex-flow: row wrap; align-content: center; gap: 2px 14px; padding: 4px 10px; }
+  .game.flashing .vflash .name { max-width: 34%; font-size: 20px; line-height: 1.2; }
+  .game.flashing .vflash .big, .game.flashing .vflash:has(.vflash-pull) .big { font-size: clamp(40px, min(54cqh, 22cqw, 90cqw / var(--n, 3)), 150px); }
+  .game.flashing .vflash.noout .big { font-size: clamp(24px, 22cqh, 40px); }
+  .game.flashing .vflash-darts { margin: 0; }
+  .game.flashing .vflash-darts span { padding: 2px 8px; }
+  .game.flashing .vflash :is(.small, .vflash-next, .vflash-pull) { flex-basis: 100%; margin: 0; font-size: 15px; line-height: 1.2; }
+}
+@container flash-card (max-height: 84px) { .game.flashing .vflash .small { display: none; } }
 /* A short landscape card needs a shared row for the player, result and darts. */
 @container sports-card (max-height: 250px) {
   .game.flashing .vflash.sports-visit {
@@ -1719,8 +1778,14 @@ table.tv tr.win td.name { opacity: 1; background: var(--gold); }
 .statusslot .botwait > span { min-width: 0; }
 .statusslot .botwait button { flex: none; }
 .statusslot .banner { padding: 10px 12px; }
-/* TV view's side is short: nothing is held empty there, a line lies over what is above it (the buttons stay put all the same) */
-.game.tv .side .statusslot { height: 0; }
+/* TV view's side is short: nothing is held empty there, a line lies over what is above it (the buttons stay put all the
+   same). But who won stays, and has its place: it would hide the achievements of the game, or the title row. */
+.game.tv .side .statusslot:where(:not(.won)) { height: 0; }
+.game.tv .side:has(> .statusslot.won) > .hint:empty { display: none; }
+/* An award takes the place of those achievements while it is up: it says the same. In Simple mode there is nothing else
+   above them, so they keep room enough for it: it doesn't lie over the title row, and nothing moves as it goes. */
+.side:not(:has(> :is(.online-rtc, .online-chat, .online-react-bar, .career-result))):has(> .statusslot.won .slip) > .earned { visibility: hidden; }  /* (with those, a phone has who won above them all) */
+.game.simple .side:has(> .statusslot.won) > .earned:not(.career-result) { min-height: 80px; align-content: center; }
 .visit .lastvisit.none, .underflash { visibility: hidden; }
 .flashwrap { position: relative; }
 .flashwrap > .players { position: absolute; inset: 0; }
@@ -1729,6 +1794,11 @@ table.tv tr.win td.name { opacity: 1; background: var(--gold); }
   .statusslot .botwait { font-size: 14px; }
   .statusslot .banner { padding: 6px 8px; font-size: 16px; }
   .statusslot .banner.win { font-size: 18px; }
+  .side:has(> .statusslot.won) > .actions button { padding-block: 4px; line-height: 1.15; }  /* (Back to Online, on two lines, is as tall as the others: the result stands right above) */
+  .game.simple .side:has(> .statusslot.won) > .earned:not(.career-result) { min-height: 51px; }
+  .game.simple .statusslot.won .slip { padding-block: 4px; }
+  .game.simple .statusslot.won .slip small + small { display: none; }  /* (the list under it has all of them) */
+  .game.simple .statusslot.won .slip .pin { width: 40px; height: 40px; }
 }
 /* the top bar: the game's name gives way, never the clock; short of room, the chips show pictures alone (fitTop, app.js) */
 .top .title { display: flex; align-items: baseline; gap: 6px; }
@@ -1923,6 +1993,7 @@ html:has(.site) { overflow-x: clip; }
 /* #signin: not a heading of the page, whatever a theme does to those */
 #app #signin h2 { font: 700 20px/1.25 var(--font); margin-bottom: 14px; }
 .signin-box .small { margin-bottom: 12px; }
+@media (max-width: 343px) { #app .signin-box { padding-inline: 0; border-inline: 0; background: none; } }  /* the narrowest phones: the buttons in it are 280px wide */
 .signin-box .start { margin-bottom: 14px; }
 /* the app's own address, when the home page is at another: signing in and nothing else */
 .site.door main { max-width: 420px; margin-top: 8vh; }
@@ -1977,7 +2048,7 @@ html:has(.site) { overflow-x: clip; }
 .way-card img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; }
 .way-card :is(.btn, button) { margin-top: auto; }
 @media (max-width: 900px) {
-  .hero-a { grid-template-columns: 1fr; min-height: 0; }
+  .hero-a { grid-template-columns: minmax(0, 1fr); min-height: 0; }
   .hero-media video { max-height: none; }
   .ways-a { grid-template-columns: 1fr; }
   .way-card { padding: 20px; }
@@ -3200,6 +3271,217 @@ svg#board .b-hl-behind { fill: #38bdf8; stroke: #7dd3fc; fill-opacity: .34; }
   .zs-it-txt b { font-size: 11px; }
 }
 @media (max-width: 400px) and (orientation: portrait) { .zs-kr-pill small { display: none; } }  /* four players on one row */
+/* ---------- the siege's modelled street (siegeModels, arcade/siege-street.js) ----------
+   One bar over the picture and one dock under it, whatever the screen; the camera is set for the gap between them, so
+   the sky goes on behind the bar and the road behind the dock. Sizes go by the stage's own width (cq), not the window's */
+.zs-arena.siege { container: siege / size; --ink: rgba(11, 13, 15, .78); --hair: rgba(233, 226, 210, .20); --bone: #ece5d6; --dim: #b3ada0; }
+.game.arcade-full .zs-arena.siege.has-3d :is(.zs-3d-wrap, .zs-mobs, .zs-fx, .zs-fx-canvas) { top: 0; height: 100%; }
+.zs-arena.siege .zs-still {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scale(1.05); filter: blur(5px) brightness(.72); opacity: 0; transition: opacity .6s; pointer-events: none;
+}
+.zs-arena.siege.curtain { background: #14181d; }
+.zs-arena.siege.curtain .zs-still { opacity: 1; transition: none; }
+.zs-arena.siege.curtain :is(.zs-backdrop, .zs-grade, .zs-mid-stripe, .zs-barricade-glow, .zs-chopper-cone, .zs-fx-canvas),
+.zs-arena.siege.curtain:not(.late) .zs-mobs { visibility: hidden; }
+.zs-arena.siege .zs-film-grain { opacity: .05; }
+.zs-arena.siege:not(.low-hp) .zs-vignette { box-shadow: inset 0 0 70px rgba(0, 0, 0, .38); }
+
+.game.arcade-full .zs-arena.siege .zs-btn {
+  min-width: 44px; min-height: 44px; padding: 0 10px; border-radius: 8px; border-color: var(--hair); background: var(--ink); color: var(--bone);
+  font-size: 15px; letter-spacing: .02em; text-transform: none; box-shadow: none; backdrop-filter: none; white-space: nowrap;
+}
+.zs-arena.siege .zs-btn svg { width: 22px; height: 22px; flex: none; }
+.game.arcade-full .zs-arena.siege .zs-btn.primary { background: #a5281d; border-color: #d8654f; color: #fff; }
+.game.arcade-full .zs-arena.siege .zs-top :is(.gfx-btn, .sound-btn, .board-btn, [data-act="quit"]) { display: none; }  /* in the View sheet */
+.zs-arena.siege .zs-lbl { display: none; }
+
+.zs-arena.siege .zs-top {
+  align-items: stretch; justify-content: flex-start; gap: 6px; padding: 6px 8px 8px;
+  background: linear-gradient(180deg, rgba(8, 9, 11, .62), rgba(8, 9, 11, .30) 70%, transparent);
+}
+.zs-arena.siege :is(.zs-top-l, .zs-top-r) { display: contents !important; }
+.zs-arena.siege .zs-top > * { order: 2; }
+.zs-arena.siege .zs-top [data-act="home"] { order: 0; padding: 0 9px; }
+.zs-arena.siege :is(.zs-hpbox, .zs-gatebox) {
+  order: 1; flex: 1 1 115px; min-width: 0; max-width: 150px; padding: 6px 9px; display: flex; flex-direction: column; justify-content: center;
+  background: var(--ink); border-color: var(--hair);
+}
+.zs-arena.siege .zs-hpbox { border-radius: 8px 0 0 8px; border-right: 0; }
+.zs-arena.siege .zs-gatebox { border-radius: 0 8px 8px 0; margin-left: -6px; }
+.zs-arena.siege .zs-hp-row { font-size: 12px; letter-spacing: .03em; }
+.zs-arena.siege .zs-hp-lbl { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.zs-arena.siege .zs-hp-num { color: #f3b0a4; }
+.zs-arena.siege .zs-gate-num { color: #e8cf9c; }
+.zs-arena.siege .zs-hp-track { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .16); }
+.zs-arena.siege .zs-hp-fill { background: #cf4534; }
+.zs-arena.siege .zs-gate-fill { background: #c99a4b; }
+
+/* the wave and its clock are one plate, the clock under the wave. It takes the room the row leaves, so the bar stays one line in
+   every language; the day drops out whole (onto a second line, cut off) where there is no room for it */
+.zs-arena.siege .zs-top-c {
+  order: 2; display: flex !important; align-items: center; justify-content: center; gap: 0; flex: 8 1 124px; min-width: 0; max-width: max-content; min-height: 44px; margin: 0 auto; padding: 0 12px;
+  border: 1px solid var(--hair); border-radius: 8px; background: var(--ink); white-space: nowrap;
+}
+.zs-arena.siege :is(.zs-wave-pill, .zs-rt-strip:not([hidden])) { width: 100%; min-width: 0; max-width: none; margin: 0; padding: 0; border: 0; background: none; justify-content: center; letter-spacing: .02em; }
+.zs-arena.siege .zs-wave-pill { flex-flow: row-reverse wrap; gap: 0 8px; height: 24px; overflow: hidden; }
+.zs-arena.siege .zs-rt-strip:not([hidden]) { flex: none; gap: 5px; font-size: 11px; line-height: 1.2; }
+.zs-arena.siege .zs-day-txt { order: 2; color: var(--dim); font-size: 13px; }
+.zs-arena.siege .zs-wave-txt { order: 1; color: var(--bone); font-size: 20px; line-height: 24px; }
+.zs-arena.siege .zs-top-c:has(.zs-rt-strip:not([hidden])) :is(.zs-wave-pill, .zs-wave-txt) { height: 20px; font-size: 17px; line-height: 20px; }
+.zs-arena.siege .zs-spd-txt { background: none; padding: 0; color: #e9a89a; }
+.zs-arena.siege .zs-rt-badge { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
+.zs-arena.siege .zs-rt-badge.live { color: #9fc786; }
+.zs-arena.siege .zs-next-bar { flex: 1 100 40px; min-width: 0; }
+.zs-arena.siege .zs-next-fill { background: #c99a4b; }
+.zs-arena.siege .zs-next-txt { color: #e8cf9c; }
+.zs-arena.siege .zs-rt-strip.hold :is(.zs-next-bar, .zs-next-txt) { display: none; }
+.zs-arena.siege .zs-scorebox { order: 3; justify-content: center; padding: 0 10px; background: var(--ink); border-color: var(--hair); }
+.zs-arena.siege .zs-score-lbl { font-size: 11px; letter-spacing: .04em; color: var(--dim); }
+.zs-arena.siege .zs-score-num { font-size: 21px; color: #f0c65a; }
+.zs-arena.siege .zs-top .zs-btn:not([data-act="home"]) { order: 4; }
+
+/* what comes and goes hangs under the bar, so nothing in it moves; the pills under the helicopter's banner when that is there
+   (--zs-banner: its height, from zombies-stage.js) */
+.zs-arena.siege .zs-buffs { position: absolute; top: calc(100% + var(--zs-banner, 0px)); right: 8px; justify-content: flex-end; }
+.zs-arena.siege .zs-buff { padding: 3px 8px; background: var(--ink); border-color: var(--hair); }
+.zs-arena.siege .zs-buff.streak { color: #f0a266; }
+.zs-arena.siege .zs-buff.ap { color: #f0c65a; }
+.zs-arena.siege .zs-buff.ice { color: #a9d3e6; }
+.zs-arena.siege .zs-chopper-banner:not([hidden]) {
+  position: absolute; top: calc(100% + 1px); left: 8px; right: 8px; width: fit-content; max-width: calc(100% - 16px); margin: 0 auto; padding: 5px 16px 6px; border-radius: 8px; text-align: center;
+  font-size: clamp(14px, 2.6cqw, 20px); line-height: 1.2; letter-spacing: .02em; background: #f0c65a; box-shadow: 0 2px 10px rgba(0, 0, 0, .45); animation: none;
+}
+.zs-arena.siege .zs-killrace { order: 9; padding: 0; gap: 6px; background: none; border: 0; backdrop-filter: none; }
+.zs-arena.siege .zs-kr-mode { background: var(--ink); border-color: var(--hair); color: var(--dim); }
+.zs-arena.siege .zs-kr-pill { background: var(--ink); border-color: var(--hair); color: var(--bone); }
+.zs-arena.siege .zs-kr-pill.up { border-color: #f0c65a; }
+.zs-arena.siege .zs-kr-pill.lead { box-shadow: none; }
+
+.zs-arena.siege .zs-dock {
+  flex-wrap: nowrap; gap: 10px; padding: 12px 8px 8px;
+  background: linear-gradient(0deg, rgba(8, 9, 11, .80), rgba(8, 9, 11, .46) 72%, transparent);
+}
+/* the darts and the buttons keep their size; what has been picked up gets the room that leaves, its long names cut short if need be */
+.zs-arena.siege .zs-visit-box { flex: none; flex-wrap: nowrap; gap: 6px; }
+.zs-arena.siege :is(.zs-darts, .zs-quick, .zs-it-seg) { flex: none; }
+.zs-arena.siege :is(.zs-player-tag, .zs-it-txt) > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zs-arena.siege .zs-player-tag { flex: 0 1 auto; min-width: 0; max-width: min(10cqw, 110px); margin-right: 2px; }
+.zs-arena.siege .zs-player-tag span { color: var(--dim); font-size: 11px; letter-spacing: .04em; }
+.zs-arena.siege .zs-player-tag b { color: var(--bone); max-width: 100%; }
+.zs-arena.siege .zs-dart { min-width: 42px; height: 44px; border: 1px solid var(--hair); border-radius: 8px; background: var(--ink); color: var(--dim); font-size: 18px; }
+.zs-arena.siege .zs-dart.hit { color: #fff; border-color: rgba(233, 226, 210, .5); }
+.zs-arena.siege .zs-dart.next { color: #f0c65a; border-color: #f0c65a; }
+.zs-arena.siege .zs-pack { display: flex; justify-content: flex-end; gap: 6px; flex: 1 1 0; max-width: none; min-width: 0; }
+.zs-arena.siege .zs-item { flex: 0 1 auto; min-width: 66px; padding: 4px 9px 4px 5px; border: 1px solid var(--hair); border-radius: 8px; background: var(--ink); min-height: 44px; }
+.zs-arena.siege .zs-item.empty { display: none; }
+.zs-arena.siege .zs-it-seg { background: #3f6b3a; color: #fff; font-size: 21px; padding: 4px 5px; }
+.zs-arena.siege .zs-item .zs-it-ico { display: none; }
+.zs-arena.siege .zs-it-txt b { color: var(--bone); font-size: 13px; line-height: 1.2; }
+.zs-arena.siege .zs-it-txt small { color: var(--dim); font-size: 11px; }
+.zs-arena.siege .zs-bull-legend { display: none; background: var(--ink); border-color: var(--hair); min-height: 44px; align-items: center; }
+.zs-arena.siege .zs-bull-legend b { color: #f0c65a; }
+.zs-arena.siege .zs-bull-legend span { color: var(--dim); font-size: 11px; }
+.zs-arena.siege .zs-bull-legend.extract { background: #f0c65a; border-color: #f0c65a; }
+.zs-arena.siege .zs-bull-legend.extract b, .zs-arena.siege .zs-bull-legend.extract span { color: #14110a; }
+
+/* the numbers: a small plate over each head, its hits left as a cut bar, on a string when it has had to make room */
+.zs-arena.siege.has-3d :is(.zs-mob, .zs-barrel) { --type: #ddd5c4; }
+.zs-arena.siege.has-3d .zm-runner { --type: #e9a640; }
+.zs-arena.siege.has-3d .zm-tank { --type: #93b4cb; }
+.zs-arena.siege.has-3d .zm-looter { --type: #8cc06c; }
+.zs-arena.siege.has-3d .zm-boss { --type: #c09ad8; }
+.zs-arena.siege.has-3d .zs-barrel { --type: #ef7d38; }
+.game.arcade-full .zs-arena.siege.has-3d :is(.zm-plate, .zb-plate) {
+  display: block; min-width: 1.5em; margin: 0; padding: .02em .3em .04em; border: 2px solid var(--type); border-radius: 7px; text-align: center;
+  background: rgba(13, 14, 16, .88); color: #fff; font-size: clamp(23px, 4.1cqw, 38px); line-height: 1.12; box-shadow: 0 1px 5px rgba(0, 0, 0, .55); animation: none;
+}
+.zs-arena.siege.has-3d .zm-pips { align-self: stretch; margin: 2px 1px 0; min-height: 0; }
+.zs-arena.siege.has-3d .zm-pips:empty { display: none; }
+.zs-arena.siege.has-3d .zm-pips .zm-bar {
+  flex: 1; width: auto; height: 6px; border: 0; border-radius: 2px; box-shadow: none;
+  background: linear-gradient(90deg, #e2573f calc(var(--hp) * 100%), rgba(20, 21, 23, .82) 0);
+  -webkit-mask: repeating-linear-gradient(90deg, #000 0 calc(100% / var(--cut) - 2px), transparent 0 calc(100% / var(--cut)));
+  mask: repeating-linear-gradient(90deg, #000 0 calc(100% / var(--cut) - 2px), transparent 0 calc(100% / var(--cut)));
+}
+.zs-arena.siege.has-3d .zs-mob .zm-tag { display: none; }
+.zs-arena.siege.has-3d :is(.zs-mob, .zs-barrel)::after { content: ''; width: 2px; height: calc(5px + var(--string, 0px)); margin-bottom: calc(-1 * var(--string, 0px)); background: var(--type); opacity: .85; transform: translateX(var(--side, 0)); }
+.game.arcade-full .zs-arena.siege.has-3d .zs-mob.urgent .zm-plate { background: #b3261a; border-color: #ffb3a4; animation: zm-urgent .9s ease-in-out infinite; }
+.game.arcade-full .zs-arena.siege.has-3d .zs-mob.zm-boss .zm-plate { display: inline-flex; gap: 4px; padding: 2px 4px; }
+.zs-arena.siege.has-3d .zm-step { padding: 0 .22em; background: none; color: #b9b0c4; font-size: .74em; line-height: 1.5; }
+.zs-arena.siege.has-3d .zm-step.now { background: #7d4f9c; color: #fff; font-size: 1em; line-height: 1.12; box-shadow: none; }
+.zs-arena.siege.has-3d .zm-step.done { display: none; }
+.zs-arena.siege .zs-countdown.go .zs-cd-num { font-size: min(19cqw, 150px); }    /* the longest word for it, inside the narrowest street */
+.zs-arena.siege .zs-float { font-size: 24px; text-shadow: 0 1px 3px #000; }
+.zs-arena.siege .zs-float.hs { font-size: 28px; color: #f0c65a; text-shadow: 0 1px 3px #000; }
+.zs-arena.siege .zs-callout { padding: 8px 20px; border-width: 1px; border-radius: 8px; background: var(--ink); font-size: clamp(22px, 4.6cqw, 40px); box-shadow: none; max-width: 94%; }
+
+@container siege (max-width: 719px) {
+  /* a phone held upright, or a narrow stage: the two gauges are a thin line under the buttons, what has been picked up a line over the darts */
+  .zs-arena.siege .zs-top { row-gap: 0; }
+  .zs-arena.siege .zs-top::before { content: ''; order: 7; flex: 0 0 100%; }       /* always a second line, however wide the first could be */
+  .zs-arena.siege .zs-killrace { margin-top: 5px; }
+  .zs-arena.siege :is(.zs-hpbox, .zs-gatebox) { order: 8; flex: 1 1 40%; max-width: none; margin: 5px 0 0; padding: 2px 8px 3px; flex-direction: row; align-items: center; gap: 8px; border-radius: 6px; }
+  .zs-arena.siege .zs-hpbox { border-right: 1px solid var(--hair); }
+  .zs-arena.siege .zs-hp-row { flex: 0 1 auto; min-width: 0; gap: 5px; font-size: 11px; }
+  .zs-arena.siege .zs-hp-track { flex: 1 1 30px; margin: 0; }
+  .zs-arena.siege .zs-top-c { flex: 1 1 60px; max-width: none; margin: 0; padding: 0 7px; }
+  .zs-arena.siege .zs-chopper-banner:not([hidden]) { padding: 4px 10px 5px; font-size: clamp(12px, 3.9cqw, 15px); }
+  .zs-arena.siege .zs-rt-badge.live { display: none; }                  /* the moving bar says so */
+  .zs-arena.siege .zs-day-txt { display: none; }
+  .zs-arena.siege .zs-spd-txt { font-size: 12px; }
+  .zs-arena.siege .zs-wave-txt { font-size: 17px; letter-spacing: 0; }
+  .zs-arena.siege .zs-scorebox { padding: 0 7px; align-items: center; }
+  .zs-arena.siege .zs-score-num { font-size: 18px; }
+  .game.arcade-full .zs-arena.siege .zs-btn { padding: 0 7px; font-size: 14px; }
+  .zs-arena.siege .zs-dock { flex-wrap: wrap; justify-content: center; gap: 5px; padding: 8px 6px 6px; }
+  .zs-arena.siege .zs-visit-box { flex: 1 1 100%; gap: 4px; }
+  .zs-arena.siege .zs-player-tag { flex: 1 1 0; max-width: none; }
+  .zs-arena.siege .zs-player-tag b { font-size: 16px; }
+  .zs-arena.siege .zs-darts, .zs-arena.siege .zs-quick { gap: 4px; }
+  .zs-arena.siege .zs-dart { min-width: 34px; padding: 0 3px; font-size: 16px; }
+  .zs-arena.siege .zs-pack { order: -1; flex: 1 1 100%; justify-content: center; gap: 4px; min-height: 30px; }
+  .zs-arena.siege .zs-pack:not(:has(.zs-item:not(.empty))) { display: flex; }
+  .zs-arena.siege .zs-item { flex: 0 1 auto; min-height: 30px; padding: 2px 7px 2px 3px; gap: 5px; border-radius: 6px; }
+  .zs-arena.siege .zs-it-seg { min-width: 26px; padding: 3px 3px; font-size: 18px; border-radius: 4px; }
+}
+@container siege (max-width: 859px) { .zs-arena.siege .zs-it-txt b { font-size: 12px; } }
+@container siege (max-width: 400px) {
+  /* the bar on its line, and four items on one line, whole in most languages */
+  .zs-arena.siege .zs-top { column-gap: 4px; padding-inline: 6px; }
+  .zs-arena.siege .zs-pack { gap: 3px; }
+  .zs-arena.siege .zs-item { min-width: 58px; padding: 2px 4px 2px 2px; gap: 4px; }
+  .zs-arena.siege .zs-it-seg { min-width: 24px; padding: 3px 2px; }
+  .zs-arena.siege .zs-it-txt b { font-size: 11.5px; }
+}
+@container siege (max-width: 360px) {
+  /* a small phone: the score goes beside the gauges, which leaves the clock its room */
+  .zs-arena.siege .zs-hpbox { flex-basis: 36%; }
+  .zs-arena.siege .zs-gatebox { flex-basis: 28%; }
+  .zs-arena.siege .zs-hp-track { flex-basis: 16px; }
+  .zs-arena.siege .zs-scorebox { order: 8; margin-top: 5px; padding: 2px 7px 3px; border-radius: 6px; }
+  .zs-arena.siege .zs-score-lbl { font-size: 0; }                       /* still read out */
+  .zs-arena.siege .zs-score-num { font-size: 14px; line-height: 15px; }
+}
+@container siege (max-width: 345px) { .zs-arena.siege .zs-player-tag { display: none; } }      /* no room for a name beside the buttons */
+@container siege (min-width: 720px) and (max-width: 859px) {
+  /* four items fit beside the darts, whole in most languages */
+  .zs-arena.siege .zs-dock { gap: 6px; }
+  .zs-arena.siege .zs-visit-box { gap: 4px; }
+  .game.arcade-full .zs-arena.siege .zs-dock .zs-btn { padding: 0 8px; font-size: 14px; }
+  .zs-arena.siege .zs-dart { min-width: 36px; padding: 0 3px; }
+  .zs-arena.siege .zs-player-tag b { font-size: 16px; }
+  .zs-arena.siege .zs-pack { gap: 4px; }
+  .zs-arena.siege .zs-item { padding: 4px 5px 4px 3px; gap: 4px; }
+  .zs-arena.siege .zs-it-seg { min-width: 28px; padding: 4px 3px; font-size: 19px; }
+}
+/* the buttons' names, what an item does and what the bull does, only where every language has room for them */
+@container siege (min-width: 860px) {
+  .zs-arena.siege .zs-top:not(:has(.rt-btn:not([hidden]))) .zs-lbl { display: inline; }
+  .zs-arena.siege .zs-day-txt { font-size: 14px; }
+}
+@container siege (min-width: 980px) { .zs-arena.siege .zs-lbl { display: inline; } }
+@container siege (max-width: 1059px) { .zs-arena.siege .zs-it-txt small { display: none; } }
+@container siege (min-width: 1060px) { .zs-arena.siege .zs-bull-legend { display: flex; flex: none; } }
 @media (prefers-reduced-motion: reduce) {
   .zs-mob, .zs-mob *, .zs-chopper-beam, .zs-vignette, .zs-chopper-banner,
   .zs-chopper-banner *, .zs-chopper-cone, .zs-cd-num, .zs-callout,
@@ -3588,6 +3870,40 @@ button.slot.editing {
 }
 @media (prefers-reduced-motion: reduce) {
   button.slot.editable, .online-rtc-speaking, .online-rtc-tile { transition: none; }
+}
+/* In Simple mode and the TV view (screens/onlinenotice.js) what comes in lies over the title row, which has no score and none
+   of the buttons that score, so nothing moves for it. It is read from the oche, and comes along when the panel scrolls. */
+.side > .top:has(> .chat-notice) { position: sticky; top: 0; z-index: 3; }
+#app .side > .top > .chat-notice {
+  position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); display: grid; place-items: center; min-height: calc(100% + 8px); padding: 4px 12px;
+  border: 0; border-radius: var(--round); background: var(--accent); color: var(--on-accent); box-shadow: 0 6px 18px rgba(0, 0, 0, .35);
+  font: 600 clamp(15px, 1.9vmax, 34px)/1.2 var(--font); text-transform: none; letter-spacing: 0; text-decoration: none; white-space: normal;
+}
+.chat-notice > span { overflow: hidden; overflow-wrap: anywhere; text-align: left; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; }  /* (centred, the last of its three dots is cut) */
+#app .chat-notice b { font: inherit; font-weight: 800; }
+@media (max-width: 600px), (max-height: 600px) { .chat-notice > span { -webkit-line-clamp: 2; } }
+@media (prefers-reduced-motion: no-preference) {
+  .chat-notice { animation: chat-notice .25s ease-out; animation-delay: calc(var(--age) * -1ms); }  /* (drawn anew while it is up: not started again) */
+}
+@keyframes chat-notice { from { opacity: 0; } }
+.tools > [data-act="online-chat-sheet"] { position: relative; }
+.tools > [data-act="online-chat-sheet"] > :is(.online-chat-badge, .micdot) { position: absolute; top: -7px; right: -3px; }  /* (its neighbours stay where they are) */
+.chat-sheet-head { display: flex; align-items: baseline; gap: 12px; }
+.chat-sheet-head span { flex: 1; min-width: 0; overflow: hidden; text-align: right; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.chat-sheet-in { display: grid; gap: 12px; }
+.chat-sheet .online-chat-toggle { display: none; }  /* the sheet is the chat, opened */
+.chat-sheet .muted :is(.online-chat-bar, .online-react-mute), .chat-sheet .online-react-bar.muted { justify-content: flex-start; }
+.chat-sheet .online-chat.in-match .online-chat-list { max-height: clamp(64px, 100vh - 340px, 300px); }
+.chat-sheet:has(.online-rtc-tiles) .online-chat.in-match .online-chat-list { max-height: clamp(64px, 100vh - 500px, 300px); }
+.chat-sheet .online-chat-msg { font-size: 15px; }
+.chat-sheet .online-chat-input { min-height: 44px; font-size: 16px; }  /* (an iPhone zooms in on a box with smaller letters) */
+.modal .chat-sheet .chat-sheet-in button { min-height: 44px; font-size: 15px; }
+@media (max-height: 600px) and (min-width: 601px) {  /* a phone on its side: the reactions and the call beside the chat */
+  .modal .chat-sheet { max-width: 680px; gap: 8px; padding-block: 12px; }
+  .chat-sheet-in { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto 1fr; align-items: start; }
+  .chat-sheet-in > .online-chat { grid-row: span 2; }
+  .chat-sheet-in > :not(.online-chat) { grid-column: 2; }
+  .chat-sheet:has(.online-chat) .online-chat.in-match .online-chat-list { max-height: clamp(64px, 100vh - 290px, 300px); }
 }
 .online-ready-tag { font-size: 13px; color: var(--muted); white-space: nowrap; }
 .online-ready-tag.on { color: var(--green-ink); font-weight: 700; }
@@ -4022,7 +4338,118 @@ button.online-step:hover { border-color: var(--accent); color: var(--text); }
     padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px)); background: var(--bg); border-top: 1px solid var(--line);
   }
   #app .game .side > .tools > button { min-width: 44px; }
+  #app .game:not(.arcade-full) .side > .tools:has(> [data-act="online-chat-sheet"]) > button { min-width: min-content; padding-inline: 8px; white-space: normal; line-height: 1.15; }  /* one button more: long words take two lines */
+  #app .game:not(.arcade-full) .side > .tools:has(> [data-act="online-chat-sheet"]) > :is([data-act="view-open"], [data-act="online-chat-sheet"]) { white-space: nowrap; }  /* (Japanese would break inside them) */
 }
+/* a phone with Simple on: this visit takes one line, and the card is never squeezed. Held sideways it was, to less than the
+   height of its own figure, and held upright "This visit" slid under the buttons once a finish was on. In the TV view there
+   is no room for the bar of scores under the board as well, so the card has what it says (in-bar, game.js). */
+.in-bar { display: none; }
+@media (orientation: portrait) and (max-width: 600px), (orientation: landscape) and (max-height: 600px) {
+  .game.tv:has(.nobar) .tvbar { display: none; }
+  .nobar .simple-others { display: flex; margin: 0; gap: 0 14px; }
+  .nobar .simple-others .in-bar { display: inline; }
+  .game.simple .simple-board:has(> .nobar), .game.simple .simple-rem.nobar { flex-shrink: 0; }
+  .simple-board:has(> .nobar) { gap: 6px; }
+  .simple-rem.nobar { gap: 0; padding: 4px 12px; }
+  .side .simple-rem.nobar .checkout-on { margin: 0; padding: 1px 8px; font-size: 19px; }
+  .nobar + .simple-visit { flex-direction: row; align-items: center; gap: 10px; padding: 3px 12px; }
+  .nobar + .simple-visit .simple-visit-head .muted { display: none; }  /* (the empty boxes say how many darts are left) */
+  .nobar + .simple-visit .simple-visit-main { flex: 1; min-width: 0; }
+  /* what passes above the buttons shares a row where it can, over this visit and not over the score */
+  #app .game:not(.arcade-full) .side:has(.nobar) .statusslot { position: relative; bottom: 0; }  /* right above them: nothing scrolls here */
+  .side:has(.nobar) .statusslot-in { flex-flow: row wrap; align-items: center; justify-content: center; gap: 2px 6px; }
+  .side:has(.nobar) .statusslot .botwait { font-size: 13px; line-height: 1.25; }
+  .side:has(.nobar) .statusslot .botwait button { padding-inline: 8px; }
+  .side:has(.nobar) .statusslot-in > .banner:not(.slip) { flex: 1 1 auto; }
+  .side:has(.nobar) .statusslot-in > .turnwait { flex: 1 1 68px; }
+  .side:has(.nobar) .statusslot-in > .turnwait:has(button) { flex: 2 1 150px; }  /* "tap to start now" */
+  .side:has(.nobar) .statusslot-in > .bot-countdown { flex: 9 1 230px; }
+  .side:has(.nobar) .statusslot-in:has(> :nth-child(2)) > .online-correct-prompt > span, .side:has(.nobar) .slip small { display: none; }
+  .side:has(.nobar) .slip { flex: 1 1 125px; gap: 8px; padding: 2px 4px; }
+  .side:has(.nobar) .slip b { font-size: 15px; }
+  .t-arcade .side:has(.nobar) .slip b { font-size: 13px; }  /* (its letters are wide) */
+  .side:has(.nobar) .slip .pin { width: 28px; height: 28px; }
+  .flashwrap:has(.nobar) > .players { bottom: 48px; }  /* a visit's score, clear of them too */
+}
+/* held upright, beside an achievement: "tap to start now" without "Fix last visit" (back once the turn starts), and of the
+   computer's countdown only "Throw now" */
+@media (orientation: portrait) and (max-width: 600px) {
+  .side:has(.nobar) .statusslot-in:has(> .slip):has(> .turnwait button) > .online-correct-prompt { display: none; }
+  .side:has(.nobar) .statusslot-in > .slip ~ .bot-countdown { flex: none; }
+  .side:has(.nobar) .statusslot-in > .slip ~ .bot-countdown > span { display: none; }
+}
+@media (orientation: landscape) and (max-height: 600px) and (max-width: 700px) {  /* a small phone held sideways: the same, or the lines reach the score */
+  .side:has(.nobar) .statusslot-in:has(> .slip):has(> .turnwait button) > .online-correct-prompt { display: none; }
+}
+@media (orientation: landscape) and (max-height: 600px) { .side:has(.nobar) .entry-tip { display: none; } }  /* (there it would lie on this visit) */
+@media (orientation: landscape) and (max-height: 600px) {  /* held sideways: the figure on the left, its words level beside it */
+  /* what passes above the buttons lies over this visit, as in the TV view; what stays there keeps its room */
+  .side:has(.nobar) .statusslot:not(:has(.micbar.live, .pausedbar)) { height: 0; }
+  .simple-rem.nobar { display: grid; grid-template: 1fr repeat(4, auto) 1fr / auto minmax(0, 1fr); align-items: center; column-gap: 14px; text-align: left; }
+  .simple-rem.nobar .big { grid-area: 1 / 1 / -1; font-size: clamp(52px, min(20vh, 12vw), 120px); }
+  .simple-rem.nobar .name { grid-area: 2 / 2; }
+  .side .simple-rem.nobar .simple-co { grid-area: 3 / 2; font-size: 17px; }
+  .simple-rem.nobar .simple-meta { grid-area: 4 / 2; }
+  .simple-rem.nobar .simple-others { grid-area: 5 / 2; justify-content: flex-start; }
+  .game.flashing .flashwrap:has(.nobar) .vflash { flex-flow: row wrap; align-content: center; gap: 0 14px; padding: 2px 8px; overflow: hidden; }
+  .game.flashing .flashwrap:has(.nobar) .vflash .big { font-size: clamp(52px, 20vh, 120px); }
+  .game.flashing .flashwrap:has(.nobar) .vflash :is(.small, .vflash-next, .vflash-pull) { flex-basis: 100%; margin: 0; font-size: 14px; line-height: 1.2; }
+}
+
+/* Cricket in Simple mode has the marks in its card (simplePanel, games/cricket.js): a row to each player and a column to
+   each number, drawn as big as there is room for (--mark). On a wide screen that is what the figure leaves of the card,
+   which fills its side; held upright the card is as tall as its rows. The names are as big as the longest (--len letters,
+   each about --wide of its height) has room for, and no smaller than can be read. */
+.simple-rem.marked { container: marked / inline-size; }
+.simple-marks { container: marks / inline-size; align-self: stretch; }
+.simple-marks table {
+  --mark: clamp(11px, min(8.2cqi, 22vh / var(--rows)), 60px);
+  width: 100%; max-width: 900px; margin: auto; table-layout: fixed; border-collapse: collapse;
+  font-size: clamp(12px, min(2.4vh, 3.8cqi), 26px); line-height: 1.25;
+}
+.simple-marks :is(th, td) { padding: 1px 0; text-align: center; font-weight: 700; }
+.simple-marks thead { color: var(--muted); }
+.simple-marks tbody tr { height: calc(var(--mark) + 4px); border-top: 1px solid var(--line); }
+.simple-marks .who {
+  width: 22%; padding: 0 4px 0 9px; line-height: 1.1;
+  font-size: max(11px, min(max(1em, min(15px, 5cqi)), var(--mark) * 1.1, (22cqi - 13px) / var(--len) / var(--wide, .53)));
+  text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.simple-marks .pts { width: 14%; white-space: nowrap; }
+.simple-marks td.pts { padding: 0; font: 700 min(max(1.3em, min(20px, 6.2cqi)), var(--mark) * 1.2)/1 var(--display); font-variant-numeric: tabular-nums; }
+.simple-marks .in-bar { display: none; }
+.simple-marks .mark { padding: 0; line-height: 0; }
+.simple-marks .mark svg { width: var(--mark); height: var(--mark); fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.simple-marks .cur { color: var(--accent-ink, var(--accent)); }
+.simple-marks .cur .who { box-shadow: inset 4px 0 var(--accent); }
+.simple-marks .dead { opacity: .35; }
+.t-arcade .simple-marks { --wide: .72; }
+.t-arcade .simple-marks thead { font-size: .82em; }
+@media (orientation: landscape) {
+  .simple-rem.marked { container-type: size; min-height: calc(var(--rows) * 15px + 32px); }
+  .simple-rem.marked:has(.online-turn-pill) { min-height: calc(var(--rows) * 15px + 56px); }
+  .simple-marks { container-type: size; display: grid; flex: 1 1 0; }
+  .simple-marks table { --mark: clamp(11px, min(8.2cqi, (100cqh - 1.25em - 3px) / var(--rows) - 4px), 60px); }
+}
+/* no room for the figure as well: the score is in the player's row, or in the TV view's bar */
+@container marked (max-height: 205px) { .marked > :is(.big, .name:not(:has(.online-turn-pill))) { display: none; } }
+@container marked (max-height: 265px) { .marked:has(tr:nth-child(3)) > :is(.big, .name:not(:has(.online-turn-pill))) { display: none; } }
+@container marked (max-height: 340px) { .marked:has(tr:nth-child(5)) > :is(.big, .name:not(:has(.online-turn-pill))) { display: none; } }
+@media (orientation: portrait) and (max-width: 600px), (orientation: landscape) and (max-height: 600px) {
+  .simple-rem.marked { display: flex; gap: 0; padding: 4px 10px; }
+  .marked > :is(.big, .name:not(:has(.online-turn-pill))) { display: none; }
+  .nobar > .simple-marks .in-bar { display: table-cell; }
+}
+
+/* A match against somebody who was found has a third button in that row, "Report or block": German and Dutch take two
+   lines in it, and View never does. */
+@media (max-width: 480px) {
+  #app .game .side > .tools:has([data-act="online-safety"]) > button[data-act] { flex: 0 1 auto; padding: 2px 8px; line-height: 18px; white-space: normal; }
+  #app .game .side > .tools:has([data-act="online-safety"]) > button[data-act="view-open"] { flex: none; white-space: nowrap; }
+}
+.reportsheet .view-opts button { display: block; }
+.reportsheet .view-opts small { display: block; margin-top: 4px; color: var(--muted); font: 400 14px/1.3 var(--font); text-transform: none; letter-spacing: normal; }
 
 /* Keep the question above the game controls, including during the score flash. */
 #app .game .tools .replay-offer {
@@ -4040,14 +4467,14 @@ button.online-step:hover { border-color: var(--accent); color: var(--text); }
   #app .game:has(.replay-offer) { padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px)); }
 }
 
-/* A replay and a checkout can bring the phone toolbar to five actions. */
+/* A replay and a checkout can bring the phone toolbar to five actions. (A phone's own layout, .phone, has none over its foot.) */
 @media (max-width: 600px) {
   #app .game .side > .tools:has([data-act="replay-video"]) > button {
     padding: 2px 4px; white-space: normal; overflow-wrap: anywhere; font-size: 14px; line-height: 18px;
   }
 }
 @media (max-width: 499px) {
-  #app .game:has(.tools [data-act="replay-video"]):has(.tools [data-act="matchstats"]) {
+  #app .game:not(.phone):has(.tools [data-act="replay-video"]):has(.tools [data-act="matchstats"]) {
     padding-bottom: calc(106px + env(safe-area-inset-bottom, 0px));
   }
   #app .game:has(.replay-offer):has(.tools [data-act="matchstats"]) {
@@ -4342,11 +4769,51 @@ svg#board .b-hl-Black { stroke: #fff; }
   .career-next > .start { position: sticky; bottom: -12px; z-index: 1; }
   .career-next > .career-taunt { border-left: 0; padding-left: 0; }  /* (its rule would show beside the button) */
   .career-setup > :is(h2, h3, p) { margin: 0; }
+  .career-setup .career-startbar > .career-suggested { font-size: 13px; line-height: 1.15; }
 }
 @media (max-width: 600px) and (max-height: 700px) {
   #app .game .side:has(> .banter:not(.online-react)) .pcard .thrown { display: none; }
   :is(.t-arcade, .t-sheet) #app .game .side:has(> .banter:not(.online-react)) > .visit > .visit-head { display: none; }
   #app .game .side > .banter:not(.online-react) { padding-block: 4px; gap: 0; }
+}
+/* On a phone the words run on after the name: two lines in all, whether they are speaking or not (within the card's edges,
+   which are not as wide in every theme). */
+@media (max-width: 600px) {
+  #app .game .side > .banter:not(.online-react) { display: block; line-height: 1.4; box-sizing: content-box; min-height: 2.8em; }
+  #app .game .side > .banter:not(.online-react) > :is(.banter-head, .banter-text) { display: inline; font-size: inherit; line-height: inherit; }
+  #app .game .side > .banter:not(.online-react) > .banter-head > :not(:first-child) { display: none; }
+}
+/* In Simple mode their words stand in the top bar, between the match's time and the buttons. Nothing moves: that place is
+   there all match, and what is in it has no size of its own. In a phone's narrow bar the game's name and the time make way. */
+.top:has(> .title-said) { container: bar / inline-size; }
+.title-said { flex: 1 1 auto; align-self: stretch; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: center; }
+.title-said > .title { grid-area: 1 / 1; max-width: none; }
+.title-said > .said { grid-area: 1 / 2; align-self: stretch; position: relative; }
+.said > p { position: absolute; inset: 0; margin: 0; display: grid; align-content: center; }
+.said .banter-text {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere;
+  font-size: 13px; line-height: 1.15;
+}
+.said b { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }  /* the flag shows who; the name is read out */
+@container bar (max-width: 480px) {
+  .said .banter-text { font-size: 12px; }
+  /* (one button more while scores are typed) */
+  .game:has(.pad:not([hidden])) .title-said > .said { grid-column: 1 / -1; }
+  .game:has(.pad:not([hidden])) .title-said > .title:has(+ .said:not(:empty)) { visibility: hidden; }
+}
+@container bar (max-width: 420px) {
+  .title-said > .said { grid-column: 1 / -1; }
+  .title-said > .title:has(+ .said:not(:empty)) { visibility: hidden; }
+}
+/* The ordinary view has a card for them. On a phone on its side that would lie below the edge of the screen: there their
+   words stand in the top bar as well. */
+.title-said.aside { display: contents; }
+.title-said.aside > .said { display: none; }
+@media (max-height: 600px) {
+  .title-said.aside { display: grid; }
+  .title-said.aside > .said { display: block; }
+  .game .side > .top > .title-said.aside + .spacer { display: none; }
+  #app .game .side:has(> .top > .title-said) > .banter:not(.online-react) { display: none; }
 }
 /* On an upright tablet voice and camera wait behind the Chat button, so the score keeps its size. In use, they show. */
 @media (orientation: portrait) and (min-width: 601px) {
@@ -4587,16 +5054,21 @@ svg#board .b-hl-Black { stroke: #fff; }
   #app .side:has(.sport-shots) .actions { position: static; }
 }
 /* On a landscape phone, use the space under the board for the three
-   navigation buttons so the scoring controls stay beside the guidance. */
+   navigation buttons (four with an online match's Chat) so the scoring controls stay beside the guidance. */
 @media (orientation: landscape) and (pointer: coarse) and (min-width: 650px) and (max-height: 600px) {
-  #app .game:has(.sport-shots):not(:has(.tools > :nth-child(4))) {
+  #app .game:has(.sport-shots):not(:has(.tools > :nth-child(4))),
+  #app .game:has(.sport-shots):has(.tools > [data-act="online-chat-sheet"]):not(:has(.tools > :nth-child(5))) {
     padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
     grid-template-columns: minmax(0, 4fr) minmax(0, 3fr);
   }
-  #app .game:has(.sport-shots):not(:has(.tools > :nth-child(4))) .boardwrap { margin-bottom: 52px; }
-  #app .game .side:has(.sport-shots) > .tools:not(:has(> :nth-child(4))) {
+  #app .game:has(.sport-shots):not(:has(.tools > :nth-child(4))) .boardwrap,
+  #app .game:has(.sport-shots):has(.tools > [data-act="online-chat-sheet"]):not(:has(.tools > :nth-child(5))) .boardwrap { margin-bottom: 52px; }
+  #app .game .side:has(.sport-shots) > .tools:not(:has(> :nth-child(4))),
+  #app .game .side:has(.sport-shots) > .tools:has(> [data-act="online-chat-sheet"]):not(:has(> :nth-child(5))) {
     left: auto; width: 42%; justify-content: center; overflow-x: auto;
   }
+  #app .game .side:has(.sport-shots) > .tools:has(> [data-act="online-chat-sheet"]) { justify-content: safe center; gap: 4px; overflow: visible; }
+  #app .game .side:has(.sport-shots) > .tools:has(> [data-act="online-chat-sheet"]) > button { padding-inline: 7px; font-size: 14px; }
 }
 /* On short displays the scorecard already shows the scores in the TV bar. */
 @media (orientation: landscape) and (max-height: 600px), (orientation: portrait) and (max-width: 900px) {
@@ -4827,6 +5299,104 @@ html:not(.t-arcade) #app > .page .online-friend-row .tile { background: none; bo
 .invitesheet .online-friend-row .modal-actions { flex: 1 1 100%; margin-top: 0; }
 .invitesheet .online-friends-list { max-height: 55vh; overflow-y: auto; }
 
+/* ---------- Find a match (screens/findmatch.js) ---------- */
+/* a star, drawn: the themes' lettering has none */
+.star { width: 1em; height: 1em; vertical-align: -.1em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; color: var(--muted); }
+.star.on { fill: currentColor; color: var(--accent-ink, var(--accent)); }
+.online-tabs.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.online-tabs.four button { min-height: 44px; }
+@media (max-width: 480px) {
+  .online-tabs.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #app .online-tabs.four button { font-size: 15px; }
+}
+.online-find > p { margin: 10px 0; }
+.online-find > .online-banner { margin-bottom: 14px; }
+/* what one is matched on, as ledger lines: the themes put a box round each (these selectors outrank theirs) */
+#app .online-find .tiles { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 0 28px; margin: 6px 0 4px; }
+html #app > .page .online-find .tile { display: flex; padding: 8px 0; background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; box-shadow: none; }
+html #app > .page .online-find .tile b { font: 700 22px/1.2 var(--s-ui); color: var(--text); text-shadow: none; }
+html #app > .page .online-find .tile span { font-size: 16px; }
+.online-find .tile small { display: block; font-size: 14px; }
+#app .online-page .online-find .online-create-btn { min-height: 56px; font-size: 18px; }
+.mm-clockrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; }
+.mm-clock { display: flex; align-items: center; gap: 14px; margin: 4px 0; font: 700 clamp(40px, 5vw, 96px)/1.1 var(--display); font-variant-numeric: tabular-nums; }
+#app .online-find .mm-say { font-size: clamp(17px, 1.6vw, 30px); line-height: 1.35; }
+#app .online-find :is(.mm-clockrow, .online-lobby-acts, .cup-ready) button { min-height: 44px; }
+/* on every other screen: the search is on */
+#app > .page > .mm-line { padding-top: 8px; padding-bottom: 8px; }
+.mm-line .online-banner { flex-wrap: nowrap; padding: 4px 6px 4px 12px; }
+.mm-line .online-banner > :first-child { flex: 1; min-width: 0; }
+.mm-line .online-correct-acts { flex: none; flex-wrap: nowrap; }
+#app .mm-line button { min-height: 44px; padding: 6px 12px; font-size: 14px; }
+.cams-page:has(> .mm-line) > .camsetup.fill { flex: none; }  /* (or its last lines would lie under the bottom bar) */
+@media (orientation: landscape) and (max-height: 600px) and (pointer: coarse) {  /* a game on a phone on its side: in the free part of the pinned row, not over the darts just thrown */
+  #app .game:not(.arcade-full) .side > .mm-line { position: fixed; z-index: 21; left: calc(8px + env(safe-area-inset-left, 0px)); bottom: calc(6px + env(safe-area-inset-bottom, 0px)); max-width: calc(50vw - 100px - env(safe-area-inset-left, 0px)); margin: 0; }
+  .game .mm-line .online-banner { min-height: 44px; margin: 0; padding-block: 0; }
+  /* the row keeps that part free: its buttons are in the middle while they have room there, and else to the right of the line */
+  #app .game:not(.arcade-full) .side:has(> .mm-line) > .tools::before { content: ""; flex: none; width: calc(50vw - 98px); }
+  #app .game:not(.arcade-full) .side:has(> .mm-line) > .tools:not(:has(.replay-offer))::after { content: ""; flex: 0 9999 calc(50vw - 98px); }
+  #app .game:not(.arcade-full) .side:has(> .mm-line) > .tools:has(> button:nth-of-type(4)) > button { padding: 2px 6px; line-height: 18px; white-space: normal; overflow-wrap: anywhere; }
+}
+@media (orientation: landscape) and (max-height: 600px) and (pointer: coarse) and (min-width: 650px) {  /* (a sport's three buttons are there anyway, in a row of their own) */
+  #app .game:not(.arcade-full) .side:has(> .mm-line):has(.sport-shots) > .tools:not(:has(> :nth-child(4)))::before,
+  #app .game:not(.arcade-full) .side:has(> .mm-line):has(.sport-shots) > .tools:not(:has(> :nth-child(4)))::after { content: none; }
+}
+@media (max-width: 480px) and (max-height: 700px) {  /* a small phone: the button above the bottom bar */
+  .online-page:has(.online-find) > .online-lead { display: none; }
+  .online-find > h2 { margin-top: 0; }
+}
+
+/* somebody is found: over everything, and read from the oche */
+.modal.mm-found { z-index: 210; }
+body:has(> .mm-found) #online-incoming { display: none; }
+.modal.mm-found .modal-card { max-width: max(720px, 57vw); gap: clamp(10px, 1.1vw, 22px); }
+.modal.mm-found .modal-card h1 { font-size: clamp(36px, 3.75vw, 72px); line-height: 1.1; }
+.modal.mm-found .modal-card p { font-size: clamp(16px, 1.45vw, 28px); line-height: 1.35; }
+.mm-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 4px 32px; }
+.mm-top > :first-child { flex: 1 1 260px; min-width: 0; }
+.mm-who { font: 700 clamp(30px, 3.75vw, 72px)/1.15 var(--s-display); overflow-wrap: anywhere; }
+.mm-found .mm-who .online-badge { font: 600 clamp(15px, 1.45vw, 28px)/1.2 var(--s-ui); vertical-align: .3em; }
+.mm-secs { font: 700 clamp(96px, 12.5vw, 240px)/.95 var(--s-display); font-variant-numeric: tabular-nums; }
+.mm-secs b { display: block; font: inherit; }
+.mm-secs.late b { color: var(--warn); }
+.mm-secs small { display: block; font: 600 clamp(16px, 1.45vw, 28px)/1.3 var(--s-ui); color: var(--muted); }
+.modal.mm-found .tiles { grid-template-columns: 1fr; gap: 0; }
+.modal.mm-found .tile { display: flex; padding: clamp(5px, .5vw, 10px) 0; background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; box-shadow: none; }
+.modal.mm-found .tile b { font: 700 clamp(22px, 2vw, 38px)/1.2 var(--s-ui); color: var(--text); text-shadow: none; }
+.modal.mm-found .tile span { font: 400 clamp(16px, 1.45vw, 28px)/1.3 var(--s-ui); color: var(--muted); }
+.modal.mm-found .tile small { display: block; font: inherit; font-size: .85em; }
+.modal.mm-found :is(.mm-notes, .mm-wait, .mm-fault):not(:empty, [hidden]) { margin-top: clamp(6px, .6vw, 12px); }
+.modal.mm-found .modal-actions { position: sticky; bottom: 0; flex-wrap: nowrap; gap: 12px; margin-bottom: -10px; padding: 8px 0 10px; background: inherit; }  /* Play is always in sight */
+.modal.mm-found .modal-card .modal-actions button { flex: 1 1 100px; min-height: clamp(64px, 5vw, 96px); font-size: clamp(20px, 1.9vw, 36px); }
+.modal.mm-found .modal-card .modal-actions button.primary { flex: 2 1 160px; }
+.modal.mm-found .modal-actions [aria-disabled="true"] { opacity: .75; cursor: default; }
+@media (max-height: 480px) and (min-width: 600px) {  /* a phone on its side: who and how long, beside what is known of them */
+  .modal.mm-found { padding: 6px; }
+  .modal.mm-found .modal-card { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 24px; max-width: none; padding: 12px 18px; }
+  .mm-top { display: block; }
+  .mm-secs { font-size: 84px; }
+  .modal.mm-found .modal-actions { grid-column: 1 / -1; }
+}
+
+/* the stars for the other player, once it is over (in the stats box every svg is as big as the board: not these) */
+.mm-rate { margin: 0 0 14px; padding: 10px 12px; }
+html .mm-rate > b { display: block; font-size: clamp(17px, 1.6vw, 30px); line-height: 1.3; }
+.mm-stars { display: flex; gap: 6px; margin: 6px 0; }
+html #app .mm-rate .mm-stars button, html .modal .mm-rate .mm-stars button {
+  display: grid; place-items: center; flex: 0 1 clamp(52px, 4.6vw, 88px); min-width: 44px; min-height: 0; aspect-ratio: 1; padding: 0; font-size: clamp(34px, 3.1vw, 60px); line-height: 1;
+}
+html .mm-rate .mm-stars .star { position: static; display: block; width: 1em; height: 1em; max-width: none; max-height: none; margin: 0; filter: none; transform: none; }
+html .modal .mm-rate p, html #app .mm-rate p { margin: 0; font-size: clamp(15px, 1.25vw, 24px); line-height: 1.35; }
+.mm-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+#app .mm-acts button, #app .mm-last button { min-height: 44px; }
+#app :is(.mm-acts, .mm-last) .online-report, .leftask .mm-acts .online-report { font-size: clamp(14px, 1.25vw, 24px); }
+.leftask .mm-acts { justify-content: center; margin-top: 0; }
+@media (orientation: portrait) and (max-width: 600px) {  /* Report cheating and Block in sight under the stars */
+  #app .game:has(.matchstats:not([hidden]) .mm-rate) { grid-template-rows: minmax(0, auto) minmax(min(212px, 34vh), 1fr); }
+}
+html .leftask .mm-rate, html .mm-last .mm-rate { margin: 0; padding: 0; background: none; border: 0; box-shadow: none; }
+.mm-last { margin-top: 14px; }
+.mm-last .mm-rate { flex: 1 1 100%; }
 /* LG TV sign-in and the phone that scanned it. Leave the QR's white border intact. */
 #app .tv-login, #app .tv-phone {
   height: 100%; overflow: auto; color: #faf4de; background: radial-gradient(ellipse at 15% 85%, #124535, transparent 65%), #101418;

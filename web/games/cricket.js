@@ -12,6 +12,9 @@ const stroke = d => `<svg viewBox="0 0 20 20" aria-hidden="true">${d}</svg>`;
 const MARK = ['', stroke('<path d="M5.5 16 14.5 4"/>'), stroke('<path d="M5.5 16 14.5 4M5.5 4l9 12"/>'),
   stroke('<path d="M5.5 16 14.5 4M5.5 4l9 12"/><circle cx="10" cy="10" r="8.6"/>')];
 const SAID = ['', 'one mark', 'two marks', 'closed'];
+const NAME = t => t === 25 ? tr('Bull') : t;
+const box = (n, cls = 'mark') => `<td class="${cls}"${n ? ` aria-label="${tr(SAID[n])}"` : ''}>${MARK[n]}</td>`;
+const isDead = (s, t) => s.marks.every(m => m[t] === 3);  // closed by everybody: nothing more to be had from it
 
 export default {
   id: 'cricket',
@@ -47,12 +50,18 @@ export default {
   panel(s) {
     const head = s.players.map((p, i) =>
       `<th class="${i === s.current ? 'cur' : ''}">${p.replace(/</g, '&lt;')}</th>`).join('');
-    const rows = TARGETS.map(t => {
-      const dead = s.marks.every(m => m[t] === 3);
-      return `<tr class="${dead ? 'dead' : ''}"><td>${t === 25 ? tr('Bull') : t}</td>` +
-        s.marks.map(m => `<td class="mark"${m[t] ? ` aria-label="${tr(SAID[m[t]])}"` : ''}>${MARK[m[t]]}</td>`).join('') + '</tr>';
-    }).join('');
+    const rows = TARGETS.map(t => `<tr class="${isDead(s, t) ? 'dead' : ''}"><td>${NAME(t)}</td>${s.marks.map(m => box(m[t])).join('')}</tr>`).join('');
     return `<table class="cricket"><tr><th></th>${head}</tr>${rows}</table>`;
+  },
+
+  // Turned on its side for Simple mode, so that it is short: a row for each player, with their points at the end of it.
+  simplePanel(s, names, inBar) {
+    const several = s.players.length > 1, pts = `pts${inBar ? ' in-bar' : ''}`;
+    const dead = t => isDead(s, t) ? ' dead' : '';
+    return `<table><thead><tr>${several ? '<td class="who"></td>' : ''}${
+      TARGETS.map(t => `<th scope="col" class="num${dead(t)}">${NAME(t)}</th>`).join('')}${several ? `<th scope="col" class="${pts}">${tr('Score')}</th>` : ''}</tr></thead><tbody>${
+      s.players.map((_, i) => `<tr${i === s.current ? ' class="cur" aria-current="true"' : ''}>${several ? `<th scope="row" class="who">${names[i]}</th>` : ''}${
+        TARGETS.map(t => box(s.marks[i][t], `mark${dead(t)}`)).join('')}${several ? `<td class="${pts}">${s.points[i]}</td>` : ''}</tr>`).join('')}</tbody></table>`;
   },
 
   tvCamera(s) {

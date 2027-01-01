@@ -25,9 +25,9 @@ def play(app):
     async def run():
         store, hub = app.state.store, app.state.rooms
         (ca, ann), (cb, bob), (cc, cat) = (signin(app, n) for n in NAMES[:3])
-        if "onlineRules" in app.state.flags.names:
+        if version := onlinesafety.rules(app.state.flags.names):
             for c in (ca, cb, cc):
-                ok(c.post("/api/online-rules", json={"version": onlinesafety.RULES}))
+                ok(c.post("/api/online-rules", json={"version": version}))
         a, b = ann["id"], bob["id"]
         ids = [a, b, cat["id"]]
         code = {c: ok(c.get("/api/friends"))["code"] for c in (ca, cb)}

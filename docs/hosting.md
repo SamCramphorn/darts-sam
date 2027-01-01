@@ -77,10 +77,12 @@ runuser -u dartssam -- git clone https://github.com/SamCramphorn/darts-sam.git /
 runuser -u dartssam -- python3 -m venv /opt/dartssam/.venv
 runuser -u dartssam -- /opt/dartssam/.venv/bin/pip install --no-cache-dir -r /opt/dartssam/requirements-host.txt
 runuser -u dartssam -- python3 /opt/dartssam/tools/fetch_pyodide.py
+runuser -u dartssam -- python3 /opt/dartssam/tools/fetch_pose.py
 ```
 
-The last line fetches Python for the browser (about 27 MB, not kept in git), which
-phones use to score with their own camera ([People's cameras](#peoples-cameras)).
+The last two lines fetch what is not kept in git: Python for the browser (about 27 MB),
+which phones use to score with their own camera ([People's cameras](#peoples-cameras)),
+and the throw analyser's body finder (about 17 MB).
 
 If you run from a private fork instead, give the server a read-only
 [deploy key](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/managing-deploy-keys)
@@ -107,6 +109,13 @@ nano /etc/dartssam/host.json
   and the welcome page has no email button.
 - `"admins"`: the Google email addresses of the people who run the site. The
   address is only compared at sign-in; it is not stored.
+- `"online_admin_only"`: `true` lets only the `"admins"` create online rooms and
+  look for a random opponent (`matchmaking`, below). It limits that and nothing
+  else: anyone signed in can still join a room with its code, and rooms already
+  open carry on, rematches included. Leave it
+  `false` (or leave it out) and everyone signed in can create one. After
+  changing it, restart the site
+  (`systemctl restart dartssam-host`).
 - `"cast_app_id"`: the 8-character hex Application ID from the Google Cast SDK
   Developer Console for a Custom Web Receiver pointed at `https://app.dartssam.co.uk/cast.html`.
   Leave it `""` and the Cast button stays hidden. After setting it, restart the
@@ -118,15 +127,31 @@ nano /etc/dartssam/host.json
   omit it) to use the built-in public STUN default with zero server media load.
   Served in `GET /api/me` only to signed-in accounts so TURN credentials are
   never exposed to signed-out callers.
-- `"features"`: new features that are not released yet. `[]` leaves them all off:
-  the app doesn't show them and the site refuses them. To turn some on, list
-  them (`["online", "inviteBell"]`), or write `"all"`; then restart the site.
-  Accounts under `"admins"` always have them all, and whoever an admin asks into
-  a room, tournament or league can join it. The names (`server/features.py`):
+- `"features"`: features with a name of their own (`server/features.py`). These are released, and on
+  for everybody. To turn one off, list it with a minus in front (`["-pullOut"]`),
+  then restart the site: nobody needs a new version. Before you go back to a version
+  older than 2.13, take the minus out again: that version wouldn't start with it.
 
   | Name | What it is |
   |---|---|
-  | `tvLogin` | QR sign-in for the LG launcher (1.1.0 or later). Enable on the hosted site and restart. |
+  | `phoneGame` | A game's own layout on a phone: the scores, the whole board and the buttons each in a fixed place, and nothing that scrolls. TV view makes the score much larger, to be read from the oche. Off, a phone has the earlier layout. Not yet for Zombie Siege, World of Sports, online matches, Career or teams, which keep that layout either way |
+  | `phoneScoring` | A switch over the board: type the total, tap each dart on a grid, or tap the board |
+  | `pullOut` | Camera scoring: pulling one or two darts out ends the visit and shows the rest as misses, in the warm-up too; a dart that drops out by itself, or a visit tapped in by hand, doesn't end. Off, any takeout ends a visit with darts in it, and the warm-up takes no notice |
+  | `typedDarts` | Typing a dart on a keyboard in any game (20, T20, D16, 25 or 50, then Enter). The TV view moves from T to Shift+T with it; off, T is the TV view |
+  | `easierStart` | The quicker box for adding players (country optional, stays open for the next name), the shorter welcome page, and a guest's own games on Home. Off, those screens are the earlier ones |
+  | `newDefaults` | Somebody new starts with the TV view, Simple mode and the voice caller on, saying each dart. On a phone the TV view waits until cameras score, or until it is turned on there. New is a guest who has not played yet, an account made just now, or a server at home where no game has been played or begun; everybody else keeps their settings. While they tap their darts in, the TV view shows the whole board and zooms in only once cameras score (the sports, and drills with one bed to aim at, keep their own framing). View, in a game, gets a Voice caller switch. In Cricket, Simple mode shows everybody's marks in place of how many numbers are closed, for everyone who uses it. Off, everybody starts with the scoreboard cards, all the figures and no caller |
+  | `dailyCard` | Home's daily challenge as a card like Play Now, with today's best and how many days in a row it was beaten. The quick tour, the demo and the practice reminder show there for new players only (three days, three finished games, or until closed), and stay under Settings, Help. Off, Home is the earlier one |
+  | `tournamentDesk` | A tournament on one device: paste a list of names, "Not here?" for a missing player, each player named once when setting it up, and a larger bracket on an upright tablet. Off, those screens are the earlier ones |
+  | `shotClock` | The shot clock in a tournament on one device: a new tournament starts with it off, and when it runs out it says "Time!" and records nothing. Off, a new tournament starts with 30 seconds, and running out scores the rest of the visit as misses |
+  | `dataExport` | "Download my data": everything of an account's in one zip (the hosted site only) |
+
+  These are not released yet, and off: the app doesn't show them and the site refuses
+  them. To turn some on, list them (`["online", "inviteBell"]`), or write `"all"`; then
+  restart the site. Accounts under `"admins"` always have them all, and whoever an
+  admin asks into a room, tournament or league can join it.
+
+  | Name | What it is |
+  |---|---|
   | `online` | Rooms, friends and the Online screen |
   | `bullOff` | Closest to the bull throws first, in online matches |
   | `inviteBell` | The bell with the invites still to be answered |
@@ -134,22 +159,29 @@ nano /etc/dartssam/host.json
   | `onlineLeagues` | Leagues between accounts |
   | `invitePreviews` | A shared room link shows the match in messaging apps |
   | `boardSnaps` | Players may choose to send close-ups of their darts to the room |
+  | `onlineNotices` | Simple mode and the TV view hide an online match's chat, reactions and call. With this, a notice over the title row says when a message or a reaction comes in, or the other player turns on their microphone or camera, and a Chat button beside View, with the number of messages not read yet, opens all of it. Off, nothing says so. Turn it on together with `newDefaults`, which starts new players in Simple mode and the TV view |
   | `playerReports` | Reporting another player of a room, or something they wrote |
   | `playerBlock` | Blocking another player from the room you are both in; chat, voice and camera between the two stop |
   | `accountSuspend` | Suspending an account from online play, from `/admin/player-reports`. One already made holds with this off, and can be lifted there |
   | `onlineRules` | Everyone, admins too, agrees to `web/terms.html` before online play. Needs `online`, `playerReports`, `playerBlock` and `accountSuspend` on, or the site doesn't start. The page is a draft: only an admin can open it while this is off |
-  | `dataExport` | "Download my data": everything of an account's in one zip |
-  | `featureCounts` | Daily counts of how the new features are used, on `/admin` (no account is kept with them) |
+  | `matchmaking` | Find a match: 501 (double out, first to 2 legs) against somebody you don't know, picked by average in online matches, and 1 to 5 stars for each other after it. A badly rated player waits longer. These matches have the ready-made reactions but no chat, voice, camera or close-ups. Needs `online`, `playerReports`, `playerBlock`, `accountSuspend` and `onlineRules` on, or the site doesn't start. Whoever agreed to the rules before it was on is asked again, as they then have a part about it. Before you go back to a version of the site that doesn't have it, take it out of `host.json`: that version wouldn't start |
+  | `featureCounts` | Daily counts of how the new features are used, on `/admin` (no account is kept with them). With it, Google Analytics is also told whether a game was an online match (`online`), for people who allowed analytics |
   | `career` | Career Mode |
   | `zombies` | Zombie Siege |
   | `siegeModels` | Zombie Siege's new 3D models |
   | `cameraIds` | Windows and macOS cameras named by the system's own id (the server at home only) |
-  | `phoneScoring` | A switch over the board: type the total, tap each dart on a grid, or tap the board |
+  | `throwAnalyser` | A video of your throw, looked at on your own device |
+  | `tvLogin` | Signing in on a TV by scanning a QR code with a phone: the LG launcher, 1.1.0 or later (the hosted site only) |
 
-  `bullOff` to `boardSnaps` need `online` as well. A server at home takes the
-  last five, from `DARTSSAM_FEATURES=career,zombies` (or `all`) in its
-  environment, or `"features"` in its `config.json`. A camera that already has
-  its new name keeps it when `cameraIds` is turned off again, and its line-up with it.
+  `bullOff` to `onlineNotices` need `online` as well. A server at home has the released
+  ones too, but for `dataExport`, and takes these names:
+  `career`, `zombies`, `siegeModels`, `cameraIds` and `throwAnalyser`. It takes them, and a
+  minus, from `DARTSSAM_FEATURES=career,-pullOut` (or `all`) in its environment, or from
+  `"features"` in its `config.json` (where that is: [architecture.md](architecture.md); a list
+  that is there already gets the name added). Then restart the server and reload the app.
+  The app at the hosted site goes by the site's `host.json`, whichever computer
+  its cameras are on. A camera that already has its new name keeps it when
+  `cameraIds` is turned off again, and its line-up with it.
 - `"strict_csp"`: whether browsers refuse any script, connection or frame the
   site's content policy (`server/headers.py`) doesn't name. While `false` they
   only report it. Before turning it on, open the site with the browser's
@@ -323,7 +355,9 @@ page. Only the kind of screen is sent, never names or scores.
 Games are counted too (`gameEvent()` in `web/app.js`): `game_start` when a game
 begins and `game_end` when it finishes or is left, each with `game` (501, cricket
 and so on), `players`, `computer` (yes/no), `scoring` (cameras, phone or typed)
-and, on `game_end`, `outcome` (finished or left). To split reports by them: Admin
+and, on `game_end`, `outcome` (finished or left). With the feature `featureCounts`
+on, each also has `online` (yes/no), and an online match sends its start, and its
+end when the room closes. To split reports by them: Admin
 → Custom definitions → **Create custom dimension**, scope **Event**, once each
 for `game`, `players`, `computer`, `scoring` and `outcome` (the event parameter
 has the same name). They only fill from then on. The events themselves appear
@@ -481,10 +515,12 @@ emails when a day goes by without hearing from it.
 cd /opt/dartssam && runuser -u dartssam -- git pull
 runuser -u dartssam -- .venv/bin/pip install --no-cache-dir -r requirements-host.txt
 runuser -u dartssam -- python3 tools/fetch_pyodide.py
+runuser -u dartssam -- python3 tools/fetch_pose.py
 systemctl restart dartssam-host
 ```
 
-`fetch_pyodide.py` only downloads anything when its pinned version has changed.
+Both only download anything when their pinned version has changed. `fetch_pose.py`
+(about 17 MB) is for the throw analyser, which is off unless `throwAnalyser` is on.
 
 GitHub's history was rewritten on 2026-12-15 (`docs/releasing.md`). If
 `git pull` ever reports unrelated or diverging histories after such a rewrite,

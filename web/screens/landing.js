@@ -8,7 +8,7 @@
 import { LISTED_GAMES } from '../games/index.js';
 import { buildBoard } from '../board.js';
 import { pairing } from './cameras.js';
-import { $app, SOURCE, THEMES, account, data, esc, goStore, liveLine, screen, setScreen, store, tracker } from '../app.js';
+import { $app, SOURCE, THEMES, account, data, esc, goStore, liveLine, newDefaultsSignedIn, screen, setScreen, store, tracker } from '../app.js';
 import { keepGoing, keptGoing, pageIn } from '../pairkeep.js';
 import { renderWelcome } from './welcome.js';
 import { showTvLogin } from './tvlogin.js';
@@ -441,6 +441,7 @@ export async function signIn(provider, details) {
     const going = !!keptGoing(goStore, Date.now()), was = goStore.getItem('going');  // now: signed in, the app opens and uses it up
     const how = await account.signIn(provider, details);
     landing.newcomer = how !== 'in';
+    newDefaultsSignedIn(landing.newcomer);
     landing.mailStep = mailTo = '';  // the app opens: see createAccount above
     // New here: ask about a camera before the menu (see renderWelcome). Not when they came by
     // the link their cameras' computer showed: that has answered it, and opens the cameras.
@@ -449,9 +450,13 @@ export async function signIn(provider, details) {
     if (how === 'unnamed') { store.set('unnamed', account.account.id); if (going) goStore.setItem('going', was); }
     const askCamera = landing.newcomer && !pairing.code && !going;
     if (askCamera) store.set('newcomer', account.account.id);
+    // someone else's games were cleared from this device: start again from what is saved (a question still to be
+    // answered is asked then: begin, app.js)
+    if (had && had !== account.account.id) {
+      await window.caches?.delete('dartssam-data').catch(() => {});  // their stats, kept for offline
+      return location.reload();
+    }
     if (how === 'unnamed' || askCamera) renderWelcome();
-    // someone else's games were cleared from this device: start again from what is saved
-    if (had && had !== account.account.id) return location.reload();
     liveLine?.close();  // it reconnects, now as this person: their cameras' darts come down it
     data.sync(true);
     tracker.flush();

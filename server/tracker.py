@@ -27,6 +27,8 @@ LEFT_OVER = 0.15          # of a usual dart's px: less than this still different
 HEAL_AFTER = 2            # darts scored since the last pull-out before trusting a matching one
 BOUNCE_MAX_FRAMES = 25    # ~1.7 s at 15 fps: longer motion is a walk-up/hand, not a bounce-out
 BOUNCE_MAX_FRACTION = 0.08  # peak motion fraction: bigger is a hand/body in front of the board
+HAND_FRACTION = 0.05      # peak motion fraction: bigger is a hand taking darts out, not a dart dropping out by itself
+                          # (saved reports: one dart changes 0.007, at most 0.034; a hand pulling darts 0.13)
 
 # A phone on a stand doesn't keep still: each dart's thump leaves the picture a
 # few px from where it was, and then every wire and number looks changed. With
@@ -100,6 +102,7 @@ class Tracker:
         self.scored = []       # where those darts were scored, mm
         self.pulling = False   # something came out but the board didn't look empty: look again as it settles
         self.doubtful = False  # `empty` was taken with darts or a person in view (see STUCK_FRAMES)
+        self.hand = False      # a hand was at the board since it last looked just as the last look left it
         self.quiet = 0         # frames since something moved (`stable` also starts again after each look)
         self.changed_at = None  # still frames counted when a change first showed with nothing seen moving
         self.changed_px = 0
@@ -228,6 +231,27 @@ class Tracker:
         """Fewer changed px than this are too few for a dart like those thrown."""
         return LEFT_OVER * float(np.median(self.sizes)) if self.sizes else 0.0
 
+    @staticmethod
+    def _white_balance_only(base, frames, areas) -> bool:
+        """After a hand leaves, one camera can stay blue for seconds. Require
+        at least two unchanged views and check the odd one for a dart too."""
+        if len(areas) < 3 or len(areas) != len(frames):
+            return False
+        changed = [c for c, px in areas.items() if px >= detect.min_dart_area(frames[c].shape)]
+        if len(changed) != 1:
+            return False
+        c = changed[0]
+        a, b = base[c], frames[c]
+        # A shift across the whole picture, not just a coloured flight.
+        delta = b[::8, ::8].mean(axis=(0, 1)) - a[::8, ::8].mean(axis=(0, 1))
+        if np.ptp(delta) < 12:
+            return False
+        # Check brightness more strictly than usual, and retain strong colour
+        # edges even where a dart has the same brightness as the bed.
+        grey = detect.diff_mask(cv2.cvtColor(a, cv2.COLOR_BGR2GRAY), cv2.cvtColor(b, cv2.COLOR_BGR2GRAY), 20)
+        unit = detect.min_dart_area(b.shape)
+        return cv2.countNonZero(grey) < unit and cv2.countNonZero(detect.diff_mask(a, b, 60)) < unit
+
     def _is_empty(self, frames) -> bool:
         """Is this the empty board, as it is in any picture of it there is?
         `empty` alone can be wrong (taken with darts in the board), and wires
@@ -237,13 +261,21 @@ class Tracker:
         most = max(unit * len(frames), self._left_over())
         # A camera missing from an old picture has no comparison, not zero
         # changed pixels. Only use references covering every active view.
-        return any(self._area(base, frames) < most
-                   for base in [None if self.doubtful else self.empty, *self.known]
-                   if base and all(c in base and base[c].shape == f.shape for c, f in frames.items()))
+        for base in [None if self.doubtful else self.empty, *self.known]:
+            if not base or not all(c in base and base[c].shape == f.shape for c, f in frames.items()):
+                continue
+            areas = {c: cv2.countNonZero(self._diff(c, base[c], f)) for c, f in frames.items()}
+            if sum(areas.values()) < most or self._white_balance_only(base, frames, areas):
+                return True
+        return False
 
     def _taken_out(self, frames, look):
-        """The darts are out: this is the empty board now."""
+        """The darts are out: this is the empty board now. The event says hand:
+        False when the one dart left went with nothing like a hand seen: it
+        dropped out by itself. Several going at once are always pulled."""
         look["outcome"] = "takeout"
+        event = {"type": "takeout", "hand": False} if self.darts == 1 and not self.hand else {"type": "takeout"}
+        self.hand = False
         if self.empty is not None and not self.doubtful:
             self.known.append(self.empty)
         self.ref = self.empty = dict(frames)
@@ -257,7 +289,7 @@ class Tracker:
         self._burst_frames = 0
         self._burst_peak = 0.0
         self._burst_ready = False
-        return [{"type": "takeout"}]
+        return [event]
 
     @staticmethod
     def _translation(before, after):
@@ -356,6 +388,8 @@ class Tracker:
             if self._last_motion_frac > self._burst_peak:
                 self._burst_peak = self._last_motion_frac
             self._burst_ready = True
+            if self._last_motion_frac > HAND_FRACTION or self._burst_frames > BOUNCE_MAX_FRAMES:
+                self.hand = True
             return []
         self.stable += 1
         self.quiet += 1
@@ -384,12 +418,21 @@ class Tracker:
             return []
         if not self.steady:
             frames = self._settle_rig(frames, masks)
-        biggest = max(detect.changed_fraction(m) for m in masks.values())
+        areas = {c: cv2.countNonZero(m) for c, m in masks.items()}
+        biggest = max(px / masks[c].size for c, px in areas.items())
+        differs = any(px >= detect.min_dart_area(masks[c].shape) for c, px in areas.items())
+        # Let the white balance return without scoring it or holding up calibration.
+        if self.clean and not self.pulling and differs and self._white_balance_only(self.ref, frames, areas):
+            self.ref = self.empty = dict(frames)
+            self.calm = True
+            self.hand = self._burst_ready = False
+            self._burst_frames = self._burst_peak = 0
+            self.changed_at = None
+            return []
         # Out of the board, whatever the newest empty picture says. While darts
         # are being pulled it is asked again as the picture settles: the last
         # change (a hand leaving, the light coming back) can be too small to
         # be looked at on its own.
-        differs = any(cv2.countNonZero(m) >= detect.min_dart_area(m.shape) for m in masks.values())
         now_and_then = self.stable % self.stable_frames == 0
         if ((self.darts > 0 and differs and (now_and_then or biggest <= detect.MAX_DART_FRACTION))
                 or (self.pulling and now_and_then)) and self._is_empty(frames):
@@ -429,7 +472,7 @@ class Tracker:
             if not differs:
                 self.changed_at = None
             elif self.quiet > self.stable_frames:
-                px = sum(cv2.countNonZero(m) for m in masks.values())
+                px = sum(areas.values())
                 # A moving dart can cover the same number of pixels in a
                 # different place. Compare with the start of the still spell
                 # so gradual movement also restarts the settling period.
@@ -447,7 +490,7 @@ class Tracker:
         # A phone has one camera, so the tip is all it has: follow the thin point.
         sightings = {c: (detect.find_dart(m, self.H[c], detect.diff_strength(self.ref[c], frames[c]) if self.steady else None,
                                           after=frames[c] if self.use_nn else None)
-                         if cv2.countNonZero(m) >= detect.min_dart_area(m.shape) else None)
+                         if areas[c] >= detect.min_dart_area(m.shape) else None)
                      for c, m in masks.items() if c in self.H}
         if not self.steady and len(masks) == 1:
             for c, s in list(sightings.items()):
@@ -456,9 +499,8 @@ class Tracker:
         lines = [s for s in sightings.values() if s is not None]
         # Check removal even when no dart is found (e.g. NN mode after all darts
         # are pulled out, where the "after" frame is the empty board).
-        changed = any(cv2.countNonZero(m) >= detect.min_dart_area(m.shape) for m in masks.values())
-        area = self._area(self.empty, frames) if (lines or (self.darts > 0 and changed)) else None
-        empty_now = self.darts > 0 and changed and not lines and self._looks_empty(frames)
+        area = self._area(self.empty, frames) if (lines or (self.darts > 0 and differs)) else None
+        empty_now = self.darts > 0 and differs and not lines and self._looks_empty(frames)
         removing = self.darts > 0 and area is not None and (area < 0.85 * self.area_vs_empty or empty_now)
         burst_frames, burst_peak, burst_ready = self._burst_frames, self._burst_peak, self._burst_ready
         self._burst_frames = 0
@@ -469,10 +511,12 @@ class Tracker:
             if (burst_ready and not self.shifts and not self._burst_shifted
                     and self.darts < 3 and 1 <= burst_frames <= BOUNCE_MAX_FRAMES
                     and MOTION_FRACTION < burst_peak <= BOUNCE_MAX_FRACTION
-                    and all(cv2.countNonZero(m) < detect.min_dart_area(m.shape) for m in masks.values())):
+                    and not differs):
                 self._look(frames, masks, sightings, "bounce")
                 return [{"type": "bounce"}]
-            if any(cv2.countNonZero(m) >= detect.MIN_PART_AREA for m in masks.values()):
+            if not differs and not self.pulling:
+                self.hand = False  # it came and went, and the darts are as they were
+            if any(px >= detect.MIN_PART_AREA for px in areas.values()):
                 self._unseen(frames, masks, "nothing dart-shaped")
             # Follow slow light drift. But if something was taken into ref
             # without being scored (see below), the board may not be empty:
@@ -565,7 +609,7 @@ class Tracker:
             return []
         self.darts += 1
         self.since_low += 1
-        self.occluded = self.pulling = False
+        self.occluded = self.pulling = self.hand = False
         self.sizes.append(sum(s.area for s in lines))
         self.scored.append((float(x), float(y)))
         look["outcome"] = "dart"

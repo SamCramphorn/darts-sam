@@ -49,6 +49,7 @@ const state = {
   events: [],
   clicks: [],
   quit: [],
+  features: new Set(),  // the unreleased ones that are on
 };
 
 globalThis.__flashHoldState = state;
@@ -68,7 +69,7 @@ globalThis.document = {
 const loader = `
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-const REAL = new Set(['../engine.js', '../tv-camera.js', '../voice.js', '../speech.js', '../sync.js', '../bot.js', '../banter.js', '../routine.js', '../i18n.js', '../teams.js', '../games/sportRules.js', '../games/sportProgress.js', '../games/botFocus.js']);
+const REAL = new Set(['../engine.js', '../typedart.js', '../tv-camera.js', '../voice.js', '../speech.js', '../sync.js', '../bot.js', '../banter.js', '../routine.js', '../i18n.js', '../teams.js', '../games/sportRules.js', '../games/sportProgress.js', '../games/botFocus.js']);
 export async function resolve(spec, ctx, next) {
   const parent = ctx.parentURL ?? '';
   if (/\\/web\\/screens\\/game\\.js$/.test(parent) && !REAL.has(spec)) {
@@ -99,6 +100,14 @@ export async function load(url, ctx, next) {
     return {
       format: 'module',
       source: 'export const playArcadeEvents = (_ctx, evs) => { globalThis.__flashHoldState.arcadeSfx.push(...evs); }; export const playCountdownBeep = () => {};',
+      shortCircuit: true,
+    };
+  }
+  if (spec === './phonegame.js') {
+    const real = new URL('./phonegame.js', u.searchParams.get('from')).href;
+    return {
+      format: 'module',
+      source: 'export * from ' + JSON.stringify(real) + '; export const onPhone = () => globalThis.__flashHoldState.onPhone === true;',
       shortCircuit: true,
     };
   }
@@ -135,6 +144,7 @@ export async function load(url, ctx, next) {
       phone: '{ scoring: () => globalThis.__flashHoldState.phoneScoring }',
       queueSync: '() => {}',
       refreshStatus: '() => {}',
+      replayStatus: '() => globalThis.__flashHoldState.replay',
       say: 'text => { globalThis.__flashHoldState.said.push(text); }',
       sayBanter: '() => {}',
       screen: '"game"',
@@ -147,6 +157,7 @@ export async function load(url, ctx, next) {
       speech: '{ active: () => false, supported: () => false, stop() {} }',
       store: '{ get: (k, d) => globalThis.__flashHoldState.storeData.get(k) ?? d, set: (k, v) => globalThis.__flashHoldState.storeData.set(k, v) }',
       tracker: '{ entered() {}, moved() {}, undone() {} }',
+      voice: '{ none: () => globalThis.__flashHoldState.noVoice === true }',
     };
     const code = names.map(n => {
       if (n === 'match') return 'export let match = null; export function __setMatch(m) { match = m; }';
@@ -157,12 +168,22 @@ export async function load(url, ctx, next) {
     }).join('\\n');
     return { format: 'module', source: code, shortCircuit: true };
   }
+  // Of web/gated.js, the names that draw something: '' until their part is loaded, as it says itself.
+  const blank = spec === '../gated.js' ? [...readFileSync(new URL('../gated.js', u.searchParams.get('from')), 'utf8').matchAll(/(\\w+) = blank\\b/g)].map(m => m[1]) : [];
   const code = names.map(n => {
+    if (blank.includes(n)) return 'export const ' + n + ' = () => "";';
+    if (n === 'featureOn') return 'export const featureOn = name => globalThis.__flashHoldState.features.has(name);';
+    if (n === 'phoneGameEnabled') return 'export const phoneGameEnabled = () => globalThis.__flashHoldState.phoneGameEnabled === true;';
+    if (n === 'clipsFor') return 'export const clipsFor = () => globalThis.__flashHoldState.clips ?? [];';
+    if (n === 'checkoutFor') return 'export const checkoutFor = () => globalThis.__flashHoldState.finish ?? null;';
+    if (n === 'foundUp') return 'export const foundUp = () => !!globalThis.__flashHoldState.foundUp;';
     if (n === 'WARMUP_STEPS') return 'export const WARMUP_STEPS = [];';
     if (n === 'menu') return 'export const menu = {};';
     if (n === 'knockHold') return 'export const knockHold = { list: () => [] };';
     if (n === 'bases') return 'export const bases = null;';
     if (n === 'roomToMatch') return 'export const roomToMatch = (...a) => globalThis.__flashHoldState.roomToMatch(...a);';
+    if (n === 'sanitizeEv') return 'export const sanitizeEv = ev => ev;';
+    if (n === 'ONLINE_VISIT_HOLD_MS') return 'export const ONLINE_VISIT_HOLD_MS = 5000;';
     if (n === 'photoAsk') return 'export const photoAsk = null;';
     if (n === 'achievementsOn' || n === 'photosOn') return 'export const ' + n + ' = () => false;';
     if (n === 'earnedLine' || n === 'slipHtml' || n === 'summaryHtml' || n === 'quitTerms') return 'export const ' + n + ' = () => "";';
@@ -178,6 +199,8 @@ register('data:text/javascript,' + encodeURIComponent(loader));
 const appStub = await import('../web/app.js');
 const { compute, newMatch, gameById } = await import('../web/engine.js');
 const game = await import('../web/screens/game.js');
+const { GAMES } = await import('../web/games/index.js');
+const { createWarmup } = await import('../web/routine.js');
 
 let nextId = 1;
 function setupMatch(players, bots = null, gameId = 'x01', opts = { start: 501, out: 'double' }) {
@@ -725,6 +748,26 @@ test('TV mode mid-visit with camera shows remaining score and checkout needed in
 
   delete state.settings.view;
   appStub.__setCam(false, 0);
+});
+
+test('Report stays in the top bar while pulling darts in Simple view', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  state.settings.simple = true;
+  state.autoScore = true;
+  t.after(() => {
+    delete state.settings.simple;
+    appStub.__setCam(false, 0);
+  });
+  appStub.__setCam(false, 0);
+  setupMatch(['Sam']);
+  game.renderGame();
+  assert.doesNotMatch(sideEl.innerHTML, /data-act="report"/);
+  appStub.__setCam(true, 3);
+  for (let i = 0; i < 3; i++) game.push({ t: 'dart', seg: 20, mult: 1, src: 'cam' });
+  assert.ok(game.pullWaiting());
+  assert.match(sideEl.innerHTML, /class="top">[\s\S]*?data-act="report"[^>]*>Report<\/button>/);
+  game.cameraRemoval(true);
+  assert.match(sideEl.innerHTML, /data-act="report"/);
 });
 
 test('Simple mode shows only remaining, checkout and visit score across Card and TV modes while Data mode keeps full details', () => {
@@ -2321,4 +2364,422 @@ test('"Quit & start new game" quits the game it asked about, and no other that h
   appStub.__setMatch({ ...open, log: [D(20, 3), D(20, 2), D(1, 1)] });  // won meanwhile in the other window
   answer();
   assert.deepEqual([state.quit, started], [[], 0], 'a finished result is not thrown away');
+});
+
+// ---------- pulling one or two darts out ----------
+const defaultOpts = g => Object.fromEntries((g.options ?? []).map(o => [o.key, o.default ?? o.choices?.[0]?.value]));
+function withCamera(t, pullOut = true) {
+  if (pullOut) state.features.add('pullOut');
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 1e6 });
+  appStub.__setCam(true, 2);
+  state.autoScore = true;
+  state.settings.turnHold = 0;
+  t.after(() => { appStub.__setCam(false, 0); state.autoScore = false; delete state.settings.turnHold; state.features.delete('pullOut'); });
+}
+const camDart = (seg, mult = 1) => game.push({ t: 'dart', seg, mult, x: 5, y: 60, src: 'cam' });
+
+test('pulling one or two darts out ends the visit in every game, and Undo opens it again', t => {
+  withCamera(t);
+  let checked = 0;
+  for (const [g, extra] of [...GAMES.map(g => [g, {}]), [gameById('zombies'), { pace: 'turn' }]]) {  // real-time by default
+    const players = g.minPlayers === 1 && g.maxPlayers === 1 ? ['Ann'] : ['Ann', 'Ben'];
+    for (const n of [1, 2]) {
+      const m = setupMatch(players, null, g.id, { ...defaultOpts(g), ...extra, seed: 7 });
+      for (let i = 0; i < n; i++) camDart(1);
+      const s = compute(m), at = `${g.id}, ${n}`;
+      if (s.winner != null || s.turn.length !== n || s.turnOver) continue;  // the darts themselves ended the visit
+      game.cameraRemoval(false);
+      assert.equal(m.log.length, n, `${at}: only some pulled`);
+      game.cameraRemoval(true, false);
+      assert.equal(m.log.length, n, `${at}: it dropped out by itself`);
+      assert.match(takeoutStatus.textContent, /Dart dropped out/, at);
+      game.cameraRemoval(true);
+      assert.deepEqual(m.log.slice(n).map(e => e.t), ['next'], at);
+      const after = compute(m), added = after.throws.slice(n);
+      assert.equal(after.turn.length, 0, at);
+      assert.ok(added.length <= 3 - n && added.every(d => d.src === 'miss' && d.player === 0), at);
+      // Where pressing Miss for the rest would have left the game (Golf keeps the shot instead).
+      const missed = compute({ ...m, log: [...m.log.slice(0, n), ...added.map(() => ({ t: 'dart', seg: 0, mult: 0, src: 'miss' }))] });
+      if (added.length) assert.deepEqual([after.current, after.round, after.winner], [missed.current, missed.round, missed.winner], at);
+      else assert.ok(g.keep && after.current === 1, at);
+      assert.match(takeoutStatus.textContent, added.length ? /counted as (a miss|misses)/ : /^✓ Board clear$/, at);
+      game.cameraRemoval(true);
+      assert.equal(m.log.length, n + 1, `${at}: a second look at the clear board`);
+      game.undo();
+      assert.deepEqual(compute(m).turn.map(d => d.seg), Array(n).fill(1), `${at}: undone`);
+      checked++;
+    }
+  }
+  assert.ok(checked >= GAMES.length, `${checked} visits checked`);
+});
+
+test('an early pull-out never counts against the next player, or a turn the cameras had no part in', t => {
+  withCamera(t);
+  const m = setupMatch(['Ann', 'Ben']);
+  game.cameraRemoval(true);
+  assert.equal(m.log.length, 0, 'nothing thrown');
+  camDart(20); camDart(5);
+  game.cameraRemoval(true);
+  assert.equal(compute(m).lastVisit.total, 25);
+  game.push({ t: 'dart', seg: 19, mult: 1, src: 'tap' });
+  game.cameraRemoval(true);
+  assert.deepEqual(compute(m).turn.map(d => d.seg), [19], 'a tapped turn is the player’s to end');
+  camDart(18);
+  game.cameraRemoval(true);
+  assert.equal(compute(m).current, 0, 'one the cameras saw a dart of is not');
+
+  // End turn pressed before the darts were pulled, then the next player taps a dart in.
+  camDart(20);
+  game.push({ t: 'next' });
+  game.push({ t: 'dart', seg: 3, mult: 1, src: 'tap' });
+  game.cameraRemoval(true);
+  assert.deepEqual(compute(m).turn.map(d => d.seg), [3]);
+});
+
+test('a camera dart put right by hand is still pulled out like one', t => {
+  withCamera(t);
+  const m = setupMatch(['Ann', 'Ben']);
+  camDart(20);
+  game.localGameAct('local-edit-slot', { idx: 0, slot: 1 });
+  game.commitLocalBoardEdit({ seg: 1, mult: 1 });
+  assert.equal(m.log[0].src, 'tap');
+  game.cameraRemoval(true);
+  assert.equal(compute(m).current, 1);
+});
+
+test('warm-up darts pulled early end that warm-up turn', t => {
+  withCamera(t);
+  const m = setupMatch(['Ann', 'Ben']);
+  m.warmup = createWarmup([null, null]);
+  camDart(20); camDart(5);
+  game.cameraRemoval(true, false);
+  assert.equal(m.warmup.current, 0);
+  game.cameraRemoval(true);
+  assert.equal(m.warmup.current, 1);
+  game.cameraRemoval(true);
+  assert.equal(m.warmup.current, 1);
+  assert.equal(m.log.length, 0);
+});
+
+test('online, pulling two darts out hands the turn over once, with the miss on show', t => {
+  withCamera(t);
+  const sent = [];
+  appStub.online.enter = (type, { send }) => send();
+  appStub.online.sendAct = a => { sent.push(a); return true; };
+  let handed = 0;
+  appStub.online.sendHandoff = () => { handed++; };
+  const m = setupMatch(['Ann', 'Ben']);
+  m.online = { roomId: 'r', status: 'playing', turnSeat: 0, visitStart: 0, seq: 2, myAccountId: 'a',
+    seats: [{ controllerAccountId: 'a' }, { controllerAccountId: 'b' }] };
+  m.log = [{ t: 'dart', seg: 20, mult: 1, src: 'cam', ts: 1 }, { t: 'dart', seg: 5, mult: 1, src: 'cam', ts: 2 }];
+  game.cameraRemoval(true, false);
+  assert.equal(sent.length, 0, 'dropped out by itself');
+  game.cameraRemoval(true);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].ev.t, 'next');
+  assert.deepEqual([sent[0].turnEnd, sent[0].nextSeat, sent[0].finished], [true, 1, false]);
+  assert.equal(handed, 0);
+
+  // The server's answer: the visit stays up, and can be undone, until the hold runs out.
+  m.log.push({ ...sent[0].ev });
+  Object.assign(m.online, { seq: 3, holdUntil: Date.now() + sent[0].holdMs });
+  game.renderGame();
+  assert.equal((sideEl.innerHTML.match(/<b>Miss<\/b>/g) ?? []).length, 1);
+  game.cameraRemoval(true);
+  assert.equal(sent.length, 1, 'not ended twice');
+
+  // Handed over: the board is the opponent's business now.
+  Object.assign(m.online, { holdUntil: null, turnSeat: 1, visitStart: 3 });
+  game.cameraRemoval(true);
+  assert.equal(sent.length, 1);
+});
+
+test('pullOut off: a takeout does what the released app does', t => {
+  withCamera(t, false);
+  const m = setupMatch(['Ann', 'Ben']);
+  camDart(20); camDart(5);
+  game.cameraRemoval(true);
+  assert.equal(compute(m).current, 1, 'two darts and a pull end the visit');
+  assert.equal(compute(m).lastVisit.total, 25);
+  assert.equal(takeoutStatus.textContent, '✓ Board clear');
+  camDart(20);
+  game.cameraRemoval(true, false);
+  assert.equal(compute(m).current, 0, 'a drop-out does too');
+  game.push({ t: 'dart', seg: 19, mult: 1, src: 'tap' });
+  game.cameraRemoval(true);
+  assert.equal(compute(m).current, 1, 'and a pull after a tapped dart');
+  const w = setupMatch(['Ann', 'Ben']);
+  w.warmup = createWarmup([null, null]);
+  camDart(20);
+  game.cameraRemoval(true);
+  assert.deepEqual([w.warmup.current, w.warmup.turn.length], [0, 1], 'the warm-up takes no notice');
+});
+
+// ---------- the shot clock running out on one device ----------
+test('shotClock: on, running out says "Time!" and records nothing; off, the rest of the visit is misses, as released', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 2e6 });
+  t.after(() => { state.features.delete('shotClock'); state.settings.entry = 'board'; });
+  const runOut = (on, entry) => {
+    state.features[on ? 'add' : 'delete']('shotClock');
+    state.settings.entry = entry;
+    const m = setupMatch(['Ann', 'Ben'], null, 'x01', { start: 501, out: 'double', shotTimer: 20 });
+    game.renderGame();
+    if (entry === 'board') game.push({ t: 'dart', seg: 20, mult: 1, src: 'tap' });
+    const before = m.log.length;
+    t.mock.timers.tick(20600);
+    game.renderGame();
+    return { m, added: m.log.slice(before), shown: sideEl.innerHTML };
+  };
+  for (const entry of ['board', 'pad']) {
+    const on = runOut(true, entry);
+    assert.deepEqual(on.added, [], entry);
+    assert.match(on.shown, /shot-clock-sec">Time!</, entry);
+    const off = runOut(false, entry), s = compute(off.m);
+    assert.ok(off.added.length, entry);
+    assert.deepEqual([s.current, s.lastVisit.total], [1, entry === 'board' ? 20 : 0], entry);
+    assert.doesNotMatch(off.shown, /shot-clock-sec">Time!</, entry);
+  }
+});
+
+test('the shot clock stands while somebody found for a match online waits for an answer (screens/findmatch.js)', t => {
+  t.after(() => { state.foundUp = false; });
+  setupMatch(['Ann', 'Ben'], null, 'x01', { start: 501, out: 'double', shotTimer: 20 });
+  for (const up of [false, true, false]) {
+    state.foundUp = up;
+    game.renderGame();
+    game.renderGame();  // (it is drawn first, and looked at after)
+    assert.match(sideEl.innerHTML, up ? /class="shot-clock paused"/ : /class="shot-clock"/);
+  }
+});
+
+// ---------- a dart typed on a keyboard ----------
+test('typedDarts: on, T20 and Enter is a dart; off, no key is, and the hints are the released ones', t => {
+  t.after(() => state.features.delete('typedDarts'));
+  const type = m => ['t', '2', '0', 'Enter'].map(key => game.typeDart({ key, shiftKey: false }, compute(m)));
+  const hints = () => /kbd-hint">([^<]*)</.exec(sideEl.innerHTML)?.[1];
+  let m = setupMatch(['Ann', 'Ben']);
+  game.renderGame();
+  assert.deepEqual(type(m), [false, false, false, false]);
+  assert.equal(m.log.length, 0);
+  assert.match(hints(), /^Keys: M miss .* · T TV /);
+  state.features.add('typedDarts');
+  m = setupMatch(['Ann', 'Ben']);
+  game.renderGame();
+  assert.match(hints(), /^Keys: 20, T20, .* · Shift\+T TV /);
+  assert.deepEqual(type(m), [true, true, true, true]);
+  assert.deepEqual(m.log.map(d => [d.seg, d.mult, d.src]), [[20, 3, 'tap']]);
+});
+
+// ---------- what somebody new starts with (web/newdefaults.js) ----------
+test('newDefaults: in the TV view the whole board is there to tap, and it zooms in once cameras score', t => {
+  const was = { ...state.settings };
+  t.after(() => {
+    appStub.__setCam(false, 0);
+    state.phoneScoring = false;
+    for (const k of Object.keys(state.settings)) delete state.settings[k];
+    Object.assign(state.settings, was);
+  });
+  Object.assign(state.settings, { view: 'tv', simple: true });
+  setupMatch(['Ann', 'Ben']);
+  let box = null;
+  game.gameBoard.ui.showTarget = (_bed, { viewBox }) => { box = viewBox ?? null; };
+  const see = () => { game.renderGame(); return [box !== null, /data-act="tvcam" aria-pressed="(\w+)"/.exec(game.viewOptions())[1]]; };
+  // what is saved | by hand | the board's cameras | a phone's camera
+  for (const [saved, hand, cams, phone] of [['cameras', false, true, true], [undefined, true, true, true], [true, true, true, true], [false, false, false, false]]) {
+    state.settings.tvCam = saved;
+    assert.deepEqual(see(), [hand, String(hand)], `${saved}, by hand`);
+    appStub.__setCam(true, 2);
+    assert.deepEqual(see(), [cams, String(cams)], `${saved}, with cameras`);
+    appStub.__setCam(false, 0);
+    state.phoneScoring = true;
+    assert.deepEqual(see(), [phone, String(phone)], `${saved}, with a phone's camera`);
+    state.phoneScoring = false;
+  }
+  // the sports are framed in every view, so they are for somebody new as well
+  setupMatch(['Ann', 'Ben'], null, 'golf', {});
+  game.gameBoard.ui.showTarget = (_bed, { viewBox }) => { box = viewBox ?? null; };
+  state.settings.tvCam = 'cameras';
+  assert.deepEqual(see(), [true, 'true']);
+  state.settings.tvCam = false;
+  assert.deepEqual(see(), [false, 'false']);
+});
+
+test('newDefaults: on a phone the TV view waits for the cameras, or until it is turned on there', t => {
+  const was = { ...state.settings };
+  t.after(() => {
+    appStub.__setCam(false, 0);
+    state.onPhone = state.phoneGameEnabled = false;
+    state.autoScore = true;
+    for (const k of Object.keys(state.settings)) delete state.settings[k];
+    Object.assign(state.settings, was);
+  });
+  setupMatch(['Ann', 'Ben']);
+  const tv = () => /data-act="tv" aria-pressed="(\w+)"/.exec(game.viewOptions())[1] === 'true';
+  const see = () => { game.renderGame(); return tv(); };
+  const given = () => Object.assign(state.settings, { view: 'tv', tvCam: 'cameras', phoneTv: 'cameras' });
+  given();
+  state.autoScore = true;
+  assert.equal(see(), true, 'on a computer it is there from the start');
+  state.onPhone = true;
+  assert.equal(see(), true, 'and so it is on a phone with the layout from before');
+  state.phoneGameEnabled = true;
+  assert.equal(see(), false);
+  appStub.__setCam(true, 2);
+  assert.equal(see(), true, 'the cameras score');
+  state.autoScore = false;
+  assert.equal(see(), false, 'paused: darts are tapped again');
+  state.autoScore = true;
+  appStub.__setCam(false, 0);
+  game.toggleTv();
+  assert.deepEqual([see(), state.settings.view, state.settings.phoneTv], [true, 'tv', true], 'turned on here');
+  game.toggleTv();
+  assert.deepEqual([see(), state.settings.view], [false, 'cards'], 'and off');
+  // chosen by somebody who was not given it: as ever
+  delete state.settings.phoneTv;
+  state.settings.view = 'tv';
+  assert.equal(see(), true);
+});
+
+test('99 Darts and Free Mode offer video replay when camera scoring is available and replay enabled', t => {
+  const was = state.autoScore, video = state.settings.visitVideo;
+  t.after(() => {
+    appStub.__setCam(false, 0);
+    state.autoScore = was;
+    state.settings.visitVideo = video;
+    delete state.replay; delete state.clips;
+  });
+  appStub.__setCam(true, 2);
+  state.autoScore = true;
+  state.replay = 'ready';
+  state.clips = [{ key: 'a' }];
+  for (const id of ['d99', 'free']) {
+    setupMatch(['Ann'], null, id, {});
+    for (const enabled of [true, false]) {
+      state.settings.visitVideo = enabled;
+      game.renderGame();
+      assert.equal(sideEl.innerHTML.includes('data-act="replay-video"'), enabled, id);
+    }
+  }
+});
+
+test('on a phone the video of a throw and the picture of a finish are among the Options until the match is over', t => {
+  const was = state.autoScore;
+  t.after(() => {
+    appStub.__setCam(false, 0);
+    state.onPhone = state.phoneGameEnabled = false;
+    state.autoScore = was;
+    delete state.replay; delete state.clips; delete state.finish;
+  });
+  const m = setupMatch(['Ann', 'Ben'], null, 'x01', { start: 101, out: 'double' });
+  appStub.__setCam(true, 2);
+  state.autoScore = true;
+  state.replay = 'ready';
+  const both = /data-act="(replay-video|save-checkout)">([^<]+)</g;
+  const see = () => { game.renderGame(); return [sideEl.innerHTML, game.viewOptions()].map(html => [...html.matchAll(both)].map(b => b[2])); };
+  const names = ['Video replay', 'Save checkout · 60'];
+  state.onPhone = state.phoneGameEnabled = true;
+  assert.deepEqual(see(), [[], []], 'nothing to keep yet');
+  state.clips = [{ key: 'a' }];
+  assert.deepEqual(see(), [[], ['Video replay']]);
+  state.finish = { total: 60 };  // (of the leg before)
+  assert.deepEqual(see(), [[], names]);
+  assert.match(game.viewOptions(), /^<button class="ghost" data-act="replay-video">/, 'they come first');
+  state.phoneGameEnabled = false;
+  assert.deepEqual(see(), [names, []], 'the layout from before has them in its row of buttons');
+  state.phoneGameEnabled = true;
+  for (const [seg, mult] of [[20, 3], [1, 1], [20, 2]]) m.log.push({ t: 'dart', seg, mult });
+  assert.deepEqual(see(), [names, []], 'and so has this one when the match is over');
+});
+
+test('newDefaults: View has a switch for the caller, with the feature on and where there is a voice', t => {
+  const voice = state.settings.voice;
+  t.after(() => { state.features.delete('newDefaults'); state.settings.voice = voice; state.noVoice = false; });
+  setupMatch(['Ann', 'Ben']);
+  const caller = on => {
+    state.settings.voice = on;
+    game.renderGame();
+    return /data-act="caller-toggle" aria-pressed="(\w+)">([^<]+)</.exec(game.viewOptions())?.slice(1) ?? null;
+  };
+  assert.equal(caller(true), null);
+  state.features.add('newDefaults');
+  assert.deepEqual([caller(true), caller(false)], [['true', 'Voice caller: on'], ['false', 'Voice caller: off']]);
+  state.noVoice = true;
+  assert.equal(caller(true), null);
+});
+
+test('with "Call each dart" on, every dart is said as it lands, and the visit\'s total after the third', t => {
+  const was = { eachDart: state.settings.eachDart };
+  t.after(() => { state.settings.eachDart = was.eachDart; });
+  const said = on => {
+    state.settings.eachDart = on;
+    setupMatch(['Ann', 'Ben']);
+    game.renderGame();
+    state.said.length = 0;
+    for (const [seg, mult] of [[20, 3], [5, 1], [0, 0]]) game.push({ t: 'dart', seg, mult, src: 'tap' });
+    return [...state.said];
+  };
+  assert.deepEqual(said(true).map(s => s.split('. ')[0]), ['Treble 20', '5', 'Miss']);
+  assert.match(said(true)[2], /^Miss\. 65\b/);
+  assert.match(said(false).join('|'), /^\|*65\b/);
+});
+
+// ---------- the TV view with Simple on: on a phone the card stands in for the bar of scores under the board ----------
+const inTvSimple = (t, more = {}) => {
+  const was = { ...state.settings };
+  t.after(() => { for (const k of Object.keys(state.settings)) delete state.settings[k]; Object.assign(state.settings, was); });
+  Object.assign(state.settings, { view: 'tv', simple: true, ...more });
+};
+test('TV view and Simple: the card has the others\' scores, and the legs and sets of a match that has them', t => {
+  inTvSimple(t);
+  const card = (gameId, opts) => {
+    setupMatch(['Ann', 'Ben'], null, gameId, opts);
+    game.renderGame();
+    const html = sideEl.innerHTML, line = /<div class="simple-others( in-bar)?">(.*?)<\/div>/.exec(html);
+    return [html.includes('class="simple-rem nobar"'), !!line?.[1], line?.[2].replace(/<\/span>\s*<span[^>]*>/g, ' | ').replace(/<[^>]+>/g, '').trim() ?? null];
+  };
+  const x01 = more => card('x01', { start: 501, out: 'double', ...more });
+  assert.deepEqual(x01({ legs: 1 }), [true, true, 'Ben: 501']);
+  assert.deepEqual(x01({ legs: 3 }), [true, true, 'Ben: 501 | Legs: Ann 0, Ben 0']);
+  assert.deepEqual(x01({ legs: 3, sets: 3 }), [true, true, 'Ben: 501 | Sets: Ann 0, Ben 0 | Legs: Ann 0, Ben 0']);
+  assert.deepEqual(card('clock', {}).slice(0, 2), [true, true]);
+  assert.equal(card('golf', {})[0], false);  // the sports have a layout of their own
+  delete state.settings.view;  // no bar there to stand in for, but just as short
+  assert.deepEqual(x01({ legs: 3 }), [true, false, 'Ben: 501']);
+  assert.equal(card('golf', {})[0], false);
+});
+
+test('newDefaults: in Cricket, Simple mode has everybody\'s marks in place of how many numbers are closed', t => {
+  inTvSimple(t);
+  t.after(() => state.features.delete('newDefaults'));
+  const card = (on, gameId = 'cricket', opts = {}) => {
+    state.features[on ? 'add' : 'delete']('newDefaults');
+    setupMatch(['Ann', 'Ben'], null, gameId, opts);
+    for (const [seg, mult] of [[20, 3], [19, 1]]) game.push({ t: 'dart', seg, mult, src: 'tap' });
+    return sideEl.innerHTML;
+  };
+  const has = (html, ...what) => what.map(x => html.includes(x));
+  const marked = 'class="simple-rem nobar marked" style="--rows:2;--len:3">', plain = 'class="simple-rem nobar" role="status">';
+  const parts = [marked, plain, 'aria-label="closed"', 'aria-label="one mark"', '1/7 closed', 'class="simple-others'];
+  assert.deepEqual(has(card(false), ...parts), [false, true, false, false, true, true]);
+  assert.deepEqual(has(card(true), ...parts), [true, false, true, true, false, false]);
+  assert.ok(sideEl.innerHTML.includes('pts in-bar'));
+  delete state.settings.view;  // no bar there with the scores
+  assert.deepEqual(has(card(true), marked, 'class="pts"', 'pts in-bar'), [true, true, false]);
+  assert.deepEqual(has(card(true, 'x01', { start: 501, out: 'double' }), 'simple-marks', plain), [false, true]);
+});
+
+test('TV view and Simple: a visit\'s total is laid over the card, which keeps its room; with no card there, it has the side', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  inTvSimple(t, { flashHold: 'time' });
+  const visit = () => {
+    setupMatch(['Ann', 'Ben']);
+    game.renderGame();
+    for (const [seg, mult] of [[20, 3], [20, 1], [5, 1]]) game.push({ t: 'dart', seg, mult, src: 'tap' });
+    assert.ok(hasFlash());
+    const html = sideEl.innerHTML;
+    return ['class="flashwrap"', 'class="simple-board"', 'tv-flash', '<div class="big">85</div>'].map(x => html.includes(x));
+  };
+  assert.deepEqual(visit(), [true, true, false, true]);
+  state.settings.simple = false;
+  assert.deepEqual(visit(), [false, false, true, true]);
 });

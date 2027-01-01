@@ -13,6 +13,7 @@ import { t, tp } from '../i18n.js';
 const bed = n => (n === 25 ? t('the bull') : t('the {n}', { n }));
 const darts = s => s.opts.darts ?? 99;  // the app always sends the options; a bare {} gets the default
 const target = s => s.opts.seg ?? 20;
+export const targetPoints = (seg, dart) => dart.mult > 0 && dart.seg === seg ? dart.mult : 0;
 const pct = (n, of) => (of ? Math.round(n / of * 100) : 0);
 const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
@@ -41,19 +42,39 @@ export default {
   ],
 
   // by[i]: player i's darts by ring, [misses, singles, doubles, trebles]
-  init(n) { return { hits: Array(n).fill(0), thrown: Array(n).fill(0), by: [...Array(n)].map(() => [0, 0, 0, 0]) }; },
+  init(n) {
+    const zeros = () => Array(n).fill(0);
+    return {
+      hits: zeros(), points: zeros(), streak: zeros(), bestStreak: zeros(), thrown: zeros(),
+      by: [...Array(n)].map(() => [0, 0, 0, 0]),
+    };
+  },
 
   dart(s, d) {
-    const p = s.current;
+    const p = s.current, points = targetPoints(target(s), d);
     s.thrown[p]++;
-    if (d.mult > 0 && d.seg === target(s)) { s.hits[p]++; s.by[p][d.mult]++; } else s.by[p][0]++;
+    s.by[p][points]++;
+    if (points) {
+      s.hits[p]++;
+      s.points[p] += points;
+      s.streak[p]++;
+      s.bestStreak[p] = Math.max(s.bestStreak[p], s.streak[p]);
+    } else s.streak[p] = 0;
     if (p === s.players.length - 1 && s.thrown[p] >= darts(s)) finish(s);
   },
 
   summary(s, i) {
     const [, one, two, three] = s.by[i], n = s.thrown[i];
-    const rings = target(s) === 25 ? `25 ${one} · ${t('Bull')} ${two}` : `S ${one} · D ${two} · T ${three}`;
-    return { big: s.hits[i], small: `${rings} · ${t('{n} of {total} thrown', { n, total: darts(s) })}${n ? ` · ${pct(s.hits[i], n)}%` : ''}` };
+    const rings = target(s) === 25 ? `25 ${one} · ${t('Bull')} ${two}` : `S ${one} · D ${two} · T ${three}`, thrown = t('{n} of {total} thrown', { n, total: darts(s) });
+    const detail = `${tp(s.points[i], '{n} point', '{n} points')} · ${t('Best streak')} ${s.bestStreak[i]}`;
+    return { big: s.hits[i], small: `${detail} · ${rings} · ${thrown}${n ? ` · ${pct(s.hits[i], n)}%` : ''}`, detail, rings, thrown };
+  },
+
+  // On a phone: what the thrower needs of the table on one line, the most needed first (it is cut at its end), and less
+  // of it for who waits. The table itself is behind the ⋯ button there.
+  phone(s, i) {
+    const { detail, rings, thrown } = this.summary(s, i);
+    return i === s.current ? `${thrown} · ${detail} · ${rings.replaceAll(' · ', '  ')}` : detail;
   },
 
   // The rings, as a small table: how many of each, and of all darts thrown.
@@ -61,10 +82,11 @@ export default {
     const rows = s.players.map((p, i) => {
       const n = s.thrown[i], [, one, two, three] = s.by[i];
       const cell = k => `<td>${k} <span class="dim">${pct(k, n)}%</span></td>`;
-      return `<tr><th>${s.players.length > 1 ? esc(p) : t('Hits')}</th>${cell(one)}${cell(two)}${target(s) === 25 ? '' : cell(three)}${cell(s.hits[i])}</tr>`;
+      return `<tr><th>${s.players.length > 1 ? esc(p) : t('Hits')}</th>${cell(one)}${cell(two)}${target(s) === 25 ? '' : cell(three)}${cell(s.hits[i])}
+        <td>${s.points[i]}</td><td>${s.bestStreak[i]}</td></tr>`;
     }).join('');
     return `<table class="d99"><thead><tr><th></th><th>${target(s) === 25 ? '25' : t('Singles')}</th><th>${target(s) === 25 ? t('Bull') : t('Doubles')}</th>${
-      target(s) === 25 ? '' : `<th>${t('Trebles')}</th>`}<th>${t('All')}</th></tr></thead><tbody>${rows}</tbody></table>`;
+      target(s) === 25 ? '' : `<th>${t('Trebles')}</th>`}<th>${t('All')}</th><th>${t('Points')}</th><th>${t('Best streak')}</th></tr></thead><tbody>${rows}</tbody></table>`;
   },
 
   result(s) {

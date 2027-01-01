@@ -9,16 +9,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
 
-const S = globalThis.__report = { on: true, chat: [], sent: [], fail: null };
+const S = globalThis.__report = { on: true, finds: false, chat: [], sent: [], fail: null };
 const seat = (id, name, isGuest = false) => ({ controllerAccountId: id, displayName: name, isGuest });
 S.room = { id: 'r1', seats: [seat('me', 'Ann'), seat('b', 'Bob')] };
 const app = `const S = globalThis.__report;
 export const account = { account: { id: 'me' } }, esc = s => String(s).replace(/</g, '&lt;').replace(/"/g, '&quot;');
 export const online = { get room() { return S.room; }, get chat() { return S.chat; } };
 export const api = async (...a) => { S.sent.push(a); if (S.fail) throw S.fail; return { ok: true }; };
-export const screen = 'online', match = null;`;
+export let screen = 'online', match = null;
+S.at = (s, m) => { screen = s; match = m; };`;
 register('data:text/javascript,' + encodeURIComponent(`
-const SWAP = { '../app.js': ${JSON.stringify(app)}, './home.js': 'export const playerReportsEnabled = () => globalThis.__report.on;' };
+const SWAP = { '../app.js': ${JSON.stringify(app)}, './home.js': 'export const playerReportsEnabled = () => globalThis.__report.on, findMatchEnabled = () => globalThis.__report.finds;' };
 export async function resolve(spec, ctx, next) {
   return /reportplayer\\.js$/.test(ctx.parentURL ?? '') && SWAP[spec]
     ? { url: 'data:text/javascript,' + encodeURIComponent(SWAP[spec]), shortCircuit: true } : next(spec, ctx);
@@ -87,6 +88,7 @@ test('several others: it asks who; a refusal says why and keeps the sheet', asyn
   S.room = { id: 'r1', seats: [seat('me', 'Ann'), seat('b', 'Bob'), seat('c', 'Cat')] };
   S.sent.length = 0;
   R.openPlayerReport(from());
+  assert.deepEqual([...page.sheet.innerHTML.matchAll(/<option value="(abuse|name|media|cheating|other)"/g)].map(m => m[1]), ['abuse', 'name', 'media', 'cheating', 'other'], 'in the order it always had');
   $('#reportWhy').value = 'cheating';
   await submit();
   assert.equal($('[role="alert"]').textContent, 'Choose a player.');
@@ -123,4 +125,83 @@ test('a room that has closed: who was in it can be reported, and the sheet says 
   S.on = false;
   assert.equal(R.reportEndedButton(), '');
   S.on = true;
+});
+
+// What goes with a report, in the words under the sheet (server/playerreports.py puts it together).
+const GOES = {
+  open: "This goes to the people who run the site, with the room's latest chat messages. Nobody in the room is told. It is deleted after 60 days.",
+  closed: 'This goes to the people who run the site. The room has closed and its chat is gone, so write what happened. Nobody in the room is told. It is deleted after 60 days.',
+  openMatch: "This goes to the people who run the site, with the room's latest chat messages and the match: every visit, how it was entered, and the players' averages. Nobody in the room is told. It is deleted after 60 days.",
+  closedMatch: "This goes to the people who run the site, with the match: every visit, how it was entered, and the players' averages. The room has closed and its chat is gone, so write what happened. Nobody in the room is told. It is deleted after 60 days.",
+};
+const goes = () => page.sheet.innerHTML.match(/reportgoes">([^<]*)</)[1];
+const two = [seat('me', 'Ann'), seat('b', 'Bob')];
+// The sheet from a room of this game that is open (in its lobby, or in the match), and from one that has closed.
+function said(gameId, scored) {
+  const words = [];
+  S.room = { id: 'r1', gameId, seats: two };
+  R.openPlayerReport(from('b'));
+  words.push(goes());
+  S.at('game', { gameId, online: { roomId: 'r1', seats: two } });
+  R.openPlayerReport(from('b'));
+  words.push(goes());
+  S.at('online', null);
+  R.roomEnded('r1', two, false, scored);
+  R.openPlayerReport({ dataset: { ended: '1' }, isConnected: true, focus() {} });
+  words.push(goes());
+  R.closePlayerReport();
+  return words;
+}
+
+test('an X01 room, while finding a match is on: the small print says that the scores go too, open or closed', () => {
+  S.finds = true;
+  assert.deepEqual(said('x01', true), [GOES.openMatch, GOES.openMatch, GOES.closedMatch]);
+  assert.equal(said('x01', false)[2], GOES.closed, 'closed before a dart: there is no match to go with it');
+  S.finds = false;
+});
+
+test('another game, or finding a match off: the small print is as it was', () => {
+  S.finds = true;
+  assert.deepEqual(said('cricket', false), [GOES.open, GOES.open, GOES.closed]);
+  S.finds = false;
+  assert.deepEqual(said('x01', true), [GOES.open, GOES.open, GOES.closed]);
+});
+
+test('the room closes while the sheet is open: its small print follows', () => {
+  for (const [finds, scored, words] of [[true, true, GOES.closedMatch], [true, false, GOES.closed], [false, true, GOES.closed]]) {
+    S.finds = finds;
+    S.room = { id: 'r1', gameId: 'x01', seats: two };
+    R.openPlayerReport(from('b'));
+    R.roomEnded('r1', two, false, scored);
+    assert.equal($('.reportgoes').textContent, words);
+    R.closePlayerReport();
+  }
+  S.finds = false;
+});
+
+test('two who were found for each other: the reason chosen, none about a camera, and who is not told by name', async () => {
+  S.finds = true;
+  S.sent.length = 0;
+  const button = R.reportCheatingButton('r7', [seat('me', 'Ann'), seat('b', 'B<b>ob')]);
+  assert.match(button, /data-why="cheating" data-room="r7" data-id="b" data-name="B&lt;b>ob">Report cheating</);
+  assert.equal(R.reportCheatingButton('r7', [seat('me', 'Ann')]), '');
+  S.room = null;  // yesterday's match: the button says which
+  R.openPlayerReport({ dataset: { why: 'cheating', room: 'r7', id: 'b', name: 'Bob' }, isConnected: true, focus() {} });
+  const values = [...page.sheet.innerHTML.matchAll(/<option value="(\w*)"( selected)?/g)].map(m => m[1] + (m[2] ?? ''));
+  assert.deepEqual(values, ['', 'cheating selected', 'abuse', 'name', 'other']);
+  assert.equal(goes(), 'This goes to the people who run the site, with the match: every visit, how it was entered, and both averages. A person reads it before anything is done. Bob is not told. It is deleted after 60 days.');
+  $('#reportWhy').value = 'cheating';
+  await submit();
+  assert.deepEqual(S.sent, [['/rooms/r7/report', 'POST', { accountId: 'b', reason: 'cheating', text: null, messageId: null }]]);
+  assert.match(page.sheet.innerHTML, /Report sent[^]*You won't be matched with Bob for 60 days\./);
+  R.closePlayerReport();
+  // the plain Report in such a match: the same words, with no reason chosen
+  S.at('game', { gameId: 'x01', opts: { fixture: { kind: 'random' } }, online: { roomId: 'r8', seats: two } });
+  R.openPlayerReport(from('b'));
+  assert.doesNotMatch(page.sheet.innerHTML, / selected|value="media"/);
+  assert.deepEqual([...page.sheet.innerHTML.matchAll(/<option value="(\w*)"/g)].map(m => m[1]), ['', 'cheating', 'abuse', 'name', 'other'], 'false scores first');
+  assert.match(goes(), /A person reads it before anything is done/);
+  R.closePlayerReport();
+  S.at('online', null);
+  S.finds = false;
 });

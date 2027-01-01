@@ -27,18 +27,21 @@ export function recordPracticeDay(store, now = new Date()) {
   return next;
 }
 
-export function practiceStreak(store, now = new Date()) {
-  const set = new Set(store.get('practiceDays', []));
-  const today = dayKey(now);
-  const doneToday = set.has(today);
+// Days in a row in `days` (a Set of day keys), up to today, or yesterday while today isn't one of them yet.
+export function daysInARow(days, now = new Date()) {
   const cursor = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  if (!doneToday) cursor.setDate(cursor.getDate() - 1);
-  let days = 0;
-  while (set.has(dayKey(cursor))) {
-    days++;
+  if (!days.has(dayKey(cursor))) cursor.setDate(cursor.getDate() - 1);
+  let n = 0;
+  while (days.has(dayKey(cursor))) {
+    n++;
     cursor.setDate(cursor.getDate() - 1);
   }
-  return { days, doneToday };
+  return n;
+}
+
+export function practiceStreak(store, now = new Date()) {
+  const set = new Set(store.get('practiceDays', []));
+  return { days: daysInARow(set, now), doneToday: set.has(dayKey(now)) };
 }
 
 export function warmupStepsToday(store, now = new Date()) {

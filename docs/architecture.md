@@ -69,9 +69,11 @@ It must run without OpenCV installed (`requirements-host.txt`).
 | `hoststore.py` | Accounts and sessions (`host.db`). Each account's games are in a database of its own, so deleting an account is deleting a folder. |
 | `auth.py`, `mail.py` | Checking a Google or Apple sign-in; sending the sign-in code by email. |
 | `relay.py` | The switchboard between a person's cameras at home and their open apps; also `poke(account)`, which tells the helper `changed` and the apps `synced` after the account's data was written. |
-| `rooms.py` | In-memory hub for online play rooms, event validation and WebSocket room routing. |
+| `rooms.py` | In-memory hub for online play rooms, event validation and WebSocket room routing. A match between two strangers (`fixtures.is_random`) always has an end: whoever waits can end it once a turn has lasted 3 minutes, and can leave once the other has been gone for 20 seconds, which counts as the other's unfinished match. |
 | `tournaments.py` | Online tournaments (`/api/online-tournaments`): the host owns the bracket, in `host.db`; who is entered, organiser actions, scheduled starts and check-in (a sweep every few seconds). |
 | `fixtures.py` | The link between a room and a match that waits for its result (tournaments now, leagues later). The result is taken in inside the transaction that ends the room. |
+| `matchmaking.py` | Find a match (flag `matchmaking`): who is looking, kept in memory only. `pair()` says who plays whom, by average, stars and how long each has waited; the two are asked, and once both have pressed Play their room begins (`rooms.RoomsHub.begin_random`). Three times no within an hour, and that account waits before it can look again. |
+| `onlineform.py` | What `matchmaking.py` goes by, in `host.db`: each account's average in online 501, counted from a room's log inside the transaction that ends the room (not from one in which a player's app entered the other's visits), and the stars players give each other after a match. The pairing goes by all the stars that count; what players see of them is worked out in the host's five-minute sweep, a day late and three people at a time, so that the figure doesn't show who gave what. The same sweep deletes what no average needs any more, and stars older than a year. Also who isn't to meet again. |
 | `admin.py`, `insight.py` | The private pages for whoever runs the site, and the accuracy numbers on them. |
 
 ## Between the two
@@ -113,6 +115,7 @@ account's name is taken, unless it is the default `Player`.
 |---|---|
 | `app.js` | What the screens share: the saved data and syncing it, the players and the game in progress, the link to the cameras, voice, fitting a screen to the window, the addresses and the back button, the four places along the top, one click handler for every screen, and starting up. |
 | `screens/*.js` | One module per screen or part of one: `home.js` (the menu), `online.js` (the Online Play hub, invite QR waiting room, and `#/online/join/<CODE>` flow), `start.js` (who throws first, the bull-off, a new match), `game.js` (a game being played: the board, the number pad, the TV view, the computer's throws, quitting), `earned.js` (achievements as they are earned in a game, and their pictures), `report.js` (problem reports), `stats.js` (the Stats screen and scoresheets), `achievements.js` (its Achievements tab), `cameras.js` (the Cameras screen, calibrating, pairing), `settings.js` (the Settings screen, its Theme and In game sections), `playerspanel.js`, `accountpanel.js` and `sharing.js` (three more sections of Settings), `release.js` (a newer desktop app on offer, and About), `landing.js` (the welcome page, signing in) and `welcome.js` (the desktop app's first questions). Each imports what it needs from `app.js` and from the others. What `app.js`'s click handler changes in one of them is a property of an object it exports (`camScreen.note`, `menu.step`, `statsView.tab`), since a module can't assign to an imported variable; the `app.js` values a screen sets (the screen shown, the game in progress, how many cameras score, and a few more) go through setters (`setScreen`, `setMatch`, `setCameraCount`). A screen module uses `app.js`'s values only once the app is running, never while it is first loaded: it is loaded before `app.js`'s own code runs. |
+| `screens/findmatch.js` | Find a match: its tab on the Online page, the line that says a search is on, the question once somebody is found, and the stars afterwards. Where a search stands is only ever what the site last said (`online.find`, in `online.js`). |
 | `engine.js` | A match is `{gameId, players, opts, log}`; the state is always worked out by replaying the log, which makes Undo "drop the last entry". |
 | `games/*.js` | One small module per game, match games (X01, Cricket, Killer) and training games alike; `games/index.js` lists them. |
 | `board.js` | The board's geometry again, and the board you tap. |
@@ -120,14 +123,17 @@ account's name is taken, unless it is the default `Player`.
 | `stats.js` | The deep stats, counted on the device from the history the server sends. |
 | `achievements.js` | Achievements (a first 180, a 170 finish): none is stored, each is worked out from that same history, and from the game in progress after every dart. |
 | `account.js`, `track.js` | The hosted version: who is signed in, and its notes on how the app is used. |
+| `newdefaults.js` | What somebody new starts with (flag `newDefaults`): the TV view, Simple mode and a caller who says each dart; and what becomes of it when a guest signs in. |
 | `online.js` | Pure online play room client (`/ws` multiplex), 3-segment `#/online` hash parser, room-to-match mapping, event sanitisation, and zero-dependency inline SVG QR code generator. |
 | `rtc.js` | Peer-to-peer WebRTC manager for opt-in online voice chat and optional live camera view sharing (webcam/phone cam or paired Multi-Cam board feed via ≤ 1 fps canvas `captureStream`), using Perfect Negotiation over `/ws` with zero media on the server. |
 | `voice.js` | Calling the scores in the device's own voice. |
 | `cast.js`, `cast.html`, `cast-tv.js`, `cast.css` | Chromecast Web Sender and full animated landscape TV receiver (also works as a second-screen display over `BroadcastChannel` or `/api/tv`). |
 | `phoneui.js`, `phonecam.js`, `vision-worker.js`, `ask.js` | A phone scoring with its own camera (Beta): its screen; the camera and the frames; Python (Pyodide, from `vision/pyodide/`, put there by `tools/fetch_pyodide.py`) running `server/`'s vision files in the browser, served at `/vision/py/`; and asking **Which bed?** when it isn't sure. Nothing leaves the phone. |
+| `throw/pose.js`, `throw/pose-worker.js` | The throw analyser (flag `throwAnalyser`): finding a body in a picture, in a worker, with files from `vision/pose/` (`tools/fetch_pose.py`). Pictures stay on the device. |
 | `knockhold.js` | Darts the server tagged `held` (a USB camera may have been knocked, `camhealth.Health.held`): kept aside per match, not in its log, until counted, removed or released when the camera reads still; a take-out waits for them. Pure; `app.js` pushes, `screens/game.js` draws. |
 | `bot.js` | Computer players: the levels, and how one throws a dart. Which bed to aim at is each game's own `bot()`; `tools/bot_levels.mjs` works the levels out. |
-| `update.js`, `sw.js`, `install.js` | Reloading onto new files; keeping a copy for offline; "Add to Home Screen". |
+| `opponents.js`, `banterlines.js`, `banter.js` | Career's opponents (flag `career`): who says what, when, and how long each takes over a dart; their own lines, in English, fetched when Career first needs them; and the shared lines the app's other languages use. `tools/banter_manifest.mjs` lists the lines for recording. |
+| `update.js`, `sw.js`, `install.js`, `restart.js` | Reloading onto new files; keeping a copy for offline; "Add to Home Screen"; loading the page again when the app could not start. |
 | `index.html`, `faq.html`, `download.html`, `releases.html`, `opensource.html`, `privacy.html` | The app's one page, and the site's plain pages. |
 | `shots/` | Pictures of the app, taken from the app itself, for the welcome page and the README; and one camera's picture of a real board. |
 | `style.css`, `themes.css`, `fonts/` | How it looks, in each theme. |
@@ -177,6 +183,7 @@ hardware. [CONTRIBUTING.md](../CONTRIBUTING.md) says how to run them.
 | `tools/sign_release.py` | Signs a build so the apps can tell an update is genuine. |
 | `tools/fetch_apps.py` | On a site's server: fetches the newest builds for its download page. |
 | `tools/fetch_pyodide.py` | Where the app is served from: fetches Python for the browser (checked against pinned hashes) for phones' cameras. |
+| `tools/fetch_pose.py` | The same for the throw analyser's body finder (MediaPipe's Pose Landmarker), into `web/vision/pose/`. |
 | `tools/sync_try.py` | Tries account sync with a throwaway home server and site: seeds them, or (`headless`) starts both and checks them. `DARTSSAM_HOME=<folder>` puts a server's `config.json` and `data/` in that folder. |
 | `tools/backup.sh` | On a site's server: a dated copy of everything it keeps. |
 | `tools/load_test.py` | How many online matches the hosted site can take, tried on a throwaway copy on this computer (`tools/load_visit.mjs` is its browser part). |

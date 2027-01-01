@@ -81,9 +81,35 @@ test('no camera dart or takeout reaches the match while on Cameras', () => {
   assert.deepEqual(calls, []);
 });
 
+test('a takeout says whether a hand took the darts, and the bull-off ignores it', () => {
+  const calls = [];
+  const held = [];
+  let pullOut = true;
+  const on = (screen, wait = false) => new Function('featureOn', 'screen', 'match', 'bull', 'autoScoreOn', 'botUp', 'onlineWait', 'cameraRemoval', 'knockHold', 'gameKey', 'renderGame', 'bullDart',
+    `${between('function onBoardEvent', 'function releaseHeldDarts')}; return onBoardEvent;`)(
+    name => name === 'pullOut' && pullOut, screen, { id: 'm', log: [] }, {}, () => true, () => wait, () => false, (...a) => calls.push(a),
+    { list: () => held, deferTakeout: () => calls.push('deferred') }, () => 'm', () => {}, () => calls.push('bull'));
+  on('bull')({ type: 'takeout' });
+  assert.deepEqual(calls, []);
+  on('game')({ type: 'takeout' });
+  on('game')({ type: 'takeout', hand: false });
+  on('game', true)({ type: 'takeout', hand: false });
+  on('game')({ type: 'removed' });
+  assert.deepEqual(calls.splice(0), [[true, true], [true, false], [true, false], [false]]);
+  held.push({});
+  on('game')({ type: 'takeout' });
+  on('game')({ type: 'takeout', hand: false });
+  assert.deepEqual(calls.splice(0), ['deferred', [true, false]]);
+  pullOut = false;  // as released: whatever took them out, the held darts wait for it
+  on('game')({ type: 'takeout', hand: false });
+  held.pop();
+  on('game')({ type: 'takeout', hand: false });
+  assert.deepEqual(calls, ['deferred', [true, true]]);
+});
+
 test('Back to game returns to the game\'s history entry, or redraws it, and changes nothing else', () => {
   const camScreen = {}, match = { id: 'm', log: [{ t: 'dart' }] };
-  const go = new Function('camScreen', 'match', 'at', `let screen = at, depth = 2; const document = {}, rtcReady = false, boardClaim = null, speech = null, sfx = null, voice = null, unmountArcade = null, syncMatchClock = () => {}, counted = () => {}, wakeCameras = () => {}, syncBoardClaim = () => {};
+  const go = new Function('camScreen', 'match', 'at', `let screen = at, depth = 2; const document = {}, rtcReady = false, boardClaim = null, speech = null, sfx = null, voice = null, unmountArcade = null, thrower = null, syncMatchClock = () => {}, counted = () => {}, wakeCameras = () => {}, syncBoardClaim = () => {};
     ${between('export const setScreen', 'function syncMatchClock').replace('export const', 'const')}; return v => setScreen(v);`);
   go(camScreen, match, 'game')('cameras');
   assert.deepEqual(camScreen.fromGame, { depth: 2 });

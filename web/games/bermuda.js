@@ -36,7 +36,7 @@ export default {
   showTotal: false,  // the three-dart sum includes darts that did not score
   options: [],
 
-  init(n) { return { total: Array(n).fill(0), halved: Array(n).fill(0) }; },
+  init(n) { return { total: Array(n).fill(0), halved: Array(n).fill(0), cut: Array(n).fill(false) }; },
 
   turnStart(s) { if (s.round > ROUNDS.length) finish(s); },
 
@@ -45,6 +45,7 @@ export default {
     if (hits(t, d)) s.total[p] += value(d);
     if (s.turn.length < 3) return;
     // The third dart ends the visit ("Next" fills in the misses first).
+    s.cut[p] = !s.turn.some(x => hits(t, x)) && s.total[p] > 0;  // (nothing has no half)
     if (!s.turn.some(x => hits(t, x))) {
       s.total[p] = Math.floor(s.total[p] / 2);
       s.halved[p]++;
@@ -54,6 +55,16 @@ export default {
 
   summary(s, i) {
     return { big: s.total[i], small: t('round {r}/{n}', { r: Math.min(s.round, ROUNDS.length), n: ROUNDS.length }) };
+  },
+
+  // On a phone, beside the darts of player i's last visit: what it did to their total.
+  visitMark(s, i) { return s.cut[i] ? '÷2' : ''; },
+
+  // On a phone: what the thrower needs of the table on one line, the most needed first (it is cut at its end), and less
+  // of it for who waits. The table itself is behind the ⋯ button there.
+  phone(s, i) {
+    const { small } = this.summary(s, i);
+    return i === s.current && s.winner == null ? `${t('Aim for {target}', { target: said(ROUNDS[s.round - 1]).toLowerCase() })} · ${small}` : small;
   },
 
   result(s) {

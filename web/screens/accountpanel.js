@@ -5,7 +5,7 @@
 // Settings → Account (the hosted version only, see account.js): signing out,
 // deleting the account, and the feedback box.
 
-import { account, appVersion, call, cameraCount, data, esc } from '../app.js';
+import { account, appVersion, call, cameraCount, data, esc, throwsKept } from '../app.js';
 import { dataExportEnabled } from './home.js';
 import { onAccountTab, renderSettings } from './settings.js';
 import { t, tp } from '../i18n.js';
@@ -63,7 +63,11 @@ export async function accountDo(what) {
       }
       await account.signOut();
     }
-    if (what === 'delete') await account.remove();
+    if (what === 'delete') {
+      const { id } = account.account ?? {};
+      await account.remove();
+      if (id != null) await throwsKept(m => m.removeAll(null, id));  // nobody else would ever be shown them
+    }
     // this device's copy is gone: start again clean rather than show what is still in memory
     if (what !== 'rename') {
       await window.caches?.delete('dartssam-data').catch(() => {});  // their stats, kept for offline

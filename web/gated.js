@@ -13,20 +13,24 @@
 const PARTS = {
   online: () => Promise.all([
     import('./screens/online.js'), import('./screens/onlinetour.js'), import('./screens/leagues.js'), import('./screens/leagueroom.js'),
-    import('./screens/invites.js'), import('./screens/reportplayer.js'), import('./screens/onlinesafety.js'), import('./screens/bulloff.js'), import('./screens/invited.js'),
-  ]).then(([online, tour, leagues, leagueroom, invites, report, safety, bulloff, invited]) => {
+    import('./screens/invites.js'), import('./screens/reportplayer.js'), import('./screens/onlinesafety.js'), import('./screens/bulloff.js'), import('./screens/invited.js'), import('./screens/findmatch.js'),
+  ]).then(([online, tour, leagues, leagueroom, invites, report, safety, bulloff, invited, find]) => {
     ({ friendsChanged, inputBadgeLabel, onlineAct, onlineKeydown, onlineView, openOnline, refreshCallStrip, renderOnline, showInviteDeclined, showOnlineInvite } = online);
     ({ cupAct, cupBarHtml, cupCardHtml, cupNews, cupReady, cupView, loadCupNews, openCups, renderCups } = tour);
     ({ closeLeagues, leagueAct, leagueCardHtml, leagueEvent, leagueNews, leagueView, loadLeagueNews, openLeagues, renderLeagues } = leagues);
     ({ askStopCamera, leagueBannerHtml, leagueHolds, leagueOver } = leagueroom);
     ({ openInvites, refreshInvites } = invites);
-    ({ openPlayerReport, reportEndedButton, reportMessageButton, reportPlayerButton, roomEnded } = report);
-    ({ agreeRules, blockPlayerButton, openBlock } = safety);
+    ({ closePlayerReport, openPlayerReport, reportCheatingButton, reportEndedButton, reportMessageButton, reportPlayerButton, roomEnded } = report);
+    ({ agreeRules, blockFoundButton, blockPlayerButton, closeBlock, closeSafety, openBlock, openSafety, safetyButton } = safety);
     ({ bulloffDart, bulloffEnd, bulloffHolding, bulloffLive, bulloffRefused, bulloffRoom, bulloffShowing, holdBullResult, inBull } = bulloff);
     ({ inviteClosed } = invited);
+    ({ findAct, findConnected, findLine, findNews, findPill, findSignedOut, foundUp, giveStars, notAgain, randomOver, rateHtml, searching } = find);
   }),
   career: () => import('./screens/career.js').then(career => {
-    ({ careerAct, careerRemapped, careerResultHtml, careerView, onCareerUndone, onCareerWon, openCareer, renderCareer } = career);
+    ({
+      careerAct, careerRemapped, careerResultHtml, careerView, onCareerUndone, onCareerWon, openCareer, renderCareer,
+      opponentCough, opponentCoughed, opponentGap, opponentIntro, opponentMayCough, opponentReacts, opponentSpoke,
+    } = career);
   }),
 };
 const here = new Set(), coming = {}, failed = {}, told = new Set();
@@ -72,9 +76,15 @@ export let showInviteDeclined = nothing;
 export let openInvites = from => loadPart('online').then(ok => ok && openInvites(from));
 export let refreshInvites = nothing;
 export let inviteClosed = no;
-export let openPlayerReport = nothing, reportPlayerButton = blank, reportMessageButton = blank, reportEndedButton = blank;
+export let openPlayerReport = nothing, closePlayerReport = nothing, reportPlayerButton = blank, reportMessageButton = blank, reportEndedButton = blank, reportCheatingButton = blank;
 export let roomEnded = (...args) => { loadPart('online').then(ok => ok && roomEnded(...args)); };
-export let agreeRules = nothing, openBlock = nothing, blockPlayerButton = blank;
+export let agreeRules = nothing, openBlock = nothing, closeBlock = nothing, blockPlayerButton = blank, blockFoundButton = blank;
+export let openSafety = nothing, closeSafety = nothing, safetyButton = blank;
+
+// ---------- find a match (screens/findmatch.js) ----------
+export let findAct = nothing, findConnected = nothing, findNews = nothing, findSignedOut = nothing, giveStars = nothing, randomOver = nothing;
+export let findLine = blank, findPill = blank, rateHtml = blank;
+export let searching = no, foundUp = no, notAgain = no;
 
 // ---------- the throw-off for the bull in a room (screens/bulloff.js) ----------
 export let bulloffDart = nothing, bulloffEnd = nothing, bulloffRefused = nothing, bulloffRoom = nothing, holdBullResult = nothing;
@@ -111,3 +121,6 @@ export let careerRemapped = remapped => { if (remapped.length) loadPart('career'
 export let onCareerWon = match => loadPart('career').then(ok => ok && onCareerWon(match));
 export let onCareerUndone = match => loadPart('career').then(ok => ok && onCareerUndone(match));
 export let careerResultHtml = blank;
+// ... and the opponent across the oche: what they say, and how long they take over a dart (opponents.js)
+export let opponentCough = nothing, opponentCoughed = nothing, opponentGap = nothing, opponentIntro = nothing, opponentReacts = nothing, opponentSpoke = nothing;
+export let opponentMayCough = no;

@@ -6,38 +6,9 @@
 // the throw for the bull, a match to its end, and a match one of them walks out of.
 import assert from 'node:assert/strict';
 import { after as finish, afterEach, before, beforeEach, test } from 'node:test';
-import { after, open, until } from './lib.mjs';
+import { after, open, signIn, until, visit } from './lib.mjs';
 
 let e2e, ann, bob, pair = 0;
-
-// Signs in by email through the screens a new person sees.
-async function signIn(name) {
-  const page = await e2e.page('/?online=1#/online'), email = `${name.toLowerCase()}${pair}@example.com`;
-  await until(async () => {
-    if (await page.has('#mail-addr')) return true;
-    if (await page.has('[data-act="mail"]')) await page.click('[data-act="mail"]', { ms: 1000 });
-    else await page.click('[data-act="guest-signin"]', { ms: 1000 });
-    return false;
-  }, 'the box for the address', 20000);
-  await page.fill('#mail-addr', email);
-  await page.click('[data-act="mail-send"]');
-  await page.wait('#mail-code');
-  await page.fill('#mail-code', await until(() => {
-    const m = e2e.log().match(new RegExp(`--- email to ${email} ---\\s+Your Darts S\\.A\\.M sign-in code is (\\d{3}) (\\d{3})`));
-    return m && m[1] + m[2];
-  }, 'the code'));
-  await page.click('[data-act="mail-code"]');
-  await page.wait('#welcome-name', 20000);
-  await page.fill('#welcome-name', name);
-  await page.ev(() => { const f = document.getElementById('welcome-flag'); if (f) { f.value = [...f.options].find(o => o.value).value; f.dispatchEvent(new Event('change', { bubbles: true })); } });
-  await page.click('[data-act="welcome-name"]');
-  await until(async () => {
-    if (await page.has('[data-act="welcome-nocam"]')) await page.click('[data-act="welcome-nocam"]', { ms: 1000 });
-    return page.has('[data-nav="online"]');
-  }, 'the app after signing in', 20000);
-  await until(() => page.ev(async () => (await import('/app.js')).connected), 'the live line', 20000);
-  return page;
-}
 
 // A room made through the wizard, joined with its code, and started. first: who throws first, as the wizard has it.
 async function begin({ first, legs = 1 }) {
@@ -61,16 +32,6 @@ async function begin({ first, legs = 1 }) {
   await ann.click('[data-act="online-start"]');
 }
 const onBoard = () => Promise.all([ann, bob].map(p => until(async () => (await p.match())?.online, 'the match on screen', 15000)));
-// Waits for the throw, then throws; after a whole visit, "Carry on" ends the pause that follows it.
-async function visit(page, ...darts) {
-  await until(() => page.ev(async () => { const g = await import('/screens/game.js'); return !g.onlineWait(); }), 'the throw', 12000);
-  await page.throw(...darts);
-  if (darts.length === 3) await until(async () => {
-    if (!await page.ev(async () => { const g = await import('/screens/game.js'); return g.onlineHolding(); })) return true;
-    await page.click('.visithold [data-act="holdgo"]', { ms: 1000 });
-    return false;
-  }, 'the pause to end');
-}
 const both = (what, fn) => Promise.all([ann, bob].map(p => until(async () => fn(await p.match()), what)));
 const history = page => page.ev(async () => (await fetch('/api/matches?limit=9')).json());
 
@@ -78,8 +39,8 @@ before(async () => { e2e = await open({ site: true }); }, { timeout: 120000 });
 finish(() => e2e?.close());
 // Two new people for each test: no match, room or history left over, and nobody near the site's 30 actions a minute.
 beforeEach(async () => {
-  pair++;
-  [ann, bob] = await Promise.all([signIn('Ann'), signIn('Bob')]);
+  if (++pair % 5 === 0) await e2e.restart();  // (it sends one address ten sign-in emails a minute, and counts them in its memory)
+  [ann, bob] = await Promise.all(['Ann', 'Bob'].map(name => signIn(e2e, name, `${name.toLowerCase()}${pair}@example.com`)));
 }, { timeout: 90000 });
 afterEach(t => after(e2e, t));
 
@@ -129,6 +90,80 @@ test('a mis-tapped winning dart can be taken back', async () => {
   await both('the winning dart on both screens', m => m.winner === 0);
   const undo = await until(() => ann.has('.actions [data-act="undo"]:not([disabled]), [data-act="online-correct-open"]'), 'Undo', 3000).catch(() => false);
   assert.ok(undo, 'there is no Undo after the winning dart');
+});
+
+test('Simple mode and the TV view: what the other player sends comes up over the title row, and Chat opens all of it', async () => {
+  await begin({ first: 'host' });
+  await onBoard();
+  await visit(ann, 'T20', 'S5');
+  await bob.ev(async () => { const [{ settings }, g] = await Promise.all([import('/app.js'), import('/screens/game.js')]); Object.assign(settings, { simple: false, view: 'cards' }); g.renderGame(); });  // (who is new has Ann's two)
+  const boxes = () => ann.ev(() => Object.fromEntries(['.top', '.simple-rem', '.simple-visit', '.actions', '[data-act="view-open"]', '[data-act="quit"]', '.boardwrap', '.tvbar', '.chat-notice'].map(q => {
+    const b = [...document.querySelectorAll(`.game ${q}`)].find(e => e.getClientRects().length)?.getBoundingClientRect();
+    return [q, b ? [b.left, b.top, b.right, b.bottom].map(Math.round) : null];
+  })));
+  const writes = async text => { await bob.fill('#online-chat-input', text); await bob.click('[data-act="online-chat-send"]'); };
+  await bob.go('.game [data-act="online-chat-toggle"]', '#online-chat-input');
+  const views = [['tv', 1280, 860], ['tv', 390, 844], ['cards', 844, 390]], bare = [];
+  const see = async ([view, width, height]) => {
+    await ann.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 900 });
+    await ann.ev(async view => { const [{ settings }, g] = await Promise.all([import('/app.js'), import('/screens/game.js')]); Object.assign(settings, { simple: true, view }); g.renderGame(); }, view);
+  };
+  for (const v of views) { await see(v); bare.push(await boxes()); }
+  for (const [i, v] of views.entries()) {
+    const { '.chat-notice': none, ...before } = bare[i], at = v.join(' '), n = i + 1;
+    assert.equal(none, null, at);
+    await see(v);
+    await writes(`Nice <i>darts</i> ${n}`);
+    await ann.waitText('.chat-notice', new RegExp(`^Bob 💬 Nice <i>darts</i> ${n}$`));
+    const { '.chat-notice': notice, ...after } = await boxes();
+    assert.deepEqual(after, before, `${at}: something moved`);
+    assert.ok(notice[1] <= before['.top'][1] && notice[3] >= before['.top'][3] && notice[3] <= before['.simple-rem'][1], `${at}: ${notice} is not over the title row alone, ${before['.top']}`);
+    assert.equal(await ann.text('.tools .online-chat-badge'), String(n), at);
+  }
+  // answered from the sheet: the box stays the same one while the match goes on under it, and Escape closes it
+  await ann.go('.tools [data-act="online-chat-sheet"]', '.chat-sheet .online-chat-input');
+  await ann.waitText('.chat-sheet .online-chat-list', /Nice <i>darts<\/i> 3/);
+  assert.equal(await ann.has('.online-chat-badge'), false, 'all of it is read');
+  await ann.fill('.chat-sheet .online-chat-input', 'Thank');
+  await ann.ev(async () => {  // (with Bob's camera on, and Bob speaking by turns)
+    const [{ match, rtc }, g] = await Promise.all([import('/app.js'), import('/screens/game.js')]), { controllerAccountId: accountId } = match.online.seats[1], { peers } = rtc;
+    const draw = (video, speaking) => { Object.defineProperty(rtc, 'peers', { configurable: true, get: () => (video ? { ...peers, [accountId]: { ...peers[accountId], accountId, video, speaking } } : peers) }); g.renderGame(); };
+    draw(true, false);
+    window.box = document.getElementById('online-chat-input');
+    draw(true, true);
+    window.same = window.box === document.getElementById('online-chat-input');
+    draw(false);
+    window.box = document.getElementById('online-chat-input');
+    g.renderGame();
+  });
+  assert.equal(await ann.ev(() => window.same), true, 'the box is drawn anew because somebody speaks');
+  await ann.send('Input.insertText', { text: ' you' });
+  assert.deepEqual(await ann.ev(() => [window.box.isConnected, document.activeElement === window.box, window.box.value]), [true, true, 'Thank you']);
+  await writes('Your throw');  // (a message that comes in meanwhile leaves what is typed alone)
+  await ann.waitText('.chat-sheet .online-chat-list', /Your throw/);
+  assert.deepEqual(await ann.ev(() => [document.activeElement.id, document.activeElement.value, document.activeElement.selectionStart]), ['online-chat-input', 'Thank you', 9]);
+  await ann.click('.chat-sheet [data-act="online-chat-send"]');
+  await bob.waitText('.online-chat-list', /Thank you/);
+  await ann.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await until(async () => !await ann.has('.chat-sheet'), 'the sheet to close');
+  assert.deepEqual(await ann.ev(async () => { const { settings: s } = await import('/app.js'); return [s.simple, s.view]; }), [true, 'cards'], 'the view is as it was');
+  await bob.click('[data-act="online-react"][data-code="nice"]');
+  await ann.waitText('.chat-notice', /^Bob 👏 Nice$/);
+  // the notice opens it as well; a tap in it does nothing, one beside it closes it
+  await ann.go('.chat-notice', '.chat-sheet .online-chat-mute');
+  const tap = async (x, y) => { for (const type of ['mousePressed', 'mouseReleased']) await ann.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); };
+  const [x, y] = await ann.ev(() => { const b = document.querySelector('.chat-sheet h3').getBoundingClientRect(); return [b.left + 5, b.top + 5]; });
+  await tap(x, y);
+  assert.equal(await ann.has('.chat-sheet'), true);
+  await tap(8, 200);
+  await until(async () => !await ann.has('.chat-sheet'), 'the sheet to close');
+  // and with "Hide chat" there is none
+  await ann.go('.tools [data-act="online-chat-sheet"]', '.chat-sheet .online-chat-mute');
+  await ann.click('.chat-sheet .online-chat-mute');
+  await until(async () => !await ann.has('.chat-sheet'), 'the sheet to close');
+  await writes('Anybody there?');
+  await until(() => ann.ev(async () => (await import('/app.js')).online.chat.at(-1).text === 'Anybody there?'), 'the message');
+  assert.equal(await ann.has('.chat-notice, .online-chat-badge'), false);
 });
 
 test('a match left early: the one who stays is told, and nobody wins it', async () => {

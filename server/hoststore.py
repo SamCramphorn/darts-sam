@@ -26,10 +26,11 @@ import secrets
 import shutil
 import sqlite3
 import threading
+import unicodedata
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import db, fixtures, insight, leagues, tournaments
+from . import db, fixtures, insight, leagues, onlineform, syncdata, tournaments
 from .featurecounts import COUNTS
 
 SESSION_MS = 90 * 24 * 3600 * 1000  # signed in for 90 days
@@ -178,7 +179,7 @@ CREATE TABLE IF NOT EXISTS online_matches (
   updated              INTEGER NOT NULL,
   recorded             INTEGER NOT NULL DEFAULT 0, -- 1 once account_profiles/online_wins counted this room
   left_by              TEXT,                 -- account that abandoned a match under way (NULL otherwise)
-  left_how             TEXT,                 -- 'left' | 'timeout' (forfeit claimed after the grace time)
+  left_how             TEXT,                 -- 'left' | 'timeout' (forfeit claimed after the grace time) | 'away' (rooms.py _abandon)
   bull_json            TEXT,                 -- the closest-to-bull throw-off before the first leg (NULL: none)
   visit_json           TEXT,                 -- {start, prev, next}: rooms.py's visit under way, for a restart of the site
   started              INTEGER               -- when its match began (NULL: with the room, as a rematch does)
@@ -192,7 +193,8 @@ CREATE TABLE IF NOT EXISTS account_profiles (
   matches_dnf INTEGER NOT NULL DEFAULT 0,
   camera_matches INTEGER NOT NULL DEFAULT 0,
   avg_3d REAL, turn_pace_s REAL, career_tier TEXT, zombie_wave INTEGER,
-  updated INTEGER NOT NULL
+  updated INTEGER NOT NULL,
+  avg_darts INTEGER                          -- how many darts avg_3d is over: both are onlineform.py's
 );
 CREATE TABLE IF NOT EXISTS online_wins (
   winner TEXT REFERENCES accounts(id) ON DELETE CASCADE,
@@ -228,6 +230,7 @@ CREATE TABLE IF NOT EXISTS friendships (
   requester_id TEXT NOT NULL,                -- who sent the request, or who initiated the block
   status       TEXT NOT NULL,                -- 'pending' | 'accepted' | 'blocked'
   updated      INTEGER NOT NULL,
+  also         INTEGER,                      -- blocked: when the other one blocked them as well (NULL: they didn't)
   PRIMARY KEY (a_id, b_id)
 );
 CREATE INDEX IF NOT EXISTS friendships_a ON friendships(a_id, status);
@@ -270,11 +273,25 @@ def whole_characters(text: str) -> str:
     return re.sub(r"[\ud800-\udfff]", "", text)
 
 
+# Taken out of a name, as nobody sees them there: control characters, those that turn the words around the name round
+# (U+202E and its like), and blanks that don't count as spaces. The joiners U+200C and U+200D stay, which some languages
+# and many emoji need, and so do the letters inside the flags of England, Scotland and Wales.
+UNSEEN = re.compile(r"[\x00-\x08\x0e-\x1b\x7f-\x84\x86-\x9f\xad\u061c\u115f\u1160\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\u2800\u3164\ufeff\uffa0\U0001d159]")
+
+
 def clean_nickname(text: str) -> str:
-    name = " ".join(whole_characters(text).split())[:NICKNAME_MAX].strip()
-    if not name:
+    name = " ".join(UNSEEN.sub("", whole_characters(text)).split())[:NICKNAME_MAX].strip()
+    if all(unicodedata.category(ch) in ("Cf", "Cn", "Me", "Mn", "Zs") for ch in name):  # nothing left, or nothing to be seen
         raise ValueError("Choose a nickname.")
     return name
+
+
+def shown_nickname(name: str) -> str:
+    """An account's nickname, for somebody who doesn't know them: one from before UNSEEN can still have those in it."""
+    try:
+        return clean_nickname(name)
+    except ValueError:
+        return syncdata.DEFAULT_NAME
 
 
 def clean_email(text: str) -> str:
@@ -339,6 +356,7 @@ class Store:
         self.folder = Path(folder)
         self.folder.mkdir(parents=True, exist_ok=True)
         self.counting = False  # whether count() counts: host.create turns it on (featurecounts.py)
+        self.online_form = False  # whether online averages and stars are kept and shown: likewise (onlineform.py)
         self._held: sqlite3.Connection | None = None  # see hold()
         self._prepared: set[Path] = set()  # account files brought up to date since this started
         self._files = threading.Lock()  # held while an account's file is made or taken away
@@ -348,15 +366,21 @@ class Store:
         with self.connect() as c:
             c.execute("PRAGMA journal_mode = WAL")
             c.executescript(SCHEMA)
-            c.executescript(fixtures.SCHEMA + tournaments.SCHEMA + leagues.SCHEMA)
+            c.executescript(fixtures.SCHEMA + tournaments.SCHEMA + leagues.SCHEMA + onlineform.SCHEMA)
             if "holder" not in [r["name"] for r in c.execute("PRAGMA table_info(helpers)")]:
                 c.execute("ALTER TABLE helpers ADD COLUMN holder INTEGER")
             account_cols = [r["name"] for r in c.execute("PRAGMA table_info(accounts)")]
             for col, kind in (("suspended", "INTEGER"), ("rules", "TEXT"), ("rules_at", "INTEGER")):
                 if col not in account_cols:
                     c.execute(f"ALTER TABLE accounts ADD COLUMN {col} {kind}")
+            if "also" not in [r["name"] for r in c.execute("PRAGMA table_info(friendships)")]:
+                c.execute("ALTER TABLE friendships ADD COLUMN also INTEGER")
             if "recorded" not in [r["name"] for r in c.execute("PRAGMA table_info(online_matches)")]:
                 c.execute("ALTER TABLE online_matches ADD COLUMN recorded INTEGER NOT NULL DEFAULT 0")
+            if "avg_darts" not in [r["name"] for r in c.execute("PRAGMA table_info(account_profiles)")]:
+                c.execute("ALTER TABLE account_profiles ADD COLUMN avg_darts INTEGER")
+            if "batch" not in [r["name"] for r in c.execute("PRAGMA table_info(online_ratings)")]:
+                c.execute("ALTER TABLE online_ratings ADD COLUMN batch INTEGER")
             if "gone" not in [r["name"] for r in c.execute("PRAGMA table_info(tournament_entrants)")]:
                 c.execute("ALTER TABLE tournament_entrants ADD COLUMN gone TEXT")
             room_cols = [r["name"] for r in c.execute("PRAGMA table_info(online_matches)")]
@@ -1148,7 +1172,11 @@ class Store:
             def wins(a, b):
                 result = c.execute("SELECT wins FROM online_wins WHERE winner=? AND loser=?", (a, b)).fetchone()
                 return result["wins"] if result else 0
-            return {**dict(row), "h2h": {"won": wins(viewer, target), "lost": wins(target, viewer)}}
+            form = {"avg_3d": None}  # (one from before it was turned off is out of date)
+            if self.online_form:
+                known = onlineform.of(c, target)
+                form = {"avg_3d": known["average"], "online_darts": known["darts"], "stars": known["stars"], "ratings": known["ratings"]}
+            return {**dict(row), **form, "h2h": {"won": wins(viewer, target), "lost": wins(target, viewer)}}
 
     def confirm_leg(self, room: dict, account_id: str):
         """Bind both clients' first-leg acknowledgements to the actual event prefix."""
@@ -1168,14 +1196,15 @@ class Store:
         )
 
     @staticmethod
-    def _record_result(c, room, quitter):
+    def _record_result(c, room, quitter) -> bool:
+        """Whether it was a match between accounts, counted now for the first time."""
         # A room is counted once: the marker is checked and set in the caller's transaction.
         if c.execute("UPDATE online_matches SET recorded=1 WHERE id=? AND recorded=0", (room["id"],)).rowcount == 0:
-            return
+            return False
         seats = room["seats"]
         controllers = {s["controllerAccountId"] for s in seats}
         if len(controllers) < 2:
-            return
+            return False
         for aid in controllers:
             dnf = aid == quitter
             if quitter and not dnf and room["winnerSeat"] is None:
@@ -1194,6 +1223,7 @@ class Store:
             c.execute("""INSERT INTO online_wins SELECT ?, ?, 1
                          WHERE (SELECT COUNT(*) FROM accounts WHERE id IN (?,?))=2
                          ON CONFLICT(winner,loser) DO UPDATE SET wins=wins+1""", (winner, loser, winner, loser))
+        return True
 
     def update_room(self, room_id: str, *, status=_UNSET, code=_UNSET, opts=_UNSET, seats=_UNSET,
                     log=_UNSET, seq=_UNSET, turn_seat=_UNSET, winner_seat=_UNSET, updated=_UNSET, quitter=None, left_how="left", left_by=None, bull=_UNSET, started=_UNSET) -> dict | None:
@@ -1256,10 +1286,10 @@ class Store:
                 return None
             row = c.execute("SELECT * FROM online_matches WHERE id = ?", (room_id,)).fetchone()
             room = _room(row)
-            if record:
-                self._record_result(c, room, quitter)
+            if record and self._record_result(c, room, quitter) and self.online_form:
+                onlineform.record(c, room, quitter)
             if status == "abandoned":
-                self.count("room.closed" if quitter is None else "match.timeout" if left_how == "timeout" else "match.left", c)
+                self.count("room.closed" if quitter is None else f"match.{left_how}", c)
                 if quitter is not None and room["winnerSeat"] is None:
                     self.count("match.void", c)
             elif status in ("finished", "disputed"):
@@ -1284,6 +1314,10 @@ class Store:
                 c.execute(f"UPDATE online_matches SET status = 'abandoned', code = NULL, updated = ? WHERE {idle}",
                           (now, *cutoffs))
                 self.count("room.expired", c, len(abandoned))
+                if self.online_form:  # nobody came back to the match, but the legs they finished are legs like any
+                    for row in c.execute("SELECT * FROM online_matches WHERE status = 'abandoned' AND updated = ? "
+                                         "AND recorded = 0 AND log_json != '[]'", (now,)).fetchall():
+                        onlineform.record(c, _room(row), None)
             deleted = c.execute("DELETE FROM online_matches "
                                 "WHERE status IN ('finished', 'abandoned', 'disputed') AND updated < ?",
                                 (retention_cutoff,)).rowcount
@@ -1466,7 +1500,7 @@ class Store:
         accepted, pending_in, pending_out, blocked = [], [], [], []
         with self.connect() as c:
             rows = c.execute(
-                """SELECT f.a_id, f.b_id, f.requester_id, f.status, f.updated,
+                """SELECT f.a_id, f.b_id, f.requester_id, f.status, f.updated, f.also,
                           a.id AS other_id, a.nickname AS other_nickname
                    FROM friendships f
                    JOIN accounts a ON a.id = CASE WHEN f.a_id = ? THEN f.b_id ELSE f.a_id END
@@ -1486,6 +1520,9 @@ class Store:
                     pending_in.append(item)
             elif status == "blocked" and r["requester_id"] == account_id:
                 blocked.append(item)
+            elif status == "blocked" and r["also"] is not None:
+                blocked.append({**item, "updated": r["also"]})
+        blocked.sort(key=lambda f: -f["updated"])  # (by their own: the other one's place would say who had blocked whom first)
         return {
             "code": code,
             "accepted": accepted,
@@ -1509,7 +1546,7 @@ class Store:
             if row is not None:
                 status = row["status"]
                 if status == "blocked":
-                    if row["requester_id"] != requester_id:
+                    if row["requester_id"] != requester_id and row["also"] is None:
                         return ("dropped", None)
                     raise ValueError("Unblock this player first.")
                 if status == "accepted":
@@ -1563,11 +1600,14 @@ class Store:
         a_id, b_id = self._pair(account_id, other_id)
         now = db.now_ms()
         with self.connect() as c:
+            c.execute("BEGIN IMMEDIATE")  # (two who block each other at the same moment: neither is lost)
             if not c.execute("SELECT 1 FROM accounts WHERE id = ?", (other_id,)).fetchone():
                 return False
             row = c.execute("SELECT requester_id, status FROM friendships WHERE a_id = ? AND b_id = ?", (a_id, b_id)).fetchone()
             if row is not None and row["status"] == "blocked" and row["requester_id"] != account_id:
-                return True  # preserve the other user's block so blocked user cannot gain unblock control
+                # The other one's block stays theirs to lift. This one is kept beside it, for when they have (remove_friend).
+                c.execute("UPDATE friendships SET also = ? WHERE a_id = ? AND b_id = ?", (now, a_id, b_id))
+                return True
             c.execute(
                 "INSERT INTO friendships (a_id, b_id, requester_id, status, updated) VALUES (?,?,?,?,?) "
                 "ON CONFLICT (a_id, b_id) DO UPDATE SET requester_id = excluded.requester_id, "
@@ -1583,9 +1623,15 @@ class Store:
         with self.connect() as c:
             cur = c.execute(
                 "DELETE FROM friendships WHERE a_id = ? AND b_id = ? "
-                "AND (status IN ('accepted', 'pending') OR (status = 'blocked' AND requester_id = ?))",
+                "AND (status IN ('accepted', 'pending') OR (status = 'blocked' AND requester_id = ? AND also IS NULL))",
                 (a_id, b_id, account_id),
             )
+            if cur.rowcount != 1:  # both have blocked the other? Then theirs goes, and the other's stays
+                cur = c.execute(
+                    """UPDATE friendships SET requester_id = :other, also = NULL,
+                              updated = CASE WHEN requester_id = :me THEN also ELSE updated END
+                       WHERE a_id = :a AND b_id = :b AND status = 'blocked' AND also IS NOT NULL""",
+                    {"me": account_id, "other": other_id, "a": a_id, "b": b_id})
             return cur.rowcount == 1
 
 

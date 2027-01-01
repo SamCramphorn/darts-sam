@@ -27,6 +27,15 @@ class Sock:
         return next((m for m in reversed(self.sent) if m["type"] == kind), None)
 
 
+class Deaf(Sock):
+    """The line of an app that is still there, but has stopped reading: whatever is sent to it waits without end."""
+    tries = 0
+
+    async def send_text(self, text):
+        self.tries += 1
+        await asyncio.Event().wait()
+
+
 class Table:
     """Players with accounts and a hub: `await t.match()` seats them all and starts."""
 
@@ -90,6 +99,76 @@ async def test_a_won_match_stays_won_when_somebody_leaves_before_it_is_confirmed
             assert (room["status"], room["winnerSeat"], room["leftBy"]) == ("finished", 0, None), room
             assert [t.profile(i)["matches_dnf"] for i in (0, 1)] == [0, 0]
             assert t.store.active_room_for(t.ids[0]) is None
+
+
+async def test_an_app_that_stops_reading_holds_up_nobody():
+    async with table(send_seconds=0.05, grace_seconds=30) as t:
+        await t.match()
+        deaf = t.socks[1] = Deaf()
+        await t.hub.socket_joined(t.ids[1], deaf)
+        await asyncio.wait_for(t.say(1, "room.sub"), 2)  # (what it asked for is the first it doesn't take)
+        await asyncio.wait_for(t.act(0, turnEnd=True, nextSeat=1), 2)
+        assert t.socks[0].last("room.ev") and t.room()["seq"] == 1 and t.hub.gave_up(deaf)
+        await asyncio.sleep(0.05)
+        room, tries = t.room(), deaf.tries
+        assert [s["connected"] for s in room["seats"]] == [True, True] and t.hub.presence_of(t.ids[1]) == "offline"
+        assert tries == 1  # never waited for again
+        # its app connects anew (the host has closed that line), and all is as before
+        t.socks[1] = Sock()
+        await t.say(1, "room.sub")
+        await t.act(1, turnEnd=True, nextSeat=0)
+        assert t.room()["seq"] == 2 and [s["connected"] for s in t.room()["seats"]] == [True, True] and deaf.tries == tries
+
+
+async def test_nor_does_one_with_a_whole_heap_of_lines():
+    """On purpose: lines that take nothing, or everything just in time never to be given up."""
+    class Slow(Sock):
+        async def send_text(self, text):
+            await asyncio.sleep(0.4)
+            await super().send_text(text)
+
+    for kind in (Deaf, Slow):
+        async with table(send_seconds=0.6, grace_seconds=30) as t:
+            await t.match()
+            heap = [kind() for _ in range(rooms.LINES_MOST + 5)]
+            for line in heap:
+                await t.hub.socket_joined(t.ids[1], line)
+            for line in heap:
+                await t.hub.handle_message(t.ids[1], line, json.dumps({"type": "room.sub", "roomId": t.rid}))
+            started = asyncio.get_running_loop().time()
+            await t.act(0, turnEnd=True, nextSeat=1)
+            assert t.socks[0].last("room.ev")  # their own app hears of it at once
+            await t.hub.leave_room(t.ids[0], t.rid)
+            assert asyncio.get_running_loop().time() - started < 0.4, kind
+            assert t.socks[0].last()["room"]["status"] == "abandoned"
+            await asyncio.sleep(0.7)
+            assert t.hub.screens(t.ids[1]) == (set() if kind is Deaf else set(heap[-rooms.LINES_MOST:]))  # (of too many, the oldest go)
+
+
+async def test_a_line_that_is_given_up_does_not_take_a_new_one_with_it():
+    async with table(send_seconds=0.1) as t:
+        old, new = Deaf(), Sock()
+        await t.hub.socket_joined(t.ids[1], old)
+        await t.hub.tell(t.ids[1], {"type": "one"})
+        await t.hub.tell(t.ids[1], {"type": "two"})  # both wait for that line
+        await t.hub.socket_joined(t.ids[1], new)  # and meanwhile its app connects anew
+        await asyncio.sleep(0.3)
+        assert t.hub.screens(t.ids[1]) == {new}
+        await t.hub.tell(t.ids[1], {"type": "three"})
+        assert new.last("three")
+
+
+async def test_its_seat_counts_as_gone_like_any_other_that_drops():
+    async with table(send_seconds=0.05, grace_seconds=30) as t:
+        await t.match()
+        line = t.socks[1]
+        await t.hub.socket_joined(t.ids[1], line)
+        line.send_text = Deaf().send_text  # it reads no more from here on
+        await asyncio.wait_for(t.act(0), 2)
+        await asyncio.sleep(0.05)
+        seat = t.room()["seats"][1]
+        assert not seat["connected"] and seat["graceUntil"], seat
+        assert not t.socks[0].last()["room"]["seats"][1]["connected"]  # and the other is told so
 
 
 async def test_leaving_at_once_does_not_dodge_the_other_boards_no():

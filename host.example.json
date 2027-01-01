@@ -15,5 +15,6 @@
   "admins": ["you@example.com"],
   "features": [],
   "strict_csp": false,
+  "online_admin_only": false,
   "dev": false
 }

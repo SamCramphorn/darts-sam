@@ -220,7 +220,7 @@ def main():
     a = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
     opt = {a[i][2:]: a[i + 1] for i in range(len(a) - 1) if a[i].startswith('--') and a[i] != '--draft'}
     names = [x for i, x in enumerate(a) if not x.startswith('--') and (i == 0 or not a[i - 1].startswith('--') or a[i - 1] == '--draft')] or ['walker']
-    out = opt.get('out', '/srv/services/darts-sam/.run/2.4/art/zombies')
+    out = opt.get('out', str(Path(__file__).resolve().parents[2] / '.run/2.4/art/zombies'))
     for n in names:
         b = Build(n, out, '--draft' in a)
         for st in (opt['stage'].split(',') if 'stage' in opt else STAGES):

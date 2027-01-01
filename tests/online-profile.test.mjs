@@ -152,7 +152,9 @@ test('only a game with legs speaks of Leg 1, and the line under the title says w
     client.onWsMessage({ type: 'room.state', room: { ...room, gameId, seats, status: 'abandoned', leftBy: 'other', leftHow: 'left', ...end } });
     return [meta.notice, meta.left.line];
   };
-  assert.deepEqual(told('cricket', { winnerSeat: null }), ['{name} left the match, so it ended. Nobody wins.', 'The darts you threw still count in your stats.']);
+  const one = [{ type: 'dart', seg: 20, mult: 1 }];
+  assert.deepEqual(told('cricket', { winnerSeat: null, log: one }), ['{name} left the match, so it ended. Nobody wins.', 'The darts you threw still count in your stats.']);
+  assert.deepEqual(told('cricket', { winnerSeat: null, log: [] }), ['{name} left the match, so it ended. Nobody wins.', ''], 'nobody had thrown one');
   assert.deepEqual(told('x01', { winnerSeat: 0 }), ['{name} left the match. You win.', 'The win counts, and so do the darts you threw.']);
   assert.equal(told('cricket', { winnerSeat: null, leftHow: 'timeout' }, 'other')[0], 'You were away too long and the match ended. Nobody wins.');
   assert.equal(told('x01', { winnerSeat: 0 }, 'other')[1], 'It counts as a match you left unfinished.');

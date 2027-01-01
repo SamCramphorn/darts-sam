@@ -6,6 +6,7 @@
 // Offline-first saving (web/sync.js) against a pretend server that can be switched off.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { cleanBoard, cleanDetails, createSync, matchBody, matchSheet } from '../web/sync.js';
 import { request } from '../web/api.js';
 import { newMatch } from '../web/engine.js';
@@ -23,6 +24,7 @@ function rig(more = {}) {
   async function api(path, method = 'GET', body) {
     if (!srv.up) throw new TypeError('Failed to fetch');
     srv.calls.push(`${method} ${path}`);
+    srv.heard?.(`${method} ${path}`);  // something done here while the server is being asked
     const id = +path.split('/')[2];
     if (path === '/players' && method === 'GET') return srv.players.filter(p => !p.gone).map(({ gone, ...p }) => p)
       .sort((a, b) => a.name.localeCompare(b.name));
@@ -196,6 +198,72 @@ test('a name the server already has is adopted rather than refused', async () =>
   assert.deepEqual(store.get('players'), [{ id: 8, name: 'Old' }, { id: 7, name: 'Sam' }]);
 });
 
+// What the app keeps by a player's number outside the store's own lists (their country, their career) it moves when the
+// sync that numbered them is over (app.js, synced).
+test('the app closed while the server was numbering a player: the next sync still says who has which number', async () => {
+  const { store, srv, api } = rig();
+  let numbered;
+  const reached = new Promise(done => { numbered = done; });
+  const closed = createSync({ store, changed: () => assert.fail('that page has gone'), api: async (path, method, body) => {
+    if (path !== '/players' || method !== 'POST') { numbered(); await new Promise(() => {}); }
+    return api(path, method, body);
+  } });
+  closed.addPlayer('Sam');
+  closed.saveSetting('settings', { flags: { '-1': 'GB' } });
+  srv.up = true;
+  closed.sync();
+  await reached;
+  assert.deepEqual(store.get('players'), [{ id: 1, name: 'Sam' }]);
+  const reports = [], again = createSync({ store, api, changed: r => {
+    reports.push(r);
+    if (r.remapped.length) again.saveSetting('settings', { flags: { 1: 'GB' } });  // (as app.js does with them)
+    if (reports.length === 1) again.sync();
+  } });
+  assert.equal(await again.sync(true), true);
+  assert.deepEqual(reports[0].remapped, [[-1, 1]]);
+  assert.equal(await again.sync(true), true);
+  assert.deepEqual(reports.slice(1).flatMap(r => r.remapped), []);  // told once
+  assert.deepEqual(blobOf(srv), { flags: { 1: 'GB' } });
+});
+
+test('a game begun, and darts added, while a sync is still going on by a player\'s old number are theirs all the same', async () => {
+  const told = [];
+  const { store, srv, data } = rig({ renumbered: (old, id) => told.push([old, id]) });
+  const sam = data.addPlayer('Sam');
+  srv.up = true;
+  srv.heard = call => {
+    if (call !== 'GET /players') return;
+    srv.heard = null;  // (the app still has the old number: it takes in the new ones when the sync is over)
+    const m = game('m1', [sam.id], ['Sam'], [D(20, 3)]);
+    store.set('match', m);
+    data.saveMatch(m);
+    data.addDarts(sam.id, 'Brass', 22);
+    data.renamePlayer(sam.id, 'Sammy');
+  };
+  assert.equal(await data.sync(true), true);
+  assert.deepEqual(store.get('match').playerIds, [1]);
+  assert.deepEqual(told, [[-1, 1], [-1, 1]]);  // (once more for the game in progress, which the app holds itself)
+  assert.equal(await data.sync(true), true);
+  assert.deepEqual(srv.matches.get('m1').players, [1]);
+  assert.deepEqual([...srv.darts.values()].map(d => [d.player, d.name]), [[1, 'Brass']]);
+  assert.deepEqual(srv.players, [{ id: 1, name: 'Sammy' }]);
+  assert.equal(data.waiting(), 0);
+});
+
+test('a player added while another\'s new number is still being taken in is not given that one\'s old number', async () => {
+  const { store, srv, data } = rig();
+  data.addPlayer('Sam');
+  srv.up = true;
+  srv.heard = call => {
+    if (call !== 'GET /players') return;
+    srv.heard = null;
+    assert.equal(data.addPlayer('Alex').id, -2);
+  };
+  assert.equal(await data.sync(true), true);
+  assert.equal(await data.sync(true), true);
+  assert.deepEqual(store.get('players'), [{ id: 2, name: 'Alex' }, { id: 1, name: 'Sam' }]);
+});
+
 test('the server going away half-way loses nothing and sends nothing twice', async () => {
   const { srv, data } = rig();
   data.addPlayer('Sam');
@@ -235,6 +303,191 @@ test('a settings save from before another device\'s change is refused, and only 
   assert.equal(store.get('settingsRev'), 3);
   assert.deepEqual(srv.calls.filter(c => c === 'PUT /settings/settings').length, 2);  // refused once, then sent
   assert.deepEqual(store.get('dirty', {}), {});
+});
+
+// On the website, played on without signing in, then signed in to an account that has settings of its own.
+test('a guest who changed a setting signs in to the account they had: its settings stay, with that one change on them', async () => {
+  const { store, srv, data } = rig({ starts: { voice: false } });
+  data.saveSetting('settings', { voice: false, view: 'tv' });  // (voice: false is what the app starts from)
+  srv.rev = 7;
+  srv.settings = { settings: { voice: true, theme: 'arcade', flags: { 3: 'GB' } } };
+  srv.up = true;
+  assert.equal(await data.sync(true), true);
+  const want = { voice: true, theme: 'arcade', flags: { 3: 'GB' }, view: 'tv' };
+  assert.deepEqual(blobOf(srv), want);
+  assert.deepEqual(store.get('settings'), want);
+  assert.deepEqual([store.get('dirty'), store.get('settingsChanged')], [{}, []]);
+});
+
+// Flags, and Ghost darts by game, are lists by name: a guest's first entry is one entry, not the list.
+test('a guest\'s first flag goes beside the account\'s flags, and not in place of them', async () => {
+  const { store, srv, data } = rig({ starts: { voice: false } });
+  data.saveSetting('settings', { voice: false, flags: { 9: 'IE' } });
+  data.saveSetting('settings', { voice: false, flags: { 9: 'IE' }, ghostDarts: { x01: true } });
+  assert.deepEqual(store.get('settingsChanged'), [['flags', '9'], ['ghostDarts', 'x01']]);
+  srv.rev = 7;
+  srv.settings = { settings: { voice: true, flags: { 1: 'GB', 2: 'FR' }, ghostDarts: { cricket: true, x01: false } } };
+  srv.up = true;
+  assert.equal(await data.sync(true), true);
+  const want = { voice: true, flags: { 1: 'GB', 2: 'FR', 9: 'IE' }, ghostDarts: { cricket: true, x01: true } };
+  assert.deepEqual(blobOf(srv), want);
+  assert.deepEqual(store.get('settings'), want);
+});
+
+test('the same when an earlier version of the app noted the whole list as changed', async () => {
+  const { store, srv, data } = rig({ starts: { voice: false } });
+  data.saveSetting('settings', { voice: false, flags: { 9: 'IE' } });
+  store.set('settingsChanged', [['flags']]);
+  store.set('settingsNoted', null);
+  srv.rev = 7;
+  srv.settings = { settings: { voice: true, flags: { 1: 'GB', 2: 'FR' } } };
+  srv.up = true;
+  assert.equal(await data.sync(true), true);
+  assert.deepEqual(blobOf(srv), { voice: true, flags: { 1: 'GB', 2: 'FR', 9: 'IE' } });
+});
+
+// Up to 2.12 the first setting saved on a device noted all that the app starts with as changed: the caller, off.
+test('what an earlier version noted as changed, though it is as the app starts, is nobody\'s choice', async () => {
+  const { store, srv, data } = rig({ starts: { voice: false } });
+  data.saveSetting('settings', { voice: false, view: 'tv' });
+  store.set('settingsChanged', [['voice'], ['view']]);
+  store.set('settingsNoted', null);
+  srv.rev = 7;
+  srv.settings = { settings: { voice: true, theme: 'arcade' } };
+  srv.up = true;
+  assert.equal(await data.sync(true), true);
+  assert.deepEqual(blobOf(srv), { voice: true, theme: 'arcade', view: 'tv' });
+  // From here on this device has seen the account's settings: the caller off is a choice now.
+  data.saveSetting('settings', { ...store.get('settings'), voice: false });
+  assert.equal(await data.sync(true), true);
+  assert.equal(blobOf(srv).voice, false);
+});
+
+// 2.11 and before kept no list of what was changed: the settings were marked as still to send, and went up whole.
+const unsentSince211 = (store, settings, more = {}) => {
+  for (const [k, v] of Object.entries({ settings, dirty: { settings: true }, ...more })) store.set(k, v);
+};
+const career = (pid, saved) => ({ playerId: pid, saved });
+test('settings still to send since 2.11 or before all go, and what only the server has stays', async () => {
+  const { store, srv, data } = rig({ starts: { voice: false } });
+  unsentSince211(store, { voice: false, theme: 'chalk', hints: false, flags: { 1: 'GB' }, saves: ['x'], careers: { 1: career(1, 200), 2: career(2, 10) } },
+    { recent: [] });  // (it has had the server's copy: a guest never has)
+  srv.rev = 9;
+  srv.settings = { settings: { voice: true, theme: 'midnight', lang: 'de', flags: { 1: 'GB', 3: 'FR' }, careers: { 1: career(1, 100), 2: career(2, 50) }, saves: ['y'] } };
+  srv.up = true;
+  assert.equal(await data.sync(true), true);
+  const want = { voice: false, theme: 'chalk', lang: 'de', flags: { 1: 'GB', 3: 'FR' }, careers: { 1: career(1, 200), 2: career(2, 50) }, hints: false };
+  assert.deepEqual(blobOf(srv), want);
+  assert.equal(srv.settings.settings.saves[0], 'y');
+  assert.deepEqual(store.get('settings'), want);
+  assert.deepEqual([store.get('dirty'), store.get('settingsChanged')], [{}, []]);
+});
+
+test('the same with a setting changed after the update, before the first sync', async () => {
+  const { store, srv, data } = rig({ starts: { voice: false } });
+  unsentSince211(store, { voice: true, theme: 'chalk' }, { recent: [] });
+  data.saveSetting('settings', { voice: true, theme: 'chalk', view: 'tv' });
+  srv.rev = 9;
+  srv.settings = { settings: { voice: true, theme: 'midnight', view: 'cards' } };
+  srv.up = true;
+  assert.equal(await data.sync(true), true);
+  assert.deepEqual(blobOf(srv), { voice: true, theme: 'chalk', view: 'tv' });
+});
+
+test('a guest of 2.11 or before signs in to the account they had: its settings stay, with theirs on them, and the caller on', async () => {
+  const { store, srv, data } = rig({ starts: { voice: false } });
+  unsentSince211(store, { voice: false, theme: 'chalk', flags: { '-1': 'IE' } });
+  srv.rev = 9;
+  srv.settings = { settings: { voice: true, theme: 'midnight', lang: 'de', view: 'tv', flags: { 1: 'GB' } } };
+  srv.up = true;
+  assert.equal(await data.sync(true), true);
+  assert.deepEqual(blobOf(srv), { voice: true, theme: 'chalk', lang: 'de', view: 'tv', flags: { 1: 'GB', '-1': 'IE' } });
+});
+
+test('nothing still to send since 2.11: the server\'s settings are taken as they are', async () => {
+  const { store, srv, data } = rig({ starts: { voice: false } });
+  unsentSince211(store, { voice: false, theme: 'chalk' }, { dirty: {}, recent: [] });
+  srv.rev = 9;
+  srv.settings = { settings: { voice: true, theme: 'midnight' } };
+  srv.up = true;
+  assert.equal(await data.sync(true), true);
+  assert.deepEqual([store.get('settings'), blobOf(srv)], [{ voice: true, theme: 'midnight' }, { voice: true, theme: 'midnight' }]);
+});
+
+test('a guest who switched the caller on and off again has chosen: it is off on the account too', async () => {
+  const { store, srv, data } = rig({ starts: { voice: false } });
+  data.saveSetting('settings', { voice: true });
+  data.saveSetting('settings', { voice: false });
+  srv.rev = 7;
+  srv.settings = { settings: { voice: true, theme: 'arcade' } };
+  srv.up = true;
+  assert.equal(await data.sync(true), true);
+  assert.deepEqual(blobOf(srv), { voice: false, theme: 'arcade' });
+  assert.deepEqual(store.get('settings'), { voice: false, theme: 'arcade' });
+});
+
+test('settings saved without a change, on a device that never saw the account\'s, do not take their place', async () => {
+  const { store, srv, data } = rig({ starts: { voice: false } });
+  data.saveSetting('settings', { voice: false });
+  assert.deepEqual(store.get('settingsChanged', []), []);
+  srv.rev = 7;
+  srv.settings = { settings: { voice: true, theme: 'arcade', flags: { 3: 'GB' } } };
+  srv.up = true;
+  assert.equal(await data.sync(true), true);
+  assert.deepEqual(blobOf(srv), { voice: true, theme: 'arcade', flags: { 3: 'GB' } });
+  assert.deepEqual(store.get('settings'), { voice: true, theme: 'arcade', flags: { 3: 'GB' } });
+});
+
+// The app has its own copy of the settings (app.js, `settings`), and takes in what a sync wrote only when it is over.
+for (const [when, during] of [['the games are still going up', 'PUT /matches/m1'], ['the lists are coming down', 'GET /rooms/pending']]) {
+  test(`a setting pressed while ${when} is one change: what the sync brought from other devices stays`, async () => {
+    const { store, srv, data } = rig({ starts: { voice: false } });
+    const settings = { voice: false, view: 'tv' };
+    data.saveSetting('settings', settings);
+    const ann = data.addPlayer('Ann');
+    data.saveMatch(game('m1', [ann.id], ['Ann'], [D(20, 3)]));
+    srv.rev = 7;
+    srv.settings = { settings: { voice: true, theme: 'arcade', lang: 'de', flags: { 3: 'GB' } } };
+    srv.up = true;
+    srv.heard = asked => {
+      if (asked !== during) return;
+      srv.heard = null;
+      settings.theme = 'neon'; data.saveSetting('settings', settings);
+      settings.flags = { 9: 'IE' }; data.saveSetting('settings', settings);
+    };
+    assert.equal(await data.sync(true), true);
+    assert.equal(srv.heard, null);
+    assert.equal(await data.sync(true), true);
+    const want = { voice: true, theme: 'neon', lang: 'de', flags: { 3: 'GB', 9: 'IE' }, view: 'tv' };
+    assert.deepEqual(blobOf(srv), want);
+    assert.deepEqual(store.get('settings'), want);
+    // The app has them all now: from here on a change is what differs from those.
+    data.saveSetting('settings', { ...want, view: 'cards' });
+    assert.equal(await data.sync(true), true);
+    assert.deepEqual(blobOf(srv), { ...want, view: 'cards' });
+  });
+}
+
+test('the same for a guest on a device somebody signed out on: nothing of the last account\'s is gone by', async () => {
+  const { store, srv, data } = rig({ starts: { voice: false } });
+  srv.rev = 7;
+  srv.settings = { settings: { voice: true, theme: 'arcade' } };
+  srv.up = true;
+  await data.sync(true);
+  for (const k of DEVICE_KEYS) store.set(k, null);  // signed out (account.js)
+  srv.up = false;
+  data.saveSetting('settings', { voice: false, view: 'tv' });
+  srv.up = true;
+  assert.equal(await data.sync(true), true);
+  assert.deepEqual(blobOf(srv), { voice: true, theme: 'arcade', view: 'tv' });
+});
+
+test('a guest\'s settings go whole to an account made just now, which has none', async () => {
+  const { srv, data } = rig({ starts: { voice: false } });
+  data.saveSetting('settings', { voice: false, view: 'tv', lang: 'de' });
+  srv.up = true;
+  assert.equal(await data.sync(true), true);
+  assert.deepEqual(blobOf(srv), { voice: false, view: 'tv', lang: 'de' });
 });
 
 // The app closed after the server took a save, before its answer came: saved again when it is next opened.
@@ -898,6 +1151,31 @@ test('signing out leaves no tournaments for the next person to sign in here', as
   assert.deepEqual(data.tournaments(), []);
   assert.deepEqual(store.get('tournamentsq', []), []);
   assert.equal(srv.tournaments.size, 0);
+});
+
+test('darts and boards one person had not sent yet are never the next person\'s', async () => {
+  const { store, srv, data } = rig();
+  srv.players.push({ id: 1, name: 'Ann' });
+  srv.up = true;
+  assert.equal(await data.sync(true), true);
+  srv.up = false;  // their session runs out, or the line goes
+  data.addDarts(1, 'Ann\'s own', 23);
+  data.playedBefore(data.addBoard({ brand: 'Winmau', notes: 'in the shed' }).id, 9);
+  assert.ok(data.waiting() >= 3);
+  for (const k of DEVICE_KEYS) store.set(k, null);  // somebody else signs in here (account.js)
+  assert.equal(data.waiting(), 0);
+  assert.deepEqual([store.get('darts', []), store.get('boards', [])], [[], []]);
+  srv.players = [{ id: 1, name: 'Bob' }];
+  srv.up = true;
+  srv.calls.length = 0;
+  assert.equal(await data.sync(true), true);
+  assert.deepEqual([srv.darts.size, srv.boards.size, srv.calls.filter(c => !c.startsWith('GET'))], [0, 0, []]);
+});
+
+test('everything a sync keeps on the device is one person\'s, and goes when they do', () => {
+  const kept = [...fs.readFileSync(new URL('../web/sync.js', import.meta.url), 'utf8').matchAll(/\bset\('([A-Za-z]+)'/g)].map(m => m[1]);
+  assert.ok(kept.length > 20);
+  assert.deepEqual([...new Set(kept)].filter(k => !DEVICE_KEYS.includes(k)), []);
 });
 
 test('finished co-op match sends winner: null + finished: true and keeps sheet finished timestamp', async () => {

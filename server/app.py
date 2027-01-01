@@ -59,7 +59,7 @@ CONFIG_PATH = paths.HOME / "config.json"
 # "cameras_named": that rename has run.
 # "last_names": Windows and macOS, camera number -> name at the last start that could read the system's
 # list; "standing_in": the numbers going by temporary names since one that could not (camlist._stand_in).
-# "features": unreleased features that are on (features.py); DARTSSAM_FEATURES goes first.
+# "features": unreleased features that are on, and "-name" for a released one that is off (features.py); DARTSSAM_FEATURES goes first.
 # "anchors": USB camera name -> a small grey picture of its view when its line-up
 # was saved (camhealth.pack), what a knock is measured against.
 # "detector": "nn" (trained ONNX pose model) or "classic"
@@ -819,7 +819,7 @@ def status():
                 if n in config["added"] or n in map(camlist.name, found)],
         "fixed": fixed(),
         "resting": resting,
-        "features": sorted(features.home(config)),  # the unreleased ones that are on
+        "features": sorted(features.home(config)),  # those that are on
         "settings": {"width": config["width"], "height": config["height"], "fps": config["fps"],
                      "standby": config.get("standby") or 0, "detector": _detector(),
                      "auto_calibrate_on_start": bool(config.get("auto_calibrate_on_start", True)),

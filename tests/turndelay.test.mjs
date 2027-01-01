@@ -96,7 +96,10 @@ export async function load(url, ctx, next) {
       : 'export const ' + n + ' = ' + (map[n] ?? '(() => {})') + ';').join('\\n');
     return { format: 'module', source: code, shortCircuit: true };
   }
+  // Of web/gated.js, the names that draw something: '' until their part is loaded, as it says itself.
+  const blank = spec === '../gated.js' ? [...readFileSync(new URL('../gated.js', u.searchParams.get('from')), 'utf8').matchAll(/(\\w+) = blank\\b/g)].map(m => m[1]) : [];
   const code = names.map(n => {
+    if (blank.includes(n)) return 'export const ' + n + ' = () => "";';
     if (n === 'WARMUP_STEPS') return 'export const WARMUP_STEPS = [];';
     if (n === 'menu') return 'export const menu = {};';
     if (n === 'phoneScoringEnabled') return 'export const phoneScoringEnabled = () => !!globalThis.__turnDelayState.phoneScoring;';

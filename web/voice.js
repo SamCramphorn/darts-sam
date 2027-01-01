@@ -47,6 +47,11 @@ export const COUNTRY_LOCALE = {
 };
 export const localeForCountry = country => COUNTRY_LOCALE[String(country || '').toUpperCase()] ?? 'en-GB';
 
+// Voices whose names say whether they are a woman's or a man's, where a device has a choice of them: an
+// opponent called Davey should not sound like Samantha.
+const WOMAN = /\b(female|samantha|karen|moira|tessa|serena|kate|martha|libby|sonia|maisie|hazel|susan|zira|jenny|aria|michelle|emma|natasha|clara|emily|heather|anna|petra|katja|hedda|amala|marlene|vicki|seraphina|ingrid|ellen|claire|fiona|colette|fenna|lotte|dena|sofie|hedvig|alva|klara|am[eé]lie|audrey|aur[eé]lie|denise|hortense|julie|eloise|m[oó]nica|helena|laura|elvira|zosia|ewa|paulina|zofia|agnieszka|kyoko|o-ren|nanami|aoi|haruka|ayumi|mizuki|sayaka)\b/i;
+const MAN = /\b(male|daniel|oliver|arthur|stephen|jamie|ryan|thomas|george|david|mark|guy|eric|roger|christopher|alex|aaron|tom|rishi|william|liam|connor|james|markus|yannick|conrad|florian|hans|stefan|killian|jonas|xander|maarten|ruben|daan|arnaud|frank|oskar|mattias|bengt|nicolas|henri|paul|claude|jorge|juan|diego|pablo|alvaro|krzysztof|adam|marek|otoya|hattori|keita|ichiro|takumi)\b/i;
+
 // Built-in neural score caller packs (web/audio/caller/<id>/).
 export const CALLER_PACKS = [
   { id: 'british', name: 'Master Caller (British)', lang: 'en' },
@@ -200,6 +205,16 @@ export function starterCall(players, starter, { aim = '', leg = false, set = fal
   return who ? t('Game on. {who} to throw first', { who }) : t('Game on');
 }
 
+// About how many letters there are to say: a number is said in words, and a Japanese character is two sounds or so.
+const lettersOf = text => String(text ?? '').replace(/\d+/g, n => 'x'.repeat([0, 6, 12, 27][n.length] ?? 40)).replace(/[\u3040-\u30ff\u3400-\u9fff]/g, 'xx').length;
+
+// What there are recordings of in a call that they can't say whole: its numbers, if not the name beside them.
+export const resolveSomeClips = (text, opts) => String(text ?? '').split(/\.\s+/).flatMap(part =>
+  resolveCallerClips(part, opts)
+  ?? resolveCallerClips(part.replace(/^[^,]+,\s*/, ''), opts)   // "Sam, you require 40"
+  ?? resolveCallerClips(part.replace(/,[^,]+$/, ''), opts)       // "Game shot, and the leg, Sam"
+  ?? []);
+
 export function createVoice({
   synth = globalThis.speechSynthesis,
   Utterance = globalThis.SpeechSynthesisUtterance,
@@ -212,12 +227,16 @@ export function createVoice({
 } = {}) {
   const activeLang = () => lang || getLang();
   let uttering = null;  // what the device is saying now; also keeps it from being dropped half-way
+  let overdue = 0;      // the timer for a voice that never says it has finished
   let callerPlay = null; // active caller clip playback handle { stop, timer }
   let callerSeq = 0;    // guards against stale async clip loads cutting in late
   let cancelledSpeaking = false;  // active playback was cut off while waiting for the next caller clip
   let pendingBanter = null;  // queued opponent banter waiting for the caller to finish
   let clipPlaying = false;  // a banter clip is playing; calls wait for it
-  let queuedCall = null;    // { text, opts } waiting for a banter clip to end
+  let queuedCall = null;    // { text, opts } waiting for an opponent's line to end
+  let bantering = null;     // what the device voice is saying, while that is an opponent's line; calls wait for it too
+  let callComing = false;   // the clips of a call are loading: it is about to be heard
+  let cast = { match: null, as: null };  // the opponent's voice in this match: 'clips', or a device voice's name ('' its default)
   let broken = false;   // the device has voices but couldn't speak with them
   const failed = new Set();  // device voices that couldn't speak (an online one, offline)
   synth?.getVoices();   // some browsers only start listing their voices once asked
@@ -238,7 +257,7 @@ export function createVoice({
   };
   const hasOwn = () => all().length > 0;
   const hasAny = () => hasOwn() || !!activeCallerPack();
-  const speaking = () => !!uttering || !!callerPlay || clipPlaying;
+  const speaking = () => !!uttering || !!callerPlay || clipPlaying || callComing;
   // The voice to speak with: the one picked (if it matches the active language), else the best-sounding.
   function pick() {
     const voices = all(), cur = activeLang();
@@ -249,19 +268,26 @@ export function createVoice({
 
   // A Career opponent's voice, the same one each time for a proId: one in his
   // country's language where the device has it (his own region first), else an
-  // English one; never the caller's voice while there is another to use.
-  function pickOpponent(proId = '', country = '') {
-    const voices = all(), caller = pick();
+  // English one; never the caller's voice while there is another to use. own: one of the opponent's own
+  // lines, which a voice that sounds like a robot would spoil: with no better one there is none (null).
+  // A recorded caller has the device read only the few calls it has no recording of, so then the right accent,
+  // and a man's or a woman's voice, come first, and the caller's is only the last choice of those that fit.
+  function pickOpponent(proId = '', country = '', { own: natural = false, woman = null } = {}) {
+    const voices = all(), caller = pick(), recorded = !!activeCallerPack();
+    const rankedFor = b => rank(voices, b).filter(v => !natural || !ROBOTIC.test(v.name));
     // In another language than English the line is translated, so it is spoken in that language.
     const cur = activeLang(), own = cur === 'en' ? localeForCountry(country) : localeFor(cur);
     let locale = own.toLowerCase(), base = locale.split('-')[0];
     if (cur !== 'en' && base === localeForCountry(country).toLowerCase().split('-')[0]) locale = localeForCountry(country).toLowerCase();
-    let ranked = rank(voices, base).filter(v => v.lang);  // a voice with no language can't be told apart
-    if (!ranked.length && cur === 'en') { locale = 'en-gb'; base = 'en'; ranked = rank(voices, base); }  // British English, as the caller
+    let ranked = rankedFor(base).filter(v => v.lang);  // a voice with no language can't be told apart
+    if (!ranked.length && cur === 'en') { locale = 'en-gb'; base = 'en'; ranked = rankedFor(base); }  // British English, as the caller
     const region = v => String(v.lang || '').replace('_', '-').toLowerCase() === locale;
     if (!ranked.length) return null;
-    const good = ranked.filter(v => v !== caller && score(v, base) >= 0);
-    const pool = good.filter(region).length ? good.filter(region) : good.length ? good : ranked;
+    const good = ranked.filter(v => (recorded || v !== caller) && score(v, base) >= 0);
+    let pool = good.filter(region).length ? good.filter(region) : good.length ? good : ranked;
+    const alike = woman == null ? [] : pool.filter(v => (woman ? WOMAN : MAN).test(v.name));
+    if (alike.length) pool = alike;
+    if (pool.length > 1) pool = pool.filter(v => v !== caller);
     let h = 0;
     for (let i = 0; i < proId.length; i++) h = (h * 31 + proId.charCodeAt(i)) >>> 0;
     return pool[h % pool.length];
@@ -285,8 +311,36 @@ export function createVoice({
   function finishUtterance(u) {
     if (uttering !== u) return;
     uttering = null;
+    clearTimeout(overdue);
+    if (bantering === u) {
+      bantering = null;
+      if (callQueued()) return;
+    }
     if (deliverBanter()) return;
     onSpeaking(false);
+  }
+
+  // Some browsers now and then forget to say that a voice has finished, and some voices never do. Nobody waits for it for
+  // ever: it counts as finished once a voice at half the usual speed (16 letters a second) would be, with 2.5 s to spare.
+  function speakUntilDue(u) {
+    clearTimeout(overdue);
+    overdue = setTimeout(() => {
+      if (uttering !== u) return;
+      u.onerror = null;  // (it is not cut off, it is over)
+      synth.cancel();
+      finishUtterance(u);
+    }, 2500 + lettersOf(u.text) * 125 / (u.rate || 1));
+    synth.speak(u);
+  }
+
+  // The call that waited for an opponent's line to end, now. False if there was none.
+  function callQueued() {
+    if (queuedCall == null) return false;
+    const { text, opts } = queuedCall;
+    queuedCall = null;
+    cancelledSpeaking = true;  // still marked as speaking, until the call is over or can't be made
+    speakCall(text, opts);
+    return true;
   }
 
   function stopCallerPlay() {
@@ -315,11 +369,12 @@ export function createVoice({
       done = true;
       clearTimeout(timer);
       clipPlaying = false;
-      if (queuedCall != null) { const call = queuedCall; queuedCall = null; speakCall(call.text, call.opts); return; }
+      if (callQueued()) return;
       if (!uttering && !callerPlay && deliverBanter()) return;
       onSpeaking(false);
     };
     clipPlaying = true;
+    const part = partOf(entry.opts);
     const secs = clips.play(clipUrl, { gain, rate }, end);
     if (!secs) {
       // Not played after all: the device voice says it, if there is one.
@@ -329,6 +384,7 @@ export function createVoice({
       if (!uttering) onSpeaking(false);
       return;
     }
+    if (part) part.as = 'clips';
     if (!done) { cancelledSpeaking = false; onSpeaking(true); }
     timer = setTimeout(end, secs * 1000 + 500);
   }
@@ -346,21 +402,31 @@ export function createVoice({
 
   function speakCall(text, opts = {}) {
     pendingBanter = null;
+    callComing = false;
     callerSeq++;
     const pack = activeCallerPack();
-    const urls = pack ? resolveCallerClips(text, { pack: pack.id, available: caller.manifest(pack.id) }) : null;
-    if (urls) {
+    const known = pack && { pack: pack.id, available: caller.manifest(pack.id) };
+    let urls = pack ? resolveCallerClips(text, known) : null;
+    // A name there is no recording of is for the device to say, and the rest of the call with it. With no voice of its
+    // own, it still calls the rest: that is the last dart of a visit and what the visit scored, with two or more playing.
+    if (pack && !urls && !hasOwn()) urls = resolveSomeClips(text, known);
+    if (urls?.length) {
       const seq = callerSeq;
       if (uttering || callerPlay) cancelledSpeaking = true;
       if (uttering) { uttering = null; synth.cancel(); }
       stopCallerPlay();
       const fail = () => {
-        if (seq !== callerSeq || clipPlaying) return;
+        if (seq !== callerSeq) return;
+        callComing = false;
+        if (clipPlaying) return;
         if (hasOwn()) { device(text); return; }
+        if (deliverBanter()) return;
         if (cancelledSpeaking) { cancelledSpeaking = false; onSpeaking(false); }
       };
+      callComing = true;
       Promise.resolve(caller.ready(urls)).then(ok => {
         if (seq !== callerSeq) return;
+        callComing = false;
         if (!ok || clipPlaying) {
           if (!ok) fail();
           return;
@@ -384,7 +450,6 @@ export function createVoice({
   }
 
   function device(text) {
-    pendingBanter = null;
     stopCallerPlay();
     // Cut off a call still being spoken. Not done when nothing is: some browsers
     // lose a call made straight after a cancel.
@@ -394,42 +459,55 @@ export function createVoice({
     if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = localeFor(activeLang()); }
     u.onend = () => finishUtterance(u);
     u.onerror = e => {
-      if (uttering === u) { uttering = null; onSpeaking(false); }
+      if (uttering === u) { uttering = null; clearTimeout(overdue); onSpeaking(false); }
       if (e?.error === 'network' && v) { failed.add(v.name); if (hasOwn()) device(text); return; }
       if (BROKEN.includes(e?.error)) broken = true;
     };
     cancelledSpeaking = false;
     onSpeaking(true);
-    synth.speak(u);
+    speakUntilDue(u);
   }
 
-  function speakBanterNow(text, { intensity = 0, proId = '', country = '' } = {}) {
-    const clean = spokenBanter(text);
-    if (!clean || !hasOwn()) return;
+  // An opponent keeps one voice for a whole match (opts.match): whatever said their first line says the
+  // rest, or nobody does and the lines are only on screen. Two voices would not be one person.
+  function partOf({ match = null } = {}) {
+    if (match == null) return null;
+    return cast.match === match ? cast : (cast = { match, as: null });
+  }
+
+  function speakBanterNow(text, opts = {}) {
+    const { intensity = 0, proId = '', country = '', own = false, rate, pitch } = opts;
+    const clean = spokenBanter(text), part = partOf(opts);
+    if (!clean || !hasOwn() || part?.as === 'clips') return;
+    const v = part?.as ? all().find(x => x.name === part.as) : pickOpponent(proId, country, opts);
+    if (!v && (part?.as || own)) return;  // their voice has gone, or the device has none worth hearing
+    if (part) part.as = v?.name ?? '';
     const u = uttering = new Utterance(clean);
-    const v = pickOpponent(proId, country);
     const caller = pick();
     if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = localeFor(activeLang()); }
     const lvl = Math.min(4, Math.max(0, intensity | 0));
-    u.rate = 1.0 + lvl * 0.035;
+    u.rate = rate ?? 1.0 + lvl * 0.035;
+    if (pitch) u.pitch = pitch;
     // Slight pitch offset if sharing the caller's voice so the opponent sounds distinct.
     if (!v || v === caller) u.pitch = 0.88;
     u.onend = () => finishUtterance(u);
     u.onerror = e => {
-      if (uttering === u) { uttering = null; onSpeaking(false); }
-      if (e?.error === 'network' && v) { failed.add(v.name); return; }
-      if (BROKEN.includes(e?.error)) broken = true;
+      const bad = e?.error === 'network' || BROKEN.includes(e?.error);
+      if (bad && v) failed.add(v.name);  // this voice only: the caller has their own
+      else if (BROKEN.includes(e?.error)) broken = true;
+      finishUtterance(u);
     };
+    bantering = u;
     cancelledSpeaking = false;
     onSpeaking(true);
-    synth.speak(u);
+    speakUntilDue(u);
   }
 
   return {
     say(text, opts = {}) {
       if (!hasAny()) return;
-      if (clipPlaying) {
-        // Never over a banter clip: the latest call is spoken when it ends.
+      if (clipPlaying || bantering) {
+        // Never over an opponent's line: the latest call is spoken when it ends.
         pendingBanter = null;
         queuedCall = { text: String(text), opts };
         return;
@@ -439,7 +517,8 @@ export function createVoice({
     sayBanter(text, opts = {}) {
       const clean = spokenBanter(text);
       if (!clean) return;
-      if (opts.clipUrl && clips) {
+      const as = partOf(opts)?.as;
+      if (opts.clipUrl && clips && (as == null || as === 'clips')) {
         // A pre-made clip: it plays once it has loaded and nobody is speaking.
         // It needs no device voice; one that won't load falls back to the device voice.
         const entry = pendingBanter = { text: clean, opts, clip: true, at: now(), ready: false };
@@ -457,6 +536,23 @@ export function createVoice({
       deviceBanter(clean, opts);
     },
     stopBanter() { pendingBanter = null; queuedCall = null; },
+    // Do this once nobody has spoken for `pause` ms, the caller above all: an opponent waits for the score
+    // like anybody else. Gives back what calls it off; it calls itself off when it would take over `within` ms.
+    whenQuiet(pause, fn, within = 10000) {
+      const from = now();
+      let quiet = speaking() ? null : from, timer = 0;
+      const look = () => {
+        const t = now();
+        if (speaking()) quiet = null; else quiet ??= t;
+        if (quiet != null && t - quiet >= pause) return fn();
+        if (t - from <= within) timer = setTimeout(look, quiet == null ? 100 : Math.max(10, Math.min(100, pause - (t - quiet))));
+      };
+      timer = setTimeout(look, quiet == null ? 100 : Math.min(100, pause));
+      return () => clearTimeout(timer);
+    },
+    speaking,
+    // The device voice that would say an opponent's own lines, by name; '' when there is none worth hearing.
+    opponentVoice: (proId, country, opts = {}) => (hasOwn() ? pickOpponent(proId, country, { ...opts, own: true })?.name : '') ?? '',
     // Browsers only let a page speak once it has made a sound in answer to a
     // tap. A dart the cameras saw is not a tap, so the first tap anywhere says
     // nothing, aloud.

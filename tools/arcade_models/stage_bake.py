@@ -250,7 +250,7 @@ def ground_shade(tree, x0, x1, z0, z1, size, rays=28, reach=2.6):
     x = x0 + (np.arange(nx) + 0.5) / nx * (x1 - x0)
     z = z1 - (np.arange(ny) + 0.5) / ny * (z1 - z0)
     X, Z = np.meshgrid(x, z)
-    p = np.stack([X.ravel(), np.where(np.abs(X.ravel()) > 8.4, 0.16, 0.02), Z.ravel()], -1)
+    p = np.stack([X.ravel(), np.where(np.abs(X.ravel()) > 6.5, 0.16, 0.02), Z.ravel()], -1)
     ao = open_sky(tree, p, np.tile((0.0, 1.0, 0.0), (len(p), 1)), rays, reach).reshape(ny, nx)
     return _fill(ao, 0.6)
 

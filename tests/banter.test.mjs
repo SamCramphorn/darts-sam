@@ -53,6 +53,7 @@ test('banter: coughPlan becomes more likely and faster at higher intensities and
   assert.ok(p4.prob > p0.prob);
   assert.ok(p4Fin.prob > p4.prob);
   assert.ok(p4.delayMs < p0.delayMs);
+  assert.ok(p0.prob > 0 && p4Fin.prob < 0.12, 'people cough now and then, not every visit');
   assert.equal(coughPlan(0, { random: () => 0.99 }).willCough, false);
   assert.equal(coughPlan(4, { onFinish: true, random: () => 0.01 }).willCough, true);
 });

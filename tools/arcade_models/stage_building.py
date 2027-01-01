@@ -245,6 +245,7 @@ def mossop(b):
     for k in range(22):
         x = 0.1 + k * (W - 0.2) / 22
         b.box(x, EAVES - 0.42, 0.055, x + 0.16, EAVES - 0.28, 0.125, 'brick', WHITE * 0.85, skip='bu')
+    b.quad((0, EAVES, 0), (W, EAVES, 0), (W, EAVES + 0.17, 0), (0, EAVES + 0.17, 0), 'brick', WHITE * 0.45)       # up to the slates, or the sky shows under them
     gutter(b, -0.05, W + 0.05, EAVES + 0.05, 0.30)
     downpipe(b, 0.14, EAVES, 6.05, shoe=False, out=0.30)
     downpipe(b, 0.14, 2.9, 0.12)

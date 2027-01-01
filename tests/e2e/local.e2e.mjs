@@ -36,6 +36,28 @@ test('"Fix last visit" puts a dart right, though a sync comes back meanwhile', a
   assert.deepEqual(saved.visits.map(v => v.at(-1)), [[203, 203, 203]]);  // (treble 20, three times)
 });
 
+test('a dart put right that makes a later one a bust: the darts after that are nobody\'s, and not the next player\'s', async () => {
+  const page = await e2e.page('/');
+  await startLocal(page, ['Ann', 'Bob']);
+  await page.ev(async () => {
+    const { newMatch } = await import('/engine.js'), app = await import('/app.js'), g = await import('/screens/game.js');
+    const dart = (seg, mult) => ({ t: 'dart', seg, mult });
+    app.setMatch({ ...newMatch('x01', ['Ann', 'Bob'], { start: 101, out: 'double' }), id: 'fix1', playerIds: app.match.playerIds, seq: 0,
+      log: [dart(20, 3), dart(1, 1), dart(0, 0), dart(0, 0), dart(0, 0), dart(0, 0)] });
+    g.renderGame();
+  });
+  const [ann, bob] = [0, 1], at = async () => { const { current, score, turn } = await page.match(); return { current, score, turn }; };
+  assert.deepEqual(await at(), { current: ann, score: [40, 101], turn: [] });
+  await page.throw('S1', 'S20', 'S5');
+  assert.deepEqual(await at(), { current: bob, score: [14, 101], turn: [] });
+  await page.go('[data-act="local-fix-open"]', '.online-correct-banner [data-act="local-edit-slot"][data-slot="1"]');
+  await page.click('.online-correct-banner [data-act="local-edit-slot"][data-slot="1"]');
+  await page.waitText('.online-correct-banner', /Edit Dart 1/);
+  await page.tap('S20');  // 40, 20, 0 on a single: bust, and the 5 was never thrown
+  await until(async () => (await at()).score[ann] === 40, 'the visit to be a bust');
+  assert.deepEqual(await at(), { current: bob, score: [40, 101], turn: [] });
+});
+
 test('a tournament of three is played to its winner, and saved', async () => {
   const page = await e2e.page('/');
   await startTournament(page, 'Test Cup', ['Ann', 'Bob', 'Cat']);
@@ -70,4 +92,36 @@ test('a career match won counts, though the page is loaded again straight after 
   await page.go('.side [data-act="career-back"]', '.career-tiles');
   const [career] = Object.values((await e2e.api('GET', '/api/settings')).settings.careers);
   assert.deepEqual([career.points, career.stats.played, career.stats.won, career.fixtures[0].won], [8, 1, 1, true]);
+});
+
+test('a timed siege that is paused keeps the time that went by: the match as saved has it too', async () => {
+  const page = await e2e.page('/');
+  await page.ev(async () => {
+    const [ann] = await (await fetch('/api/players')).json();
+    localStorage.setItem('match', JSON.stringify({ id: 'siege1', gameId: 'zombies', players: [ann.name], playerIds: [ann.id], darts: [null], board: null, bots: [null], seq: 0, started: Date.now(),
+      opts: { run: 'random', mode: 'versus', pace: 'realtime', diff: 'normal', goal: 'endless', rules: 4, seed: 7 }, log: [{ t: 'tick', dt: 3 }] }));
+  });
+  await page.goto('/');
+  await page.go('[data-act="resume"]', '.zs-arena');
+  const both = () => page.ev(async () => {
+    const time = m => m.log.reduce((s, e) => s + (e.t === 'tick' ? e.dt : 0), 0);
+    return [time((await import('/app.js')).match), time(JSON.parse(localStorage.getItem('match')))];
+  });
+  await page.throw('S1');  // the clock starts with the first dart
+  await new Promise(r => setTimeout(r, 1500));
+  const [before] = await both();
+  await page.click('.game [data-act="rt-toggle"]');
+  await until(async () => (await both())[0] > before, 'the time to be written down');
+  const [now, saved] = await both();
+  assert.equal(saved, now, 'the saved match has lost time');
+});
+
+test('the switches on Career\'s settings can be pressed', async () => {
+  const page = await e2e.page('/?career=1');
+  await startCareer(page);
+  await page.go('[data-act="career-tab"][data-ctab="settings"]', '[data-act="career-opt"][data-key="coughing"]');
+  const on = () => page.ev(() => document.querySelector('[data-act="career-opt"][data-key="coughing"]').getAttribute('aria-checked'));
+  const was = await on();
+  await page.click('[data-act="career-opt"][data-key="coughing"]');
+  await until(async () => await on() !== was, 'the switch to turn');
 });

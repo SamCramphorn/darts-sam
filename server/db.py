@@ -291,6 +291,16 @@ def list_players() -> list[dict]:
 BOT_LEVELS = 99  # the most levels a computer player could have (the app has the real list: web/bot.js)
 
 
+@contextmanager
+def _given(name: str):
+    """Within this block a name is given that nobody had a moment ago. Another device may have given it since: that is
+    refused like any name already taken, and the app then uses the player there is."""
+    try:
+        yield
+    except sqlite3.IntegrityError:
+        raise Invalid(f"there is already a player called {name}") from None
+
+
 def add_player(name: str, bot: int | None = None) -> dict:
     """Create a player. Adding a removed player's name brings them back,
     history and all. bot: the level of a computer player (the app plays its
@@ -307,8 +317,9 @@ def add_player(name: str, bot: int | None = None) -> dict:
                        (bot, _tick(db), row["id"]))
             _rename(db, row["id"], name)
             return _player({"id": row["id"], "name": name, "bot": bot})
-        cur = db.execute("INSERT INTO players (name, created, bot, chg) VALUES (?, ?, ?, ?)",
-                         (name, now_ms(), bot, _tick(db)))
+        with _given(name):
+            cur = db.execute("INSERT INTO players (name, created, bot, chg) VALUES (?, ?, ?, ?)",
+                             (name, now_ms(), bot, _tick(db)))
         return _player({"id": cur.lastrowid, "name": name, "bot": bot})
 
 
@@ -334,7 +345,8 @@ def rename_player(player_id: int, name: str) -> dict:
             raise Invalid(f"there is already a player called {clash['name']}")
         if not db.execute("SELECT 1 FROM players WHERE id = ?", (player_id,)).fetchone():
             raise NotFound("no such player")
-        _rename(db, player_id, name)
+        with _given(name):
+            _rename(db, player_id, name)
         return {"id": player_id, "name": name}
 
 
@@ -1346,26 +1358,38 @@ def _segment(db, player_id: int, dart_set: str | None = None, board: str | None 
 def _d99(db, player_id: int, dart_set: str | None = None, board: str | None = None, *, loaded=None):
     """99 Darts: a dart is a hit if it is anywhere in the game's number. The
     rates are of all darts thrown, over every 99 Darts game whatever the number
-    or the darts; best game is the best hit rate in a finished game."""
-    darts = hits = 0
+    or the darts. Runs span visits within one game. Best rate and points
+    come from finished games only."""
+    darts = hits = best_run = 0
     by = [0, 0, 0, 0]
-    best = []
+    best, scores = [], []
     for m, _ids, throws in (_matches(db, player_id, "d99", dart_set, board) if loaded is None else loaded):
         seg = json.loads(m["opts"]).get("seg", 20)
-        mine = [t for t in throws if t["player_id"] == player_id]
-        got = [t for t in mine if t["mult"] and t["seg"] == seg]
-        darts += len(mine)
-        hits += len(got)
-        for t in got:
-            by[t["mult"]] += 1
-        if m["finished"] and mine:
-            best.append(len(got) / len(mine) * 100)
+        thrown = got = points = run = 0
+        for t in throws:
+            if t["player_id"] != player_id:
+                continue
+            thrown += 1
+            if t["mult"] and t["seg"] == seg:
+                by[t["mult"]] += 1
+                points += t["mult"]
+                got += 1
+                run += 1
+                best_run = max(best_run, run)
+            else:
+                run = 0
+        darts += thrown
+        hits += got
+        if m["finished"] and thrown:
+            best.append(got / thrown * 100)
+            scores.append(points)
     if not darts:
         return None
     rate = lambda n: round(n / darts * 100, 1)
     return {
         "hit_rate": rate(hits), "single_rate": rate(by[1]), "double_rate": rate(by[2]), "treble_rate": rate(by[3]),
         "best_rate": round(max(best), 1) if best else None, "darts": darts,
+        "best_run": best_run, "best_points": max(scores, default=None),
     }
 
 

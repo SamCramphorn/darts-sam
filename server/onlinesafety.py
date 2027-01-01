@@ -21,14 +21,15 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 
 # The rules people say yes to. A new version here asks everybody again: change it with the wording of web/terms.html.
-RULES = "draft-1"
+RULES = "draft-2"
+STRANGERS = "+random"  # after it: with the part about meeting somebody you don't know, hidden there until "matchmaking" is on
 
 SUSPENDED = "Your account is suspended from online play. You can still play on your own board."
 RULES_FIRST = "Agree to the rules for online play first."
 
 # What changes something in online play. Reading is never refused, nor is getting out of it or away from somebody.
-_ONLINE = re.compile(r"/api/(rooms|friends|online-tournaments|leagues)(/.*)?")
-_ALWAYS = {"leave", "ack", "forfeit", "decline", "block", "report", "unregister", "withdraw", "cancel"}
+_ONLINE = re.compile(r"/api/(rooms|friends|online-tournaments|leagues|matchmaking)(/.*)?")
+_ALWAYS = {"leave", "ack", "forfeit", "decline", "block", "report", "rating", "unregister", "withdraw", "cancel"}
 
 
 def gated(method: str, path: str) -> bool:
@@ -36,17 +37,27 @@ def gated(method: str, path: str) -> bool:
             and path.rstrip("/").rsplit("/", 1)[-1] not in _ALWAYS)
 
 
-def rules_due(who: dict | None) -> bool:
-    return bool(who) and who.get("rules") != RULES
+def rules(names) -> str | None:
+    """The version of the rules to say yes to while these features are on. None: nobody is asked.
+    Who said yes before "matchmaking" was on never saw the part about it, and is asked again."""
+    if "onlineRules" not in names:
+        return None
+    return RULES + STRANGERS if "matchmaking" in names else RULES
 
 
-def barred(who: dict | None, rules_on: bool) -> tuple[str, str] | None:
-    """Why this account may not play online now: (a code for the app, the words). None: it may."""
+def rules_due(who: dict | None, version: str | None) -> bool:
+    """version: as rules() has it. (A yes to all of them is a yes to them without that part.)"""
+    return bool(who and version) and who.get("rules") not in (version, RULES + STRANGERS)
+
+
+def barred(who: dict | None, version: str | None) -> tuple[str, str] | None:
+    """Why this account may not play online now: (a code for the app, the words). None: it may.
+    version: of the rules it has to have said yes to, as rules() has it."""
     if not who:
         return None  # (not signed in: the routes say so themselves)
     if who.get("suspended"):
         return "suspended", SUSPENDED
-    return ("rules", RULES_FIRST) if rules_on and rules_due(who) else None
+    return ("rules", RULES_FIRST) if rules_due(who, version) else None
 
 
 class Block(BaseModel):
@@ -83,11 +94,12 @@ def router(store, hub, signed_in, account, flags, tries) -> APIRouter:
     @routes.post("/api/online-rules")
     def agree(request: Request, body: Rules):
         who = signed_in(request)
-        if "onlineRules" not in flags.names:
+        version = rules(flags.names)
+        if version is None:
             raise HTTPException(403, "This isn't open yet.")
-        if body.version != RULES:
+        if body.version != version:
             raise HTTPException(409, "The rules have changed. Read them again.")
-        store.agree_rules(who["id"], RULES)
+        store.agree_rules(who["id"], version)
         return {"ok": True}
 
     def admin(request: Request):

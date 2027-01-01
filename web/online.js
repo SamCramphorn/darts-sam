@@ -126,9 +126,10 @@ export function applyVisitSnap(slots, snap) {
 export const ONLINE_WIZARD_STEPS = ['game', 'rules', 'lobby'];
 const ONLINE_HUB_TABS = new Set(['create', 'join', 'friends']);
 
-export function resolveOnlineHubTab({ tab = 'create', hasJoinCode = false } = {}) {
+// finds: "Find a match" is one of them (screens/findmatch.js).
+export function resolveOnlineHubTab({ tab = 'create', hasJoinCode = false, finds = false } = {}) {
   if (hasJoinCode) return 'join';
-  return ONLINE_HUB_TABS.has(tab) ? tab : 'create';
+  return ONLINE_HUB_TABS.has(tab) || (finds && tab === 'find') ? tab : 'create';
 }
 
 export function resolveOnlineWizardStep({ hasRoom = false, step = 1 } = {}) {
@@ -341,12 +342,16 @@ export function cleanRoomOpts(gameId, raw) {
   return out;
 }
 
-// The tournament's or league's match a room is for, as the host wrote it (it takes out any an app sends), or null.
+// The tournament's or league's match a room is for, or that its two players were found for each other ('random'), as the
+// host wrote it (it takes out any an app sends), or null.
 export function fixtureOf(raw) {
   const f = raw?.fixture;
-  if (!f || !['tournament', 'league'].includes(f.kind) || typeof f.ref !== 'string' || !/^[\w-]{1,64}$/.test(f.ref) || !Number.isInteger(f.slot)) return null;
+  if (!f || !['tournament', 'league', 'random'].includes(f.kind) || typeof f.ref !== 'string' || !/^[\w-]{1,64}$/.test(f.ref) || !Number.isInteger(f.slot)) return null;
   return { kind: f.kind, ref: f.ref, slot: f.slot };
 }
+// A room, or the match in it, between two players who were found for each other (server/matchmaking.py): strangers, so
+// there is no chat, voice, camera or close-ups in it, and nothing it belongs to that could be gone back to.
+export const isRandomMatch = m => m?.opts?.fixture?.kind === 'random';
 
 // Convert a server/rooms.py room snapshot into an engine.js-compatible match.
 export function roomToMatch(room, myAccountId = null) {
@@ -410,6 +415,7 @@ export function roomToMatch(room, myAccountId = null) {
       seq: room.seq ?? 0,
       logLen: log.length,
       holdUntil: room.holdUntil ?? null,
+      stalledAt: room.stalledAt ?? null,
       visitStart: room.visitStart ?? log.length,
       prevVisit: room.prevVisit ? { ...room.prevVisit } : null,
       legDone: room.legDone ?? null,
@@ -764,7 +770,7 @@ export function qrSvg(text, { label = 'QR code' } = {}) {
 // ---------- stateful online room client ----------
 const SUB_STATUSES = new Set(['lobby', 'playing', 'confirming', 'finished']);
 
-const aboutDarts = err => !/^(invalid_rtc|invalid_target|invalid_reaction|invalid_chat|chat_too_long|room_closed|bull_dart)$/.test(err.code ?? '')
+const aboutDarts = err => !/^(invalid_rtc|invalid_target|invalid_reaction|invalid_chat|chat_too_long|room_closed|not_here|bull_dart)$/.test(err.code ?? '')
   && !(err.code === 'rate_limited' && /messages|media|reacting/.test(err.detail ?? ''));
 
 // The site's times are by its own clock, and this device's may be minutes out: what arrives with the site's
@@ -775,17 +781,17 @@ export function onOurClock(msg) {
   const { now, ...out } = msg;
   const move = (o, key) => (Number.isFinite(o?.[key]) ? { ...o, [key]: o[key] + by } : o);
   const moveRoom = r => r && {
-    ...move(move(r, 'holdUntil'), 'started'),
+    ...['holdUntil', 'started', 'stalledAt'].reduce(move, r),
     ...(r.pendingCorrection ? { pendingCorrection: move(r.pendingCorrection, 'expiresAt') } : {}),
-    ...(Array.isArray(r.seats) ? { seats: r.seats.map(s => move(s, 'graceUntil')) } : {}),
+    ...(Array.isArray(r.seats) ? { seats: r.seats.map(s => ['graceUntil', 'leaveFreeAt'].reduce(move, s)) } : {}),
   };
   for (const key of ['room', 'newRoom']) if (out[key]) out[key] = moveRoom(out[key]);
-  return move(move(out, 'holdUntil'), 'expiresAt');
+  return ['holdUntil', 'expiresAt', 'stalledAt', 'since', 'until', 'pausedUntil'].reduce(move, out);  // (the last three: a search for a match)
 }
 
 const LEAVE_AGAIN_MS = 3000;
 
-export function createOnlineClient({ api: ask, wsSend, getAccountId, uploadFetch, onRoom, onEvent, onError, onCorrectReq, onCorrectRes, onReact, onChat, onRematch, onPresence, onFriends, onInvite, onInviteDeclined, onInvites, onCupReady, onAccount, onRtcState, onRtcSignal, onSnap, onDropped } = {}) {
+export function createOnlineClient({ api: ask, wsSend, getAccountId, uploadFetch, onRoom, onEvent, onError, onCorrectReq, onCorrectRes, onReact, onChat, onRematch, onPresence, onFriends, onInvite, onInviteDeclined, onInvites, onCupReady, onAccount, onRtcState, onRtcSignal, onSnap, onDropped, onFind, onLeft, tab } = {}) {
   const api = ask && (async (...a) => onOurClock(await ask(...a)));
   let room = null;
   let friends = null;
@@ -1029,6 +1035,7 @@ export function createOnlineClient({ api: ask, wsSend, getAccountId, uploadFetch
     if (!roomId) return null;
     error = '';
     const res = await api(`/rooms/${encodeURIComponent(roomId)}/leave`, 'POST');
+    if (res?.room) onLeft?.(res.room);
     if (room?.id === roomId) {
       room = null;
       inFlight = false;
@@ -1056,7 +1063,9 @@ export function createOnlineClient({ api: ask, wsSend, getAccountId, uploadFetch
     if (by === 'gone') return 'Won by forfeit';
     if (ended.leftBy) {
       const mine = ended.leftBy === me;
-      const away = ended.leftHow === 'timeout';
+      const free = ended.leftHow === 'away';  // gone from a match with a stranger, who then left it for nothing
+      const away = ended.leftHow === 'timeout' || free;
+      const slow = away && !free && isRandomMatch(ended);  // (these end for a turn that takes too long, too: they may have been there all along)
       // the other side of the story: who left, or (to the one who left) who they were playing
       const other = seats.find(s => mine ? s.controllerAccountId !== me : s.controllerAccountId === ended.leftBy);
       noticeVars = { name: other?.displayName ?? '' };
@@ -1064,13 +1073,17 @@ export function createOnlineClient({ api: ask, wsSend, getAccountId, uploadFetch
       // and only a game with legs has a Leg 1 to speak of
       const counted = seats.length === 2 && new Set(seats.map(s => s.controllerAccountId)).size === 2
         && ended.gameId !== 'zombies' && !!gameById(ended.gameId)?.options?.some(o => o.key === 'legs');
+      if (slow) {
+        if (mine) return winner ? 'You took too long, so {name} ended the match and won.' : 'You took too long before Leg 1 ended, so nobody wins.';
+        return won ? '{name} took too long. You win.' : '{name} took too long before Leg 1 ended, so nobody wins.';
+      }
       if (mine) {
         if (winner) return away ? 'You were away too long, so {name} ended the match and won.' : 'You left the match. {name} wins.';
-        if (!counted) return away ? 'You were away too long and the match ended. Nobody wins.' : 'You left the match. Nobody wins.';
+        if (!counted || free) return away ? 'You were away too long and the match ended. Nobody wins.' : 'You left the match. Nobody wins.';
         return away ? 'You were away too long before Leg 1 ended, so nobody wins.' : 'You left before Leg 1 ended, so nobody wins.';
       }
       if (won) return away ? '{name} did not come back. You win.' : '{name} left the match. You win.';
-      if (!counted) return '{name} left the match, so it ended. Nobody wins.';
+      if (!counted || free) return '{name} left the match, so it ended. Nobody wins.';
       return away ? '{name} did not come back before Leg 1 ended, so nobody wins.' : '{name} left before Leg 1 ended, so nobody wins.';
     }
     if (won) return 'Won by forfeit';
@@ -1087,6 +1100,8 @@ export function createOnlineClient({ api: ask, wsSend, getAccountId, uploadFetch
     const early = !!ended.bull && !ended.bull.done;  // over before a match dart: nothing counts
     const meta = { abandoned: true, roomId, notice: abandonedNotice(ended, previous), noticeVars, seats: ended.seats };
     if (ended.opts?.fixture?.kind === 'league') meta.league = ended;  // its own words (screens/leagueroom.js)
+    if (isRandomMatch(ended)) meta.found = true;  // (screens/findmatch.js)
+    if (ended.gameId === 'x01' && ended.log?.length) meta.scored = true;  // there is a match to go with a report (screens/reportplayer.js)
     if (ended.leftBy) {
       const me = getAccountId?.();
       meta.left = {
@@ -1095,7 +1110,8 @@ export function createOnlineClient({ api: ask, wsSend, getAccountId, uploadFetch
         line: early ? 'No match dart was thrown, so nothing counts.'
           : ended.leftBy === me ? 'It counts as a match you left unfinished.'
           : ended.seats?.[ended.winnerSeat]?.controllerAccountId === me ? 'The win counts, and so do the darts you threw.'
-            : 'The darts you threw still count in your stats.',
+          : ended.log?.length ? 'The darts you threw still count in your stats.' : '',
+        ...(meta.found ? { mine: ended.leftBy === me } : {}),  // (whoever left gives no stars)
       };
     } else if (ended.opts?.closed && ended.opts.fixture?.kind === 'tournament') {  // settled by the organiser: who is through, and the way back
       const { winner } = ended.opts.closed;
@@ -1166,6 +1182,7 @@ export function createOnlineClient({ api: ask, wsSend, getAccountId, uploadFetch
     try {
       const res = await api(`/rooms/${encodeURIComponent(id)}/leave`, 'POST');
       leaving.delete(id);
+      if (res?.room) onLeft?.(res.room);
       return res;
     } catch (e) {
       if (e?.signedOut || (e?.status && e.status < 500)) leaving.delete(id);  // answered: not in it (any more)
@@ -1362,7 +1379,9 @@ export function createOnlineClient({ api: ask, wsSend, getAccountId, uploadFetch
       if (room?.id === roomId && res?.room?.status === 'abandoned') {
         onWsMessage({ type: 'room.state', room: res.room });
       }
-    } catch {
+    } catch (e) {
+      // (Between strangers: they are back, or their visit was in its pause and counts now. What comes from the site says so.)
+      if (e?.status === 409 && isRandomMatch(room)) return;
       if (room?.id === roomId) onError?.({ detail: 'Could not end match' });
     } finally {
       if (claiming === roomId) claiming = null;
@@ -1464,6 +1483,131 @@ export function createOnlineClient({ api: ask, wsSend, getAccountId, uploadFetch
     }
   }
 
+  // ---------- a match against whoever is found (server/matchmaking.py) ----------
+  // find: where this account's search stands, in the site's own words, the same on each of its screens (null: not asked
+  // yet, or not open here). here: Play was pressed on this one, so this is the one that opens the match.
+  let find = null;
+  let findAt = 0;  // the site's time of it
+  const PRESSED = 'findPressed', OVERTAKEN_MS = 10000, STOP_AGAIN_MS = 3000;
+  let pressed = null;  // the offer Play was pressed for on this screen: also once the app is loaded again in the same tab
+  try { pressed = tab?.getItem(PRESSED) ?? null; } catch { /* storage unavailable */ }
+  const press = id => {
+    if (pressed === id) return;
+    pressed = id;
+    try { if (id) tab?.setItem(PRESSED, id); else tab?.removeItem(PRESSED); } catch { /* as above */ }
+  };
+  let stopping = false;  // Stop or Not now was pressed, and the site has not said yet that it has heard it
+  let stopAgain = 0;
+  const isOn = f => f?.state === 'searching' || f?.state === 'found';
+  function takeFind(raw) {
+    if (typeof raw?.state !== 'string') return find;
+    // An answer can arrive after a newer one on the socket. (Far older than that: the site's clock was put back.)
+    if (raw.now < findAt && findAt - raw.now < OVERTAKEN_MS) return find;
+    if (Number.isFinite(raw.now)) findAt = raw.now;
+    const was = find;
+    const { type, detail, code, ...next } = onOurClock(raw);  // (detail, code: why a new search was refused)
+    if (next.state === 'found') {
+      if (pressed !== next.offerId) press(null);  // (that was for somebody before)
+      next.here = pressed !== null;
+    } else {
+      if (next.state === 'matched') next.here = was?.state === 'matched' && was.roomId === next.roomId ? was.here : pressed !== null;
+      press(null);
+    }
+    // (the same search, told again: its clock does not jump by what the line took)
+    if (was?.state === 'searching' && next.state === 'searching' && Math.abs(was.since - next.since) < 3000) next.since = was.since;
+    find = next;
+    onFind?.(find, was);
+    return find;
+  }
+  // (Told that it is still looking after Stop was pressed here: the site has not heard that, so it is said again.)
+  const heard = raw => (stopping && isOn(raw) ? stopFinding() : takeFind(raw));
+  // It is over on this screen, whatever the site knows of it yet.
+  function endFind(why) {
+    const was = find;
+    if (!isOn(was)) return;
+    find = { state: 'idle', why, me: was.me ?? null };
+    onFind?.(find, was);
+  }
+  // Resolves to whether it is open here (null: not reached, so all is as last told).
+  async function loadFind() {
+    try {
+      await heard(await ask('/matchmaking', 'GET'));
+      return true;
+    } catch (e) {
+      if (e?.status !== 404) return null;
+      dropFind();
+      return false;
+    }
+  }
+  // Not open here any more, or nobody is signed in.
+  function dropFind() {
+    const was = find;
+    find = null;
+    press(null);
+    stopping = false;
+    findAt = 0;
+    if (was) onFind?.(null, was);
+  }
+  // Start looking, or change the search that is on. any: whoever there is, however far apart.
+  async function findMatch({ inputMode, any } = {}) {
+    stopping = false;
+    try {
+      const said = await ask('/matchmaking', 'POST', { inputMode, ...(any ? { any: true } : {}) });
+      return stopping ? find : takeFind(said);  // (stopped again meanwhile)
+    } catch (e) {
+      takeFind(e?.body);  // (a refusal can say how things stand: until when they are to wait)
+      throw e;
+    }
+  }
+  // Stopped here also when the site can't take it now (not reached, or asked too often): it is told again until it has
+  // heard it, as the player would otherwise go on being offered to others without knowing.
+  async function stopFinding() {
+    stopping = true;
+    press(null);
+    clearTimeout(stopAgain);
+    try {
+      const said = await ask('/matchmaking/cancel', 'POST');
+      stopping = false;
+      takeFind(said);
+    } catch (e) {
+      if (e?.status && e.status !== 429 && e.status < 500) { stopping = false; throw e; }  // (not open to them: nobody is looked for)
+      endFind('stopped');
+      stopAgain = setTimeout(() => { if (stopping) stopFinding().catch(() => {}); }, STOP_AGAIN_MS);
+      stopAgain.unref?.();
+    }
+    return find;
+  }
+  async function answerFound(accept, inputMode) {
+    if (find?.state !== 'found') return find;
+    const { offerId } = find, answer = () => ask('/matchmaking/answer', 'POST', { offerId, accept, inputMode });
+    if (!accept) {
+      // Not now: gone at once, line or no line, as there may be a game at home under the question.
+      stopping = true;
+      press(null);
+      endFind('declined');
+      try {
+        const said = await answer();
+        stopping = false;
+        return takeFind(said);
+      } catch { return stopping ? stopFinding() : find; }  // (not once a new search has been begun)
+    }
+    press(offerId);
+    try {
+      const said = await answer();
+      return stopping ? find : takeFind(said);  // (Not now was pressed after it)
+    } catch (e) {
+      if (e?.status && e.status < 500 && pressed === offerId) press(null);  // (no answer: the site may have it all the same)
+      throw e;
+    }
+  }
+  // The time to answer is over, and what came of it was never heard: the line has gone.
+  function loseFind() {
+    press(null);
+    endFind('away');
+  }
+  // Stars for the other player of a random match, from its end on.
+  const rateMatch = (roomId, stars) => api(`/rooms/${encodeURIComponent(roomId)}/rating`, 'POST', { stars });
+
   async function loadProfile(accountId) {
     const profile = await api(`/profiles/${encodeURIComponent(accountId)}`, 'GET');
     if (profile?.account_id !== accountId) throw new Error('Profile unavailable');
@@ -1528,6 +1672,7 @@ export function createOnlineClient({ api: ask, wsSend, getAccountId, uploadFetch
   }
 
   function onWsMessage(msg) {
+    if (msg?.type === 'matchmaking') { Promise.resolve(heard(msg)).catch(() => {}); return true; }
     const known = onMessage(onOurClock(msg));
     if (waiting.length) flushWaiting();
     return known;
@@ -1638,6 +1783,7 @@ export function createOnlineClient({ api: ask, wsSend, getAccountId, uploadFetch
         status: msg.status ?? room.status,
         winnerSeat: msg.winnerSeat !== undefined ? msg.winnerSeat : room.winnerSeat,
         holdUntil: msg.holdUntil !== undefined ? msg.holdUntil : room.holdUntil,
+        stalledAt: msg.stalledAt ?? null,
         visitStart: msg.visitStart !== undefined ? msg.visitStart : room.visitStart,
         prevVisit: msg.prevVisit !== undefined ? msg.prevVisit : room.prevVisit,
         log: [...(room.log ?? []), msg.ev],
@@ -1866,6 +2012,14 @@ export function createOnlineClient({ api: ask, wsSend, getAccountId, uploadFetch
     declineInvite,
     loadInvites,
     get invites() { return invites; },
+    get find() { return find; },
+    loadFind,
+    dropFind,
+    findMatch,
+    stopFinding,
+    answerFound,
+    loseFind,
+    rateMatch,
     loadProfile,
     loadFriends,
     rotateFriendCode,

@@ -19,18 +19,24 @@
 // One person's data is also kept on the device (see sync.js) so the app works
 // offline. DEVICE_KEYS is that data: it is cleared when they sign out, so the
 // next person to sign in here starts empty instead of inheriting it.
-export const DEVICE_KEYS = ['players', 'ops', 'pending', 'dirty', 'settingsSent', 'recent', 'settings', 'setup', 'match', 'totals', 'events', 'tournaments', 'tournamentsq', 'tourSeen', 'careerUndo', 'practiceResults', 'dailyDoubles', 'practiceDays', 'onlinePlayers'];
+export const DEVICE_KEYS = ['players', 'ops', 'renumbered', 'pending', 'dirty', 'darts', 'dartsq', 'boards', 'boardsq', 'boardsup', 'moves', 'settingsSent', 'settingsRev', 'settingsChanged', 'settingsNoted', 'recent', 'settings', 'newDefaults', 'setup', 'match', 'liveSnapshot', 'totals', 'events', 'tournaments', 'tournamentsq', 'tourSeen', 'careerUndo', 'practiceResults', 'dailyDoubles', 'practiceDays', 'onlinePlayers', 'banterSaid', 'lastRandom', 'onlineTab'];
+
+// On for everybody (RELEASED in server/features.py, which has the same). It is here too for an app that opens before the
+// server has answered, or with no network: a feature is not off meanwhile.
+export const RELEASED = ['dailyCard', 'dataExport', 'easierStart', 'newDefaults', 'phoneGame', 'phoneScoring', 'pullOut', 'shotClock', 'tournamentDesk', 'typedDarts'];
 
 // request(path, method, body): resolves with the server's reply or rejects.
 // store: {get(key, fallback), set(key, value)}.  onChange(): signed in or out.
+// onClear(): somebody's data has just gone from the device, so what the app holds of it goes too.
 // origin: the address the page is at.
-export function createAccount({ request, store, onChange = () => {}, origin = globalThis.location?.origin }) {
+export function createAccount({ request, store, onChange = () => {}, onClear = () => {}, origin = globalThis.location?.origin }) {
   let hosted = false, account = null, clientId = null, appleId = null, facebookId = null, email = false, helper = null, castAppId = null, iceServers = [], counting = false;
   let home = store.get('home', null);  // kept from last time, like the rest
   let app = store.get('front', null);  // kept from last time at the home page's address: where the app is
   let front = !!app;
   let rulesDue = null;  // the version of the rules for online play still to be agreed to (server/onlinesafety.py)
-  let features = store.get('features', null) ?? [];  // unreleased features that are on here (server/features.py), as last told
+  // The features that are on here (server/features.py): those released, and what was on when last told.
+  let features = [...new Set([...RELEASED, ...(store.get('features', null) ?? [])])].sort();
   // Has the server said, this time, whether it is the hosted version and who is
   // signed in? Until it has, the app goes by what it found last time ('hosted'
   // and 'owner' on the device), so it opens on the right page straight away.
@@ -38,9 +44,10 @@ export function createAccount({ request, store, onChange = () => {}, origin = gl
   // Each tab counts once, even across reloads. A fresh sign-in starts a new visit.
   // Keep only the capped count across sign-outs so returning users stay past the intro.
   const introKey = id => 'hubIntro:' + id;
+  const introHere = () => introKey(account?.id ?? (out() ? 'guest' : store.get('owner', null) ?? 'local'));
   const tabVisits = new Map();
   function showHubIntro() {
-    const key = introKey(account?.id ?? (out() ? 'guest' : store.get('owner', null) ?? 'local'));
+    const key = introHere();
     if (!tabVisits.has(key)) {
       let visit;
       try { visit = Number(sessionStorage.getItem(key)); } catch { /* storage unavailable */ }
@@ -53,11 +60,22 @@ export function createAccount({ request, store, onChange = () => {}, origin = gl
     }
     return tabVisits.get(key) <= 3;
   }
+  // dailyCard (server/features.py): the same three, counted by the day. An app left open on a tablet by the board is one
+  // visit that never ends, so there the intro never went. today: its day key.
+  function newHere(today) {
+    const key = introHere();
+    if (store.get(key + ':day', null) !== today) {
+      store.set(key + ':day', today);
+      store.set(key, Math.min(4, store.get(key, 0) + 1));
+    }
+    return store.get(key, 0) <= 3;
+  }
+  const introOver = () => store.set(introHere(), 4);  // closed, or they have played: not shown here again
 
   const before = store.get('hosted', null);  // null: this device has never been told
   let tried = false;  // load() has been answered, or has failed
   const sure = is => { hosted = is; known = true; store.set('hosted', is); };
-  const clear = () => { for (const k of DEVICE_KEYS) store.set(k, null); };
+  const clear = () => { for (const k of DEVICE_KEYS) store.set(k, null); onClear(); };
   // Playing without an account (the hosted version, nobody signed in). The app opens all the
   // same: everything is kept on this device as it always is (sync.js), nothing is sent, and it
   // all goes to the account of whoever signs in here next. Where the home page has an address
@@ -75,7 +93,7 @@ export function createAccount({ request, store, onChange = () => {}, origin = gl
   }
 
   return {
-    showHubIntro,
+    showHubIntro, newHere, introOver,
     get hosted() { return hosted; },
     get account() { return account; },
     get clientId() { return clientId; },
@@ -179,6 +197,7 @@ export function createAccount({ request, store, onChange = () => {}, origin = gl
       const r = await request(`/auth/${provider}`, 'POST', details);
       const owner = store.get('owner', null);
       if (owner && owner !== r.account.id) clear();  // someone else's, left by a session that ran out
+      if (!owner) store.set('settingsRev', null);  // a guest has seen no account's settings (signing out used to leave this behind)
       const key = introKey(r.account.id);
       tabVisits.delete(key);
       try { sessionStorage.removeItem(key); } catch { /* storage unavailable */ }
@@ -202,7 +221,7 @@ export function createAccount({ request, store, onChange = () => {}, origin = gl
     // Delete the account and everything saved in it.
     async remove() {
       await request('/api/me', 'DELETE');
-      if (account) store.set(introKey(account.id), null);
+      if (account) for (const k of ['', ':day']) store.set(introKey(account.id) + k, null);
       clear();
       store.set('owner', null);
       store.set('guest', null);

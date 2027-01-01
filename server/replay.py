@@ -13,7 +13,8 @@ what the player said it should have been. Change detect.py, run this, and see
 whether the reported darts come out right without breaking the others.
 
 It redoes finding and placing a dart. Deciding between a new dart and darts
-being pulled out depends on what went before, and is not replayed.
+being pulled out depends on what went before, and is not replayed
+(tests/test_pullout.py checks that, over recorded pictures).
 """
 import json
 import sys

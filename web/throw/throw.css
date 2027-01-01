@@ -1,0 +1,70 @@
+/* The throw analyser (web/screens/throw.js). The picture and the graphs are on a dark ground in every theme,
+   so that the three darts' colours are always the same and always seen. */
+.throw-wrap { overflow-y: auto; padding: 12px 0 18px; display: grid; gap: 16px; align-content: start; grid-template-columns: minmax(0, 1fr); }
+.ta-start { max-width: 640px; }
+.ta-open { margin-top: 16px; }
+.ta-cam { display: block; width: 100%; margin-top: 8px; text-align: left; }
+.ta-stage { position: relative; background: #000; aspect-ratio: var(--shape, 4 / 3); max-height: min(60vh, 560px); border-radius: var(--round); overflow: hidden; }
+.ta-stage > :is(video, canvas) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.ta-stage.bare > video { opacity: 0; }
+.ta-rate { position: absolute; left: 8px; bottom: 8px; margin: 0; padding: 3px 9px; background: rgba(0, 0, 0, .75); color: #fff; font-size: 14px; border-radius: 4px; }
+.ta-rate[hidden] { display: none; }
+.ta-left .row, .ta-side .row { margin-top: 8px; }
+.ta-time { width: 100%; height: 40px; margin: 6px 0 0; accent-color: var(--accent); touch-action: pan-y; }
+.ta-work progress { width: 100%; height: 14px; accent-color: var(--accent); }
+.ta-dart { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: #111; font: 700 13px system-ui, sans-serif; }
+.ta-now-tiles b { font-variant-numeric: tabular-nums; }
+.ta-graph { display: block; width: 100%; height: auto; margin-top: 8px; background: #111; border-radius: var(--round); }
+.ta-graph text { font: 11px system-ui, sans-serif; fill: #ccc; }
+.ta-graph text[fill] { fill: #111; }
+.ta-angle-graph .ta-graph { cursor: pointer; }
+.ta-table { width: 100%; margin-top: 12px; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
+.ta-table :is(th, td) { padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.ta-table th[scope=row] { text-align: left; font-weight: 500; white-space: normal; }
+.ta-table td:is(.rough, .none) { color: var(--muted); }
+@media (min-width: 900px) {
+  .throw-wrap:is([data-mode=clip], [data-mode=live], [data-mode=setup]) { grid-template-columns: minmax(0, 1.2fr) minmax(320px, 1fr); }
+  .ta-left { position: sticky; top: 0; align-self: start; }
+}
+@media (max-width: 899px) {
+  .throw-wrap[data-mode=clip], .throw-wrap[data-mode=live], .throw-wrap[data-mode=setup] { scroll-padding-top: 46vh; }  /* what is scrolled to comes out from under the picture */
+  .throw-wrap .ta-left { display: contents; }
+  .throw-wrap .ta-stage { position: sticky; top: -12px; z-index: 2; aspect-ratio: auto; height: min(44vh, calc((100vw - 28px) / var(--shape, 1.33))); }
+  .throw-wrap[data-mode=setup] .ta-stage { height: min(38vh, calc((100vw - 28px) / var(--shape, 1.33))); }  /* what to do stays in sight under it */
+}
+/* A phone on its side, as the set-up asks for: the picture on one side, what goes with it on the other. */
+@media (max-width: 899px) and (orientation: landscape) and (max-height: 520px) {
+  .throw-wrap:is([data-mode=clip], [data-mode=live], [data-mode=setup]) { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 12px; padding-top: 4px; scroll-padding-top: 0; }
+  .throw-wrap:is([data-mode=clip], [data-mode=live], [data-mode=setup]) .ta-left { display: block; position: sticky; top: 0; align-self: start; }
+  .throw-wrap:is([data-mode=clip], [data-mode=live], [data-mode=setup]) .ta-stage { position: relative; top: 0; aspect-ratio: var(--shape, 4 / 3); height: auto; max-height: calc(100vh - 84px); margin-inline: auto; }
+  .throw-wrap[data-mode=clip] .ta-stage { max-height: calc(100vh - 190px); }  /* its darts and slider in sight too */
+  .ta-put { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 16px; }
+  .ta-put > h2 { grid-column: 1 / -1; margin-top: 0; }
+  .ta-put > .ta-place { grid-row: 2 / span 3; }
+  .ta-put > p { margin: 0 0 8px; }
+}
+.ta-now-tiles { grid-template-columns: 1fr 1fr; gap: 0 12px; }
+#app .ta-now-tiles .tile { padding: 6px 12px; }
+#app .ta-now-tiles .tile b { font-size: 30px; line-height: 1.1; }  /* read from the oche */
+.ta-note { margin: 10px 0 0; padding: 8px 12px; border-left: 3px solid var(--accent); background: var(--panel); }
+.ta-note[hidden] { display: none; }
+.ta-guide b { display: block; font-size: 24px; line-height: 1.25; margin: 4px 0 10px; }
+.ta-guide progress { width: 100%; height: 14px; accent-color: var(--accent); }
+.ta-guide .warn { min-height: 3em; margin: 8px 0; }
+.ta-kept { flex-wrap: nowrap; margin-top: 8px; }
+.ta-kept > button:first-child { flex: 1; text-align: left; }
+.ta-place { display: block; width: 100%; max-width: 420px; max-height: max(170px, 27vh); margin: 4px auto 10px; }
+.ta-place text { font: 600 14px system-ui, sans-serif; fill: currentColor; }
+.ta-place path { fill: none; stroke: currentColor; }
+.ta-place .sees { fill: var(--accent); fill-opacity: .16; stroke: none; }
+.ta-place .thin { stroke-dasharray: 4 4; opacity: .7; }
+.ta-place .thick { stroke-width: 7; stroke-linecap: round; }
+.ta-place .arm { stroke-width: 7; stroke-linecap: round; }
+.ta-place .you { fill: currentColor; }
+.ta-place .head { fill: var(--bg); stroke: currentColor; stroke-width: 2; }
+.ta-place .phone { fill: var(--accent); }
+/* Drawn here: a browser's own bar is white where the theme's accent is light or black, and looks full when it is empty. */
+.throw-wrap progress { appearance: none; border: 1px solid var(--muted); border-radius: 7px; background: transparent; overflow: hidden; }
+.throw-wrap progress::-webkit-progress-bar { background: transparent; }
+.throw-wrap progress::-webkit-progress-value { background: var(--accent); }
+.throw-wrap progress::-moz-progress-bar { background: var(--accent); }

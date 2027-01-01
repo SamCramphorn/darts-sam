@@ -1065,3 +1065,49 @@ test('tournament screen: "Not here?" lets the other through, or puts the match o
   assert.equal(slot(0).winner, null);
   await settle();
 });
+
+test('shotClock: a new tournament has the shot clock off with it on, and 30 seconds with it off, as released', () => {
+  for (const [features, secs] of [[[], 30], [['shotClock'], 0]]) {
+    app.account.features = features;
+    fresh([sam, phil]);
+    S.renderTournament();
+    assert.equal(S.tourView.setup.shotTimer, secs);
+  }
+  delete app.account.features;
+});
+
+test('tournament screen: with tournamentDesk off, setting one up and playing it are as released before', async () => {
+  const { flags } = await import('./tourscreen/home.mjs');
+  const html = () => app.$app.innerHTML;
+  flags.tournamentDesk = false;
+  try {
+    fresh([sam, phil, mum]);
+    S.openTournament();
+    S.tourAct('tour-pick', { id: '1' });
+    S.tourAct('tour-bot', {});
+    assert.deepEqual(acts().slice(0, 7).map(([act, says]) => `${act} ${says}`),
+      ['tour-pick Sam', 'tour-pick Phil', 'tour-pick Mum', 'tour-bot + Bot', 'tour-newplayer + New', 'tour-pick ×', 'tour-botlevel −'],
+      'a chip for everyone, picked or not, and a row for each one picked');
+    assert.match(html(), /class="chip on" data-act="tour-pick" data-id="1" aria-pressed="true"/);
+    for (const easier of [false, true]) {
+      flags.easierStart = easier;
+      S.tourAct('tour-newplayer', {});
+      assert.ok(html().indexOf('id="newplayer"') > html().indexOf('data-act="tour-bot"'), 'the box is under the chips');
+      assert.equal(html().includes('newplayer-row wide'), !easier);
+      assert.ok(!acts().some(([act]) => act === 'tour-paste'), 'no list to paste');
+    }
+    going([sam, phil, mum, dad]);
+    S.renderTournament();
+    assert.ok(!acts().some(([act]) => act === 'tour-absent'));
+    assert.doesNotMatch(html(), /tour-swipe|tour-quit/);
+    assert.match(html(), /class="row tour-buttons">[\s\S]*data-act="tour-play"[\s\S]*data-act="tour-abandon"/, 'Abandon is beside the match to play');
+    flags.tournamentDesk = true;
+    S.renderTournament();
+    assert.ok(acts().some(([act]) => act === 'tour-absent'));
+    assert.match(html(), /tour-quit[\s\S]*data-act="tour-play"/);
+  } finally {
+    Object.assign(flags, { easierStart: true, tournamentDesk: true });
+    P.roster.adding = false;
+  }
+  await settle();
+});

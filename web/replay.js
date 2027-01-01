@@ -4,7 +4,8 @@
 
 
 import { buildBoard, dartLabel, value } from './board.js';
-import { t } from './i18n.js';
+import { targetPoints } from './games/darts99.js';
+import { t, tp } from './i18n.js';
 import { checkoutFor } from './sharecard.js';
 
 let session, closePlayer;
@@ -20,7 +21,8 @@ export function stopReplay() {
 export function followVisit(match, game, state, send, active) {
   if (session && session.id !== match.id) stopReplay();
   if (!session && !active) return;
-  const bed = active && game.tvCamera(state)?.target;
+  // Free Mode has no target. Centre on the bull as a fallback until the camera locates the dart.
+  const bed = active && (game.id === 'free' ? { seg: 25, mult: 2 } : game.tvCamera(state)?.target);
   const aim = bed ? [bed.seg, bed.mult] : null;
   if (!session) {
     session = { id: match.id, send, clips: {}, best: [], timer: setInterval(() => {
@@ -52,13 +54,14 @@ export function replayDart(match, before, after, earned, history, keepOffer = fa
   if (!after.turn.length || after.turnOver || after.winner != null) {
     const checkout = checkoutFor(match)?.end === match.log.length;
     const bust = after.bust != null;
-    const scores = darts.map(value);
+    const target = match.gameId === 'd99' ? (match.opts.seg ?? 20) : null;
+    const scores = target == null ? darts.map(value) : darts.map(d => targetPoints(target, d));
     if (session.doubleIn) {
       for (let i = 0; i < darts.length && darts[i].mult !== 2; i++) scores[i] = 0;
     }
     const total = bust ? 0 : scores.reduce((sum, n) => sum + n, 0);
     const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
-    const clip = { key, end: match.log.length, darts, scores, checkout, bust, total,
+    const clip = { key, end: match.log.length, darts, scores, checkout, bust, total, target,
       name: before.players[before.current], start: before.turnStartScore ?? before.turnStartLeft };
     session.clips.last = clip;
     session.offer = key;
@@ -69,7 +72,7 @@ export function replayDart(match, before, after, earned, history, keepOffer = fa
     const best = Math.max(session.best[before.current] ?? 0, history?.bestX01Visit ?? 0);
     const record = match.gameId === 'x01' && history != null && total > best;
     session.best[before.current] = Math.max(best, total);
-    msg.highlight = checkout || total === 180 || record || earned;
+    msg.highlight = checkout || total === 180 || (target != null && total === (target === 25 ? 6 : 9)) || record || earned;
     if (msg.highlight) session.clips.highlight = clip;
   }
   session.send(msg);
@@ -127,8 +130,8 @@ async function gameBoard(darts) {
 export function replayScores(clip, count) {
   const final = count === clip.darts.length;
   const total = final ? clip.total : clip.scores.slice(0, count).reduce((sum, score) => sum + score, 0);
-  const label = final && clip.checkout ? t('Checkout') : final && clip.bust ? t('Bust') : t('Visit score');
-  return { left: clip.start - total, total, label, landed: clip.darts.slice(0, count) };
+  const label = final && clip.checkout ? t('Checkout') : final && clip.bust ? t('Bust') : clip.target != null ? t('Points') : t('Visit score');
+  return { left: clip.start == null ? null : clip.start - total, total, label, landed: clip.darts.slice(0, count) };
 }
 
 // One panel before the visit and one after each dart. The encoder switches
@@ -150,8 +153,14 @@ export async function scorePanels(clip) {
     c.fillRect(0, 0, 420, 420);
     text('DARTS S.A.M', 12, 19, 16, '#66e6bc', 215);
     text(clip.name, 10, 55, 32, '#fff', 242);
-    text(t('Remaining'), 410, 19, 16, '#afc5d8', 140, 'right');
-    text(left, 410, 57, 43, '#fff', 145, 'right');
+    if (clip.target != null) {
+      const hits = clip.scores.slice(0, i).filter(Boolean).length;
+      text(t('On {target}', { target: clip.target === 25 ? t('the bull') : clip.target }), 410, 19, 16, '#afc5d8', 140, 'right');
+      text(tp(hits, '{n} hit', '{n} hits'), 410, 55, 32, '#fff', 145, 'right');
+    } else if (left != null) {
+      text(t('Remaining'), 410, 19, 16, '#afc5d8', 140, 'right');
+      text(left, 410, 57, 43, '#fff', 145, 'right');
+    } else text(t('Free Mode'), 410, 55, 24, '#afc5d8', 145, 'right');
     c.drawImage(await gameBoard(landed), 70, 65, 280, 280);
     for (let j = 0; j < 3; j++) {
       const x = 6 + j * 91;

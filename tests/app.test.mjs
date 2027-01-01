@@ -10,6 +10,7 @@
 // Tournament screen is kept in the history, and what the menu's Tournament button does.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
 
 register('./app/hooks.mjs', import.meta.url);
@@ -87,8 +88,60 @@ const drawn = () => calls.map(c => c[0]).filter(n => /^render/.test(n));
 // A tap on something of the app's with these data- attributes.
 const tap = dataset => onApp.click({ target: { tagName: 'BUTTON', closest: sel => (sel === '.camview' ? null : { tagName: 'BUTTON', dataset }) }, preventDefault() {} });
 
+const NEW = { view: 'tv', tvCam: 'cameras', phoneTv: 'cameras', simple: true, voice: true, eachDart: true };
+// A device nobody has used, with the feature on or off, and what the server has: its settings, its finished games and
+// the darts on record there. Gives back what the server is sent as settings from now on.
+async function unused(t, { on = true, saved = {}, games = [], darts = 0 } = {}) {
+  await fresh();
+  S.counting.done = () => setImmediate(() => app.setTotals({ darts, reports: 0 }));
+  const answer = server.answer, sent = [];
+  server.answer = async (path, method, body) => {
+    if (path.startsWith('/matches?')) return structuredClone(games);
+    if (path === '/settings/settings') { const { saves, ...value } = body.value; sent.push(value); srv.saved = { settings: body.value }; }
+    return answer(path, method, body);
+  };
+  t.after(async () => {
+    S.features.delete('newDefaults');
+    Object.assign(app.account, { hosted: false, guest: false });
+    server.answer = answer;
+    await afresh();
+    S.counting.done = () => {};
+  });
+  const afresh = async () => {
+    for (const k of ['dirty', 'settingsChanged', 'settingsRev', 'recent', 'totals', 'newDefaults']) store.set(k, null);
+    store.set('settings', { voice: false });
+    await data.sync(true);  // (and the app takes them from there)
+    await settle();
+  };
+  await afresh();
+  sent.length = 0;
+  store.set('settings', null);
+  srv.saved = saved;
+  if (on) S.features.add('newDefaults');
+  return sent;
+}
+
+// (first in this file: the app has not reached the server yet)
+test('newDefaults: on a first visit at home nothing is changed until the server has said that nobody has played', async t => {
+  t.after(() => { server.down = false; });
+  server.down = true;
+  S.features.add('newDefaults');
+  await data.sync(true);
+  await settle();
+  assert.deepEqual([app.settings.view, app.settings.voice, store.get('dirty', {})], [undefined, false, {}]);
+  server.down = false;
+  await data.sync(true);
+  await settle();
+  assert.deepEqual([app.settings.view, store.get('dirty', {})], [undefined, {}], 'no finished game, but one may be going on: the darts are counted first');
+  app.setTotals({ darts: 0, reports: 0 });
+  await settle();
+  assert.deepEqual(app.settings, NEW);
+  await unused(t, { on: false });  // (as it was, for the tests after this)
+});
+
 test('app: a game start and end are told to Google Analytics once each, with only the allowed facts', async () => {
   await fresh([sam, phil]);
+  app.account.features = ['featureCounts'];
   const sent = [];
   window.dartsEvent = (name, params) => sent.push([name, params]);
   const match = { ...newMatch('x01', ['Sam', 'Bot 5'], { start: 501 }), id: 'm1', playerIds: [1, 90], bots: [null, 5], seq: 0 };
@@ -111,6 +164,33 @@ test('app: a game start and end are told to Google Analytics once each, with onl
   delete window.dartsEvent;
   app.gameEvent('game_start');  // (nowhere to tell: nothing happens)
   assert.equal(sent.length, 4);
+  app.account.features = [];
+});
+
+test('app: with featureCounts off, Google Analytics is told what the released app tells it, and nothing of online matches', async () => {
+  await fresh([sam, phil]);
+  const sent = [];
+  window.dartsEvent = (name, params) => sent.push([name, params]);
+  app.account.account = { id: 'a', admin: true };  // (an admin's app has every feature: it sends no more for that)
+  const match = { ...newMatch('x01', ['Sam', 'Phil'], { start: 501 }), id: 'n1', playerIds: [1, 2], bots: [null, null], seq: 0 };
+  const facts = { game: '501', players: 2, computer: 'no', scoring: 'typed' };
+  app.setMatch(match);
+  app.gameEvent('game_start');
+  app.gameEvent('game_end', 'finished');
+  assert.deepEqual(sent.splice(0), [['game_start', facts], ['game_end', { ...facts, outcome: 'finished' }]]);
+  app.setMatch({ ...match, id: 'n2', online: { roomId: 'n2' } });
+  app.gameEvent('game_start');
+  S.wired.online.onRoom(null, { abandoned: true, roomId: 'n2' });
+  assert.deepEqual(sent, []);
+  app.account.features = ['featureCounts'];
+  app.setMatch({ ...match, id: 'n3', online: { roomId: 'n3' } });
+  app.gameEvent('game_start');
+  S.wired.online.onRoom(null, { abandoned: true, roomId: 'n3' });
+  assert.deepEqual(sent, [['game_start', { ...facts, online: 'yes' }], ['game_end', { ...facts, online: 'yes', outcome: 'left' }]]);
+  app.account.features = [];
+  app.account.account = null;
+  app.setMatch(null);
+  delete window.dartsEvent;
 });
 
 test('app: the site is told where something went wrong, only when it counts that, and once', async () => {
@@ -695,6 +775,15 @@ test('app: Settings controls preserve keyboard focus across re-renders', async (
   }
 });
 
+test('app: on a phone the video and the picture of a finish are Options: a tap on one closes that sheet', async () => {
+  await fresh([sam]);
+  for (const [act, called] of [['replay-video', 'openReplay'], ['save-checkout', 'saveCheckout']]) {
+    calls.length = 0;
+    tap({ act });
+    assert.deepEqual([asked('closeViewSheet').length, asked(called).length], [1, 1], act);
+  }
+});
+
 test('app: ArrowLeft/ArrowRight/Home/End navigate tablists and ArrowUp/ArrowDown navigate radiogroups', () => {
   const mkItem = name => {
     let focused = 0, clicked = 0;
@@ -973,4 +1062,280 @@ test('app: somebody leaving the throw-off is told in the dialog, though ending t
     left: { gameId: 'x01', opts: {}, line: 'No match dart was thrown, so nothing counts.' } });
   app.rtc.syncRoom = quiet;
   assert.equal(asked('openLeft').length, 1);
+});
+
+test('app: a place that waited for its code is opened, unless they have gone somewhere else meanwhile', async () => {
+  const src = readFileSync(new URL('../web/app.js', import.meta.url), 'utf8');
+  const cut = src.slice(src.indexOf('function withParts('), src.indexOf('// A part that came later'));
+  for (const [goes, opened] of [[null, ['hub']], ['welcome', []]]) {  // welcome: signed up by email, a name still owed
+    const got = [];
+    let come;
+    const [withParts, setScreen] = new Function('partsReady', `let screen = 'landing'; const match = null, settings = {}, account = {}, $app = { innerHTML: 'x' };
+      const isOnlineMatch = () => false, featureOn = () => true, partHere = () => true, renderLanding = () => {}, renderHub = () => {};
+      ${cut} return [withParts, v => { screen = v; }];`)(() => new Promise(done => { come = done; }));
+    withParts({ screen: 'hub' }, at => got.push(at.screen));
+    if (goes) setScreen(goes);
+    come();
+    await new Promise(done => setTimeout(done));
+    assert.deepEqual(got, opened, String(goes));
+  }
+});
+
+test('typedDarts: T is the TV view with it off, as released, and Shift+T with it on', async () => {
+  await fresh([sam, phil]);
+  app.setMatch({ ...newMatch('x01', ['Sam', 'Phil'], { start: 501 }), id: 'k1', playerIds: [1, 2], bots: [null, null], seq: 0 });
+  app.setScreen('game');
+  const press = shiftKey => {
+    calls.length = 0;
+    tell('keydown', { key: shiftKey ? 'T' : 't', shiftKey, preventDefault() {} });
+    return calls.some(([name]) => name === 'toggleTv');
+  };
+  assert.equal(press(false), true);
+  S.features.add('typedDarts');
+  assert.equal(press(false), false);
+  assert.equal(press(true), true);
+  S.features.clear();
+  app.setMatch(null);
+  app.setScreen('home');
+});
+
+// ---------- what somebody new starts with (web/newdefaults.js) ----------
+test('newDefaults: a home where nobody has played starts with the TV view, Simple mode and each dart called, for the household', async t => {
+  const sent = await unused(t);
+  await data.sync(true);
+  await settle();
+  assert.deepEqual(app.settings, NEW);
+  assert.deepEqual(sent, [NEW]);
+  // turned off again, by whoever does not want it: it is not put back
+  tap({ act: 'simple' });
+  tap({ act: 'caller-toggle' });
+  await settle();
+  await data.sync(true);
+  await settle();
+  assert.deepEqual(app.settings, { ...NEW, simple: false, voice: false });
+  assert.deepEqual(sent.at(-1), { ...NEW, simple: false, voice: false });
+});
+
+test('newDefaults: heard to be on only after the first sync, it counts from then', async t => {
+  await unused(t, { on: false });
+  await data.sync(true);
+  assert.equal(app.settings.view, undefined);
+  S.features.add('newDefaults');
+  await data.sync(true);
+  await settle();
+  assert.deepEqual(app.settings, NEW);
+});
+
+test('newDefaults: nothing changes with it off, nor for a home that has played or has chosen', async t => {
+  const game = { id: 'm1', game: 'X01', when: 1, players: ['Sam'], winner: 'Sam', duration: 1 };
+  for (const [what, given, want] of [
+    ['off', { on: false }, undefined],
+    ['has played', { games: [game] }, undefined],
+    ['is playing its first game, on another device', { darts: 3 }, undefined],
+    ['has chosen the cards', { saved: { settings: { voice: false, view: 'cards' } } }, 'cards'],
+  ]) {
+    await t.test(what, async t => {
+      const sent = await unused(t, given);
+      await data.sync(true);
+      await settle();
+      assert.deepEqual([app.settings.view, !!app.settings.voice, app.settings.simple, app.settings.eachDart], [want, false, undefined, undefined]);
+      assert.deepEqual(sent, []);
+    });
+  }
+});
+
+test('newDefaults: a guest on the website has them on the device, with nothing waiting to be sent, and signing up takes them along', async t => {
+  await unused(t);
+  Object.assign(app.account, { hosted: true, guest: true });
+  await data.sync(true);
+  await settle();
+  assert.deepEqual(app.settings, { voice: true, ...NEW });
+  assert.deepEqual([store.get('dirty', {}), store.get('settingsChanged', [])], [{}, []]);
+  app.account.guest = false;
+  app.newDefaultsSignedIn(true);
+  assert.deepEqual(app.settings, NEW);
+  assert.deepEqual(store.get('dirty'), { settings: true });
+});
+
+test('newDefaults: a guest who had an account goes on with its settings, not with what they were given here', async t => {
+  await unused(t);
+  Object.assign(app.account, { hosted: true, guest: true });
+  await data.sync(true);
+  await settle();
+  assert.equal(app.settings.view, 'tv');
+  app.account.guest = false;
+  app.newDefaultsSignedIn(false);
+  assert.deepEqual(app.settings, { voice: false });
+  assert.deepEqual(store.get('dirty', {}), {});
+});
+
+test('app: the TV view\'s zoom is switched to what it is not now, whatever is saved', () => {
+  for (const [was, on, want] of [['cameras', false, true], ['cameras', true, false], [undefined, true, false], [false, false, true]]) {
+    app.settings.tvCam = was;
+    S.zoomed.on = on;
+    tap({ act: 'tvcam' });
+    assert.equal(app.settings.tvCam, want, `${was}, ${on ? 'zoomed' : 'the whole board'}`);
+  }
+  delete app.settings.tvCam;
+});
+
+// ---------- "Find a match" (screens/findmatch.js) ----------
+const seatsOf = (...names) => names.map(name => ({ controllerAccountId: name.toLowerCase(), displayName: name }));
+const RANDOM = { fixture: { kind: 'random', ref: 'o1', slot: 0 } };
+
+test('app: somebody who was found has left: stars for them in the dialog, and another match', async t => {
+  await fresh([sam]);
+  t.after(() => { S.finds.on = false; app.account.account = null; });
+  app.account.account = { id: 'ann' };
+  const seats = seatsOf('Ann', 'Bob');
+  const left = (more, found = true) => {
+    app.setMatch({ ...newMatch('x01', ['Ann', 'Bob'], {}, false), id: 'm7', online: { roomId: 'r7', status: 'playing', seats } });
+    calls.length = 0;
+    S.wired.online.onRoom(null, { abandoned: true, roomId: 'r7', seats, scored: true, ...(found && { found }), notice: 'Bob left.', left: { gameId: 'x01', opts: {}, line: 'Nobody wins.', ...more } });
+    app.setMatch(null);
+    const [what, does] = asked('openLeft')[0];
+    return { ...what, does };
+  };
+  S.finds.on = true;
+  const got = left();
+  assert.deepEqual([got.title, got.line, got.next, got.only, got.rate, got.report, got.still],
+    ['Bob left.', 'Nobody wins.', 'Find another match', false, 'stars for Bob in r7', '<div class="mm-acts">report from r7, block from r7</div>', true]);
+  assert.deepEqual([asked('roomEnded')[0], asked('randomOver')[0]], [['r7', seats, true, true], ['r7', seats, undefined]]);
+  got.does.onNew();
+  assert.deepEqual(asked('findAct'), [['find-another']]);
+  for (const act of ['online-report', 'online-block']) got.does.onReport({ dataset: { act } });  // (both are under the stars)
+  assert.deepEqual(['openPlayerReport', 'openBlock'].map(what => asked(what).map(([b]) => b.dataset.act)), [['online-report'], ['online-block']]);
+  got.does.onStar('a star');
+  assert.deepEqual(asked('giveStars'), [['a star']]);
+  await got.does.onBack().catch(() => {});  // (to the tabs of a page that isn't here)
+  assert.deepEqual(asked('onlineAct').at(-1), ['online-back']);
+
+  const mine = left({ mine: true });  // left on another screen of theirs: no stars to give
+  assert.deepEqual([mine.rate, asked('randomOver')[0][2]], ['', true]);
+  S.finds.on = false;  // switched off since
+  const off = left();
+  assert.deepEqual([off.next, off.only, off.rate, off.still, off.report], ['Back to Online', true, '', false, '<div class="mm-acts">report from r7, block from r7</div>']);
+  S.finds.on = true;
+  const friend = left({}, false);  // a friend's room: as ever
+  assert.deepEqual([friend.rate, asked('randomOver')], [undefined, []]);
+});
+
+test('app: the dialog about a match that was left waits for the online files after a reload, and comes without them if they do not', async t => {
+  await fresh([sam]);
+  t.after(() => { S.finds.on = S.whoLeft.asking = false; S.onlineFiles.coming = null; app.account.account = null; app.setMatch(null); });
+  S.finds.on = true;
+  app.account.account = { id: 'ann' };
+  const seats = seatsOf('Ann', 'Bob'), over = { abandoned: true, roomId: 'r7', seats, found: true, notice: 'Bob left.', left: { gameId: 'x01', opts: {}, line: 'Nobody wins.' } };
+  for (const fetched of [true, false]) {
+    let come;
+    S.onlineFiles.coming = new Promise(done => { come = done; });
+    S.whoLeft.asking = false;
+    app.setMatch({ ...newMatch('x01', ['Ann', 'Bob'], {}, false), id: 'm7', online: { roomId: 'r7', status: 'playing', seats } });
+    calls.length = 0;
+    S.wired.online.onRoom(null, over);
+    assert.equal(app.match.online.status, 'abandoned', 'closed to darts at once');
+    await settle();
+    assert.deepEqual(asked('openLeft'), []);
+    come(fetched);
+    await settle();
+    assert.deepEqual(asked('openLeft').map(([what]) => [what.title, what.rate]), [['Bob left.', 'stars for Bob in r7']]);
+  }
+});
+
+test('app: suspended in the middle of a match with somebody who was found: the dialog says that, not that they left, and offers no other match', async t => {
+  await fresh([sam]);
+  t.after(() => { S.finds.on = S.whoLeft.asking = false; app.account.account = null; });
+  S.finds.on = true;
+  const says = () => asked('openLeft').map(([{ title, line, next, only }]) => [title, line, next, only]);
+  const over = { abandoned: true, roomId: 'r7', seats: seatsOf('Ann', 'Bob'), found: true, notice: 'You left the match. Nobody wins.', left: { gameId: 'x01', opts: {}, line: 'It counts as a match you left unfinished.', mine: true } };
+  const left = ['You left the match. Nobody wins.', 'It counts as a match you left unfinished.', 'Find another match', false];
+  const barred = ['Suspended from online play', 'Your account is suspended from online play. You can still play on your own board.', 'Back to Online', true];
+  const ends = meta => {
+    S.whoLeft.asking = false;
+    app.setMatch({ ...newMatch('x01', ['Ann', 'Bob'], {}, false), id: 'm7', online: { roomId: 'r7', status: 'playing', seats: over.seats } });
+    calls.length = 0;
+    S.wired.online.onRoom(null, meta);
+    S.whoLeft.asking = true;
+  };
+  for (const [mine, suspended, found, got] of [[true, true, true, [left, barred]], [true, true, false, [left.with(2, undefined).with(3, undefined)]], [true, false, true, [left]], [false, true, true, [left]]]) {
+    app.account.account = { id: 'ann' };
+    ends({ ...over, found, left: { ...over.left, mine } });
+    app.account.account = { id: 'ann', suspended };  // as the account comes back a moment later
+    S.wired.online.onAccount();
+    await settle();
+    assert.deepEqual([says(), asked('closeLeft').length], [got, got.length - 1], JSON.stringify([mine, suspended, found]));
+  }
+  ends({ ...over, left: { ...over.left, mine: false } });  // (that was known first; but it was the other one who left)
+  assert.deepEqual(says(), [left]);
+  ends(over);
+  assert.deepEqual(says(), [barred]);
+  await asked('openLeft')[0][1].onNew().catch(() => {});  // (to the tabs of a page that isn't here)
+  assert.deepEqual([asked('onlineAct'), asked('findAct')], [[['online-back']], []]);
+  app.setMatch(null);
+});
+
+test('app: a match with somebody who was found is kept as the last one from its end on; a friend\'s never', async () => {
+  await fresh([sam]);
+  const seats = seatsOf('Ann', 'Bob');
+  for (const [opts, status, kept] of [[RANDOM, 'playing', 0], [RANDOM, 'confirming', 1], [RANDOM, 'finished', 1], [RANDOM, 'disputed', 1], [{}, 'finished', 0]]) {
+    for (const come of [room => S.wired.online.onRoom(room, { kind: 'state' }), room => S.wired.online.onEvent({ type: 'room.ev' }, room)]) {
+      calls.length = 0;
+      come({ id: 'r8', gameId: 'x01', status, opts, seats, log: [{ t: 'dart', seg: 20, mult: 1 }] });
+      assert.deepEqual(asked('randomOver'), kept ? [['r8', seats]] : [], `${status} ${JSON.stringify(opts)}`);
+    }
+  }
+  app.setMatch(null);
+});
+
+test('app: whose leaving it was is what the site says of the match: the one who stayed can still give stars', async t => {
+  await fresh([sam]);
+  t.after(() => { app.account.account = null; });
+  app.account.account = { id: 'ann' };
+  const seats = seatsOf('Ann', 'Bob'), room = { id: 'r9', gameId: 'x01', status: 'abandoned', opts: RANDOM, seats };
+  for (const [leftBy, mine] of [['bob', false], ['ann', true], [null, false]]) {
+    calls.length = 0;
+    S.wired.online.onLeft({ ...room, leftBy });
+    assert.deepEqual(asked('randomOver'), [['r9', seats, mine]], String(leftBy));
+  }
+  calls.length = 0;
+  S.wired.online.onLeft({ ...room, opts: {}, leftBy: 'bob' });
+  assert.deepEqual(asked('randomOver'), [], 'a friend\'s room: nothing of it is kept');
+  assert.equal(S.wired.online.tab, app.pairStore, 'and where Play was pressed is remembered for this tab only');
+});
+
+test('app: Report or block opens its sheet, which goes when the match does; Back puts every such sheet away', async t => {
+  await fresh([sam]);
+  tap({ act: 'online-safety' });
+  assert.equal(asked('openSafety')[0][0].dataset.act, 'online-safety');
+  assert.deepEqual(asked('onlineAct'), []);
+  assert.deepEqual(asked('closeSafety'), []);
+  S.wired.online.onRoom(null, { kind: 'leave', roomId: 'r8' });
+  assert.deepEqual([asked('closeSafety').length, asked('findConnected').length], [1, 0]);
+  S.wired.online.onRoom(null, { kind: 'over', roomId: 'r8' });  // they had gone back, and it is confirmed now
+  assert.equal(asked('findConnected').length, 1, 'their average after it is asked for');
+  calls.length = 0;
+  tell('popstate', { state: { screen: 'hub', depth: 0 } });
+  for (const close of ['closeSafety', 'closeBlock', 'closePlayerReport', 'closeQuit', 'closeFirst', 'dropBull']) assert.equal(asked(close).length, 1, close);
+});
+
+test('app: news of the search goes on to its screens; while one is on, the app is not idle and takes no new version', async t => {
+  await fresh([sam]);
+  t.after(() => { S.finds.looking = false; });
+  const [now, was] = [{ state: 'found' }, { state: 'searching' }];
+  S.wired.online.onFind(now, was);
+  assert.deepEqual(asked('findNews'), [[now, was]]);
+  assert.equal(app.idle(), true);
+  S.finds.looking = true;
+  assert.equal(app.idle(), false);
+});
+
+test('app: signed out, the search and what was given are forgotten here', async () => {
+  await fresh([sam]);
+  S.wired.account.onChange();
+  assert.deepEqual([asked('dropFind').length, asked('findSignedOut').length], [1, 1]);
+  calls.length = 0;
+  app.account.account = { id: 'ann' };
+  S.wired.account.onChange();
+  app.account.account = null;
+  assert.deepEqual([asked('dropFind').length, asked('findSignedOut').length], [0, 0]);
 });

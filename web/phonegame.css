@@ -1,0 +1,478 @@
+/* Darts S.A.M. Copyright (C) 2026 Sam Cramphorn. Free software under the GNU
+   AGPL v3: see LICENSE and NOTICE, or https://github.com/SonicSamShop/darts-sam
+   SPDX-License-Identifier: AGPL-3.0-only */
+
+/* A game on a phone (screens/phonegame.js), behind phoneGame: .game has .phone only while that is on. Loaded last,
+   after the themes, whose colours and lettering it uses.
+   One screen, every part in its own place, nothing that scrolls: .side's parts and the board are laid out together.
+     bar     the way back, the game and its clock, the microphone, View
+     scores  who is throwing and what they have left; the other player on a line of their own
+     board   as wide as the phone. In TV view (.close) its close-up, lower, and the scores take what that gives
+     msg     a passing line. A short phone has no room to keep for it: there it lies over the board's lower edge,
+             below every bed that scores
+     acts    Undo, Miss, End turn: always at the thumb
+   (!important on the rows and columns: the switch over the input, .entry-switch, has rules of its own for a phone's
+   rows, made for the other layout and stronger than these.) */
+#app:has(> .game.phone) { container: app / size; }
+#app > .game.phone {
+  --over: 0px;  /* what stands over the board: the switch between ways to enter a score */
+  --note: var(--panel);  /* behind what is said over the board or a score */
+  --scores: 140px;  /* the least they can do with */
+  --result: 118px;  /* ...and once it is over */
+  --face: min(100cqw - 16px, 100cqh - 132px - var(--scores) - var(--over));  /* 132: the bar, the buttons and the gaps */
+  position: relative; gap: 6px; padding: 6px 8px 8px;
+  grid-template: "bar" 44px "scores" minmax(0, 1fr) "board" calc(var(--face) + var(--over)) "acts" auto / minmax(0, 1fr) !important;
+}
+.t-sheet #app > .game.phone { --note: var(--bg); }  /* (its panels are see-through: it is all one sheet of paper) */
+.t-sheet body:has(> #app > .game.phone) { background-size: 100% 4px; }  /* (the printed edge ends above the bar's buttons) */
+#app > .game.phone:not(.close):has(.entry-switch) { --over: 50px; }
+#app > .game.phone.close .entry-switch { display: none; }  /* to look at, not to touch: TV view off brings it back */
+#app > .game.phone:has(.side > .online-correct-banner .online-correct-acts) .entry-switch { visibility: hidden; }  /* a dart is being put right: its room is kept */
+#app > .game.phone.close { --face: min(100cqw - 16px, 38cqh); }
+#app > .game.phone > .side { display: contents; }
+#app > .game.phone > .boardwrap { grid-area: board; }
+#app > .game.phone .side > .statusslot { grid-area: board; align-self: end; position: relative; bottom: auto; z-index: 6; height: 0; margin: 0; }
+#app > .game.phone .side > .statusslot:has(.modal) { z-index: 30; }
+#app > .game.phone .statusslot-in { bottom: -5px; gap: 0; background: none; }  /* (into the gap over the buttons: 44px high, it ends below the double 3) */
+#app > .game.phone .statusslot-in > :not(.modal) {
+  display: flex; flex-flow: row nowrap; align-items: center; justify-content: flex-start; gap: 8px; min-height: 44px; margin: 0; padding: 0 12px;
+  background: var(--note); border: 0; border-radius: var(--round); box-shadow: inset 0 0 0 1px var(--line), 0 4px 14px rgba(0, 0, 0, .35);
+  color: var(--text); font: 400 14px/1.2 var(--font); text-align: left; letter-spacing: 0; text-transform: none;
+}
+#app > .game.phone .statusslot-in > :has(button) { padding-right: 0; }
+#app > .game.phone .statusslot-in > * > :is(span, p) { flex: 1 1 0; min-width: 0; margin: 0; }
+#app > .game.phone .statusslot-in button { flex: none; min-height: 44px; margin: 0; padding: 0 14px; font-size: 15px; }
+#app > .game.phone .statusslot-in .row { flex: none; display: flex; flex-wrap: nowrap; gap: 6px; }
+#app > .game.phone .statusslot-in > .turnwait:has(button) { padding: 0; }
+#app > .game.phone .statusslot-in:has(> .entry-tip:not([hidden])) { pointer-events: none; }  /* (it lies over the board, and says to tap it) */
+#app > .game.phone.close .statusslot-in > .entry-tip { display: none; }  /* (over the bull there) */
+#app > .game.phone .statusslot-in > .turnwait button { flex: 1; padding: 4px 10px; line-height: 1.2; }
+#app > .game.phone .statusslot-in > .knocked { flex-flow: column; align-items: stretch; gap: 6px; padding: 8px; text-align: center; }  /* a camera knocked: up to three answers, under the question */
+#app > .game.phone .statusslot-in > .knocked > :is(p, .row) { flex: none; }
+#app > .game.phone .statusslot-in > .knocked .row > button { flex: 1 1 0; padding: 4px 6px; line-height: 1.15; }
+#app > .game.phone .statusslot-in > .banner.win { box-shadow: inset 0 0 0 1px var(--gold), 0 4px 14px rgba(0, 0, 0, .35); }
+#app > .game.phone .statusslot-in > :not(.modal, :has(button)) { min-height: 38px; }  /* nothing to press: lower */
+#app > .game.phone .statusslot-in > .banner { font-size: 16px; font-weight: 600; }
+#app > .game.phone .statusslot-in > .mm-line { padding: 0; }  /* a match found for them is on without them */
+html #app > .game.phone .mm-line > .online-banner { flex: 1; min-width: 0; min-height: 44px; margin: 0; padding: 0 0 0 12px; background: none; border: 0; box-shadow: none; }
+#app > .game.phone .statusslot-in > .banner.bust { box-shadow: inset 0 0 0 1px var(--warn), 0 4px 14px rgba(0, 0, 0, .35); }
+
+@container app (min-height: 740px) and (orientation: portrait) {
+  #app > .game.phone.close { --face: min(100cqw - 16px, 42cqh); }
+  #app > .game.phone:not(.close) { grid-template: "bar" 44px "scores" minmax(0, 1fr) "board" calc(var(--face) + var(--over)) "msg" 44px "acts" auto / minmax(0, 1fr) !important; }
+  #app > .game.phone:not(.close) .side > .statusslot { grid-area: msg; height: 44px; }
+  #app > .game.phone:not(.close) .side > .online-correct-banner > span:first-child { grid-area: msg; margin-bottom: 0; }
+  #app > .game.phone:not(.close) .statusslot-in { bottom: 0; }
+}
+
+/* ---------- the bar ---------- */
+#app > .game.phone .side > .top { grid-area: bar; container: bar / inline-size; padding: 0; margin: 0; gap: 6px; }
+@container bar (max-width: 370px) { #app > .game.phone .title:has(~ .conn) .clock, .t-arcade #app > .game.phone .clock { display: none; } }
+#app > .game.phone .top .title { flex: 1 1 0; max-width: none; justify-content: flex-start; flex-wrap: wrap; gap: 12px 0; height: 1.4em; overflow: hidden; }  /* (what there is no room for drops out of sight whole: the time, then how many legs) */
+#app > .game.phone .top .title > b { white-space: pre; }
+#app > .game.phone .top .title > :not(b) { margin-left: 6px; }
+#app > .game.phone .top .spacer { display: none; }
+/* the shot clock: in the bar, as large as that is high, so that it is in one place whatever the darts go in with */
+#app > .game.phone .top > .shot-clock { flex: none; justify-content: center; gap: 0; min-width: 44px; height: 44px; padding: 0 4px; border: 0; background: none; font-size: 24px; line-height: 1; }
+#app > .game.phone .top > .shot-clock .shot-clock-sec { font-size: inherit; letter-spacing: 0; }
+#app > .game.phone .top > .shot-clock :is(.shot-clock-label, .shot-clock-state) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#app > .game.phone .top > .shot-clock:has(.shot-clock-bonus:not([hidden])) .shot-clock-sec { display: none; }  /* (for the moment that it says so) */
+#app > .game.phone .top > .shot-clock .shot-clock-bonus { font-size: 15px; padding: 2px 6px; }
+@container bar (max-width: 300px) { #app > .game.phone .top > .title:has(~ .shot-clock) { visibility: hidden; } }  /* ("5" of "501") */
+#app > .game.phone .top > .shot-clock.warn { color: var(--warn, #e5a00d); }
+#app > .game.phone .top > .shot-clock.urgent { background: var(--bad, #ef4444); color: #fff; }
+/* The search for a match goes on during a game (findPill in findmatch.js): in the place of the game's name. */
+#app > .game.phone .top:has(> .pg-find) .title { display: none; }
+#app > .game.phone .pg-find { container: find / inline-size; flex: 1 1 0; min-width: 28px; min-height: 44px; display: flex; align-items: center; gap: 7px; padding: 0 4px; overflow: hidden; white-space: nowrap; font-size: 15px; text-decoration: none; }
+#app > .game.phone .pg-find > * { flex: none; }
+#app > .game.phone .pg-find > span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pg-find > svg { width: 18px; height: 18px; margin-left: 5px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; }
+.pg-find > b { font-variant-numeric: tabular-nums; }
+@container find (max-width: 168px) { #app > .game.phone .pg-find > span { display: none; } }
+@container find (max-width: 64px) { #app > .game.phone .pg-find > b { display: none; } .pg-find > svg { margin: 0 auto; } }  /* a small phone with cameras */
+#app > .game.phone .top :is(.micbtn, .castbtn, .pg-more) { flex: none; width: 44px; height: 44px; min-height: 44px; padding: 0; justify-content: center; }
+#app > .game.phone .top .micbtn span { display: none; }
+#app > .game.phone .top > [data-act="home"] { padding-block: 6px; }  /* (a theme's own puts the word below the middle) */
+#app > .game.phone .pg-more svg { display: block; width: 22px; height: 22px; margin: auto; fill: currentColor; }
+
+/* ---------- the scores ---------- */
+.pg-scores { grid-area: scores; container: scores / inline-size; display: flex; flex-direction: column; gap: 4px; min-height: 0; min-width: 0; }
+.pg-line { flex: none; position: relative; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px; background: var(--panel); border-radius: var(--round); }
+.pg-name { flex: 0 1 auto; min-width: 3ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 16px; font-weight: 600; }
+.pg-small { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); font-size: 14px; }
+.pg-legs { flex: none; min-width: 22px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; text-align: center; font: 700 14px/1.3 var(--font); font-variant-numeric: tabular-nums; }
+.pg-left { flex: none; margin-left: auto; font-family: var(--display); font-size: 26px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+#app > .game.phone .pg-last {
+  flex: 1 1 0; min-width: 0; min-height: 44px; display: flex; align-items: center; justify-content: flex-end; gap: 7px; padding: 0 2px; margin: 0;
+  border: 0; background: none; box-shadow: none; transform: none; clip-path: none; color: var(--muted);
+  font: 400 14px/1.2 var(--font); text-transform: none; letter-spacing: 0; text-shadow: none; white-space: nowrap;
+}
+.pg-last .pg-darts { overflow: hidden; text-overflow: ellipsis; word-spacing: .12em; }
+.pg-last b { flex: none; color: var(--text); font-weight: 700; }
+.pg-last b.warn { color: var(--warn); }
+.pg-last svg { flex: none; width: 18px; height: 18px; fill: none; stroke: var(--accent-ink, var(--accent)); stroke-width: 2; stroke-linejoin: round; }
+
+.pg-now { flex: 1 1 0; min-height: 0; container: now / size; overflow: hidden; background: var(--panel); border: 2px solid var(--accent); border-radius: var(--round); }
+.pg-in {
+  height: 100%; display: grid; align-items: center; gap: 2px 10px; padding: 3px 10px 6px;
+  grid-template: "head head" auto "big turn" minmax(0, 1fr) / auto minmax(0, 1fr);
+}
+.pg-head { grid-area: head; display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.pg-head .pg-name { color: var(--accent-ink, var(--accent)); font-weight: 700; }
+.pg-head .pg-small { text-align: right; }
+.pg-head.tight .pg-name { max-width: 5.2em; }  /* (a long name gives way to a long line) */
+.pg-small.parts { display: flex; flex-wrap: wrap; height: 20px; line-height: 20px; }
+.pg-small.parts > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.pg-head .pg-small.parts { justify-content: flex-end; }
+#app > .game.phone .pg-head .pg-last { position: relative; z-index: 1; min-height: 0; margin: -6px 0 -22px; padding: 6px 2px 22px; }  /* (44px to press, on a line of 20) */
+.pg-sum { flex: none; font-family: var(--display); font-size: 18px; line-height: 1; color: var(--accent-ink, var(--accent)); font-variant-numeric: tabular-nums; }
+/* the figure is as large as its box lets it be: --n is how many characters it has */
+.pg-big {
+  grid-area: big; font-family: var(--display); font-weight: 800; line-height: .92; white-space: nowrap; font-variant-numeric: tabular-nums;
+  font-size: min(100cqh - 36px, 40cqw / (var(--n) * .6));
+}
+#app > .game.phone .pg-in > .turn { grid-area: turn; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 0; }
+#app > .game.phone .pg-in .slot { min-width: 0; min-height: 48px; padding: 0 2px; font-size: clamp(17px, 5.4cqw, 26px); line-height: 1.1; overflow: hidden; }
+#app > .game.phone .pg-in .slot b.long { font-size: .86em; }  /* ("Daneben") */
+#app > .game.phone .pg-in .slot small { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }  /* (still read out) */
+#app > .game.phone .pg-in .slot.total { display: none; }  /* .pg-sum says it */
+#app > .game.phone .pg-in .slot:not(.empty, .total, .editing) { border: 1px solid var(--line); background: var(--panel2); color: var(--text); }  /* thrown: solid. Still to throw: dashed */
+#app > .game.phone .pg-in .slot.empty:not(.aim) { border: 1px dashed var(--line); background: none; }
+#app > .game.phone .pg-in .slot.editing { border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 18%, var(--panel)); }
+/* the finish, in the boxes of the darts still in hand; the bed to leave one, where there is no finish yet */
+#app > .game.phone .pg-in .slot.aim { border: 2px dashed color-mix(in srgb, var(--gold) 60%, transparent); box-shadow: none; }
+#app > .game.phone .pg-in .slot.aim b { color: var(--accent-ink, var(--gold)); font-weight: 700; }
+#app > .game.phone .pg-in .slot.aim.next { border-style: solid; border-color: var(--gold); }
+#app > .game.phone .pg-in .slot.aim.sets-up { border: 2px dashed var(--line); }
+#app > .game.phone .pg-in .slot.aim.sets-up b { color: var(--muted); }
+#app > .game.phone .pg-in .turn:has(> .slot.empty:first-child) > .slot.total:not(.bust) { background: none; border-color: var(--line); color: var(--muted); }  /* nothing thrown yet */
+@container now (min-height: 150px) {  /* room for the darts to have a row, and the figure the width of the phone */
+  .pg-in { gap: 0; padding: 6px 12px 10px; grid-template: "head" auto "big" minmax(0, 1fr) "turn" auto / minmax(0, 1fr); }
+  .pg-big { justify-self: center; font-size: min(100cqh - 92px, 92cqw / (var(--n) * .6)); }
+  #app > .game.phone .pg-in > .turn:has(.total) { grid-template-columns: repeat(3, minmax(0, 1fr)) 1.1fr; }
+  #app > .game.phone .pg-in .slot { min-height: 50px; font-size: 24px; }
+  #app > .game.phone .pg-in .slot.total { display: flex; }
+  .pg-sum { display: none; }
+}
+/* no darts to show (a total is being typed, or the game is over): the figure has the box to itself, beside the name where that is low */
+#app > .game.phone .pg-in:not(:has(> .turn)) { grid-template: "head" auto "big" minmax(0, 1fr) / minmax(0, 1fr); }
+#app > .game.phone .pg-in:not(:has(> .turn)) .pg-big { justify-self: center; font-size: min(100cqh - 36px, 92cqw / (var(--n) * .6)); }
+@container now (max-height: 110px) {
+  #app > .game.phone .pg-now:not(.win) .pg-in:not(:has(> .turn)) { grid-template: "head big" minmax(0, 1fr) / minmax(0, 1fr) auto; }
+  #app > .game.phone .pg-now:not(.win) .pg-in:not(:has(> .turn)) .pg-big { font-size: min(100cqh - 8px, 50cqw / (var(--n) * .6)); }
+  #app > .game.phone .pg-now:not(.win) .pg-in:not(:has(> .turn)) .pg-small { text-align: left; }
+}
+/* lower than a row of darts (the grid of darts is up, and a message has taken the line under the scores): the name and the figure */
+@container now (max-height: 81px) {
+  #app > .game.phone .pg-in > .turn { display: none; }
+  #app > .game.phone .pg-now .pg-in { grid-template: "head big" minmax(0, 1fr) / minmax(0, 1fr) auto; padding-block: 3px; }
+  #app > .game.phone .pg-now .pg-in .pg-big { justify-self: end; font-size: min(100cqh - 8px, 50cqw / (var(--n) * .6)); }
+  #app > .game.phone .pg-now .pg-in .pg-small { text-align: left; }
+}
+/* Killer: the lives are the score (game.phoneLives), so everybody's are in sight all the time: under the number of who throws, beside the name of who waits */
+.pg-lives { flex: none; display: flex; align-items: center; gap: 2px; color: var(--warn); font-size: 14px; font-weight: 700; line-height: 1; white-space: nowrap; }
+#app > .game.phone .pg-lives svg { flex: none; width: 14px; height: 14px; fill: currentColor; stroke: none; }
+.pg-killer { flex: none; padding: 3px 5px; border-radius: 4px; background: var(--warn); color: var(--bg); font: 700 12px/1 var(--font); letter-spacing: .03em; }
+.pg-in > .pg-lives { grid-area: lives; justify-self: start; }
+.pg-in:has(> .pg-lives) { grid-template: "head head" auto "big turn" minmax(0, 1fr) "lives turn" auto / auto minmax(0, 1fr); row-gap: 1px; }
+.pg-in:has(> .pg-lives) > .pg-big { font-size: min(100cqh - 54px, 34cqw / (var(--n) * .6)); }
+.pg-line:has(> .pg-lives) .pg-darts, .pg-line:has(> .pg-lives) .pg-last b { display: none; }  /* (no room for the darts: the pencil is there, and they are said behind it) */
+#app > .game.phone .pg-line:has(> .pg-lives) .pg-last { min-width: 44px; }
+.pg-cell:has(> .pg-lives) { container-type: inline-size; display: grid; grid-template: "pen name left" auto "lives lives killer" 15px / auto minmax(0, 1fr) auto; align-content: center; gap: 3px 0; height: 46px; }
+.pg-cell:has(> .pg-lives) > svg { grid-area: pen; margin-right: 5px; }
+.pg-cell:has(> .pg-lives) > .pg-name { grid-area: name; min-width: 0; text-align: left; }
+.pg-cell:has(> .pg-lives) > .pg-left { grid-area: left; margin-left: 5px; text-align: right; }
+.pg-cell > .pg-lives { grid-area: lives; gap: 1px; font-size: 13px; }
+#app > .game.phone .pg-cell > .pg-lives svg { width: min(15px, 13cqw); height: min(15px, 13cqw); }
+.pg-cell > .pg-killer { grid-area: killer; justify-self: end; padding: 2px 4px; }
+.pg-cell > .pg-killer > span { display: none; }
+#app > .game.phone:has(.pg-others > .pg-cell:nth-child(4) > .pg-lives) { --scores: 190px; --result: 164px; }
+@container scores (max-width: 310px) { .pg-line > .pg-killer > span { display: none; } }  /* (the name needs the room) */
+@container scores (max-width: 295px) {  /* six players on a small phone on its side: three rows of them, so a heart and how many */
+  .pg-others:has(> .pg-cell:nth-child(5)) > .pg-cell:has(> .pg-lives) { grid-template: "pen name killer lives left" auto / auto minmax(0, 1fr) auto auto auto; height: 32px; }
+  .pg-others:has(> .pg-cell:nth-child(5)) .pg-lives > svg ~ svg { display: none; }
+  .pg-others:has(> .pg-cell:nth-child(5)) .pg-lives::after { content: attr(data-n); }
+  .pg-others:has(> .pg-cell:nth-child(5)) :is(.pg-lives, .pg-killer) { margin-left: 5px; }
+}
+@container now (min-height: 150px) {
+  .pg-in:has(> .pg-lives) { grid-template: "head" auto "big" minmax(0, 1fr) "lives" auto "turn" auto / minmax(0, 1fr); row-gap: 6px; }
+  .pg-in:has(> .pg-lives) > .pg-big { font-size: min(100cqh - 136px, 92cqw / (var(--n) * .6)); }
+  .pg-in > .pg-lives { justify-self: center; gap: 6px; }
+  #app > .game.phone .pg-in > .pg-lives svg { width: 28px; height: 28px; }
+}
+@container now (max-height: 81px) { .pg-in:has(> .pg-lives) { grid-template: "head lives big" minmax(0, 1fr) / minmax(0, 1fr) auto auto; } }
+/* what a visit did to the total besides what its darts add (game.visitMark): Bermuda halves it */
+.pg-cell > .pg-mark { flex: none; margin-left: auto; color: var(--warn); font-size: 14px; }
+.pg-cell > .pg-mark ~ .pg-left { margin-left: 0; }
+/* a result that is a sentence: it says who, so the name gives way. On one line or two, whichever lets it be larger */
+#app > .game.phone .pg-now.long { --wide: .6; }
+.t-arcade #app > .game.phone .pg-now.long { --wide: .8; }
+#app > .game.phone .pg-now.long .pg-head { display: none; }
+#app > .game.phone .pg-now.long .pg-in { grid-template: "big" minmax(0, 1fr) / minmax(0, 1fr); padding-block: 0; }
+#app > .game.phone .pg-now.long .pg-in .pg-big {
+  justify-self: start; font: 700 min(22px, max(min(75cqh, 90cqw / (var(--n) * var(--wide))), min(40cqh, 175cqw / (var(--n) * var(--wide)))))/1.2 var(--font);
+  white-space: normal; text-wrap: balance;
+}
+/* an achievement, on the line of whoever waits: in the middle of a visit that is the least wanted thing here */
+#app > .game.phone .slip {
+  position: absolute; inset: 0; z-index: 1; gap: 10px; min-height: 0; margin: 0; padding: 0 12px;
+  background: var(--note); border: 0; border-radius: var(--round); box-shadow: inset 0 0 0 1px var(--gold); font: 400 14px/1.2 var(--font);
+}
+#app > .game.phone .slip :is(.pin, svg) { flex: none; width: 34px; height: 34px; }
+#app > .game.phone .slip b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 16px; letter-spacing: 0; text-transform: none; }
+#app > .game.phone .slip small { display: none; }
+#app > .game.phone .slip img { width: 48px; height: 36px; }
+#app > .game.phone .pg-others > .slip :is(.pin, svg, img) { height: 28px; width: auto; }
+/* Just after a visit the pencil that puts it right stays where it is, and the score: the name and the darts give way. */
+#app > .game.phone .pg-line > button.pg-last ~ .slip { position: static; order: -1; flex: 1 1 0; min-width: 0; align-self: stretch; margin-left: -12px; }
+.pg-line:has(> .slip):has(> button.pg-last) > :is(.pg-name, .pg-legs, .pg-killer, .pg-lives), .pg-line:has(> .slip) > button.pg-last > :not(svg) { display: none; }
+#app > .game.phone .pg-line:has(> .slip) > button.pg-last { flex: none; min-width: 44px; }
+#app > .game.phone .pg-others:has(> button) > .slip { inset: 0 0 auto; height: 32px; padding: 0 8px; }
+#app > .game.phone .pg-others:has(> button > .pg-lives) > .slip { height: 46px; }
+#app > .game.phone .pg-others > button:nth-child(2) ~ .slip { right: calc(50% + 2px); }
+#app > .game.phone .pg-others > button:nth-child(3) ~ .slip { right: calc(37.2% + 2px); }
+/* three players and more: the others in a row (six players: five of them, on two) */
+.pg-others { flex: none; position: relative; display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 4px; }
+#app > .game.phone:has(.pg-others > .pg-cell:nth-child(4)) { --scores: 160px; --result: 136px; }  /* two rows of them, and still room for the darts */
+/* ...four of them two by two, five as three and two: two rows either way, with room for the names (six players on a small
+   phone on its side: three rows). Who threw last is the last of them, so the pencil is in one of the two wide ones. */
+.pg-others:has(> .pg-cell:nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@container scores (min-width: 296px) {
+  .pg-others:has(> .pg-cell:nth-child(5)) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .pg-others:has(> .pg-cell:nth-child(5)) > .pg-cell { grid-column: span 2; }
+  .pg-others:has(> .pg-cell:nth-child(5)) > .pg-cell:nth-child(n + 4) { grid-column: span 3; }
+  /* three on one row: the last has the pencil too, and more room for it */
+  .pg-others:has(> .pg-cell:nth-child(3)):not(:has(> .pg-cell:nth-child(4))) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.18fr); }
+}
+.pg-cell { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px; background: var(--panel); border-radius: var(--round); line-height: 1.2; }
+.pg-cell .pg-name { font-size: 14px; font-weight: 400; color: var(--muted); }
+.pg-cell .pg-left { font-size: 18px; }
+.pg-cell.out { opacity: .5; }
+#app > .game.phone button.pg-cell { position: relative; min-height: 0; margin: 0; padding: 0 8px; border: 0; box-shadow: none; transform: none; clip-path: none; color: var(--text); font: 400 14px/1.2 var(--font); text-transform: inherit; letter-spacing: inherit; text-shadow: none; }
+#app > .game.phone button.pg-cell::after { content: ""; position: absolute; inset: -6px 0; }  /* 44px to press */
+.pg-cell svg { flex: none; width: 15px; height: 15px; fill: none; stroke: var(--accent-ink, var(--accent)); stroke-width: 2; stroke-linejoin: round; }
+/* ...three or more on a row of a narrow phone: closer together, so that a short name is whole */
+#app > .game.phone .pg-others:has(> .pg-cell:nth-child(3)) > .pg-cell { gap: 4px; padding: 0 6px; }
+.pg-others:has(> .pg-cell:nth-child(3)) > .pg-cell > .pg-legs { min-width: 18px; padding: 1px 4px; font-size: 13px; }
+@container scores (max-width: 310px) { .pg-others:has(> .pg-cell:nth-child(3)):not(:has(> .pg-cell:nth-child(4))) > .pg-cell > .pg-left { font-size: 16px; } }
+@container scores (max-width: 310px) { .t-arcade .pg-others:has(> .pg-cell:nth-child(3)) > .pg-cell > .pg-name { font-size: 12px; } }  /* (its letters are wide) */
+/* a visit just over, in the same box: nothing moves */
+/* ---------- Cricket: everybody's marks (phoneMarks), a row each, the darts under them ---------- */
+#app > .game.phone:has(.pg-marks.n1) { --scores: 166px; }
+#app > .game.phone:has(.pg-marks.n3) { --scores: 166px; }
+#app > .game.phone:has(.pg-marks.n4) { --scores: 194px; }
+#app > .game.phone:has(.pg-marks.n5) { --scores: 222px; }
+#app > .game.phone:has(.pg-marks.n6) { --scores: 248px; }
+@container app (max-height: 600px) {
+  #app > .game.phone:has(.pg-marks.n5) { --scores: 200px; }
+  #app > .game.phone:has(.pg-marks.n6) { --scores: 220px; }
+}
+#app > .game.phone:has(:is(.n5, .n6)) .statusslot-in > :not(.modal, :has(button)) { min-height: 28px; }  /* (the board is small: under its double 3) */
+.pg-marks { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 3px 6px 7px; background: var(--panel); border-radius: var(--round); --n: 2; }
+.pg-marks.n1 { --n: 1; } .pg-marks.n3 { --n: 3; } .pg-marks.n4 { --n: 4; } .pg-marks.n5 { --n: 5; } .pg-marks.n6 { --n: 6; }
+.pg-table { flex: 1 1 0; min-height: 0; container: marks / size; }
+.pg-table table { --row: calc((100cqh - 18px) / var(--n) - 2px); --mark: min(8.4cqw, var(--row) - 6px); height: 100%; display: grid; grid-template-rows: 18px; grid-auto-rows: minmax(0, 1fr); gap: 2px; margin: 0; font-weight: 700; }
+.pg-table :is(thead, tbody) { display: contents; }
+.pg-table tr { position: relative; min-height: 0; display: grid; grid-template-columns: minmax(0, 24fr) repeat(7, minmax(0, 9fr)) minmax(0, 14fr); align-items: center; border: 2px solid transparent; border-radius: var(--round); }
+.pg-table tr.cur { border-color: var(--accent); }
+.pg-table :is(th, td) { min-width: 0; padding: 0; border: 0; text-align: center; font-weight: 700; }
+.pg-table thead { color: var(--muted); font-size: clamp(12px, 4.2cqw, 14px); line-height: 18px; }
+.pg-table thead .pts { font-size: .92em; }
+.t-arcade .pg-table thead { font-size: 11px; letter-spacing: 0; }  /* (its letters are wide) */
+.t-arcade .pg-table thead :is(.num:nth-last-child(2), .pts) { font-family: var(--s-ui); }
+@container marks (max-width: 280px) { .pg-table thead, .pg-table thead .pts { font-size: 11px; } }
+.pg-table .mark { height: var(--mark); line-height: 0; }
+.pg-table .mark svg { display: block; margin: auto; width: var(--mark); height: var(--mark); fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.pg-table .dead { opacity: .35; }
+.pg-table .cur :is(.pg-name, .mark, .pts) { color: var(--accent-ink, var(--accent)); }
+.pg-table td.pts { font-family: var(--display); font-size: min(36px, 7.4cqw, var(--mark) * 1.05); line-height: 1; font-variant-numeric: tabular-nums; }
+.pg-table .who { align-self: stretch; display: flex; align-items: center; margin: 0; padding-left: 8px; text-align: left; text-transform: none; letter-spacing: 0; }
+.pg-table .who .pg-name { font-size: min(15px, (var(--row) - 4px) * .75); line-height: 1.3; font-weight: 700; }
+#app > .game.phone .pg-fix {
+  flex: 1 1 0; align-self: stretch; min-width: 0; min-height: 0; display: flex; align-items: center; gap: 5px; margin: 0; padding: 0;
+  border: 0; background: none; box-shadow: none; transform: none; clip-path: none; color: inherit; font: 400 14px/1.2 var(--font); text-align: left; text-transform: none; letter-spacing: 0; text-shadow: none;
+}
+.pg-table tr:has(.pg-fix) { z-index: 1; }
+#app > .game.phone .pg-table .pg-fix::after { content: ""; position: absolute; left: 0; width: 24%; min-width: 44px; top: 50%; height: max(44px, 100%); translate: 0 -50%; }  /* a row may be lower than a finger needs */
+.pg-fix svg { flex: none; width: 16px; height: 16px; fill: none; stroke: var(--accent-ink, var(--accent)); stroke-width: 2; stroke-linejoin: round; }
+.pg-fix .pg-darts { display: none; }
+.pg-marks > .pg-in { flex: none; height: auto; display: block; padding: 0; }
+#app > .game.phone .pg-marks .slot { min-height: 44px; font-size: 20px; }
+#app > .game.phone .pg-table .slip { inset: 0 0 0 24%; padding: 0 10px; }
+#app > .game.phone .pg-table .slip :is(.pin, svg, img) { width: auto; height: min(34px, 100% - 4px); }
+@container app (max-height: 400px) {  /* a phone on its side */
+  :is(.n5, .n6) .pg-table table { --row: calc((100cqh - 16px) / var(--n)); --mark: min(8.4cqw, var(--row) - 3px); grid-template-rows: 16px; gap: 0; }
+  :is(.n5, .n6) .pg-table thead { line-height: 16px; }
+  :is(.n5, .n6) .pg-table tr { border-width: 1px; }
+}
+/* five players and more over the grid of numbers: both give a little */
+#app > .game.phone:has(:is(.n5, .n6)) .grid-beds { grid-auto-rows: clamp(36px, 6.4cqh, 60px); }
+#app > .game.phone:has(:is(.n5, .n6)) .grid-beds button { min-height: 36px; }
+#app > .game.phone:has(.dartgrid:not([hidden])) :is(.n5, .n6) .slot { position: relative; min-height: 36px; overflow: visible; }
+#app > .game.phone:has(.dartgrid:not([hidden])) :is(.n5, .n6) .slot::after { content: ""; position: absolute; inset: -5px 0; }
+.n1 .pg-table table { --mark: min(12.6cqw, 100cqh - 30px); grid-template-rows: 22px; }
+.n1 .pg-table tr { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.n1 .pg-table thead { font-size: 17px; line-height: 22px; }
+/* two players and the height for it: a slate on its side, the numbers down the middle and each player's marks against them */
+@container marks (min-height: 170px) {
+  .n2 .pg-table table { --mark: min(12.6cqw, (100cqh - 34px) * .225); grid-template-rows: minmax(0, 1fr) 24px minmax(0, 1fr); gap: 0; }
+  .n2 .pg-table tr { grid-template: minmax(0, 1.12fr) minmax(0, 1fr) / repeat(7, minmax(0, 1fr)); }
+  .n2 .pg-table thead tr { order: 1; grid-template-rows: 1fr; border-width: 0 2px; }
+  .n2 .pg-table tbody tr:last-child { order: 2; }
+  .n2 .pg-table thead { font-size: 18px; line-height: 24px; color: var(--text); }
+  .n2 .pg-table thead :is(.who, .pts) { display: none; }
+  .n2 .pg-table .mark { grid-row: 2; }
+  .n2 .pg-table tbody .who { grid-area: 1 / 1 / 2 / 6; }
+  .n2 .pg-table tbody .pts { grid-area: 1 / 6 / 2 / 8; padding-right: 10px; text-align: right; font-size: min(17cqw, (100cqh - 34px) * .26); }
+  .n2 .pg-table tbody tr:last-child .mark { grid-row: 1; }
+  .n2 .pg-table tbody tr:last-child :is(.who, .pts) { grid-row: 2; }
+  .n2 .pg-table .who .pg-name { font-size: 18px; }
+  .n2 .pg-fix .pg-darts { display: inline; flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; color: var(--muted); }
+  #app > .game.phone .n2 .pg-table .slip { inset: 50% 0 0; }
+  #app > .game.phone .n2 .pg-table tr:last-child .slip { inset: 0 0 50%; }
+}
+
+.pg-now.ton { border-color: var(--gold); background: color-mix(in srgb, var(--gold) 16%, var(--panel)); }
+.pg-now.bust { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, var(--panel)); }
+.pg-now.win { border-color: var(--gold); }
+.pg-now:is(.ton, .win) .pg-big { color: var(--accent-ink, var(--gold)); }
+.pg-now.bust :is(.pg-big, .pg-name) { color: var(--warn); }
+.pg-now:is(.flash, .ton, .bust) .pg-small { color: var(--text); font-weight: 600; }
+.pg-now.arrive { animation: card-up .35s ease-out; }
+@media (prefers-reduced-motion: reduce) { .pg-now.arrive { animation: none; } }
+/* Arcade's figures are lit, as its cards' are */
+.t-arcade .pg-now .pg-big { font-weight: 400; color: #ff3a2e; text-shadow: 0 0 14px rgba(255, 58, 46, .75); }
+
+/* ---------- the board ---------- */
+#app > .game.phone .boardwrap > .board-stage { min-height: 0; }
+#app > .game.phone .tvcam-tag { padding: 0; border: 0; background: none; backdrop-filter: none; pointer-events: auto; top: 4px; left: 0; }
+#app > .game.phone .pg-zoom {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 10px 0 8px; border: 1px solid var(--line); border-radius: var(--round);
+  background: color-mix(in srgb, var(--bg) 88%, transparent); box-shadow: none; transform: none; clip-path: none;
+  color: var(--text); font: 600 14px/1 var(--font); text-transform: none; letter-spacing: 0; text-shadow: none;
+}
+.pg-zoom svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+#app > .game.phone .pg-zoom.finish { border-color: var(--gold); }
+/* "Pull darts out to continue" stands clear of a message under it */
+#app > .game.phone.close:has(.statusslot-in > :not([hidden]):not(.modal)) .takeout-status { bottom: 46px; }
+@container app (max-height: 739px) or (orientation: landscape) {
+  #app > .game.phone:has(.statusslot-in > :not([hidden]):not(.modal)) .takeout-status { bottom: 46px; }
+}
+/* The keypads take what they need, the scores the rest. A message stands in the number pad's own line for one; over the grid of darts, on the switch. */
+#app > .game.phone .pad { max-width: none; max-height: none; height: auto; padding: 0; gap: 6px; }
+#app > .game.phone .pad-out { font-size: 32px; line-height: 35px; }
+#app > .game.phone .pad-msg { display: grid; place-items: center; min-height: 44px; }
+#app > .game.phone .pad-fast { display: none; }  /* (No score and Bust are in the row under it) */
+#app > .game.phone .pad-quick { gap: 3px; }
+#app > .game.phone :is(.pad-keys, .grid-beds) { flex: none; grid-auto-rows: clamp(40px, 6.9cqh, 60px); gap: 6px; }
+#app > .game.phone :is(.pad-keys, .grid-beds) button { min-height: 40px; }
+#app > .game.phone:has(.pad:not([hidden])) .side > .statusslot { grid-area: board; align-self: start; height: 0; margin-top: calc(var(--over) + 41px); }
+#app > .game.phone:has(.pad:not([hidden])) .statusslot-in { top: 0; bottom: auto; }
+#app > .game.phone:has(.dartgrid:not([hidden])) .side > .statusslot { margin-top: 0; }
+@media (orientation: portrait) {
+  #app > .game.phone:has(.pad:not([hidden])) :is(.boardwrap, .board-stage) { flex: none; height: auto; container-type: normal; }
+  #app > .game.phone:has(.pad:not([hidden])) { grid-template: "bar" 44px "scores" minmax(0, 1fr) "board" auto "acts" auto / minmax(0, 1fr) !important; }
+  #app > .game.phone.asks:not(:has(.pg-marks)):has(.dartgrid:not([hidden])) { grid-template: "bar" 44px "scores" minmax(0, 1fr) "msg" 44px "board" auto "acts" auto / minmax(0, 1fr) !important; }
+  #app > .game.phone.asks:not(:has(.pg-marks)):has(.dartgrid:not([hidden])) .side > .statusslot { grid-area: msg; }  /* (Cricket's marks need the height: there it lies on the switch, as on a phone on its side) */
+}
+@container app (max-height: 700px) and (orientation: portrait) { #app > .game.phone .pad-quick { display: none; } }
+@container app (orientation: portrait) {  /* Cricket wants the height for its marks */
+  #app > .game.phone:has(.pg-marks) .pad.dartgrid { display: grid; grid-template: "rings bulls" 44px "beds beds" auto / minmax(0, 3fr) minmax(0, 2fr); }
+  .game.phone:has(.pg-marks) .grid-rings { grid-area: rings; }
+  .game.phone:has(.pg-marks) .grid-bulls { grid-area: bulls; }
+  .game.phone:has(.pg-marks) .grid-beds { grid-area: beds; }
+  #app > .game.phone:has(.pg-marks) .grid-rings button { padding: 2px; font-size: 14px; }
+}
+@container app (max-height: 600px) and (orientation: portrait) {  /* the shortest phones: the rings and the bulls share a row */
+  #app > .game.phone .pad.dartgrid { display: grid; grid-template: "rings bulls" 44px "beds beds" auto / minmax(0, 3fr) minmax(0, 2fr); }
+  #app > .game.phone .grid-rings { grid-area: rings; }
+  #app > .game.phone .grid-rings button { padding: 2px; font-size: 13px; }
+  #app > .game.phone .grid-bulls { grid-area: bulls; }
+  #app > .game.phone .grid-beds { grid-area: beds; }
+  #app > .game.phone .statusslot-in > :not(.modal, :has(button)) { min-height: 34px; }
+}
+
+/* ---------- the buttons ---------- */
+#app > .game.phone .side > .actions { grid-area: acts; position: static; margin: 0; padding: 0; gap: 6px; background: none; box-shadow: none; }
+#app > .game.phone .side > .actions button { min-height: 54px; padding: 4px 6px; font-size: 17px; line-height: 1.15; }
+.t-arcade #app > .game.phone .side > .actions button { font-size: 16px; }  /* (its letters are wide) */
+@container app (max-width: 600px) and (orientation: landscape) {
+  #app > .game.phone .side > .actions button { padding: 4px 2px; font-size: 15px; }
+  .t-arcade #app > .game.phone .side > .actions button { font-size: 14px; }
+}
+/* Putting a dart right: what to do is said where the messages are, and its choices stand in for the buttons, so the board stays put. */
+#app > .game.phone .side > .online-correct-banner { display: contents; }
+#app > .game.phone .side:has(> .online-correct-banner) > .actions { visibility: hidden; }
+#app > .game.phone .side:has(> .online-correct-banner) .statusslot-in > :not(.modal) { display: none; }
+#app > .game.phone .side > .online-correct-banner > span:first-child {
+  grid-area: board; align-self: end; z-index: 7; min-height: 38px; margin-bottom: -5px; padding: 10px 12px;
+  background: var(--note); border-radius: var(--round); box-shadow: inset 0 0 0 1px var(--accent), 0 4px 14px rgba(0, 0, 0, .35); font-size: 15px; line-height: 1.2;
+}
+#app > .game.phone .side > .online-correct-banner > .online-correct-acts { grid-area: acts; z-index: 7; display: grid; grid-auto-flow: column; grid-auto-columns: auto; align-items: stretch; gap: 6px; }  /* (each as wide as its word at least) */
+#app > .game.phone .side > .online-correct-banner > .online-correct-acts .nth { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }  /* (read out: they are in the order thrown) */
+#app > .game.phone .side > .online-correct-banner > .online-correct-acts button { position: relative; min-height: 54px; padding: 4px 6px; font-size: 16px; line-height: 1.15; text-decoration: none; }
+
+/* ---------- over ---------- */
+#app > .game.phone.over { grid-template: "bar" 44px "scores" var(--result) "board" minmax(0, 1fr) "earned" auto "tools" auto "again" auto "acts" auto / minmax(0, 1fr) !important; }
+#app > .game.phone.over .side > .earned { grid-area: earned; }
+#app > .game.phone.over .side > .first-again { grid-area: again; display: flex; align-items: center; justify-content: center; white-space: nowrap; }
+#app > .game.phone .first-again > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#app > .game.phone .first-again > button { flex: none; }
+#app > .game.phone.over .pg-now { flex: 1 0 36px; }  /* who won is there to be read, whatever else is wanted */
+#app > .game.phone.over :is(.pg-line, .pg-others) { flex: 0 1 auto; min-height: 0; overflow: hidden; }
+#app > .game.phone.over .side > .tools { grid-area: tools; position: static; padding: 0; margin: 0; border: 0; background: none; flex-wrap: wrap; }
+#app > .game.phone.over .side > .statusslot { grid-area: board; height: 0; }
+#app > .game.phone.over .slip { display: none; }  /* the line under the board lists every one of them */
+
+/* ---------- on its side: the board has the height, everything else is beside it ---------- */
+@media (orientation: landscape) {
+  #app > .game.phone {
+    --face: min(100cqh - 14px, 48cqw); padding: 7px 8px; gap: 6px 10px;
+    grid-template: "bar board" 44px "scores board" minmax(0, 1fr) "acts board" auto / minmax(0, 1fr) var(--face) !important;
+  }
+  #app > .game.phone:has(.pad:not([hidden])) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) !important; }
+  #app > .game.phone:has(.pad:not([hidden])) .board-stage { flex: 1 1 0; }
+  #app > .game.phone .pad { display: grid; height: 100%; align-content: stretch; grid-template: "out keys" 35px "msg keys" 44px "quick keys" minmax(0, 1fr) / minmax(0, 4fr) minmax(0, 3.6fr); }
+  #app > .game.phone .pad-out { grid-area: out; }
+  #app > .game.phone .pad-msg { grid-area: msg; }
+  #app > .game.phone .pad-quick { grid-area: quick; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: minmax(38px, 1fr); gap: 6px; }
+  #app > .game.phone .pad-keys { grid-area: keys; grid-auto-rows: minmax(40px, 1fr); }
+  #app > .game.phone .pad.dartgrid { grid-template: "rings bulls" 44px "beds beds" minmax(0, 1fr) / minmax(0, 7fr) minmax(0, 3fr); }
+  #app > .game.phone .grid-rings { grid-area: rings; }
+  #app > .game.phone .grid-bulls { grid-area: bulls; }
+  #app > .game.phone .grid-beds { grid-area: beds; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-auto-rows: minmax(40px, 1fr); }
+  #app > .game.phone:has(.pad:not(.dartgrid, [hidden])) .side > .statusslot { width: calc(52.6% - 6px); }
+  #app > .game.phone.close { --face: min(100cqh - 14px, 38cqw); }
+  #app > .game.phone.over {
+    --earned: 0px;
+    grid-template: "bar board" 44px "scores board" minmax(0, 1fr) "tools board" auto "again board" auto "acts board" auto / minmax(0, 1fr) minmax(0, 1fr) !important;
+  }
+  @container scores (max-width: 295px) { .over .pg-others:has(> .pg-cell:nth-child(5)) { display: none; } }  /* (three rows of them: they are in the stats, and who won has the room) */
+  /* what was earned stands under the stats, on two lines or four: beside them it took the winner's place */
+  #app > .game.phone.over:has(.side > .earned) { --earned: 44px; }
+  #app > .game.phone.over:has(.side > .earned > b:nth-of-type(3)) { --earned: 78px; }
+  #app > .game.phone.over .boardwrap { margin-bottom: var(--earned); }
+  #app > .game.phone.over .side > .earned { grid-area: board; align-self: end; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; max-height: calc(var(--earned) - 6px); overflow: hidden; font-size: 13px; line-height: 18px; }
+}
+
+/* The Options sheet (it hangs from #app, not from the game): air under its title, and what Bust does on a line of its own. */
+#app:has(> .game.phone) .view-sheet h3 { margin-bottom: 12px; }
+/* Taller than the screen (a game's table is in it, or the phone is on its side): its middle scrolls, and Close stays. */
+#app:has(> .game.phone) .view-sheet { max-height: 100%; }
+#app:has(> .game.phone) .view-sheet > :not(.view-opts) { flex: none; }
+#app:has(> .game.phone) .view-opts { flex: 0 1 auto; min-height: 0; grid-auto-rows: max-content; overflow-y: auto; overscroll-behavior: contain; }
+.pg-more-table { overflow-x: auto; }  /* six players have six columns: they slide under what the row is called */
+.pg-more-table table { width: 100%; margin: 0 0 6px; }
+.pg-more-table tr > :first-child { position: sticky; left: 0; background: var(--panel); }
+@media (max-height: 430px) and (orientation: landscape) {
+  #app:has(> .game.phone) .view-sheet { max-width: 640px; padding-block: 14px; display: grid; grid-template: auto minmax(0, 1fr) / 1fr auto; align-items: center; gap: 10px; }  /* (Close is beside the title) */
+  #app:has(> .game.phone) .view-sheet :is(h3, .modal-actions) { margin: 0; }
+  #app:has(> .game.phone) .view-sheet .modal-actions { grid-area: 1 / 2; }
+  #app:has(> .game.phone) .view-opts { grid-area: 2 / 1 / 3 / 3; align-self: stretch; grid-template-columns: 1fr 1fr; align-items: start; margin: 0; }
+  /* the game's table on the left, the options beside it: under it none of them was in sight */
+  #app:has(> .game.phone) .view-opts:has(> .pg-more-table) { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 0 14px; }
+  #app:has(> .game.phone) .view-opts > .pg-more-table { grid-area: 1 / 1 / span 40 / 2; }
+  #app:has(> .game.phone) .view-opts > .pg-more-table ~ * { grid-column: 2; margin-bottom: 8px; }
+}
+#app:has(> .game.phone) .view-opts [data-act="bust"] { display: block; }
+#app:has(> .game.phone) .view-opts [data-act="bust"] small { display: block; margin-top: 4px; color: var(--muted); font: 400 14px/1.3 var(--font); text-transform: none; letter-spacing: normal; }

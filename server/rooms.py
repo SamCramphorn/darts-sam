@@ -16,9 +16,10 @@ import math
 import re
 import secrets
 import time
+import weakref
 from collections import OrderedDict, deque
 
-from . import bulloff, db, fixtures, hoststore, seo
+from . import bulloff, db, fixtures, hoststore, onlineform, seo, x01
 
 GAME_ID = re.compile(r"^[a-z0-9-]{1,32}$")
 MAX_SEATS = 8
@@ -37,6 +38,12 @@ CONFIRM_SECONDS = 10.0
 HOLD_MAX_MS = 15000
 CORRECT_SECONDS = 15.0
 REACT_COOLDOWN_SECONDS = 3.0
+SEND_SECONDS = 5.0  # an app that takes nothing of what it is sent for this long has gone (RoomsHub._hand_over)
+MOMENT = 0.05       # seconds anybody waits for others to take what they are sent
+LINES_MOST = 20     # live lines of one account, one for each screen it has open: with one more, the oldest goes
+# A match against somebody you don't know has to have an end, whatever they do:
+FREE_MS = 20_000       # with them gone for this long, you can leave it for nothing,
+STALL_MS = 3 * 60_000  # and with no visit completed for this long, whoever is waiting can end it as if they had gone
 REACT_CODES = frozenset({"nice", "180", "gg", "unlucky"})
 CHAT_MAX_MESSAGES = 50
 CHAT_MAX_CHARS = 200
@@ -72,6 +79,14 @@ class RoomNotFound(RoomError):
 
 class RoomForbidden(RoomError):
     """The account is not allowed to perform this action on the room."""
+
+
+NOT_HERE = "Against a random opponent there are only the ready-made reactions: no messages, voice, camera or close-ups."
+
+
+class RoomNotHere(RoomForbidden):
+    """Something two who don't know each other are kept from (RoomsHub._not_here)."""
+    code = "not_here"
 
 
 class RoomConflict(RoomError):
@@ -205,7 +220,8 @@ class RoomsHub:
                  correct_seconds: float = CORRECT_SECONDS, react_cooldown: float = REACT_COOLDOWN_SECONDS,
                  chat_rate: int = CHAT_RATE_LIMIT, chat_window: float = CHAT_RATE_WINDOW,
                  rtc_rate: int = RTC_RATE_LIMIT, rtc_window: float = RTC_RATE_WINDOW,
-                 snap_rate: int = SNAP_RATE_LIMIT, snap_window: float = SNAP_RATE_WINDOW):
+                 snap_rate: int = SNAP_RATE_LIMIT, snap_window: float = SNAP_RATE_WINDOW,
+                 send_seconds: float = SEND_SECONDS):
         self.store = store
         self.relay = relay
         self.ws_rate = ws_rate
@@ -219,9 +235,11 @@ class RoomsHub:
         self.rtc_window = rtc_window
         self.snap_rate = snap_rate
         self.snap_window = snap_window
+        self.send_seconds = send_seconds
         # Whether a block between these two also keeps their chat, reactions, voice, camera and close-ups apart
         # in a room they share ("playerBlock", features.py): host.create sets it. None: never.
         self.keeps_apart = None
+        self.finder = None  # who is looking for a random opponent (matchmaking.Matchmaker, which puts itself here)
         self._subs: dict[str, dict[object, str]] = {}                # room_id -> {socket: account_id}
         self._sock_rooms: dict[object, set[str]] = {}                # socket -> {room_id, ...}
         self._act_times: dict[str, list[float]] = {}                 # account_id -> recent room.act timestamps
@@ -230,13 +248,15 @@ class RoomsHub:
         self._grace_tasks: dict[tuple[str, str], asyncio.Task] = {}  # (room_id, account_id) -> grace timer task
         self._confirm_tasks: dict[str, asyncio.Task] = {}            # room_id -> confirm timer task
         self._confirms: dict[str, dict[str, int | None]] = {}        # room_id -> {account_id: winner_seat}
-        self._visit_state: dict[str, dict] = {}                      # room_id -> {visit_start, prev_visit}
+        self._visit_state: dict[str, dict] = {}                      # room_id -> {visit_start, prev_visit; and see _stall}
         self._kept_visits: dict[str, dict] = {}                      # room_id -> what _keep_visit last saved
         self._holds: dict[str, dict] = {}                            # room_id -> {next_seat, until_ms, task}
         self._pending_corrections: dict[str, dict] = {}              # room_id -> pending correction dict
         self._react_times: dict[str, float] = {}                     # account_id -> last reaction timestamp
         self._rematch_votes: dict[str, set[str]] = {}                # room_id -> set of controller account_ids
-        self._account_socks: dict[str, set[object]] = {}             # account_id -> connected /ws sockets
+        self._account_socks: dict[str, dict[object, None]] = {}      # account_id -> connected /ws sockets, the oldest first
+        self._given_up = weakref.WeakSet()                           # lines that took nothing for SEND_SECONDS (_hand_over)
+        self._going: set[asyncio.Task] = set()                       # what is being sent, or follows from it (_apart_from_this)
         self._presence_cache: dict[str, str] = {}                    # account_id -> last broadcast presence state
         self._chat: dict[str, deque[dict]] = {}                      # room_id -> ephemeral ring buffer of recent messages
         self._chat_times: dict[str, list[float]] = {}                # account_id -> recent room.chat timestamps
@@ -269,6 +289,7 @@ class RoomsHub:
                           "prev_visit": {"seat": room["turnSeat"], "start": visit["start"], "end": len(room["log"])}}
                     changes["turn_seat"] = visit["next"]
                 self._visit_state[room_id] = vs
+            self._stall(room, room["status"])
             if in_match or self._in_bull(room):
                 changes["seats"] = self._with_absent(
                     room_id, [{k: v for k, v in s.items() if k != "graceUntil"} for s in room["seats"]])
@@ -290,6 +311,8 @@ class RoomsHub:
             + list(self._confirm_tasks.values())
             + [h["task"] for h in self._holds.values() if h.get("task") is not None]
             + [c["task"] for c in self._pending_corrections.values() if c.get("task") is not None]
+            + (self.finder.close() if self.finder is not None else [])
+            + list(self._going)
         )
         self._grace_tasks.clear()
         self._confirm_tasks.clear()
@@ -384,13 +407,7 @@ class RoomsHub:
 
     async def _send_to_room_account(self, room_id: str, account_id: str, message: dict):
         payload = json.dumps(message)
-        for sock, aid in list(self._subs.get(room_id, {}).items()):
-            if aid != account_id:
-                continue
-            try:
-                await sock.send_text(payload)
-            except Exception:
-                pass  # (as in _broadcast)
+        await self._hand_over([(sock, payload) for sock, aid in self._subs.get(room_id, {}).items() if aid == account_id])
 
     async def _clear_rtc_peer(self, room_id: str, account_id: str, broadcast: bool = True):
         peers = self._rtc_state.get(room_id)
@@ -443,8 +460,16 @@ class RoomsHub:
             if task is not None and not task.done():
                 task.cancel()
 
+    def _correction_over(self, room_id: str) -> dict | None:
+        """The request that waited for an answer waits no more. Nobody could throw for as long as it did, so the player
+        whose turn it is has that much longer for their visit (_stall)."""
+        pending, vs = self._pending_corrections.pop(room_id, None), self._visit_state.get(room_id) or {}
+        if pending is not None and "since" in vs:
+            vs["since"] += db.now_ms() - pending["asked"]
+        return pending
+
     def _cancel_correction(self, room_id: str):
-        pending = self._pending_corrections.pop(room_id, None)
+        pending = self._correction_over(room_id)
         if pending is not None:
             task = pending.get("task")
             if task is not None and not task.done():
@@ -560,6 +585,9 @@ class RoomsHub:
                     "fromSeat": None,
                 }
         unseen = {a for pair in self._apart(room) if viewer in pair for a in pair} - {viewer} if viewer else set()
+        if room["status"] == "playing" and fixtures.is_random(room):
+            room = {**room, "seats": [s if (free := self._free_from(s)) is None else {**s, "leaveFreeAt": free}
+                                      for s in room["seats"]]}
         leg_done = None  # with a player away: whether ending the match now has a winner (_abandon)
         if room["status"] == "playing" and self._two_boards(room) and any(not s.get("connected") for s in room["seats"]):
             leg_done = self.store.leg_completed(room)
@@ -574,8 +602,65 @@ class RoomsHub:
             "chat": [m for m in self._chat.get(room_id, ()) if m["fromAccountId"] not in unseen],
             "rtcPeers": {aid: dict(st) for aid, st in self._rtc_state.get(room_id, {}).items() if aid not in unseen},
             "snaps": [s for s in self._visible_snaps(room, visit_start, prev_visit) if s["fromAccountId"] not in unseen],
+            **self._stall(room, room["status"]),
             **(watch.extra(self.store, room) if (watch := fixtures.watcher(room)) else {}),
         }
+
+    # ---------- a match against somebody you don't know has an end, whatever they do ----------
+    def _long_gone_at(self, seat: dict) -> int | None:
+        """When the one in this seat has been gone for FREE_MS. None: they are there."""
+        if seat.get("connected") or not isinstance(seat.get("graceUntil"), int):
+            return None
+        return seat["graceUntil"] - int(self.grace_seconds * 1000) + FREE_MS
+
+    def _free_from(self, seat: dict) -> int | None:
+        """From when on the other player can leave for nothing, as the one in this seat has gone. None: they are there,
+        or had waited that long for the other one themselves (_gone_first)."""
+        return None if seat.get("waited") else self._long_gone_at(seat)
+
+    def _long_gone(self, room: dict, account_id: str) -> str | None:
+        """The other player of a random match, once account_id can leave it for nothing. (Not if account_id has itself
+        been gone for even longer: then it was the other one who waited.)"""
+        if not fixtures.is_random(room):
+            return None
+        free = {s.get("controllerAccountId"): self._free_from(s) for s in room["seats"]}
+        mine = free.pop(account_id, None)
+        return next((aid for aid, at in free.items()
+                     if at is not None and at <= db.now_ms() and (mine is None or at <= mine)), None)
+
+    def _gone_first(self, room: dict) -> str | None:
+        """Who has left a random match that nobody pressed Leave in: they were gone for FREE_MS, then the other one, who
+        had waited for them, went too (`waited`, socket_left), and hasn't come back within as long. Closing the app is as good
+        as Leave there. So whoever goes can't come back to a match the other has given up, and leave them with it."""
+        if room["status"] != "playing" or not fixtures.is_random(room):
+            return None
+        for seat, other in zip(room["seats"], reversed(room["seats"])):
+            at = self._long_gone_at(seat) if seat.get("waited") else None
+            if at is not None and at <= db.now_ms():
+                return other["controllerAccountId"]
+        return None
+
+    def _stall(self, room: dict, status: str) -> dict:
+        """For the apps in a random match under way: {"stalledAt": from when on the player waiting can end it}.
+        The time begins with every visit, and anew when the site starts."""
+        if status != "playing" or not fixtures.is_random(room):
+            return {}
+        vs = self._visit_state.setdefault(room["id"], {"visit_start": len(room["log"]), "prev_visit": None})
+        if vs.get("timed") != vs["visit_start"]:  # (earlier than it was: a correction both agreed to gave the turn back)
+            vs["timed"], vs["since"] = vs["visit_start"], db.now_ms()
+        return {"stalledAt": vs["since"] + STALL_MS}
+
+    async def _has_stalled(self, room: dict, account_id: str) -> bool:
+        """Whether the player whose turn it is has kept account_id waiting for so long that it can end the match."""
+        at = self._stall(room, room["status"]).get("stalledAt")
+        if at is None or db.now_ms() < at or room["seats"][room["turnSeat"]].get("controllerAccountId") == account_id:
+            return False
+        if room["id"] in self._pending_corrections:
+            return False  # account_id's own, and they can't throw before it is answered
+        if room["id"] in self._holds:  # they have thrown, and are looking it over: long enough. It is account_id's turn
+            await self._commit_hold(room["id"])
+            return False
+        return True
 
     def _cache_op(self, room_id: str, op_id: str, account_id: str, msg: dict):
         cache = self._op_cache.setdefault(room_id, OrderedDict())
@@ -623,14 +708,25 @@ class RoomsHub:
         pending = self._pending_corrections.get(room_id)
         if pending is None or pending["req_id"] != req_id:
             return
-        self._pending_corrections.pop(room_id, None)
+        self._correction_over(room_id)
+        await self._refuse_correction(room_id, req_id, reason="timeout")
+
+    async def _refuse_correction(self, room_id: str, req_id: str, **why):
+        """Said no to, or not answered. Between two who don't know each other that is that until another visit has been
+        completed: while a request stands the other can't score, and one after another would keep them from it for good."""
+        vs = self._visit_state.get(room_id)
+        if vs is not None:
+            vs["refused"] = vs["visit_start"]
         await self._broadcast(room_id, {
             "type": "room.correct.res",
             "roomId": room_id,
             "reqId": req_id,
             "accepted": False,
-            "reason": "timeout",
+            **why,
         })
+        room = self.store.room(room_id)
+        if room is not None and fixtures.is_random(room):
+            await self._broadcast_state(room)  # (from when on the turn can be ended now, see _correction_over)
 
     @staticmethod
     def _controllers(room: dict) -> set[str]:
@@ -685,6 +781,8 @@ class RoomsHub:
                 if room is not None:
                     await self._broadcast_state(room)
                     await self._sync_room_presence(room)
+        elif (first := self._gone_first(room)) is not None:
+            await self.end_as_left(room, first, "away")
         elif room["status"] == "playing" or self._in_bull(room):
             await self._broadcast_state(room)
 
@@ -727,22 +825,52 @@ class RoomsHub:
         wrong can read them (web/online.js onOurClock)."""
         return json.dumps({**message, "now": db.now_ms()} if message["type"] in TIMED else message)
 
+    async def _hand_over(self, letters: list[tuple[object, str]]) -> list[bool]:
+        """Sends each of these lines its text, all at once. An app that reads slowly, or has stopped (on purpose, or its
+        phone sleeps), must not hold up the others in its room: after a moment it is left to take it in its own time.
+        False: that line is closed, or given up."""
+        tasks = [self._apart_from_this(self._hand(sock, text)) for sock, text in letters]
+        if tasks:
+            await asyncio.wait(tasks, timeout=MOMENT)
+        return [not task.done() or not task.cancelled() and task.result() for task in tasks]
+
+    async def _hand(self, sock, text: str) -> bool:
+        if sock not in self._given_up:
+            try:
+                async with asyncio.timeout(self.send_seconds):
+                    await sock.send_text(text)
+                return True
+            except TimeoutError:
+                self._give_up(sock)
+            except Exception:
+                pass  # its line is closed: socket_left, which follows, has to find it where it was to mark its seat as gone
+        return False
+
+    def _give_up(self, sock):
+        """This line counts as closed from here on. The host closes it once its app says something again (host.py
+        ws_endpoint), and that app then connects anew and is told all of it."""
+        self._given_up.add(sock)
+        for account_id in [aid for aid, socks in self._account_socks.items() if sock in socks]:
+            self._apart_from_this(self.socket_left(account_id, sock))
+
+    def gave_up(self, sock) -> bool:
+        return sock in self._given_up
+
+    def _apart_from_this(self, work) -> asyncio.Task:
+        """Started, and not waited for."""
+        task = asyncio.create_task(work)
+        self._going.add(task)
+        task.add_done_callback(self._going.discard)
+        return task
+
     async def _send(self, socket, message: dict) -> bool:
         if message.get("type") == "room.resync":
             self.store.count("connection.resync")
-        try:
-            await socket.send_text(self._wire(message))
-            return True
-        except Exception:
-            return False
+        return (await self._hand_over([(socket, self._wire(message))]))[0]
 
     async def _broadcast(self, room_id: str, message: dict):
         payload = self._wire(message)
-        for sock in list(self._subs.get(room_id, {})):
-            try:
-                await sock.send_text(payload)
-            except Exception:
-                pass  # its line is closed: socket_left, which follows, has to find it here to mark its seat as gone
+        await self._hand_over([(sock, payload) for sock in self._subs.get(room_id, {})])
 
     # ---------- a block between two players of one room (onlinesafety.py) ----------
     def _apart(self, room: dict) -> set[frozenset]:
@@ -757,9 +885,9 @@ class RoomsHub:
         apart = self._apart(room)
         if not apart:
             return await self._broadcast(room["id"], message)
-        for sock, aid in list(self._subs.get(room["id"], {}).items()):
-            if frozenset((aid, sender)) not in apart:
-                await self._send(sock, message)
+        payload = self._wire(message)
+        await self._hand_over([(sock, payload) for sock, aid in self._subs.get(room["id"], {}).items()
+                               if frozenset((aid, sender)) not in apart])
 
     async def blocked(self, account_id: str, other_id: str):
         """A block was just made: in every room they share, each one's voice and camera go off for the other.
@@ -769,6 +897,9 @@ class RoomsHub:
             room = self.store.room(room_id)
             if room is None or frozenset((account_id, other_id)) not in self._apart(room):
                 continue
+            if fixtures.is_random(room):  # nothing passes between them there but the match, so nothing has to go off:
+                await self._send_to_room_account(room_id, account_id, {**off, "roomId": room_id, "fromAccountId": other_id})
+                continue  # and the other isn't to find out
             for to, of in ((account_id, other_id), (other_id, account_id)):
                 await self._send_to_room_account(room_id, to, {**off, "roomId": room_id, "fromAccountId": of})
             watch = fixtures.watcher(room)
@@ -778,6 +909,8 @@ class RoomsHub:
 
     async def suspended(self, account_id: str):
         """Out of the room it is in, as if by the button, and out of sight in those that are over."""
+        if self.finder is not None:
+            self.finder.drop(account_id)
         room = self.store.active_room_for(account_id)
         if room is not None:
             await self.leave_room(account_id, room["id"])
@@ -791,8 +924,9 @@ class RoomsHub:
         if not self._in_bull(room) and not self._apart(room):
             await self._broadcast(room["id"], {"type": "room.state", "room": self._enrich_room(room)})
             return
-        for sock, aid in list(self._subs.get(room["id"], {}).items()):  # each sees only their own hidden dart, and nothing of somebody blocked
-            await self._send(sock, {"type": "room.state", "room": self._enrich_room(room, aid)})
+        # each sees only their own hidden dart, and nothing of somebody blocked
+        await self._hand_over([(sock, self._wire({"type": "room.state", "room": self._enrich_room(room, aid)}))
+                               for sock, aid in self._subs.get(room["id"], {}).items()])
 
     @staticmethod
     def _in_bull(room: dict | None) -> bool:
@@ -801,15 +935,18 @@ class RoomsHub:
 
     # ---------- friend presence & invites ----------
     async def _send_to_account(self, account_id: str, message: dict):
-        socks = self._account_socks.get(account_id)
-        if not socks:
-            return
+        await self._send_to_accounts([account_id], message)
+
+    async def _send_to_accounts(self, account_ids, message: dict):
         payload = json.dumps(message)
-        for sock in list(socks):
-            try:
-                await sock.send_text(payload)
-            except Exception:
-                socks.discard(sock)
+        lines = [(aid, sock) for aid in account_ids for sock in self._account_socks.get(aid, ())]
+        for (aid, sock), taken in zip(lines, await self._hand_over([(sock, payload) for _, sock in lines])):
+            if not taken:
+                self._forget_line(aid, sock)
+
+    def _forget_line(self, account_id: str, sock):
+        socks = self._account_socks.get(account_id, {})
+        socks.pop(sock, None)
         if not socks:
             self._account_socks.pop(account_id, None)
 
@@ -831,9 +968,8 @@ class RoomsHub:
         if self._presence_cache.get(account_id) == state:
             return
         self._presence_cache[account_id] = state
-        msg = {"type": "presence", "accountId": account_id, "state": state}
-        for friend_id in self.store.accepted_friend_ids(account_id):
-            await self._send_to_account(friend_id, msg)
+        await self._send_to_accounts(self.store.accepted_friend_ids(account_id),
+                                     {"type": "presence", "accountId": account_id, "state": state})
 
     async def _sync_room_presence(self, room: dict | None, extra_accounts=()):
         if room is None:
@@ -846,7 +982,10 @@ class RoomsHub:
             await self._sync_presence(aid)
 
     async def socket_joined(self, account_id: str, socket):
-        self._account_socks.setdefault(account_id, set()).add(socket)
+        socks = self._account_socks.setdefault(account_id, {})
+        socks[socket] = None
+        for oldest in list(socks)[:-LINES_MOST]:
+            self._give_up(oldest)
         await self._sync_presence(account_id)
 
     async def notify_friends_accepted(self, id_a: str, id_b: str):
@@ -1148,6 +1287,25 @@ class RoomsHub:
             seats = self._rotated(seats, secrets.randbelow(len(seats)))  # (rotated, so partners stay partners)
         return self._enrich_room(await self._begin(room_id, opts=opts, seats=seats), account_id)
 
+    def begin_random(self, players: list[dict], ref: str, opts: dict) -> dict:
+        """Two who were found for each other, and have both said yes, straight into their match (matchmaking.py): no
+        lobby, and who throws first is picked at random. players: [{id, name, inputMode}]. Nothing waits between the
+        look for other rooms of theirs and this one being theirs, so neither can be in two. (Then: tell_begun.)"""
+        if any(self.store.active_room_for(p["id"]) is not None for p in players):
+            raise RoomConflict("You are already in an active room.")
+        seats = [{
+            "seat": i,
+            "controllerAccountId": p["id"],
+            "displayName": p["name"],
+            "isGuest": False,
+            "inputMode": clean_input_mode(p["inputMode"], self._has_cameras(p["id"])),
+            "ready": True,
+            "connected": False,
+        } for i, p in enumerate(players)]
+        room_id = fixtures.open_room(self.store, fixtures.RANDOM, ref, 0, "x01", {**opts, "seed": secrets.randbelow(2**32)},
+                                     self._rotated(seats, secrets.randbelow(len(seats))))
+        return self._set_going(room_id)
+
     def _two_boards(self, room: dict) -> bool:
         return len(room["seats"]) == 2 and len(self._controllers(room)) == 2 and room["gameId"] != "zombies"
 
@@ -1168,7 +1326,8 @@ class RoomsHub:
             out.append(s)
         return out
 
-    async def _begin(self, room_id: str, **changes) -> dict:
+    def _set_going(self, room_id: str, **changes) -> dict:
+        """Makes it a match under way. Nothing is waited for: whoever looks next finds it so."""
         room = self.store.room(room_id)
         changes["seats"] = self._with_absent(room_id, changes.get("seats", room["seats"]))
         self._visit_state[room_id] = {"visit_start": len(room["log"]), "prev_visit": None}
@@ -1178,9 +1337,16 @@ class RoomsHub:
         if watch:
             watch.began(self.store, room, {a for a in self._controllers(room)
                                            if self._account_connected_in(room_id, a) and not self.camera_on(room_id, a)})
-        await self._end_invites(room_id, "started")
+        return room
+
+    async def tell_begun(self, room: dict):
+        await self._end_invites(room["id"], "started")
         await self._broadcast_state(room)
         await self._sync_room_presence(room)
+
+    async def _begin(self, room_id: str, **changes) -> dict:
+        room = self._set_going(room_id, **changes)
+        await self.tell_begun(room)
         return room
 
     async def _on_bull_dart(self, account_id: str, socket, m: dict):
@@ -1226,8 +1392,10 @@ class RoomsHub:
             "done": True, "winner": a if first == 0 else b})
 
     def _abandon(self, room: dict, quitter: str, how: str = "left") -> dict:
+        """It counts as a match `quitter` left. how: "away" where they had long gone from a random match when the other left
+        it (_long_gone, _gone_first). Nobody wins that: for the win the other has to wait until it can be claimed."""
         winner = None
-        if len(room["seats"]) == 2 and len(self._controllers(room)) == 2 and room["gameId"] != "zombies":
+        if how != "away" and len(room["seats"]) == 2 and len(self._controllers(room)) == 2 and room["gameId"] != "zombies":
             scored = fixtures.score(room)
             if any(scored["legs"]) if scored else self.store.leg_completed(room):
                 winner = next(s["seat"] for s in room["seats"] if s["controllerAccountId"] != quitter)
@@ -1252,9 +1420,9 @@ class RoomsHub:
     async def tell(self, account_id: str, message: dict):
         await self._send_to_account(account_id, message)
 
-    async def end_as_left(self, room: dict, quitter: str):
-        """Ends a match as though `quitter` had left it (leagues: a camera left off)."""
-        room = self._abandon(room, quitter)
+    async def end_as_left(self, room: dict, quitter: str, how: str = "left"):
+        """Ends a match as though `quitter` had left it (leagues: a camera left off; _gone_first)."""
+        room = self._abandon(room, quitter, how)
         self._cancel_room_timers(room["id"])
         await self._broadcast_state(room)
         self._clear_room(room["id"])
@@ -1286,11 +1454,15 @@ class RoomsHub:
         gone = [s for s in room["seats"] if s.get("controllerAccountId") not in (None, account_id)
                 and not self._account_connected_in(room_id, s["controllerAccountId"])
                 and self._account_past_grace(room, s["controllerAccountId"], now)]
-        if not self._account_connected_in(room_id, account_id) or not gone:
+        here = self._account_connected_in(room_id, account_id)
+        if here and not gone and await self._has_stalled(room, account_id):
+            gone = [room["seats"][room["turnSeat"]]]
+        if not here or not gone:
             raise RoomConflict("Opponent has not timed out.")
         # with several away, the one gone longest ended it (the app names the same one: disconnectedOpponentSeat)
         opponent = min(gone, key=lambda s: s.get("graceUntil") or now)["controllerAccountId"]
         room = (self._abandon_bull(room, opponent, "timeout") if self._in_bull(room)
+                else self._abandon(room, account_id, "away") if self._gone_first(room) == account_id
                 else self._abandon(room, opponent, "timeout"))
         self._cancel_room_timers(room_id)
         await self._broadcast_state(room)
@@ -1359,7 +1531,8 @@ class RoomsHub:
             await self._sync_room_presence(room)
             return room
         if room["status"] == "playing":
-            room = self._abandon(room, account_id)
+            gone = self._long_gone(room, account_id)
+            room = self._abandon(room, account_id) if gone is None else self._abandon(room, gone, "away")
             self._cancel_room_timers(room_id)
             await self._broadcast_state(room)  # (to the leaver too: they may have it open in another tab)
             self._detach_account(room_id, account_id)
@@ -1403,6 +1576,8 @@ class RoomsHub:
             raise RoomNotFound("Room not found.")
         if not self._is_member(room, account_id):
             raise RoomForbidden("You are not in this room.")
+        if fixtures.is_random(room):
+            raise RoomNotHere(NOT_HERE)
         if room["status"] not in ("playing", "confirming"):
             raise RoomConflict("Match is not in progress.")
         vs = self._visit_state.get(room_id) or {"visit_start": len(room["log"]), "prev_visit": None}
@@ -1637,9 +1812,12 @@ class RoomsHub:
                         changed = True
                     if "graceUntil" in s:
                         s.pop("graceUntil", None)
+                        s.pop("waited", None)
                         changed = True
             if changed:
                 room = self.store.update_room(room_id, seats=seats)
+            if (first := self._gone_first(room)) is not None:
+                return await self.end_as_left(room, first, "away")  # (which tells this one, too)
             watch = fixtures.watcher(room)
             if watch and watch.joined(self.store, room, account_id, self.camera_on(room_id, account_id), changed):
                 changed = True
@@ -1719,6 +1897,26 @@ class RoomsHub:
                 # (the visit, not the thrower: whoever wins a leg may also start the next)
                 "turnEnd": won is not None or s["visits"] != fixtures.score(room, room["log"][:visit_start])["visits"]}
 
+    def _by_rules(self, room: dict, log: list, start: int, seat: int) -> list:
+        """A log on its way into the room, its entries from `start` on being from the app of `seat`: while online averages are
+        kept, X01's own rules say which of them were somebody else's to throw, and that a typed visit is three darts."""
+        return onlineform.signed(room, log, start, seat) if self.store.online_form and room["gameId"] == "x01" else log
+
+    @staticmethod
+    def _cut_short(room: dict, log: list, index: int) -> dict | None:
+        """X01, once the entry at `index` has been put right. If its visit ends sooner for that (a bust, a leg won), what was
+        entered in it afterwards was never thrown, and goes from `log`: left there it would count for the next player. An app
+        asks for that ("cut") only where the dart put right is itself the one that ends the visit.
+        Then the score as it is without them (x01.score), since the app reckoned with them; None if nothing had to go."""
+        if room["gameId"] != "x01":
+            return None
+        visits = x01.replay(room["opts"], log, len(room["seats"]))["visits"]
+        end = next((v["end"] for v in visits if v["end"] >= index), len(log))
+        if not log[end + 1:]:
+            return None
+        del log[end + 1:]
+        return x01.score(room["opts"], log, len(room["seats"]))
+
     async def _on_act(self, account_id: str, socket, m: dict):
         room_id = m.get("roomId")
         if not self._allow_act(account_id):
@@ -1760,6 +1958,7 @@ class RoomsHub:
         except ValueError as e:
             await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "invalid_event", "detail": str(e)})
             return
+        ev = self._by_rules(room, room["log"] + [ev], len(room["log"]), turn_seat)[-1]
         m = self._by_score(room, room["log"] + [ev], m, len(room["log"]))
         next_seat = m.get("nextSeat")
         if next_seat is not None:
@@ -1832,6 +2031,7 @@ class RoomsHub:
             "visitStart": vs["visit_start"],
             "prevVisit": dict(vs["prev_visit"]) if vs.get("prev_visit") else None,
             "holdUntil": hold["until_ms"] if hold is not None else None,
+            **self._stall(room, new_status),
         }
         if op_id is not None:
             self._cache_op(room_id, op_id, account_id, ev_msg)
@@ -1908,6 +2108,7 @@ class RoomsHub:
             rm_idx = index
         new_log = list(room["log"])
         del new_log[rm_idx]
+        new_log = self._by_rules(room, new_log, rm_idx, turn_seat)
         new_seq = room["seq"] + 1
         self._cancel_hold(room_id)
         self._cancel_confirm(room_id)
@@ -1965,6 +2166,9 @@ class RoomsHub:
         new_log[index] = ev
         if m.get("cut") is True:  # that dart now ends the visit: the ones after it in the visit were never thrown
             del new_log[index + 1:]
+        new_log = self._by_rules(room, new_log, index, turn_seat)
+        if s := self._cut_short(room, new_log, index):
+            m = {**m, "turnEnd": True, "nextSeat": s["current"], "finished": s["winner"] is not None, "winnerSeat": s["winner"]}
         m = self._by_score(room, new_log, m, vs["visit_start"])
         next_seat = m.get("nextSeat")
         if next_seat is not None and (not _is_int(next_seat) or not (0 <= next_seat < len(seats))):
@@ -2074,6 +2278,9 @@ class RoomsHub:
         if len(room["log"]) > vs["visit_start"]:
             await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "locked_opponent_throwing", "detail": "Opponent has already thrown."})
             return
+        if fixtures.is_random(room) and vs.get("refused") == vs["visit_start"]:
+            await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "correction_refused", "detail": "You have already asked about this visit. It stays as it is."})
+            return
         index = m.get("index")
         if not _is_int(index) or not (prev["start"] <= index < prev["end"]) or index >= len(room["log"]):
             await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "invalid_index", "detail": "Invalid dart index."})
@@ -2097,7 +2304,8 @@ class RoomsHub:
             await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "invalid_event", "detail": "Invalid winnerSeat."})
             return
         old_ev = room["log"][index]
-        expires_at = db.now_ms() + int(self.correct_seconds * 1000)
+        asked = db.now_ms()
+        expires_at = asked + int(self.correct_seconds * 1000)
         task = asyncio.create_task(self._correct_timeout(room_id, req_id))
         self._pending_corrections[room_id] = {
             "req_id": req_id,
@@ -2110,6 +2318,7 @@ class RoomsHub:
             "next_seat": next_seat,
             "finished": finished,
             "winner_seat": winner_seat if finished else None,
+            "asked": asked,
             "expires_at": expires_at,
             "task": task,
         }
@@ -2152,12 +2361,7 @@ class RoomsHub:
             return
         self._cancel_correction(room_id)
         if not accept:
-            await self._broadcast(room_id, {
-                "type": "room.correct.res",
-                "roomId": room_id,
-                "reqId": req_id,
-                "accepted": False,
-            })
+            await self._refuse_correction(room_id, req_id)
             return
         old_log = room["log"]
         new_log = list(old_log)
@@ -2168,7 +2372,8 @@ class RoomsHub:
             new_log[idx] = pending["ev"]
             if pending["cut"]:
                 del new_log[idx + 1:]
-        scored = fixtures.score(room, new_log)
+        new_log = self._by_rules(room, new_log, idx, pending["from_seat"])
+        scored = self._cut_short(room, new_log, idx) or fixtures.score(room, new_log)
         if scored:  # (as in _by_score)
             pending = {**pending, "next_seat": scored["current"], "finished": scored["winner"] is not None,
                        "winner_seat": scored["winner"]}
@@ -2258,6 +2463,14 @@ class RoomsHub:
             "code": code,
         })
 
+    async def _not_here(self, room: dict, socket) -> bool:
+        """In a match between two who don't know each other nothing passes but the game and the ready-made reactions:
+        no typed messages, voice, camera or close-ups. The app doesn't offer them there; this is for one that tries."""
+        if not fixtures.is_random(room):
+            return False
+        await self._send(socket, {"type": "room.err", "roomId": room["id"], "code": RoomNotHere.code, "detail": NOT_HERE})
+        return True
+
     def chat_of(self, room_id: str) -> list[dict]:
         """The room's last messages, oldest first, for a report of a player (playerreports.py)."""
         return list(self._chat.get(room_id, ()))
@@ -2267,6 +2480,8 @@ class RoomsHub:
         room = self.store.room(room_id) if isinstance(room_id, str) else None
         if room is None or not self._is_member(room, account_id):
             await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "forbidden", "detail": "You are not in this room."})
+            return
+        if await self._not_here(room, socket):
             return
         if room["status"] not in ("lobby", "playing", "confirming", "finished"):
             await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "room_closed", "detail": "This room is closed."})
@@ -2345,11 +2560,14 @@ class RoomsHub:
             await self._broadcast_state(room)
             await self._sync_room_presence(room)
 
-    async def _no_rematch(self, room_id: str, needed: int, gone: str):
-        """A request lapses with whoever asked, and is not made to somebody who has left the end screen."""
+    async def _no_rematch(self, room_id: str, needed: int, gone: str, to: str | None = None):
+        """A request lapses with whoever asked, and is not made to somebody who has left the end screen.
+        to: the one account that is told. None: everybody in the room."""
         self._rematch_votes.pop(room_id, None)
         room = self.store.room(room_id)
-        await self._broadcast(room_id, {
+        if room is None:
+            return  # deleted with its host's account, while the other player was being told
+        message = {
             "type": "room.rematch",
             "roomId": room_id,
             "votes": [],
@@ -2358,7 +2576,11 @@ class RoomsHub:
             "gone": True,
             "fromSeat": next((i for i, s in enumerate(room["seats"]) if s.get("controllerAccountId") == gone), 0),
             "fromAccountId": gone,
-        })
+        }
+        if to is None:
+            return await self._broadcast(room_id, message)
+        for sock in [sock for sock, aid in self._subs.get(room_id, {}).items() if aid == to]:
+            await self._send(sock, message)
 
     async def _lapse_rematch(self, room_id: str, account_id: str):
         if account_id in self._rematch_votes.get(room_id, ()) and not self._account_connected_in(room_id, account_id):
@@ -2399,6 +2621,12 @@ class RoomsHub:
         gone = next((aid for aid in sorted(controllers) if not self._account_connected_in(room_id, aid)), None)
         if gone is not None:
             return await self._no_rematch(room_id, len(controllers), gone)
+        if fixtures.is_random(room) and (self.finder.never_again(controllers) if self.finder else self.store.blocks_among(controllers)):
+            # One has blocked, reported or given one star to the other since, so there is no rematch, whoever had already
+            # said yes to one. Each hears that the other has gone, and nobody hears why.
+            for aid in controllers:
+                await self._no_rematch(room_id, len(controllers), *(controllers - {aid}), to=aid)
+            return
         votes = self._rematch_votes.setdefault(room_id, set())
         votes.add(account_id)
         if not controllers.issubset(votes):
@@ -2434,8 +2662,10 @@ class RoomsHub:
             })
         if new_opts.get("first") in ("bull", "random"):
             new_seats = self._rotated(new_seats, 1)
-        new_room = self.store.create_room(room["hostId"], room["gameId"], new_opts, new_seats)
-        new_id = new_room["id"]
+        if fixtures.is_random(room):  # still two who don't know each other: it stays such a match, by the same rules
+            new_id = fixtures.open_room(self.store, fixtures.RANDOM, secrets.token_hex(8), 0, room["gameId"], new_opts, new_seats)
+        else:
+            new_id = self.store.create_room(room["hostId"], room["gameId"], new_opts, new_seats)["id"]
         new_room = self.store.update_room(new_id, status="playing", code=None, turn_seat=0)
         self.store.count("match.started")
         self._visit_state[new_id] = {"visit_start": 0, "prev_visit": None}
@@ -2462,6 +2692,9 @@ class RoomsHub:
         room = self.store.room(room_id) if isinstance(room_id, str) else None
         if room is None or not self._is_member(room, account_id):
             await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "forbidden", "detail": "You are not in this room."})
+            return
+        going_off = m.get("audio") is False and m.get("video") is False  # that is always taken
+        if not going_off and await self._not_here(room, socket):
             return
         if room["status"] not in RTC_ACTIVE_STATUSES:
             await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "room_closed", "detail": "This room is closed."})
@@ -2512,6 +2745,8 @@ class RoomsHub:
         if room is None or not self._is_member(room, account_id):
             await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "forbidden", "detail": "You are not in this room."})
             return
+        if await self._not_here(room, socket):
+            return
         if room["status"] not in RTC_ACTIVE_STATUSES:
             await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "room_closed", "detail": "This room is closed."})
             return
@@ -2540,6 +2775,8 @@ class RoomsHub:
         room = self.store.room(room_id) if isinstance(room_id, str) else None
         if room is None or not self._is_member(room, account_id):
             await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "forbidden", "detail": "You are not in this room."})
+            return
+        if await self._not_here(room, socket):
             return
         if room["status"] not in RTC_ACTIVE_STATUSES:
             await self._send(socket, {"type": "room.err", "roomId": room_id, "code": "room_closed", "detail": "This room is closed."})
@@ -2608,6 +2845,8 @@ class RoomsHub:
                             changed = True
                         if in_match and s.get("graceUntil") is None:
                             s["graceUntil"] = grace_until
+                            if room["status"] == "playing" and self._long_gone(room, account_id):
+                                s["waited"] = True
                             changed = True
                 watch = fixtures.watcher(room)
                 if watch and watch.gone(self.store, room, account_id):
@@ -2618,18 +2857,16 @@ class RoomsHub:
                 if in_match:
                     self.store.count("connection.dropped")
                     self._start_grace_timer(room_id, account_id)
-        socks = self._account_socks.get(account_id)
-        if socks is not None:
-            socks.discard(socket)
-            if not socks:
-                self._account_socks.pop(account_id, None)
+        self._forget_line(account_id, socket)
         await self._sync_presence(account_id)
 
     async def account_leaving(self, account_id: str):
         """An account is about to be deleted: it leaves the match it is in, as if by the button, so the others are told.
         (A tournament's or league's own match is settled by the deletion itself: hoststore.delete_account.)"""
+        if self.finder is not None:
+            self.finder.drop(account_id)  # first, or a match could begin with it while the rest is done
         room = self.store.active_room_for(account_id)
-        if room is not None and "fixture" not in room["opts"]:
+        if room is not None and ("fixture" not in room["opts"] or fixtures.is_random(room)):
             await self.leave_room(account_id, room["id"])
 
     async def account_deleted(self, account_id: str, former_friend_ids=()):

@@ -479,6 +479,59 @@ test('createOnlineClient opId retry on reconnect, pendingAct clearing, sendConfi
   assert.equal(roomEvents.at(-1).meta.kind, 'dispute');
 });
 
+test('a match against somebody who was found is filed with their name, and they are never one of the player\'s own players', async () => {
+  const kept = new Map(), matches = new Map(), acked = [], settings = {}, asked = [];
+  const store = { get: (k, d) => (kept.has(k) ? JSON.parse(kept.get(k)) ?? d : d), set: (k, v) => kept.set(k, JSON.stringify(v)) };
+  const people = [{ id: 1, name: 'Sam' }, { id: 2, name: 'Bob' }];  // me, and my brother
+  let rooms = [], down = false;
+  const api = async (path, method = 'GET', body) => {
+    if (method !== 'GET') asked.push(`${method} ${path}`);
+    if (path === '/me') return { hosted: true, account: { id: 'me', nickname: 'Sam' } };
+    if (path === '/players' && method === 'GET') return people.filter(p => !p.gone).map(({ id, name }) => ({ id, name }));
+    if (path === '/players') {  // (server/db.py: a name that was removed is brought back, history and all)
+      const was = people.find(p => p.name === body.name);
+      if (was && !was.gone) throw Object.assign(new Error('taken'), { status: 400 });
+      if (was) was.gone = false; else people.push({ id: people.length + 1, name: body.name });
+      return was ?? people.at(-1);
+    }
+    if (method === 'DELETE') { people.find(p => p.id === +path.split('/')[2]).gone = true; return { ok: true }; }
+    if (path === '/settings') return { ...settings };
+    if (path.startsWith('/settings/')) { settings[path.split('/')[2]] = body.value; return { ok: true }; }
+    if (path === '/rooms/pending') return { rooms: rooms.filter(r => !acked.includes(r.id)) };
+    if (path.startsWith('/matches/')) { if (down) throw new Error('offline'); matches.set(path.split('/')[2], body); return { ok: true }; }
+    if (path.endsWith('/ack')) { acked.push(path.split('/')[2]); return { ok: true }; }
+    return [];
+  };
+  const room = (id, found, ...seats) => ({
+    id, gameId: 'x01', status: 'finished', opts: { start: 40, ...(found && { fixture: { kind: 'random', ref: '0123456789abcdef', slot: 0 } }) }, seq: 1, created: 1, winnerSeat: 0,
+    log: [{ t: 'dart', seg: 20, mult: 2, ts: 2 }], seats: seats.map(([controllerAccountId, displayName], seat) => ({ seat, controllerAccountId, displayName, isGuest: false })),
+  });
+  const data = createSync({ store, api });
+  const file = async (...r) => { rooms = r; await data.sync(true); return r.map(x => matches.get(x.id)?.players.map(id => people.find(p => p.id === id).name)); };
+  const mine = () => store.get('players', []).map(p => p.name).sort();
+  assert.deepEqual(await file(room('r1', true, ['me', 'Sam'], ['x1', 'xX_Rob_Xx'])), [['Sam', 'xX_Rob_Xx']]);
+  assert.deepEqual([mine(), store.get('ops', []), settings.onlinePlayers], [['Bob', 'Sam'], [], undefined]);
+  assert.ok(asked.indexOf('DELETE /players/3') < asked.indexOf('PUT /matches/r1'), 'not for a moment, on any device');
+  // a namesake of my brother's, and the first one again: the same player, still not in the list
+  assert.deepEqual(await file(room('r2', true, ['x2', 'Bob'], ['me', 'Sam']), room('r3', true, ['me', 'Sam'], ['x1', 'xX_Rob_Xx'])), [['Bob 2', 'Sam'], ['Sam', 'xX_Rob_Xx']]);
+  assert.deepEqual([mine(), people.length], [['Bob', 'Sam'], 4]);
+  // the line goes before the game is filed: the next time it is, and they are not in the list then either
+  down = true;
+  assert.deepEqual(await file(room('r4', true, ['me', 'Sam'], ['x4', 'Pim'])), [undefined]);
+  down = false;
+  assert.deepEqual(await file(room('r4', true, ['me', 'Sam'], ['x4', 'Pim'])), [['Sam', 'Pim']]);
+  assert.deepEqual(mine(), ['Bob', 'Sam']);
+  // a friend's room is as ever, also with somebody who was a stranger once
+  assert.deepEqual(await file(room('r5', false, ['me', 'Sam'], ['x4', 'Pim'])), [['Sam', 'Pim']]);
+  assert.deepEqual([mine(), settings.onlinePlayers], [['Bob', 'Pim', 'Sam'], { x4: 5 }]);
+  assert.deepEqual(await file(room('r6', true, ['x4', 'Pim'], ['me', 'Sam'])), [['Pim', 'Sam']], 'found for each other later: still a friend');
+  assert.deepEqual(mine(), ['Bob', 'Pim', 'Sam']);
+  // somebody who has no players yet, not even themselves
+  people.splice(0);
+  assert.deepEqual(await file(room('r7', true, ['x7', 'Kit'], ['me', 'Sam'])), [['Kit', 'Sam']]);
+  assert.deepEqual(mine(), ['Sam']);
+});
+
 test('an online game is filed by account: same names, a new name, and a namesake at home', async () => {
   const kept = new Map(), matches = new Map(), acked = [], settings = {};
   const store = { get: (k, d) => (kept.has(k) ? JSON.parse(kept.get(k)) ?? d : d), set: (k, v) => kept.set(k, JSON.stringify(v)) };

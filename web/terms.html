@@ -16,7 +16,9 @@
 </head>
 <!-- The rules for Online play. OWNER APPROVAL NEEDED: a draft, and served to admins only until "onlineRules" is on
      (server/features.py). People say yes to a version of it, RULES in server/onlinesafety.py: change that with the
-     wording here, and everybody is asked again. Everything it says the site does, it does: keep it so. -->
+     wording here, and everybody is asked again. Everything it says the site does, it does: keep it so.
+     OWNER APPROVAL NEEDED (matchmaking): what is marked data-feature="matchmaking" shows only once "Find a match" is on.
+     Whoever said yes before that has not seen it, and is asked again by itself (onlinesafety.rules). -->
 <body>
 <div id="app"><div class="site">
   <header class="site-head"><a class="brand" href="./"><b class="wordmark">Darts S.A.M</b><span class="strap"><b>S</b>coring <b>A</b>ssisted <b>M</b>arker</span></a>
@@ -27,6 +29,9 @@
   <h1>Rules for Online play</h1>
   <p class="banner" role="note"><b>Draft.</b> These rules are waiting for the owner's approval and may change.</p>
   <p class="lead">For everyone who plays other people here: in rooms, tournaments and leagues, and as friends.</p>
+  <!-- OWNER APPROVAL NEEDED (matchmaking). (The site doesn't start with "matchmaking" on and "onlineRules" off.) -->
+  <p hidden data-feature="matchmaking">These rules are also for matches against people you don't know, from <b>Find a match</b>.
+    Everyone has to agree to them before they can look for one.</p>
   <p>Playing on your own board, against bots or with people beside you needs none of this.</p>
 
   <section id="fair">
@@ -34,6 +39,25 @@
     <ul>
       <li>Enter the darts you really threw. If one was scored wrong, put it right.</li>
       <li>Finish the matches you start. A match you leave is counted as unfinished on your profile.</li>
+      <!-- OWNER APPROVAL NEEDED (matchmaking) -->
+      <li hidden data-feature="matchmaking">Don't cheat. Never enter a dart you didn't throw, and don't play badly on purpose to
+        get easier opponents.</li>
+    </ul>
+  </section>
+
+  <!-- OWNER APPROVAL NEEDED (matchmaking): this section -->
+  <section id="match" hidden data-feature="matchmaking">
+    <h2>Playing someone you don't know</h2>
+    <ul>
+      <li><b>Answer when Find a match finds someone.</b> Say <b>Not now</b>, or don't answer, three times within an hour, and you
+        wait 5 minutes before you can look again.</li>
+      <li><b>Keep the match going.</b> If your turn takes longer than 3 minutes, the other player can end the match, and it counts
+        as one you left. If they have been gone for 20 seconds, you can leave, and it counts as one they left.</li>
+      <li><b>Give stars honestly.</b> For 24 hours after the match you can each give the other 1 to 5 stars, unless you left it.
+        Give them for how it was to play them, not for who won. They are not told what you gave. 1 star also keeps the two of
+        you apart in Find a match for a year.</li>
+      <li><b>Low stars mean a longer wait.</b> Stars count once three people who have finished 3 online matches have given you
+        some. If yours are low, better rated players look for somebody else first, for up to three minutes.</li>
     </ul>
   </section>
 
@@ -55,6 +79,12 @@
         the people who run the site, with up to 20 of the room's latest chat messages. The other player is not told. It is deleted after 60 days.</li>
       <li><b>Block</b> is beside it. Neither of you can then join or invite the other. If you are in a match together it goes on,
         but chat, voice and camera between you stop. You can unblock someone in your Friends list.</li>
+      <!-- OWNER APPROVAL NEEDED (matchmaking): these two -->
+      <li hidden data-feature="matchmaking"><b>In a match from Find a match,</b> press <b>Report or block</b>, next to <b>Leave
+        match</b>. After it, <b>Report cheating</b> and <b>Block</b> are under the stars, and for 24 hours beside your last match
+        under Find a match, on the same device while you stay signed in.</li>
+      <li hidden data-feature="matchmaking">A report from an online X01 match takes the match with it, for the person who reads it
+        to judge by: every visit, how it was entered, and what the players average in it and usually.</li>
       <li>You can leave a room at any time.</li>
     </ul>
     <p>Reports are read by a person, not acted on by a computer. This is not an emergency service: if someone is in danger, contact the police.</p>
@@ -62,7 +92,8 @@
 
   <section id="suspended">
     <h2>What can happen to an account</h2>
-    <p>An account that breaks these rules can be suspended from Online play. It can still be signed in to, and its own games and
+    <p>An account that breaks these rules can be suspended from Online play.<!-- OWNER APPROVAL NEEDED (matchmaking)
+      --><span hidden data-feature="matchmaking"> Cheating breaks them. Low stars alone don't.</span> It can still be signed in to, and its own games and
       stats stay. If you think a suspension is a mistake, use the address under <a href="privacy.html">Contact on the privacy page</a>.</p>
   </section>
 

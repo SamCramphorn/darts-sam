@@ -2,7 +2,8 @@
 # AGPL v3: see LICENSE and NOTICE, or https://github.com/SonicSamShop/darts-sam
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""Unreleased features (server/features.py): off is refused, on works. Run: python -m tests.test_features"""
+"""Features with a name (server/features.py): off is refused, on works; the released ones are on. Run: python -m tests.test_features"""
+import re
 import sys
 import tempfile
 from contextlib import contextmanager
@@ -37,8 +38,8 @@ def site(**settings):
         for n in PEOPLE:
             people[n] = TestClient(app)
             assert people[n].post("/auth/google", json={"credential": n}).status_code == 200
-            if "onlineRules" in app.state.flags.names:
-                assert people[n].post("/api/online-rules", json={"version": onlinesafety.RULES}).status_code == 200
+            if version := onlinesafety.rules(app.state.flags.names):
+                assert people[n].post("/api/online-rules", json={"version": version}).status_code == 200
         yield app, people["ann"], people["bob"], people["cat"]
 
 
@@ -48,7 +49,7 @@ def room(who, game="x01", **opts):
 
 def everything_off():
     with site(features=[]) as (app, ann, bob, cat):
-        assert bob.get("/api/me").json()["features"] == []
+        assert bob.get("/api/me").json()["features"] == sorted(features.RELEASED)
         assert room(bob).status_code == 403
         assert bob.get("/api/invites").status_code == 404
         assert bob.post("/api/friends/code/rotate").status_code == 403
@@ -74,7 +75,7 @@ def everything_off():
 
 def one_at_a_time():
     with site(features=["online"]) as (app, ann, bob, cat):
-        assert bob.get("/api/me").json()["features"] == ["online"]
+        assert bob.get("/api/me").json()["features"] == sorted({"online"} | features.RELEASED)
         assert room(bob, first="bull").status_code == 403 and room(bob, "zombies").status_code == 403
         made = room(bob, first="random")
         assert made.status_code == 200
@@ -107,24 +108,40 @@ def everything_on():
         assert bob.post(f"/api/rooms/{made.json()['id']}/snap?slot=0", content=JPEG).status_code == 409  # (not playing yet)
 
 
+def the_released():
+    # what waits for the owner's word is not among them, nor what is nothing without it
+    waiting = {"online", "career", "zombies", "throwAnalyser", "tvLogin", "siegeModels", "featureCounts", "cameraIds", *features.NEEDS_ONLINE, *features.NEEDS, *features.NEEDS["matchmaking"][0]}
+    assert features.RELEASED == features.NAMES.keys() - waiting
+    # the app goes by the same list until it is told
+    app = (Path(features.__file__).parent.parent / "web" / "account.js").read_text(encoding="utf-8")
+    assert set(re.findall(r"'(\w+)'", re.search(r"export const RELEASED = \[([^\]]*)\]", app)[1])) == features.RELEASED
+
+
 def the_settings():
-    assert features.parse(None) == features.parse("") == features.parse([]) == frozenset()
-    assert features.parse("career, zombies") == {"career", "zombies"}
-    assert features.parse(["inviteBell", "career"]) == {"career"}  # a part of online play is nothing without it
+    released = features.RELEASED
+    assert features.parse(None) == features.parse("") == features.parse([]) == released
+    assert features.parse("career, zombies") == {"career", "zombies"} | released
+    assert features.parse(["inviteBell", "career"]) == {"career"} | released  # a part of online play is nothing without it
     assert "onlineRules" in features.parse("all")
-    for bad in ("online, onlineRules", "onlin", ["career", "x"], 1, {"online": True}, [1]):
+    # a released one can be named, as a host.json from before may do, and any can be turned off
+    assert features.parse(["pullOut"]) == released
+    assert features.parse("-pullOut, career") == {"career"} | released - {"pullOut"}
+    assert features.parse(["all", "-career"]) == features.NAMES.keys() - {"career"}
+    for bad in ("online, onlineRules", "onlin", ["career", "x"], 1, {"online": True}, [1], "-nonsense", "-all", ["all", "-playerBlock"]):
         try:
             features.parse(bad)
         except ValueError:
             continue
         raise AssertionError(bad)
-    with site() as (app, ann, bob, cat):  # "dev" and nothing said: nothing refused, and the app is told of nothing
-        assert bob.get("/api/me").json()["features"] == [] and room(bob, first="bull").status_code == 200
+    with site() as (app, ann, bob, cat):  # "dev" and nothing said: nothing refused, and the app is told of the released ones
+        assert bob.get("/api/me").json()["features"] == sorted(released) and room(bob, first="bull").status_code == 200
     with tempfile.TemporaryDirectory() as tmp:  # a real site that says nothing has them off
-        assert not host.create(Path(tmp), {"google_client_id": "c"}).state.flags.on("online")
+        flags = host.create(Path(tmp), {"google_client_id": "c"}).state.flags
+        assert not flags.on("online") and flags.on("dataExport")
 
 
 def main():
+    the_released()
     the_settings()
     everything_off()
     one_at_a_time()

@@ -29,7 +29,7 @@ import {
 
 // Whether "Tournament" is on the menu (a computer's line and a phone's). On since 1.8.
 const TOURNAMENT_ON_MENU = true;
-// Features that are not released yet: off until the server says they are on (server/features.py),
+// Features with a name (server/features.py). One that is not released yet is off until the server says it is on,
 // and always there for an admin. On this network's own addresses ?<key>=1, or localStorage
 // 'dartssam.<key>' = '1', shows one too; the server may still refuse what it has off.
 // (Career is held off since 2026-12-02: Sam heard the opponents' recorded voices and wants them redone first.)
@@ -49,6 +49,10 @@ export const onlineEnabled = () => featureOn('online') && partHere('online');
 // A part of online play with a name of its own (?online=1 shows them all).
 export const onlineFeature = name => onlineEnabled() && featureOn(name, 'online');
 export const cupsEnabled = () => onlineFeature('onlineTournaments');
+// "Find a match": 501 against somebody new (screens/findmatch.js; server/matchmaking.py, which refuses it when off).
+export const findMatchEnabled = () => onlineFeature('matchmaking');
+// The throw analyser (screens/throw.js): all of it on the device, so there is nothing for the server to refuse.
+export const throwEnabled = () => featureOn('throwAnalyser', 'throw');
 // Reporting another player (server/playerreports.py, which refuses it when off).
 export const playerReportsEnabled = () => featureOn('playerReports');
 // Blocking another player from the room (server/onlinesafety.py, which refuses it when off).
@@ -57,6 +61,14 @@ export const playerBlockEnabled = () => featureOn('playerBlock');
 export const dataExportEnabled = () => featureOn('dataExport');
 // The switch over the board: Total, Each dart or Board (screens/game.js, entryMode).
 export const phoneScoringEnabled = () => featureOn('phoneScoring');
+// A game's own layout on a phone, with nothing that scrolls (screens/phonegame.js).
+export const phoneGameEnabled = () => featureOn('phoneGame', 'phone');
+// The quicker "Add a player" box, the shorter welcome page and a guest's own Home. Off: those screens as released before.
+export const easierStartEnabled = () => featureOn('easierStart');
+// A tournament on this device: a pasted list, "Not here?", the new set-up screen. Off: as released before.
+export const tournamentDeskEnabled = () => featureOn('tournamentDesk');
+// Home's daily challenge as a card like Play Now, with the tour, the demo and the reminder for new players only. Off: as released before.
+export const dailyCardEnabled = () => featureOn('dailyCard');
 
 
 // What is open on the menu. step: on a phone, the step that is open ('game', 'options' or
@@ -228,6 +240,10 @@ export function renderHome() {
       </div>`
     : step('game', activeTab === 'matches' ? matchesBody : activeTab === 'arcade' ? arcadeSection : practiceBody, details);
   const hasDetails = settings.warmupDarts || setup.players.some(id => setsOf(id).length > 1);
+  // The box for a new player and the chip that opens it: first in line, or (easierStart off) the last.
+  const easier = easierStartEnabled();
+  const addBox = roster.adding || !players.length ? newPlayerRow() : '';
+  const addChip = players.length && !roster.adding ? `<button class="chip ghost" data-act="newplayer">${easier ? t('+ Add a player') : t('+ Local')}</button>` : '';
   $app.innerHTML = `<div class="page">
     ${pageHead('home')}
     ${account.guest ? `<p class="guestnote muted small">${t('Your games are kept on this device only. {signin} to keep them and see your stats.',
@@ -249,12 +265,11 @@ export function renderHome() {
     ${step('players', `${supportsTeams(game.id) ? `<div class="choices team-format">
       <button data-format="individual" aria-pressed="${!doubles}" class="${doubles ? '' : 'on'}">${t('Individual')}</button>
       <button data-format="teams" aria-pressed="${doubles}" class="${doubles ? 'on' : ''}">${t('Teams · 2 v 2')}</button></div>` : ''}
-    ${roster.adding || !players.length ? newPlayerRow() : ''}
-    <div class="row player-add-row" ${doubles && seats().length === 4 ? 'hidden' : ''}>${
-      players.length && !roster.adding ? `<button class="chip ghost" data-act="newplayer">${t('+ Add a player')}</button>` : ''}${players.filter(p => !seats().includes(p.id)).map(p =>
+    ${easier ? addBox : ''}
+    <div class="row player-add-row" ${doubles && seats().length === 4 ? 'hidden' : ''}>${easier ? addChip : ''}${players.filter(p => !seats().includes(p.id)).map(p =>
       `<button class="chip" data-pick="${p.id}" ${doubles && seats().length >= 4 ? 'disabled' : ''}>${flagHtml(p.id)}${esc(p.name)}</button>`).join('')}${
       multiBots(setup) ? multiBotChip() : game.bot && !seats().includes(BOT) ? botChip() : ''
-    }</div>
+    }${easier ? '' : addChip}</div>
     ${doubles ? teamPicker() : seats().length ? `<div class="picked-players">${seats().map((id, i) => pickedPlayer(id, i)).join('')}</div>`
       : `<p class="muted">${t('Add a player to get started.')}</p>`}
     ${botNote(game)}
@@ -266,7 +281,7 @@ export function renderHome() {
     ${menu.detailsOpen ? `<div class="details-panel">
       <button class="switchtick warmup-opt" role="switch" aria-checked="${!!settings.warmupDarts}" data-act="warmup-toggle"><span>${t('Throw 9 warm-up darts before the match')}</span><i class="switch"></i></button>
       ${dartsRows()}
-    </div>` : ''}`)}
+    </div>` : ''}${easier ? '' : addBox}`)}
     ${howToPlay(game, 'how-phone')}
     <span class="spacer"></span>
     ${start}
@@ -619,7 +634,6 @@ export async function loadTotals() {
     const t = await api('/totals', 'GET', undefined, 4000);
     if (asked !== totalsAsked) return;
     setTotals(t);
-    store.set('totals', totals);
     showTotals();
   } catch { /* no server: the last figures stay */ }
 }

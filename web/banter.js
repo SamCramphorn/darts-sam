@@ -416,9 +416,10 @@ export const BANTER_BANK = LINES;
 // and quicker to happen. Returns { willCough, delayMs }.
 export function coughPlan(intensity = 0, { onFinish = false, random = Math.random } = {}) {
   const lvl = Math.min(4, Math.max(0, intensity | 0));
-  // Probability per visit: 18% in Pub League up to 62% in World Championship (+18% on a finish).
-  const baseProb = [0.18, 0.28, 0.40, 0.52, 0.62][lvl];
-  const prob = Math.min(0.85, baseProb + (onFinish ? 0.18 : 0));
+  // Probability per visit: 1.5% in Pub League up to 3.5% in World Championship (+3% on a finish), so one leg in
+  // four or five has a cough in it. (Several a leg was a machine coughing.)
+  const baseProb = [0.015, 0.02, 0.025, 0.03, 0.035][lvl];
+  const prob = baseProb + (onFinish ? 0.03 : 0);
   const willCough = random() < prob;
   // Delay between 1.8s and ~6.5s so it catches the player mid-aim / between darts.
   const minMs = [2800, 2400, 2000, 1700, 1400][lvl];

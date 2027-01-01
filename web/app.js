@@ -10,6 +10,7 @@ import { createUpdater } from './update.js';
 import { request } from './api.js';
 import { createAccount } from './account.js';
 import { adopt, countGuestGame, seatGuest } from './guestplay.js';
+import { NEW_DEFAULTS, giveGuest, isNew, signedIn } from './newdefaults.js';
 import { createTracker } from './track.js';
 import { CALLER_PACKS, CALLER_PREFIX, createVoice } from './voice.js';
 import { createSpeech } from './speech.js';
@@ -45,23 +46,24 @@ import { closeSection, listShown, openSection, renderSettings, sectShown, settin
 import { boardAct } from './screens/boardspanel.js';
 import { loadRelease } from './screens/release.js';
 import { deep, deleteMatchAct, drawPlayers, exportStatsCsv, renderPlayers, renderSheet, sheet, statsData, statsView } from './screens/stats.js';
-import { avgAsked, careerEnabled, featureOn, followSuggestion, limitLineup, loadAverages, loadRules, loadTotals, menu, cupsEnabled, onlineEnabled, onlineFeature, renderHome, switchHomeTab, tabOfGame, warmupPlayer } from './screens/home.js';
+import { avgAsked, careerEnabled, featureOn, findMatchEnabled, followSuggestion, limitLineup, loadAverages, loadRules, loadTotals, menu, cupsEnabled, onlineEnabled, onlineFeature, renderHome, switchHomeTab, tabOfGame, throwEnabled, warmupPlayer } from './screens/home.js';
 import { closeHubSheet, hubAct, hubResetCache, renderHub } from './screens/hub.js';
-import { createOnlineClient, parseOnlineHash } from './online.js';
+import { createOnlineClient, isRandomMatch, parseOnlineHash } from './online.js';
 import { createRtcManager } from './rtc.js';
-import { leftOpen, openLeft } from './screens/leftask.js';
+import { closeLeft, leftOpen, openLeft } from './screens/leftask.js';
+import { callNotice } from './screens/onlinenotice.js';
 import {
-  agreeRules, bulloffDart, bulloffEnd, bulloffHolding, bulloffLive, bulloffRefused, bulloffRoom, bulloffShowing, careerAct, careerRemapped, careerView, cupNews, cupReady, cupView, friendsChanged, holdBullResult, inBull,
-  inviteClosed, leagueAct, leagueEvent, leagueNews, leagueOver, leagueView, linkView, loadCupNews, loadLeagueNews, onlineAct, onlineKeydown, onlineView, onPart, openBlock, openCareer, openCups, openInvites, openLeagues, openOnline,
-  openPlayerReport, partHere, partsReady, refreshCallStrip, refreshInvites, renderCareer, renderOnline, reportEndedButton, roomEnded, showInviteDeclined, showOnlineInvite
+  agreeRules, blockFoundButton, bulloffDart, bulloffEnd, bulloffHolding, bulloffLive, bulloffRefused, bulloffRoom, bulloffShowing, careerAct, careerRemapped, careerView, cupNews, cupReady, cupView, findAct, findConnected, findLine, findNews, findSignedOut, friendsChanged, giveStars, holdBullResult, inBull,
+  closeBlock, closePlayerReport, closeSafety, inviteClosed, leagueAct, leagueEvent, leagueNews, leagueOver, leagueView, linkView, loadCupNews, loadLeagueNews, onlineAct, onlineKeydown, onlineView, onPart, openBlock, openCareer, openCups, openInvites, openLeagues, openOnline,
+  openPlayerReport, openSafety, partHere, partsReady, randomOver, rateHtml, refreshCallStrip, refreshInvites, renderCareer, renderOnline, reportCheatingButton, reportEndedButton, roomEnded, searching, showInviteDeclined, showOnlineInvite
 } from './gated.js';
 import { slipTapped } from './screens/earned.js';
 import {
   applyOnlineChat, applyOnlineCorrectReq, applyOnlineCorrectRes, applyOnlineDropped, applyOnlineError, applyOnlineEvent, applyOnlineReact, applyOnlineRematch, applyOnlineSnap, applyOnlineState,
   askQuit, botThrow, botTimer, botUp, bustVisit, cameraPhase, cameraReadiness, cameraRemoval, cameraWaitMessage, syncHelperReadiness, closeGameRules, closeQuit, confirmNewGame, endHold, finishWarmup, handleVoice, leaveQuit,
   isOnlineMatch, localEditing, localGameAct, micState, noScore, numPad, onBounce, onlineGameAct, onlineHolding, onlineWait, onTakeout, padCommit, padKey, padQuick,
-  entryMode, gridDart, gridRing, setEntry, startTurnNow, usingPad,
-  gameBoard, typeDart, typesDarts, startNextEnd, openGameRules, pullWaiting, push, renderGame, showGameToast, toggleArcadeBoard, toggleMatchStats, toggleRealtime, undo, unmountArcade, viewOptions, canTv, pauseSiege, toggleStreet3d
+  entryMode, gridDart, gridRing, overFresh, setEntry, startTurnNow, thirdFresh, usingPad,
+  gameBoard, typeDart, typesDarts, startNextEnd, openGameRules, pullWaiting, push, renderGame, showGameToast, toggleArcadeBoard, toggleMatchStats, toggleRealtime, toggleTv, undo, unmountArcade, viewOptions, viewTitle, canTv, tvCamOn, pauseSiege, toggleStreet3d
 } from './screens/game.js';
 import {
   askFirst, bull, bullDart, bullRandom, bullStart, closeBull, closeFirst, dropBull, homePlay, playRemapped, renderBull, startMatch
@@ -124,11 +126,12 @@ export async function api(path, method = 'GET', body, timeout = 10000) {
 // The hosted version only (see account.js): who is signed in.
 // Signed out there, the welcome page takes over; signed in from it, the app opens.
 let rtcReady = false;
-export const account = createAccount({ request: call, store, onChange: () => {
-  if (!account.account && rtcReady) rtc.syncRoom(null);
+export const account = createAccount({ request: call, store, onClear: () => { match = null; }, onChange: () => {
+  if (!account.account && rtcReady) { rtc.syncRoom(null); online.dropFind(); findSignedOut(); }
   // Signed in where they played as a guest: their "Guest" takes the account's name before anything is sent.
   if (account.account && adopt({ account, store, data })) loadPlayers();
   if (account.locked) { if (screen !== 'opening') redraw(renderLanding); } else if (screen === 'landing') begin();
+  newHere();  // (on a slow line the app has opened by now, before it was known that this is a guest)
   refreshStatus();
 } });
 // The trial's notes on how the app is used (see track.js): the hosted version's
@@ -163,16 +166,38 @@ export const loadBoards = () => { boards = store.get('boards', []); };
 // players: ids in throwing order. darts: {player id: the set of darts they are throwing}
 export let setup = store.get('setup', { gameId: 'x01', players: [], opts: {} });
 // Sound starts off; once on, the visit's total is called, and each dart only if asked for.
-export let settings = store.get('settings', { voice: false });
+const STARTS = Object.freeze({ voice: false });  // until any are saved
+export let settings = store.get('settings', { ...STARTS });
 delete settings.board;  // (the one board there was, before boards had a list of their own: the server has made it the first)
 initLang(settings.lang);
 export let totals = store.get('totals', null);  // {darts, reports}: everything on the server, as it last said
-export const setTotals = v => { totals = v; };  // for screens/home.js
+export function setTotals(v) {  // for screens/home.js
+  totals = v;
+  store.set('totals', v);
+  dartsHeard = true;
+  newHere();
+}
 export let boardClaim = null;  // one board owner (boardclaim.js); made with the live line below
 export let screen = match ? 'game' : 'home';  // ('opening' while the first one waits for something: nothing else draws until it is up)
 // The match this window last had on its game screen, and whose device it was then: its own until it is over, on
 // whatever screen the window is (savedMatch, below).
 let own = null;
+// The throw analyser (screens/throw.js), only loaded once it is opened: most never do, and it is behind a flag.
+let thrower = null;
+// What it kept on this device, for fn to see to. Asked of the browser itself: whoever only pressed Save has no setting of
+// it to go by. Its code is only loaded where there is something.
+export async function throwsKept(fn) {
+  try {
+    const all = await globalThis.indexedDB?.databases?.();
+    if (all ? all.some(d => d.name === 'dartssam-throws') : store.get('throw', null)) await fn(await import('./throw/saved.js'));
+  } catch { /* nothing can be kept here, then */ }
+}
+throwsKept(m => m.clean());  // film an earlier version may have kept
+async function openThrow() {
+  setScreen('throw');
+  thrower ??= await import('./screens/throw.js');
+  if (screen === 'throw') thrower.openThrow();
+}
 function keepOwn() { own = match && { id: match.id, owner: store.get('owner', null) }; }
 keepOwn();
 export const setScreen = v => {
@@ -188,6 +213,7 @@ export const setScreen = v => {
     document.documentElement?.classList?.remove('obs-overlay');
     document.body?.classList?.remove('obs-overlay');
   }
+  if (v !== 'throw') thrower?.closeThrow();
   if (v !== 'game') boardClaim?.clearTaken();
   if (v !== 'game') { speech?.stop?.(); sfx?.ambienceStop?.(); voice?.stopBanter?.(); unmountArcade?.(); }
   syncMatchClock();
@@ -234,11 +260,15 @@ function counted() {
 }
 // Tell it when a game starts or ends (window.dartsEvent, web/consent.js: only for people who
 // allowed it): which game, how many players, whether the computer played, how darts were
-// scored, whether it was an online match, and whether it was finished or left. Never a name, an id or a score. Each is sent
+// scored, and whether it was finished or left. Never a name, an id or a score. Each is sent
 // once per game, so an undone winning dart thrown again is not a second end.
+// Whether it was an online match, and that one began or was closed, only where the site has 'featureCounts' on:
+// asked of what the site said, not featureOn, so an admin's app sends no more than the privacy page shows (site-toc.js).
 const eventsSent = new Set();
+const tellsOnline = () => account.features.includes('featureCounts');
 export function gameEvent(name, outcome) {
   if (!window.dartsEvent || !match) return;
+  if (name === 'game_start' && match.online?.roomId && !tellsOnline()) return;
   const key = `${name === 'game_start' ? 'start' : 'end'}:${match.id}`;
   if (eventsSent.has(key)) return;
   eventsSent.add(key);
@@ -248,7 +278,7 @@ export function gameEvent(name, outcome) {
       players: match.players.length,
       computer: match.bots?.some(b => b != null) ? 'yes' : 'no',
       scoring: boardScoring() ? 'cameras' : phone.scoring() ? 'phone' : 'typed',
-      online: match.online?.roomId ? 'yes' : 'no',
+      ...(tellsOnline() ? { online: match.online?.roomId ? 'yes' : 'no' } : {}),
       ...(outcome ? { outcome } : {}),
     });
   } catch { /* counting never gets in the way */ }
@@ -440,7 +470,7 @@ export function randomOrder(ids) {
 // (renumbered: the game in progress is saved whole after every dart, queueSync below. When the server numbers one of
 // its players, the saved copy has the new number at once and this one is picked up from it there and then, not
 // when the sync is over: a dart thrown in between would save the old number back, and the game could never be sent.)
-export const data = createSync({ store, api, changed: synced, renumbered: (old, id) => {
+export const data = createSync({ store, api, changed: synced, starts: STARTS, renumbered: (old, id) => {
   match = savedMatch();
   if (match?.playerIds?.includes(old)) match.playerIds = match.playerIds.map(p => p === old ? id : p);
 } });
@@ -571,6 +601,19 @@ export function setPlayerFlag(id, code) {
   }
 }
 export function saveSettings() { data.saveSetting('settings', settings); data.sync(); }
+// Somebody new starts with the TV view, Simple mode and each dart called (newdefaults.js). Asked again whenever what
+// it goes by has just been heard: who is here, what is switched on, and what the server at home has.
+let homeHeard = false;  // the server at home has said what is saved there
+let dartsHeard = false;  // and, since then, how many darts are on record
+function newHere() {
+  if (!featureOn('newDefaults') || !isNew(store)) return;
+  if (account.guest) settings = giveGuest(store);
+  else if (account.known && !account.hosted && homeHeard && dartsHeard) { Object.assign(settings, NEW_DEFAULTS); saveSettings(); }
+}
+// For screens/landing.js: somebody has signed in here. fresh: to an account made just now.
+export function newDefaultsSignedIn(fresh) {
+  if (signedIn({ store, data, fresh, on: featureOn('newDefaults') })) settings = store.get('settings', { ...STARTS });
+}
 // Every change to a match is queued as a full copy of the match.
 // A guest's game has been won: the site is told which game, how many legs and how many darts (guestplay.js).
 export function guestGameWon(s) {
@@ -599,6 +642,8 @@ function synced({ remapped, pulled, sent, tournaments }) {
   setup = store.get('setup', setup);
   const replayWasOn = settings.visitVideo !== false;
   settings = store.get('settings', settings);
+  if (pulled) { homeHeard = true; dartsHeard = false; }  // (loadTotals, below)
+  newHere();
   const replayChanged = replayWasOn !== (settings.visitVideo !== false);
   if (replayChanged && settings.visitVideo === false) {
     // A game defers redraws during sync. Honour a switch-off on another device immediately.
@@ -625,6 +670,7 @@ function synced({ remapped, pulled, sent, tournaments }) {
   tourRemapped(remapped);
   careerRemapped(remapped);
   playRemapped(remapped);
+  if (remapped.length) throwsKept(m => m.renumber(remapped));  // the throws they kept
   cleanSetup();
   // Someone who has just signed up has one player, themselves: ready to throw.
   if (landing.newcomer && pulled && players.length === 1) {
@@ -729,7 +775,7 @@ export function replayStatus() {
 // When the app's files on the server change while the app is open, it reloads onto
 // them, but never under a game: only on the menu, with no game in progress.
 // Nobody is in the middle of anything: a reload or restart now interrupts no one.
-export const idle = () => screen === 'landing' || ((screen === 'home' || screen === 'hub') && !match);
+export const idle = () => screen === 'landing' || ((screen === 'home' || screen === 'hub') && !match && !searching());
 export const updater = createUpdater({
   reload: () => {
     navigator.serviceWorker?.controller?.postMessage({ fresh: true });  // sw.js: ask the server, not the saved copy
@@ -763,11 +809,16 @@ export function wsSend(msg) {
 }
 // The match stays behind the dialog, closed to darts, until one of its buttons is pressed. It is
 // still the saved match, so a reload loads the room again and asks again.
-function showLeft({ roomId, notice, noticeVars, left, league }) {
+let leftFound = null;  // what it was told, of a match between two who were found for each other
+function showLeft(meta, waited = false) {
+  const { roomId, notice, noticeVars, left, league, found, seats } = meta;
   bulloffEnd();
   const held = isOnlineMatch(match) && match.online.roomId === roomId;
   if (held) match.online.status = 'abandoned';
+  const due = !waited && partsReady(['online']);  // (after a reload the room can be here before what goes in the dialog)
+  if (due) return void due.then(() => showLeft(meta, true));
   if (leftOpen()) return;  // (a reconnect loads the room again: it is already asking)
+  leftFound = found ? meta : null;
   if (league) {  // its league says what it means, and is the one way on
     const over = leagueOver(league, held ? match : null, t(notice, noticeVars));
     openLeft({ ...over, next: t('Back to the league'), only: true, report: reportEndedButton() }, {
@@ -786,6 +837,19 @@ function showLeft({ roomId, notice, noticeVars, left, league }) {
     await onlineAct('online-back');
     document.querySelector('.online-tabs [role="tab"]')?.focus();
   };
+  if (found) {  // found for each other (screens/findmatch.js): stars for who left, and another match
+    const other = seats?.find(s => s.controllerAccountId !== account.account?.id), finds = findMatchEnabled();
+    const against = reportCheatingButton(roomId, seats) + blockFoundButton(roomId, seats);
+    const barred = left.mine && !!account.account?.suspended, more = finds && !barred;  // barred: the site took them out of it, they pressed nothing
+    const head = barred ? t('Suspended from online play') : title;
+    openLeft({
+      title: head, line: barred ? t('Your account is suspended from online play. You can still play on your own board.') : left.line ? t(left.line) : '',
+      only: !more, next: more ? t('Find another match') : t('Back to Online'),
+      rate: finds && !left.mine && other ? rateHtml(roomId, other.displayName) : '', still: finds,
+      report: against && `<div class="mm-acts">${against}</div>`,
+    }, { onReport: b => (b.dataset.act === 'online-block' ? openBlock(b) : openPlayerReport(b)), onStar: giveStars, onBack: leave, onNew: more ? () => findAct('find-another') : leave });
+    return say(head);
+  }
   const cup = opts?.fixture?.kind === 'tournament' ? opts.fixture.ref : null;
   openLeft({ title, line: left.line ? t(left.line, left.lineVars) : '', report: reportEndedButton(), ...(cup ? { next: t('Back to the tournament') } : {}) }, {
     onReport: openPlayerReport,
@@ -839,21 +903,28 @@ async function cupsNow() {
   if (screen === 'hub') renderHub();
   else if (screen === 'home' && !redrawHeld()) renderHome();
 }
+// Over, against somebody who was found: kept as the last match, to give them stars later (screens/findmatch.js).
+const foundOver = room => { if (isRandomMatch(room) && ['confirming', 'finished', 'disputed'].includes(room.status)) randomOver(room.id, room.seats); };
 export const online = createOnlineClient({
   api,
   wsSend,
   getAccountId: () => account.account?.id ?? null,
+  tab: pairStore,
+  onFind: (now, was) => findNews(now, was),
+  onLeft: room => { if (isRandomMatch(room)) randomOver(room.id, room.seats, room.leftBy === account.account?.id); },  // (what the site made of it: who had gone first)
   onRoom: (room, meta) => {
     const thrown = !!meta?.abandoned && bulloffShowing(meta.roomId);  // (asked before the call ends: that draws the page again)
     if (rtcReady) rtc.syncRoom(meta?.abandoned ? null : room);
     if (!room) {  // over, or left
       onlineView.activeRoom = null;
+      closeSafety();
       data.sync(true);  // into the history now, not at the next look
       cupsNow();
     }
     if (meta?.abandoned) {
-      roomEnded(meta.roomId, meta.seats);
-      if (isOnlineMatch(match) && match.online.roomId === meta.roomId) gameEvent('game_end', 'left');  // (told once: not after its end)
+      roomEnded(meta.roomId, meta.seats, meta.found, meta.scored);
+      if (meta.found) randomOver(meta.roomId, meta.seats, meta.left?.mine);
+      if (tellsOnline() && isOnlineMatch(match) && match.online.roomId === meta.roomId) gameEvent('game_end', 'left');  // (told once: not after its end)
       // Somebody left the match this device holds: keep the score on screen until they answer.
       // (settled by a tournament's organiser: those waiting in its room are told too)
       if ((meta.left || meta.league) && (thrown || (meta.closed && screen === 'online') || (isOnlineMatch(match) && match.online.roomId === meta.roomId))) return showLeft(meta);
@@ -869,8 +940,10 @@ export const online = createOnlineClient({
     }
     if (!room) {
       if (screen === 'online') renderOnline();
+      if (meta?.kind === 'over') findConnected();  // (their online average has that match in it now)
       return;
     }
+    foundOver(room);
     if (room.status === 'playing' || room.status === 'confirming' || room.status === 'finished' || room.status === 'disputed') {
       if (bulloffHolding(room.id)) return;  // the throw-off's result is still up
       if (room.status === 'playing' && room.bull?.done && bulloffShowing(room.id)) {
@@ -883,7 +956,7 @@ export const online = createOnlineClient({
       if (inBull(room)) calledTo(room, `${room.id}:${room.bull.round}`, renderOnline);
     }
   },
-  onEvent: msg => applyOnlineEvent(msg),
+  onEvent: (msg, room) => { foundOver(room); applyOnlineEvent(msg); },
   onDropped: evs => applyOnlineDropped(evs),
   onCorrectReq: msg => applyOnlineCorrectReq(msg),
   onCorrectRes: msg => applyOnlineCorrectRes(msg),
@@ -894,7 +967,7 @@ export const online = createOnlineClient({
       return;
     }
     const m = online.chat.at(-1);
-    if (m && m.fromAccountId !== account.account?.id && (screen === 'online' || screen === 'game' && settings.simple !== true)) announce(`${m.fromName || t('Player')}: ${m.text}`);
+    if (m && m.fromAccountId !== account.account?.id && (screen === 'online' || screen === 'game' && (settings.simple !== true || onlineFeature('onlineNotices')))) announce(`${m.fromName || t('Player')}: ${m.text}`);
     if (screen === 'online') renderOnline();
     else if (screen === 'game') applyOnlineChat(msg);
   },
@@ -908,7 +981,12 @@ export const online = createOnlineClient({
   onInvites: () => { refreshBell(); refreshInvites(); },
   onInviteDeclined: msg => showInviteDeclined(msg),
   onCupReady: msg => { cupReady(msg); cupsNow(); },
-  onAccount: () => { account.load().then(() => { if (screen === 'online') renderOnline(); }); },
+  onAccount: () => {
+    account.load().then(() => {
+      if (screen === 'online') renderOnline();
+      if (leftOpen() && leftFound?.left.mine && account.account?.suspended) { closeLeft(); showLeft(leftFound); }  // (it was up before that was known)
+    });
+  },
   onFriends: () => {
     if (!friendsChanged()) return;
     if (bellShown()) online.loadInvites();  // (blocked or removed: their invite goes)
@@ -933,6 +1011,7 @@ export const rtc = createRtcManager({
   getIceServers: () => account.iceServers,
   hasMultiCam: () => connected && !omni.ip && cameraCount > 0,
   onChange: () => {
+    callNotice();
     if (screen === 'online') renderOnline();
     else if (screen === 'game' && match) renderGame();
     refreshCallStrip();
@@ -967,19 +1046,27 @@ function connect() {
   // in a while (they may have signed in), without knocking on its door every three seconds.
   if (account.signedOut || (account.hosted && !account.account)) return void setTimeout(connect, 3000);
   const ws = liveLine = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-  let ping;
+  let ping, pinged = Date.now(), asked = 0;  // when we last asked whether it is there; and first, of those with no answer yet
   let lastRx = Date.now();
   ws.onopen = () => {
     connected = true;
     lastRx = Date.now();
     boardClaim.reopened();
     ping = setInterval(() => {
-      if (account.hosted && Date.now() - lastRx >= 45000) {
+      const now = Date.now();
+      // Dead without a word. The browser says closed only once the other side has agreed, or a minute later: not waited for.
+      // (Silence alone is no proof: in a tab behind others this comes round once a minute, and so do the answers.)
+      // And in time: the site misses us after 20 to 40 seconds, and 20 later a random opponent may leave (server/rooms.py, FREE_MS).
+      if (account.hosted && asked && now - asked >= 15000 && now - lastRx >= 30000) {
+        ws.onclose = ws.onmessage = null;
         try { ws.close(); } catch { /* closing */ }
-        return;
+        return lost();
       }
-      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'ping' }));
-    }, 15000);
+      if (now - pinged < 14500 || ws.readyState !== WebSocket.OPEN) return;
+      ws.send(JSON.stringify({ type: 'ping' }));
+      pinged = now;
+      asked ||= now;
+    }, 5000);
     refreshStatus();
     data.sync(true);
     online.onWsOpen();
@@ -987,10 +1074,11 @@ function connect() {
     if (bellShown()) online.loadInvites();
     loadLeagueNews();
     cupsNow();
+    findConnected();
     if (isOnlineMatch(match) && !online.room) online.loadRoom(match.online.roomId).catch(() => {});
     if (screen === 'game' && isOnlineMatch(match)) renderGame();
   };
-  ws.onclose = () => {
+  const lost = ws.onclose = () => {
     const was = connected;
     connected = false;
     cameraReadiness('disconnect');
@@ -999,6 +1087,7 @@ function connect() {
     clearInterval(ping);
     stopReplay();
     online.onWsClose();
+    findConnected();
     refreshStatus();
     if (was && screen === 'game' && match) onTakeout();
     if (screen === 'game' && isOnlineMatch(match)) renderGame();
@@ -1006,6 +1095,7 @@ function connect() {
   };
   ws.onmessage = e => {
     lastRx = Date.now();
+    asked = 0;
     const ev = JSON.parse(e.data);
     if (ev.type === 'omni' || ev.type === 'hello') {
       const was = boardScoring();
@@ -1069,7 +1159,7 @@ function connect() {
       for (const cam of knocked.cams) cam.agreement = ev.low_agreement[cam.id];
       refreshStatus();
     }
-    if (ev.type === 'pong' || ev.type === 'invite' || ev.type === 'invite-declined' || ev.type === 'invite-gone' || ev.type === 'presence' || ev.type === 'friends' || ev.type === 'cup-ready' || ev.type === 'account' || ev.type?.startsWith('room.')) {
+    if (ev.type === 'pong' || ev.type === 'invite' || ev.type === 'invite-declined' || ev.type === 'invite-gone' || ev.type === 'presence' || ev.type === 'friends' || ev.type === 'cup-ready' || ev.type === 'account' || ev.type === 'matchmaking' || ev.type?.startsWith('room.')) {
       if (ev.type === 'invite' && bellShown()) online.loadInvites();
       return online.onWsMessage(ev);
     }
@@ -1090,7 +1180,7 @@ function onBoardEvent(ev) {
   if (!autoScoreOn()) return;  // auto-scoring paused by the player
   if (botUp() || onlineWait()) {
     // Pulling darts out after a human visit still clears the visit's score during the bot's wait.
-    if (ev.type === 'takeout') cameraRemoval(true);
+    if (ev.type === 'takeout') cameraRemoval(true, ev.hand !== false);
     if (ev.type === 'removed') cameraRemoval(false);
     return;  // the computer or online opponent is throwing: nothing at the board is part of the game
   }
@@ -1108,8 +1198,9 @@ function onBoardEvent(ev) {
   if (ev.type === 'removed') return cameraRemoval(false);
   // A takeout with no darts thrown is just someone touching the board.
   if (ev.type === 'takeout') {
-    if (knockHold.list(gameKey()).length) { knockHold.deferTakeout(gameKey()); return renderGame(); }
-    cameraRemoval(true);
+    const byHand = ev.hand !== false || !featureOn('pullOut');  // false: the last dart dropped out by itself (server/tracker.py)
+    if (byHand && knockHold.list(gameKey()).length) { knockHold.deferTakeout(gameKey()); return renderGame(); }
+    cameraRemoval(true, byHand);
   }
 }
 // The held darts count, in order, then a take-out that waited for them.
@@ -1248,13 +1339,12 @@ export function say(text, opts) {
 }
 export function sayBanter(text, opts = {}) {
   if (!sfxOn() || !careerOpt('banter') || !careerOpt('banterVoice')) return;
-  if (opts.clipUrl) {
-    // The voice plays the clip when nobody is speaking, or says it itself if the clip won't load.
-    voice?.sayBanter?.(text, { ...opts, gain: 0.95, rate: 1.0 });
-    return;
-  }
-  voice?.sayBanter?.(text, opts);
+  // A clip is played when nobody is speaking, or the line is said by the device's voice if it won't load.
+  voice?.sayBanter?.(text, opts.clipUrl ? { ...opts, gain: 0.95 } : opts);
 }
+// Once nobody has spoken for a moment (voice.js): when a Career opponent has something to say.
+export const whenQuiet = (...args) => voice.whenQuiet(...args);
+export const speakingNow = () => voice.speaking();
 addEventListener('click', () => { voice?.unlock?.(); sfx?.unlock?.(); }, { capture: true, once: true });
 addEventListener('pointerdown', () => sfx?.unlock?.(), { capture: true });
 addEventListener('keydown', () => sfx?.unlock?.(), { capture: true });
@@ -1268,14 +1358,19 @@ const sportSizes = new WeakMap();
 // Not the menu or the settings on a phone or a tablet, though: there the middle
 // of the page scrolls instead (see STACKED and style.css), so nothing gets too
 // small to read or to tap.
+let sideRoom = '';  // the window the game's side was last scaled for
 export function fit() {
   const side = $app.querySelector?.('.side');
   const shots = side?.querySelector?.('.sport-shots');
   const previous = side && sportSizes.get(side);
   const keepScale = shots?.hasAttribute('data-handoff') && previous &&
     previous.width === globalThis.innerWidth && previous.height === globalThis.innerHeight;
+  // The card of a visit just over doesn't change the scale either, or the buttons would move under a finger.
+  const room = `${globalThis.innerWidth}x${globalThis.innerHeight}`;
+  const flashing = !!side?.closest?.('.game.flashing') && sideRoom === room;
+  if (!flashing) sideRoom = room;
   for (const el of $app.querySelectorAll('.page, .side, .tvbar, .pick, .setup')) {
-    if (el !== side || !keepScale) el.style.zoom = '';
+    if (el !== side || !(keepScale || flashing)) el.style.zoom = '';
   }
   const home = $app.querySelector?.('.home-body');
   const homeGrid = home && globalThis.getComputedStyle?.(home).overflowY !== 'auto';
@@ -1291,7 +1386,7 @@ export function fit() {
     if (small && el.matches?.('.side')) continue;
     if (stacked && el.matches?.('.cams-page')) continue;
     const spills = () => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
-    for (let z = 0.95; z >= 0.4 && spills(); z -= 0.05) el.style.zoom = z.toFixed(2);
+    for (let z = (Number(el.style.zoom) || 1) - 0.05; z >= 0.4 && spills(); z -= 0.05) el.style.zoom = z.toFixed(2);
   }
   if (shots && !keepScale) sportSizes.set(side, { width: globalThis.innerWidth, height: globalThis.innerHeight });
   else if (side && !shots) sportSizes.delete(side);
@@ -1303,7 +1398,8 @@ export function fit() {
 function fitTop() {
   for (const top of $app.querySelectorAll('.side > .top')) {
     top.classList?.remove('tight');
-    const cut = [...top.querySelectorAll?.('.title b, .conn') ?? []].some(el => el.scrollWidth > el.clientWidth);
+    const cut = [...top.querySelectorAll?.('.title b, .conn') ?? []].some(el => el.scrollWidth > el.clientWidth)
+      || top.querySelector?.('.pg-find')?.clientWidth < 72;  // (the search for a match, with its time)
     if (cut || top.scrollWidth > top.clientWidth) top.classList.add('tight');
   }
 }
@@ -1373,6 +1469,7 @@ function place() {
     url = leagueView.view === 'join' ? `#/league/join/${leagueView.code}` : `#/league${leagueView.id ? `/${leagueView.id}` : ''}`;
   }
   if (screen === 'career') { at.careerPlayer = careerView.player; url = '#/career'; }
+  if (screen === 'throw') url = '#/throw';
   if (screen === 'overlay') url = location.hash || '#/overlay';
   return [at, '', url];
 }
@@ -1404,6 +1501,7 @@ function fromHash() {
   if (a === 'league' && b === 'join' && /^[A-Za-z0-9]{6}$/.test(parts[2] ?? '')) return { screen: 'tournament', league: { view: 'join', code: parts[2].toUpperCase() } };
   if (a === 'league') return { screen: 'tournament', league: { view: b && b !== 'join' ? 'one' : 'list', id: b && b !== 'join' ? b : null } };
   if (a === 'career' && !b) return { screen: 'career' };
+  if (a === 'throw' && !b) return { screen: 'throw' };
   if (a === 'start' && !b) return { screen: 'start' };
   // the link the cameras' computer shows when pairing: Cameras with its code filled in
   if (a === 'pair' && pairCodeIn(location.hash)) { pairing.code = pairCodeIn(location.hash); keepPairCode(pairStore, pairing.code, Date.now()); return { screen: 'cameras' }; }
@@ -1437,6 +1535,7 @@ function show(at) {
   if (at.screen === 'tournament' && at.league && (onlineFeature('onlineLeagues') || linkView(at.league.view))) return openLeagues(at.league);
   if (at.screen === 'tournament') return openTournament(at.tourId ?? null, !!at.tourPast);
   if (at.screen === 'career') return careerEnabled() ? openCareer(at.careerPlayer ?? null) : renderHome();
+  if (at.screen === 'throw') return throwEnabled() ? openThrow() : renderHome();
   if (at.screen === 'overlay') return renderOverlay();
   if (at.screen === 'settings') { settingsView.tab = at.settingsTab ?? settingsView.tab; settingsView.open = !!at.settingsOpen; settingsView.fromList = !!at.fromList; return renderSettings(); }
   if (at.screen === 'home') return renderHome();
@@ -1455,9 +1554,7 @@ addEventListener('popstate', e => {
   roster.removeArmed = roster.adding = roster.naming = false;
   roster.formError = '';
   roster.dartsForm = roster.dartsError = null;
-  closeFirst();
-  closeQuit();
-  dropBull();
+  for (const close of [closeFirst, closeQuit, dropBull, closePlayerReport, closeBlock, closeSafety]) close();
   if (e.state?.screen) { depth = e.state.depth ?? 0; return withParts(e.state, show); }
   depth++;  // an address typed in by hand: a new entry with nothing riding along
   withParts(fromHash(), at => { show(at); mark(); });
@@ -1482,6 +1579,7 @@ export function begin() {
     return;
   }
   if (account.locked) return renderLanding();
+  newHere();
   // A guest with nobody on the list: "Guest" is there and picked, so the first game is one tap away.
   if (seatGuest({ account, players, setup, data, store, name: t('Guest') })) { loadPlayers(); saveSetup(); }
   // where they were going before they signed in (a friend's invite, a tournament's link): straight there, with no
@@ -1538,8 +1636,10 @@ function withParts(at, go) {
   const due = partsReady(parts);
   if (!due) return go(at);
   if (!$app.innerHTML) screen = 'opening';
+  const from = screen;
   due.then(() => {
     if (account.locked) return renderLanding();
+    if (screen !== from) return;  // gone somewhere else meanwhile (someone who has just signed up is asked their name)
     if (inOnline && !partHere('online')) return renderHub();
     go(at);
   });
@@ -1550,6 +1650,7 @@ onPart(part => {
     if (bellShown()) online.loadInvites();
     loadLeagueNews();
     cupsNow();
+    findConnected();
   }
   if (screen === 'hub') redraw(renderHub); else if (screen === 'home') redraw(renderHome); else if (screen === 'tournament') redraw(renderTournament);
 });
@@ -1558,8 +1659,8 @@ export function icon(d) {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 }
 // ---------- getting about ----------
-// The app's four places, a tap away from every screen but the game itself (and
-// the pages before the app: signing in, the desktop app's first questions).
+// The app's four places (with online play and the throw analyser, when they are on), a tap away from every screen but
+// the game itself (and the pages before the app: signing in, the desktop app's first questions).
 // They are drawn twice, and style.css shows one: along the top beside the name
 // on a computer, as a bar of tabs along the bottom on a phone or tablet.
 const PLACES = [  // [where, its name, its name where room is short, its picture]
@@ -1609,6 +1710,7 @@ function drawInLang() {
   if (screen === 'game') return renderGame();
   if (screen === 'tournament') return renderTournament();
   if (screen === 'career') return renderCareer();
+  if (screen === 'throw') return thrower?.drawThrow();
   if (screen === 'online') return renderOnline();
   if (screen === 'overlay') return renderOverlay();
 }
@@ -1616,9 +1718,10 @@ function drawInLang() {
 const ONLINE_PLACE = ['online', 'Online', 'Online', icon('<circle cx="9" cy="8" r="3"/><path d="M3 19a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.5a5 5 0 0 1 5.5 4.5"/>')];
 const BRAND_DART = '<svg class="brand-dart" viewBox="0 0 58 22" fill="none" stroke="var(--accent-ink, var(--accent, #f2d16b))" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 11h8M10 11l10-3h14l4 3-4 3H20z M38 11h18"/><path d="M2 11L7 4h6l-3 7 3 7H7z" fill="var(--accent-ink, var(--accent, #f2d16b))" fill-opacity=".35"/></svg>';
 const GEAR_ICO = icon('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/>');
-const navPlaces = () => onlineEnabled() ? [PLACES[0], PLACES[1], ONLINE_PLACE, ...PLACES.slice(2)] : PLACES;
+const THROW_PLACE = ['throw', 'Throw analyser', 'Throw', icon('<circle cx="6.5" cy="5" r="2.5"/><path d="M3.5 21l3-5.5v-5l6 2.5L15 7.5M6.5 15.5L10 21M18 6l4-1"/>')];
+const navPlaces = () => [PLACES[0], PLACES[1], ...(onlineEnabled() ? [ONLINE_PLACE] : []), ...PLACES.slice(2), ...(throwEnabled() ? [THROW_PLACE] : [])];
 const nav = (on, where) => `<nav class="nav ${where}" aria-label="Darts S.A.M">${navPlaces().map(([id, name, short, pic]) =>
-  `<button class="${id === on ? 'on' : ''}" data-nav="${id}"${id === on ? ' aria-current="page"' : ''}>${pic}<span class="long">${t(name)}</span><span class="short">${t(onlineEnabled() ? short : name)}</span></button>`).join('')}</nav>`;
+  `<button class="${id === on ? 'on' : ''}" data-nav="${id}"${id === on ? ' aria-current="page"' : ''}>${pic}<span class="long">${t(name)}</span><span class="short">${t(onlineEnabled() || throwEnabled() ? short : name)}</span></button>`).join('')}</nav>`;
 const userMono = () => {
   const n = account.account?.name || players[0]?.name || 'S';
   const parts = String(n).trim().split(/\s+/).filter(Boolean);
@@ -1672,7 +1775,7 @@ export const pageHead = on => `${sideNav(on)}<header class="row head">
     <button class="shell-icon-btn ${on === 'settings' ? 'on' : ''}" data-nav="settings"${on === 'settings' ? ' aria-current="page"' : ''} aria-label="${esc(t('Settings'))}">${GEAR_ICO}</button>
     ${account.guest ? `<button class="primary guest-in" data-act="guest-signin">${t('Sign in')}</button>` : ''}
   </div>
-</header>`;
+</header>${findLine(on)}`;
 export const pageFoot = on => nav(on, 'foot');
 // One place to another.
 function goTo(place) {
@@ -1684,6 +1787,7 @@ function goTo(place) {
   if (place === 'tournament') { openTournament(); return mark(deep); }
   if (place === 'online') openOnline();
   if (place === 'players') { statsView.drill = []; renderPlayers(); }
+  if (place === 'throw') openThrow();
   if (place === 'cameras') { camScreen.adding = false; camScreen.step = camScreen.note = ''; renderCameras(); }
   if (place === 'settings') { settingsView.open = settingsView.fromList = false; renderSettings(); }
   mark(deep);
@@ -1849,9 +1953,10 @@ $app.addEventListener('click', e => {
   const camview = e.target.closest('.camview');
   if (camview && e.target.tagName === 'IMG') return calibTap(+camview.dataset.cam, e.target, e);
   // tiles and lines can be tapped too, and so can the tournament's bracket and its matches
-  const b = e.target.closest('button, a[data-act], .cam-sheet-back[data-act], .game-rules-back[data-act], .bracket [data-act], .bracket[data-act], [data-drill], [data-sort], [data-sheet], [data-gear], [data-onboard], [data-slip]');
+  const b = e.target.closest('button, a[data-act], .cam-sheet-back[data-act], .chat-sheet-back[data-act], .chat-sheet[data-act], .game-rules-back[data-act], .bracket [data-act], .bracket[data-act], [data-drill], [data-sort], [data-sheet], [data-gear], [data-onboard], [data-slip]');
   if (!b) return;
   if (b.tagName === 'A') e.preventDefault();  // a link that does something on this page instead (see siteHead)
+  if (overFresh() && b.closest('.game.phone')) return;
   const d = b.dataset;
   if (d.act !== 'remove') roster.removeArmed = false;
   if (d.act !== 'addplayer' && d.act !== 'rename' && d.act !== 'remove') roster.formError = '';
@@ -1870,6 +1975,7 @@ $app.addEventListener('click', e => {
   if (d.act?.startsWith('match-del-')) {
     return deleteMatchAct(d.act, d.id);
   }
+  if (d.act === 'replay-video' || d.act === 'save-checkout') closeViewSheet($app);  // (on a phone they are among the Options)
   if (d.hub) {
     return hubAct(d.hub, d, {
       confirmNewGame,
@@ -1881,8 +1987,10 @@ $app.addEventListener('click', e => {
   if (d.act === 'online-bell') return openInvites(b);
   if (d.act === 'online-report') return openPlayerReport(b);
   if (d.act === 'online-block') return openBlock(b);
+  if (d.act === 'online-safety') return openSafety(b);
   if (d.act === 'online-rules-agree') return agreeRules();
   if (d.act?.startsWith('online-')) return onlineAct(d.act, d);
+  if (d.act?.startsWith('find-')) return findAct(d.act, b);
   if (d.hometab) {
     if (switchHomeTab(d.hometab)) saveSetup();
     return keepFocus(renderHome, focusSelectorFor(b));
@@ -2058,8 +2166,11 @@ $app.addEventListener('click', e => {
   if (d.camoff) return changeCameras('/cameras/enabled', { name: d.camoff, on: false });
   if (d.camon) return changeCameras('/cameras/enabled', { name: d.camon, on: true });
   if (d.showcam) { camScreen.shown = +d.showcam; camScreen.one = true; camScreen.adding = false; camScreen.calib = {}; camScreen.calibSel = null; camScreen.autoCal = null; camScreen.calibNote = camScreen.note = ''; camScreen.calibFailed = false; return renderCameras(); }
-  if (d.key === 'cancel') { numPad.ask = null; numPad.value = ''; return renderGame(); }
-  if (d.key) return padKey(d.key);
+  if (d.key && !d.act) {  // the number pad's (a switch may have a key as well, beside its act)
+    if (d.key !== 'cancel') return padKey(d.key);
+    numPad.ask = null; numPad.value = '';
+    return renderGame();
+  }
   if (d.quick !== undefined) return padQuick(+d.quick);
   if (d.ring) return keepFocus(() => gridRing(+d.ring), focusSelectorFor(b));
   if (d.bed) return keepFocus(() => gridDart(+d.bed), focusSelectorFor(b));
@@ -2263,7 +2374,7 @@ $app.addEventListener('click', e => {
     // A tournament's match is won: to its bracket, in place of the game (the result is in already).
     case 'tour-back': openTournament(match?.opts?.tournament?.id ?? null); return mark();
     case 'career': return careerEnabled() ? (openCareer(), mark(true)) : renderHome();
-    case 'career-back': return careerEnabled() ? (openCareer(match?.opts?.career?.playerId ?? null), mark()) : renderHome();
+    case 'career-back': return careerEnabled() ? (openCareer(match?.playerIds?.[0] ?? null), mark()) : renderHome();
     case 'quit': return askQuit();
     case 'home': return goHome();
     case 'settings': settingsView.open = settingsView.fromList = false; renderSettings(); return mark(true);
@@ -2299,8 +2410,7 @@ $app.addEventListener('click', e => {
     case 'save-checkout': return saveCheckout(match);
     case 'sharecard': return shareMatchCard(match);
     case 'tv': {
-      const curTv = settings.view === 'tv' || (settings.view == null && entryMode() === 'board' && (boardScoring() || phone.scoring()));
-      settings.view = curTv ? 'cards' : 'tv';
+      toggleTv();
       saveSettings();
       return renderGame();
     }
@@ -2313,7 +2423,7 @@ $app.addEventListener('click', e => {
       return renderGame();
     }
     case 'free-avg': settings.freeAvg = settings.freeAvg === false; saveSettings(); return renderGame();
-    case 'tvcam': settings.tvCam = settings.tvCam === false; saveSettings(); return renderGame();
+    case 'tvcam': settings.tvCam = !tvCamOn(); saveSettings(); return renderGame();
     case 'tvpip-off': settings.tvPip = false; saveSettings(); return renderGame();
     case 'board-takeover': boardClaim.takeOver(); return renderGame();
     case 'board-notnow': boardClaim.notNow(); return;
@@ -2346,7 +2456,7 @@ $app.addEventListener('click', e => {
       renderGame();
       return mark();
     }
-    case 'view-open': pauseSiege(); return openViewSheet($app, viewOptions());
+    case 'view-open': pauseSiege(); return openViewSheet($app, viewOptions(), viewTitle());
     case 'view-close': return void viewSheetTap($app, e.target);
     case 'game-rules': return openGameRules();
     case 'game-rules-close': return closeGameRules(e.target);
@@ -2362,6 +2472,7 @@ $app.addEventListener('click', e => {
       saveSettings();
       if (settings.sfx) sfx.dart({ seg: 20, mult: 3 }); else sfx.ambienceStop();
       return renderGame();
+    case 'caller-toggle': settings.voice = !settings.voice; saveSettings(); return renderGame();
     case 'mic-toggle':
       speech.toggle();
       return renderGame();
@@ -2375,16 +2486,16 @@ $app.addEventListener('click', e => {
       return;
     case 'miss': return localEditing() ? localGameAct('local-edit-miss') : botUp() || onlineWait() || pullWaiting() || compute(match).turnOver ? undefined : push({ t: 'dart', seg: 0, mult: 0, src: 'miss' });
     case 'warmup-skip': return finishWarmup();
-    case 'noscore': return noScore();
-    case 'bust': return bustVisit();
+    case 'noscore': return thirdFresh() ? undefined : noScore();
+    case 'bust': closeViewSheet($app); return bustVisit();
     case 'holdgo': return isOnlineMatch(match) && onlineHolding(match) ? online.sendHandoff() : endHold();
     case 'rt-toggle': return toggleRealtime();
     case 'arcade-board': return toggleArcadeBoard();
     case 'arcade-gfx': return toggleStreet3d();
     case 'next-end': return startNextEnd();
-    case 'botgo': return botUp() ? (clearTimeout(botTimer), onTakeout({ render: false }), botThrow()) : undefined;
+    case 'botgo': return botUp() ? (clearTimeout(botTimer), onTakeout({ render: false }), botThrow(true)) : undefined;
     case 'next':
-      if (onlineWait()) return;
+      if (onlineWait() || thirdFresh()) return;
       if (pullWaiting()) {
         const cur = compute(match);
         if (!cur.turn.length && !cur.turnOver) return onTakeout();
@@ -2401,7 +2512,7 @@ $app.addEventListener('click', e => {
     case 'reset': return resetDetection();
     case 'refreshcams': return refreshCameras();
     case 'addcam': return addCamera();
-    case 'report': closeViewSheet($app); return reportProblem();
+    case 'report': return reportProblem();
     case 'knock-accept': { const dart = knockHold.accept(gameKey(), +d.i); if (dart) push(dart); return heldDone(); }
     case 'knock-drop': knockHold.drop(gameKey(), +d.i); return heldDone();
     case 'knocked-fix': return lineUpKnocked(+d.cam, () => { if (screen === 'game' && match) renderGame(); });
@@ -2699,10 +2810,9 @@ document.addEventListener('keydown', e => {
     if (gameById(match.gameId).canKeep?.(s)) return push({ t: 'next', force: true });
     if (!s.lastVisit?.auto) return push({ t: 'next' });
   }
-  if (k === 't' && (e.shiftKey || pad) && canTv(game, s)) {  // (T alone begins a treble: T20)
+  if (k === 't' && (e.shiftKey || pad || !featureOn('typedDarts')) && canTv(game, s)) {  // (T alone begins a treble: T20)
     e.preventDefault();
-    const curTv = settings.view === 'tv' || (settings.view == null && entryMode() === 'board' && (boardScoring() || phone.scoring()));
-    settings.view = curTv ? 'cards' : 'tv';
+    toggleTv();
     saveSettings();
     return renderGame();
   }
@@ -2762,7 +2872,7 @@ const askWho = first => account.load().then(() => {
   if (!first && account.account && isOnlineMatch(match)) online.loadRoom(match.online.roomId).catch(() => {});
   if (!account.hosted) {
     loadRelease();
-    call('/api/status', 'GET', undefined, 3000).then(s => { account.setFeatures(s?.features); featuresKnown(); if (s?.settings?.cast_app_id) cast.init(s.settings.cast_app_id); }).catch(() => {});
+    call('/api/status', 'GET', undefined, 3000).then(s => { account.setFeatures(s?.features); newHere(); featuresKnown(); if (s?.settings?.cast_app_id) cast.init(s.settings.cast_app_id); }).catch(() => {});
     return loadShare();
   }
   featuresKnown();
@@ -2776,14 +2886,16 @@ const askWho = first => account.load().then(() => {
 });
 const asked = askWho(true);
 // The very first time at an address there is nothing to say whether it opens on
-// the welcome page or the menu: wait for the answer, though not for long.
+// the welcome page or the menu: wait for the answer, though not for long. The same where somebody
+// who signed up here still has a question to answer (welcome.js): it is asked once it is known who this is.
 // A language other than English is waited for too (i18n.js), so that the app doesn't open in English first.
 onLangLoaded(() => { redraw(drawInLang); publishTv(); });
 const words = langReady();
 const within = (what, ms) => what && Promise.race([what, new Promise(done => setTimeout(done, ms))]);
+const owed = store.get('unnamed', null) ?? store.get('newcomer', null);
 // Even returning devices need the current session and feature list before showing a QR or approving one.
 const tvLink = tvScan || location.hash === '#/tv-login' || keptGoing(goStore, Date.now())?.screen === 'tvApproval';
-const waits = [tvLink ? asked : within(account.undecided && asked, 1500), within(words, 4000)].filter(Boolean);
+const waits = [tvLink ? asked : within((account.undecided || owed) && asked, 1500), within(words, 4000)].filter(Boolean);
 if (waits.length) { screen = 'opening'; Promise.all(waits).then(begin); }
 else begin();
 

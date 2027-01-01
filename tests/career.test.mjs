@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  PROS, TIERS, applyRecommendedTier, canPromote, careerMatchSummary, careerUndoKeep, dropUnnumberedResets, formatCareerEvent, mergeCareers, moveCareers, newCareer, nextCareerMatch,
+  PROS, TIERS, canPromote, careerMatchSummary, careerUndoKeep, dropUnnumberedResets, formatCareerEvent, mergeCareers, moveCareers, newCareer, nextCareerMatch,
   orderOfMerit, recommendedTier, recordCareerResult, seasonComplete, seasonReview, selectCareerPlayer, startNextSeason
 } from '../web/career.js';
 import { loadLang, setLang, t } from '../web/i18n.js';
@@ -225,10 +225,70 @@ test('career: two copies of the careers meet: newest wins, a tie keeps mine, a r
   assert.deepEqual(mergeCareers({ careers: { 4: c(4, 8), '-1': c(-1, 1) } }, { careerResets: { 4: 6 } }).careers,
     { 4: c(4, 8), '-1': c(-1, 1) });
   // a career moved to the account's number counts as saved never: the account's own wins
-  const moved = moveCareers({ '-1': c(-1, 90) }, [[-1, 7]]);
-  assert.deepEqual(moved, { 7: c(7, 0) });
+  const moved = moveCareers({ '-1': { ...c(-1, 90), id: 'g' } }, [[-1, 7]]);
+  assert.deepEqual(moved, { 7: { ...c(7, 0), id: 'g', moved: true } });
   assert.deepEqual(mergeCareers({ careers: moved }, { careers: { 7: c(7, 3) } }).careers, { 7: c(7, 3) });
-  assert.deepEqual(mergeCareers({ careers: moved }, {}).careers, { 7: c(7, 0) });
+  assert.deepEqual(mergeCareers({ careers: moved }, {}).careers, { 7: { ...c(7, 0), id: 'g' } });  // (the mark has done its work)
+});
+
+// A guest's career, moved to the number their player got, against what the account has there.
+test('career: one that has moved to an account gives way to the account\'s own, whenever either was played', () => {
+  const played = (career, at) => ({ ...recordCareerResult(career, { won: true, legs: [2, 0], avg: 50, now: at, random: seeded(at) }), saved: at });
+  const begun = (pid, seed, id) => { const { id: made, ...rest } = newCareer(pid, { startTier: 0, random: seeded(seed) }); return { ...rest, ...(id && { id }), saved: 1 }; };
+  const merged = (mine, theirs, resets) => mergeCareers({ careers: { 7: mine } }, { careers: theirs && { 7: theirs }, careerResets: resets }).careers[7];
+  for (const [guests, own] of [['g', 'a'], [null, 'a'], ['g', null], [null, null]]) {  // (up to 2.12 a career had no id)
+    const account = played(begun(7, 11, own), 20), guest = moveCareers({ '-1': played(begun(-1, 12, guests), 30) }, [[-1, 7]])[7];
+    assert.ok(guest.id && guest.moved && guest.saved === 0);
+    const on = { ...played(guest, 90), moved: true };  // played on before it has met the account's (screens/career.js, saveCareer)
+    for (const mine of [guest, on]) {
+      assert.deepEqual(merged(mine, account), account);
+      assert.deepEqual(merged(mine, { ...account, saved: 0 }), { ...account, saved: 0 });  // (itself a guest's once, and not played on since)
+      const { moved, ...stays } = mine;
+      assert.deepEqual(merged(mine, null), stays);  // none there: it is the account's from here on
+      assert.deepEqual(merged(mine, null, { 7: 95 }), { ...stays, saved: 96 });  // one reset there once was another one
+    }
+    // its own copy, sent and played on since before the answer came: the newest
+    const { moved, ...sent } = guest;
+    assert.equal(merged(on, sent).history.length, 2);
+    assert.equal(merged({ ...sent, moved: true }, { ...played(sent, 90) }).history.length, 2);
+  }
+});
+
+test('career: one that 2.12 or before moved, with no id and no mark, is still told from the account\'s own', () => {
+  const { id, ...bare } = newCareer(7, { startTier: 0, random: seeded(21) });
+  const { id: other, ...theirs } = newCareer(7, { startTier: 0, random: seeded(22) });
+  const played = (career, at) => ({ ...recordCareerResult(career, { won: true, legs: [2, 0], avg: 50, now: at, random: seeded(at) }), saved: at });
+  const merged = (x, y) => mergeCareers({ careers: { 7: x } }, { careers: { 7: y } }).careers[7];
+  const mine = { ...bare, saved: 0 }, on = { ...played(mine, 90), moved: true };
+  assert.deepEqual(merged(on, played(theirs, 20)), played(theirs, 20));
+  assert.equal(merged(on, mine).saved, 90);  // its own older copy
+  let season = on;
+  while (!seasonComplete(season)) season = played(season, season.saved + 1);
+  season = { ...startNextSeason(season, { random: seeded(5) }), saved: 200, moved: true };
+  assert.equal(merged(season, { ...played(mine, 90) }).saved, 200);  // (a season on, against other opponents)
+  assert.equal(merged(season, mine).saved, 200);
+});
+
+test('career: a match won as a guest can still be undone once their career has moved, and never undoes the account\'s own', () => {
+  const kept = new Map(), store = { get: (k, d) => kept.has(k) ? JSON.parse(kept.get(k)) ?? d : d, set: (k, v) => kept.set(k, JSON.stringify(v)) };
+  for (const id of ['g', undefined]) {
+    const { id: made, ...bare } = newCareer(-1, { startTier: 0, random: seeded(31) });
+    const before = { ...bare, ...(id && { id }), saved: 10 };
+    const after = { ...recordCareerResult(before, { won: true, legs: [2, 0], avg: 50, now: 20, random: seeded(4) }), saved: 20 };
+    const undo = careerUndoKeep(store);
+    undo.record('m1', -1, before, after);
+    const now = moveCareers({ '-1': after }, [[-1, 7]])[7];
+    undo.moved(after, now);
+    const back = undo.take('m1', now);
+    assert.deepEqual(back, { ...before, id: now.id, playerId: 7, saved: 0 });
+    // The account has one of its own there: the guest's is dropped, and what is kept of it is no copy of the account's.
+    undo.record('m1', -1, before, after);
+    const { id: theirs, ...own } = newCareer(7, { startTier: 0, random: seeded(32) });
+    const stays = moveCareers({ '-1': after, 7: { ...own, saved: 0 } }, [[-1, 7]])[7];
+    assert.deepEqual(stays, { ...own, saved: 0 });
+    undo.moved(after, stays);
+    assert.equal(undo.take('m1', stays), null);
+  }
 });
 
 test('career: season rollover at World Championship (tier 4) keeps tier, trophies, and points', () => {
@@ -421,7 +481,7 @@ test('career: match history formats structured eventMeta live across en/de/ja an
   }
 });
 
-test('career: setup auto-selects recommended tier on load and player switch while respecting manual pick', () => {
+test('career: setup auto-selects the recommended tier if it is known as it opens, and on player switch, while respecting manual pick', () => {
   const view = { player: null, pickTier: 0, pickTierManual: false };
 
   // Open player 1 before avg loads
@@ -430,26 +490,22 @@ test('career: setup auto-selects recommended tier on load and player switch whil
   assert.equal(view.pickTier, 0);
   assert.equal(view.pickTierManual, false);
 
-  // Player 1's X01 avg resolves (70 -> Challenge Tour tier 2)
-  applyRecommendedTier(view, 70);
+  // Opened again once player 1's X01 avg is known (70 -> Challenge Tour tier 2)
+  selectCareerPlayer(view, 1, 70);
   assert.equal(view.pickTier, 2);
 
-  // User manually picks tier 0 -> subsequent avg updates or re-opening same player keep manual pick
+  // User manually picks tier 0 -> re-opening same player keeps manual pick
   view.pickTier = 0;
   view.pickTierManual = true;
-  applyRecommendedTier(view, 70);
-  assert.equal(view.pickTier, 0);
   selectCareerPlayer(view, 1, 70);
   assert.equal(view.pickTier, 0);
   assert.equal(view.pickTierManual, true);
 
-  // Switching to player 2 clears manual override and auto-selects once avg resolves
+  // Switching to player 2 clears manual override
   selectCareerPlayer(view, 2, null);
   assert.equal(view.player, 2);
   assert.equal(view.pickTierManual, false);
   assert.equal(view.pickTier, 0);
-  applyRecommendedTier(view, 90);
-  assert.equal(view.pickTier, 3);
 
   // Switching back to player 1 with cached avg immediately selects player 1's recommended tier
   selectCareerPlayer(view, 1, 70);

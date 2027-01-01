@@ -14,7 +14,15 @@ def main():
     assert hoststore.clean_nickname("  Sam   the  Man ") == "Sam the Man"
     assert hoststore.clean_nickname("x" * 200) == "x" * 24
     assert hoststore.clean_nickname("<b>Sam</b>") == "<b>Sam</b>"  # stored as typed; the app escapes it
-    for bad in ["", "   ", "\n\t"]:
+    # What nobody sees goes, as it could turn the words around the name round, or be a name of nothing. What only looks
+    # like nothing stays: the joiners of an emoji or of Persian, the letters inside the flag of England, accents.
+    assert hoststore.clean_nickname("\u202eSam\u200b the\u2066 Man\ufeff\x07") == "Sam the Man"
+    england, family, persian = "🏴\U000e0067\U000e0062\U000e0065\U000e006e\U000e0067\U000e007f", "👩\u200d👧", "می\u200cروم"
+    for good in (england, family, persian, "❤\ufe0f", "José", "Jose\u0301", "ソニック", "180!"):
+        assert hoststore.clean_nickname(good) == good
+    assert (hoststore.shown_nickname("\u202eSam"), hoststore.shown_nickname("\u200b\u3164")) == ("Sam", "Player")  # an old one
+    assert hoststore.clean_nickname("Sam\U0001d159") == "Sam"
+    for bad in ["", "   ", "\n\t", "\U000e0080", "\ufff0", "\U0001d159", "\u200b\u200b", "\u202e \u2800", "\u3164", "\u200d\u200d", "\ufe0f", "\u200d" * 24 + "Sam"]:
         try:
             hoststore.clean_nickname(bad)
             raise AssertionError("accepted an empty nickname")

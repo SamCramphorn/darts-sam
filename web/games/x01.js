@@ -258,11 +258,11 @@ export default {
     return [1, 2, 3].filter(d => checkout(n, d, s.opts.out ?? 'double'));
   },
 
-  summary(s, i) {
+  summary(s, i, { tally: counted = true } = {}) {  // tally: false where the legs and sets are shown beside it
     const avg = s.thrown[i] ? (s.points[i] / s.thrown[i] * 3).toFixed(1) : '–';
     // A bust counts as a full visit of three darts, the same as in the average.
     const n = s.thrown[i], cap = s.opts.maxDarts || 0;
-    const tally = [setsTo(s) > 1 ? tr('sets {n}', { n: s.sets[i] }) : '', legsTo(s) > 1 || setsTo(s) > 1 ? tr('legs {n}', { n: s.legs[i] }) : '']
+    const tally = !counted ? '' : [setsTo(s) > 1 ? tr('sets {n}', { n: s.sets[i] }) : '', legsTo(s) > 1 || setsTo(s) > 1 ? tr('legs {n}', { n: s.legs[i] }) : '']
       .filter(Boolean).map(x => x + ' · ').join('');
     const dartsText = cap ? tr('{used}/{cap} darts', { used: s.legThrown[i], cap }) : tp(n, '{n} dart', '{n} darts');
     return { big: s.score[i], small: `${tally}${dartsText} · ${tr('avg {avg}', { avg })}` };

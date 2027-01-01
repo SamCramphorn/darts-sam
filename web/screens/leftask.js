@@ -15,16 +15,18 @@ export function closeLeft() { ask?.remove(); ask = null; }
 
 // next: what the first button says (a tournament's match goes back to its tournament).
 // only: that button alone (a league's match). report: the button to report who left ('' for none).
-export function openLeft({ title, line, next = t('New match'), only = false, report = '' }, { onNew, onBack, onReport }) {
+// rate: the stars for who left ('' for none, screens/findmatch.js); one that is pressed leaves the dialog open.
+// still: the keyboard waits on the dialog, not on a button: Enter or Space meant for a score must not start a search.
+export function openLeft({ title, line, next = t('New match'), only = false, report = '', rate = '', still = false }, { onNew, onBack, onReport, onStar }) {
   closeLeft();
   const opened = Date.now();
   // (a report begun before they left stays on top, to be finished)
   const sheet = document.querySelector('.reportsheet');
   ask = document.body.insertBefore(document.createElement('div'), sheet);
   ask.className = 'modal leftask';
-  ask.innerHTML = `<div class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="leftTitle" aria-describedby="leftText">
+  ask.innerHTML = `<div class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="leftTitle" aria-describedby="leftText"${still ? ' tabindex="-1"' : ''}>
     <h1 id="leftTitle">${esc(title)}</h1>
-    <p class="muted" id="leftText">${esc(line)}</p>
+    <p class="muted" id="leftText">${esc(line)}</p>${rate}
     <div class="modal-actions"><button class="primary" type="button" data-left="new">${esc(next)}</button>${only ? '' : `
       <button type="button" data-left="back">${t('Back to Online')}</button>`}</div>${report}</div>`;
   const buttons = [...ask.querySelectorAll('[data-left]')], all = [...ask.querySelectorAll('button')];
@@ -35,14 +37,17 @@ export function openLeft({ title, line, next = t('New match'), only = false, rep
   };
   buttons[0].onclick = () => answer(onNew);
   if (!only) buttons[1].onclick = () => answer(onBack);
-  for (const b of all) if (!buttons.includes(b)) b.onclick = () => onReport(b);  // (outside the page's own click handler)
+  const stars = [...ask.querySelectorAll('.mm-stars button')];
+  for (const b of stars) b.onclick = () => { if (Date.now() - opened >= QUIET) onStar(b); };
+  for (const b of all) if (!buttons.includes(b) && !stars.includes(b)) b.onclick = () => onReport(b);  // (outside the page's own click handler)
   ask.onkeydown = e => {
     e.stopPropagation();
     if (e.key === 'Escape') { e.preventDefault(); return answer(only ? onNew : onBack); }
     if (e.key === 'Tab') {
       e.preventDefault();
-      all.at((all.indexOf(document.activeElement) + (e.shiftKey ? -1 : 1)) % all.length).focus();
+      const on = all.filter(b => !b.disabled && b.isConnected !== false), at = on.indexOf(document.activeElement);  // (blocked meanwhile: that button has gone)
+      on.at(at < 0 && e.shiftKey ? -1 : (at + (e.shiftKey ? -1 : 1)) % on.length).focus();
     }
   };
-  if (!sheet) buttons[0].focus();
+  if (!sheet) (still ? ask.querySelector('.modal-card') : buttons[0]).focus();
 }

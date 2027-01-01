@@ -8,8 +8,10 @@ What the app keeps and shows once it is running. Setting it up is in
 
 Open Darts S.A.M and choose whether to share anonymous games. This is
 independent of an online account and email preferences. Enter a player
-name and country, then choose **Set up a camera** or **Start 15-dart practice**.
-You can also take a tour or tap the demo board without saving scores.
+name (the country is optional), then say how you will score: **By hand** or
+**With cameras**. You can change this at any time. **Warm up: 15 darts** starts
+a practice game, and you can also take a tour or tap the demo board without
+saving scores.
 
 1. Choose **USB camera** for webcams plugged into the computer, or **Phone
    or network camera** for a camera with a local network address.
@@ -163,11 +165,21 @@ you report a dart, the camera's last few pictures go to your account, to help
 put it right; and if you said yes to keeping a picture with an achievement, that
 picture is kept with your games.
 
+## Entering a score by hand
+
+A switch over the board says how: **Total** (type what the visit came to, in X01,
+121 Checkout and Count Up), **Each dart** (a grid of numbers) or **Board** (tap where
+it landed). The World of Sports games have the board only. The choice is kept on
+that device.
+
+On a keyboard, type a dart as `20`, `T20`, `D16`, `25` or `50` and press Enter.
+**Shift+T** is the TV view.
+
 ## When a dart is scored wrongly
 
 Tap that dart in the visit and tap the board where it really is, or use
 **Undo** to take back the last dart. Once the darts are out, use **Fix last
-visit**. If the cameras got it wrong, press **View**, then **Report a dart**,
+visit**. If the cameras got it wrong, press **Report** in the top bar,
 before pulling the darts: the server saves what each camera saw, and the app
 then shows each
 camera's picture marked up and asks what the dart should have been.
@@ -179,7 +191,9 @@ Things the cameras don't do yet:
 - A dart only one camera can see (hidden behind earlier darts from the
   others) is not scored: enter it by tapping the board.
 - Not every bounce-out is noticed. The app often asks **Bounce-out?**, with
-  **Count as Miss** or **Ignore**. If it doesn't ask, press **Miss**.
+  **Count as Miss** or **Ignore**. If it doesn't ask, press
+  **Miss**, or just pull your darts out: the visit ends, and a dart the cameras
+  didn't see counts as a miss. **Undo** opens the visit again.
 
 And about the rest:
 
@@ -204,6 +218,9 @@ missing.
 
 You can also play without signing in. Those games stay on that device, in that
 browser, and go to the account of whoever signs in there next.
+
+**Settings → Account → Download my data** gives you everything of your
+account's in one zip file.
 
 ### Signing in on an LG TV
 

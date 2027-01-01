@@ -11,7 +11,10 @@
 import { dartLabel } from '../board.js';
 import { waveGap } from '../games/zombies.js';
 import { fmtNum, t } from '../i18n.js';
-import { playBossRoar, preloadArcadeAudio, stopArcadeMusic, syncArcadeMusic } from './sfx.js';
+
+// The sounds join in when they have loaded. Without them a siege is played in silence.
+let sounds = {};
+import('./sfx.js').then(m => { sounds = m; }, () => {});
 
 const MAX_ZOMBIES = 6;
 const MAX_ITEMS = 4;
@@ -45,6 +48,9 @@ const DAY_NAME = {
   Morning: () => t('MORNING'), Midday: () => t('MIDDAY'), Evening: () => t('EVENING'), Midnight: () => t('MIDNIGHT'),
 };
 
+// The siege bar's pictures, drawn in the button's own colour
+const barSvg = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const BAR_SVG = { back: barSvg('M15 4 7 12l8 8'), undo: barSvg('M8 5 3.5 9.5 8 14M4 9.5h10a5.5 5.5 0 0 1 0 11H9'), pause: barSvg('M8.5 5v14M15.5 5v14'), go: barSvg('M8 5l11 7-11 7z') };
 const ITEM_SVG = {
   medkit: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 8.5v8M8 12.5h8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
   ap: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l5 8v11H7V10z" fill="currentColor"/><path d="M7 15h10" stroke="#0d1016" stroke-width="2"/></svg>',
@@ -226,11 +232,45 @@ function createFxCanvas(canvas) {
   };
 }
 
+// Where the numbers go on the modelled street. The nearest zombie's stays over its head; one that would lie across it leans
+// aside or moves up on its string, whichever is less. None lies under the bar or the pill that hangs from it: with no room
+// above, a number goes below them. x and y are the middle of a number's foot in the picture's pixels, the pill's too.
+export function spreadTags(tags, room) {
+  const placed = room.pill ? [room.pill] : [];
+  const clear = (x, y, w, h, down) => {
+    for (let again = 0; again < 8; again++) {
+      const over = placed.find(q => Math.abs(q.x - x) < (q.w + w) / 2 && y > q.y - q.h && y - h < q.y);
+      if (!over) break;
+      y = down ? over.y + h : over.y - over.h;
+    }
+    return y;
+  };
+  for (const tag of tags.sort((a, b) => b.zIndex - a.zIndex)) {
+    const { entry } = tag, w = entry.w * tag.scale + 4, h = entry.h * tag.scale + 3;
+    let best = null;
+    for (const lean of [0, 0.22, -0.22, 0.42, -0.42]) {
+      const x = tag.x + lean * w, up = clear(x, tag.y, w, h), fits = up - h >= room.top;
+      const y = fits ? up : clear(x, Math.max(tag.y, room.top + h), w, h, true);
+      const cost = Math.abs(tag.y - y) + (fits ? 0 : 40) + Math.abs(lean) * w * 0.4 + (x < w / 2 || x > room.wide - w / 2 ? 80 : 0) - (entry.lean === lean ? 6 : 0);
+      if (!best || cost < best.cost) best = { x, y, w, h, lean, cost };
+    }
+    placed.push(best);
+    entry.lean = best.lean;
+    const go = (now, want) => now == null || Math.abs(want - now) < 0.5 ? want : now + (want - now) * 0.25;
+    entry.lift = go(entry.lift, tag.y - best.y);
+    entry.side = go(entry.side, best.x - tag.x);
+    tag.y -= entry.lift;
+    tag.x += entry.side;
+    entry.el.style.setProperty('--string', `${(Math.max(0, entry.lift) / tag.scale).toFixed(1)}px`);
+    entry.el.style.setProperty('--side', `${(-entry.side / tag.scale).toFixed(1)}px`);
+  }
+}
+
 // siegeModels: our own Blender-made zombies and street (the unreleased feature of that name, screens/home.js featureOn)
 export function createZombiesStage({ siegeModels = false } = {}) {
   let root = null;
   let els = {};
-  let fx = null;
+  let fx2d = null;
   let gl = null;
   let use3d = true;
   let cameraActiveNow = false;
@@ -240,6 +280,8 @@ export function createZombiesStage({ siegeModels = false } = {}) {
   let barrelEl = null;
   let barrelId = null;
   let lastWave = 0;
+  let endedAt = 0; // when the end card came up
+  let bars = null; // watches the height of the two bars, which the siege street is composed between
 
   const PACKS = [
     ...(siegeModels ? [{ id: 'siege', label: t('Pack: Siege'), title: t('Our own zombies, made in Blender — click to try another 3D style') }] : []),
@@ -289,15 +331,52 @@ export function createZombiesStage({ siegeModels = false } = {}) {
     syncPackBtn();
   }
 
+  // How much of the 3D picture the bars cover, top and bottom. What has been picked up may lie over the sandbags.
+  function insets() {
+    const pic = els.glWrap?.getBoundingClientRect(), top = els.top?.getBoundingClientRect(), darts = els.darts?.getBoundingClientRect();
+    return pic && top && darts ? { top: Math.max(0, top.bottom - pic.top), bottom: Math.max(0, pic.bottom - darts.top + 6) } : {};
+  }
+
+  // What the numbers must keep clear of: the picture's edges, the bar (and the helicopter's banner under it), and the streak's pill
+  const room = { wide: 1e4, top: 0, pill: null };
+  function measureRoom() {
+    const pic = els.glWrap?.getBoundingClientRect(), pill = els.buffs?.childElementCount ? els.buffs.getBoundingClientRect() : null;
+    if (!pic) return;
+    const { top = 0 } = insets(), banner = els.chopperBanner?.getBoundingClientRect();          // hidden, it measures nothing
+    Object.assign(room, { wide: pic.width, top: Math.max(top, (banner?.bottom ?? 0) - pic.top), pill: pill && { x: (pill.left + pill.right) / 2 - pic.left, y: pill.bottom - pic.top + 2, w: pill.width + 6, h: pill.height + 4 } });
+  }
+
+  // The modelled street takes a moment to load: until it is whole a soft still of the same street stands in for it.
+  // On a slow line the numbers come through after four seconds, and after fifteen the painted street takes over.
+  let curtainTimers = [];
+  function curtain(up) {
+    if (!siegeModels) return;
+    curtainTimers.forEach(clearTimeout);
+    curtainTimers = up ? [setTimeout(() => els.arena?.classList.add('late'), 4000), setTimeout(curtain, 15000, false)] : [];
+    els.arena?.classList.remove('late');
+    els.arena?.classList.toggle('curtain', up);
+  }
+
+  // Switched off and on again while it loads, the 3D view is started twice: only the last start is kept.
+  let starts = 0;
   function boot3d() {
     if (gl || !mounted || !els.glWrap || !use3d) return;
-    import('./zombies-3d.js?v=3').then(({ createZombies3D }) => {
-      if (!mounted || !els.glWrap || !use3d) return;
+    const mine = ++starts, wanted = () => mine === starts && mounted && use3d;
+    curtain(true);
+    import('./zombies-3d.js?v=4').then(({ createZombies3D }) => {
+      if (!wanted()) return;
       return createZombies3D(els.glWrap, {
         cameraActive: cameraActiveNow,
         modelPack,
         siegeModels,
+        insets,
         onProject(projected, barrelProj) {
+          if (siegeModels) {
+            const tags = projected.filter(pt => pt.visible && mobEls.has(pt.id)).map(pt => Object.assign(pt, { entry: mobEls.get(pt.id) }));
+            if (barrelEl?.tag && barrelProj?.visible) tags.push(Object.assign(barrelProj, { entry: barrelEl.tag }));
+            for (const { entry } of tags) if (!entry.w) Object.assign(entry, { w: entry.el.offsetWidth, h: entry.el.offsetHeight });
+            spreadTags(tags, room);
+          }
           for (const pt of projected) {
             const entry = mobEls.get(pt.id);
             if (!entry) continue;
@@ -318,14 +397,18 @@ export function createZombiesStage({ siegeModels = false } = {}) {
       });
     }).then(inst => {
       if (!inst) return;
-      if (!mounted || !use3d) { inst.destroy(); return; }
+      if (!wanted()) { inst.destroy(); return; }
       gl = inst;
+      gl.whenReady.then(() => { if (gl === inst) curtain(false); });
+      if (siegeModels) fx2d?.setRain(false);                         // the modelled street has its own
       gl.setCameraActive(cameraActiveNow);
       els.arena?.classList.add('has-3d');
       syncGfxBtn();
       if (latestArgs) gl.syncState(latestArgs.s, latestArgs.meta);
     }).catch(() => {
+      if (!wanted()) return;
       use3d = false;
+      curtain(false);
       els.arena?.classList.remove('has-3d');
       syncGfxBtn();
     });
@@ -338,6 +421,7 @@ export function createZombiesStage({ siegeModels = false } = {}) {
       boot3d();
     } else {
       if (gl) { gl.destroy(); gl = null; }
+      curtain(false);
       els.arena?.classList.remove('has-3d');
       syncGfxBtn();
       if (latestArgs) {
@@ -363,10 +447,11 @@ export function createZombiesStage({ siegeModels = false } = {}) {
   function spawnFloat(lane, yVal, text, cls = '') {
     if (!els.fx) return;
     const p = perspectivePos(lane, yVal);
+    const at = siegeModels && gl?.place(lane, yVal);
     const div = document.createElement('div');
     div.className = `zs-float ${cls}`;
-    div.style.left = `${p.leftPct}%`;
-    div.style.top = `${Math.max(14, p.topPct - 18)}%`;
+    div.style.left = at ? `${at.x.toFixed(0)}px` : `${p.leftPct}%`;
+    div.style.top = at ? `${Math.max(60, at.y).toFixed(0)}px` : `${Math.max(14, p.topPct - 18)}%`;
     div.textContent = text;
     els.fx.appendChild(div);
     setTimeout(() => div.remove(), 950);
@@ -432,11 +517,15 @@ export function createZombiesStage({ siegeModels = false } = {}) {
           `<span class="zm-step ${idx < z.prog ? 'done' : idx === z.prog ? 'now' : ''}">${seg}</span>`).join('');
         pips.innerHTML = '';
         entry.lastProg = z.prog;
+        entry.w = 0;
       }
     } else if (entry.lastHp !== z.hp || entry.lastMax !== z.maxHp) {
       plate.textContent = String(z.seg);
+      entry.w = 0;
       const count = Math.min(8, z.maxHp);
-      pips.innerHTML = z.maxHp <= 8
+      // one bar, cut into as many pieces as the zombie takes hits while they can still be counted
+      if (siegeModels) pips.innerHTML = `<i class="zm-bar" style="--hp:${(z.hp / z.maxHp).toFixed(3)};--cut:${z.maxHp <= 8 ? z.maxHp : 1}"></i>`;
+      else pips.innerHTML = z.maxHp <= 8
         ? Array.from({ length: count }, (_, i) => `<i class="${i < z.hp ? 'on' : ''}"></i>`).join('')
         : `<span class="zm-hp-txt">${z.hp}/${z.maxHp} HP</span>`;
       entry.lastHp = z.hp;
@@ -487,6 +576,7 @@ export function createZombiesStage({ siegeModels = false } = {}) {
           </div>`;
         }).join('')}</div>` : '';
 
+    if (els.overlay.hidden) endedAt = performance.now();
     els.overlay.hidden = false;
     els.overlay.innerHTML = `<div class="zs-endcard ${won ? 'win' : 'fall'}">
       <div class="zs-end-kicker">${kicker}</div>
@@ -515,9 +605,10 @@ export function createZombiesStage({ siegeModels = false } = {}) {
       barrelEl = null;
       barrelId = null;
       lastWave = 0;
-      root.innerHTML = `<div class="zs-arena phase-morning">
+      root.innerHTML = `<div class="zs-arena phase-morning${siegeModels ? ' siege' : ''}">
         <div class="zs-3d-wrap"></div>
-        <img class="zs-backdrop" src="arcade/art/street.webp" alt="" draggable="false">
+        <img class="zs-backdrop" src="arcade/art/street.webp" alt="" draggable="false">${siegeModels ? `
+        <img class="zs-still" alt="" draggable="false">` : ''}
         <div class="zs-grade"></div>
         <div class="zs-chopper-cone"></div>
         <div class="zs-mid-stripe" aria-hidden="true"><span>${t('50% LOOTER LINE')}</span></div>
@@ -598,6 +689,8 @@ export function createZombiesStage({ siegeModels = false } = {}) {
 
       els = {
         arena: root.querySelector('.zs-arena'),
+        top: root.querySelector('.zs-top'),
+        dock: root.querySelector('.zs-dock'),
         glWrap: root.querySelector('.zs-3d-wrap'),
         mobs: root.querySelector('.zs-mobs'),
         fxCanvas: root.querySelector('.zs-fx-canvas'),
@@ -624,6 +717,7 @@ export function createZombiesStage({ siegeModels = false } = {}) {
         boardBtn: root.querySelector('.board-btn'),
         scoreNum: root.querySelector('.zs-score-num'),
         buffs: root.querySelector('.zs-buffs'),
+        still: root.querySelector('.zs-still'),
         chopperBanner: root.querySelector('.zs-chopper-banner'),
         playerTag: root.querySelector('.zs-player-tag'),
         darts: root.querySelector('.zs-darts'),
@@ -631,10 +725,30 @@ export function createZombiesStage({ siegeModels = false } = {}) {
         bullLegend: root.querySelector('.zs-bull-legend'),
         overlay: root.querySelector('.zs-overlay'),
       };
+      if (siegeModels) {
+        // One bar on every screen: Menu and Undo are pictures with their names beside them where there is room.
+        // The 3D switch, the sound and the board are in the View sheet.
+        const named = (btn, svg, name) => { btn.innerHTML = `${svg}<span class="zs-lbl">${name}</span>`; btn.setAttribute('aria-label', name); btn.title = name; };
+        named(root.querySelector('.zs-top [data-act="home"]'), BAR_SVG.back, t('Menu'));
+        named(els.undoBtn, BAR_SVG.undo, t('Undo'));
+        if (globalThis.ResizeObserver) {
+          bars = new ResizeObserver(() => {
+            // The pills hang under the helicopter's banner, however many lines that takes (style.css)
+            const banner = els.chopperBanner.offsetHeight;
+            els.arena.style.setProperty('--zs-banner', `${banner && banner + 4}px`);
+            gl?.reframe();
+            measureRoom();
+          });
+          for (const bar of [els.top, els.dock, els.buffs, els.chopperBanner]) if (bar) bars.observe(bar);
+        }
+      }
+      // The clock can end a siege as a finger comes down on Miss or the board, and that tap is not meant for the card that is
+      // suddenly there: its buttons wait a moment, however often it is drawn again in that time.
+      els.overlay.addEventListener('click', e => { if (performance.now() - endedAt < 600) e.stopPropagation(); }, true);
       els.gfxBtn?.addEventListener('click', toggle3dMode);
       els.packBtn?.addEventListener('click', cycleModelPack);
       syncGfxBtn();
-      fx = createFxCanvas(els.fxCanvas);
+      fx2d = createFxCanvas(els.fxCanvas);
       // Warm the lazy ARCADE service-worker cache only for players who actually open Arcade.
       navigator.serviceWorker?.controller?.postMessage({ cacheArcade: true });
       boot3d();
@@ -654,10 +768,10 @@ export function createZombiesStage({ siegeModels = false } = {}) {
 
       // Drive scary background horror music & ambient zombie groans when live and sound is on
       if (getAudioCtx) {
-        if (sfxEnabled) preloadArcadeAudio(getAudioCtx);
+        if (sfxEnabled) sounds.preloadArcadeAudio?.(getAudioCtx);
         const musicOn = !!sfxEnabled && s.winner == null && (!rtMode || (rt?.running && !rt?.paused));
         const intense = s.hp <= 2 || phase === 'midnight' || s.zombies.some(z => z.type === 'boss' || z.y >= 72);
-        syncArcadeMusic(getAudioCtx, { on: musicOn, intense, zombies: s.zombies });
+        sounds.syncArcadeMusic?.(getAudioCtx, { on: musicOn, intense, zombies: s.zombies });
       }
 
       els.arena.classList.remove('phase-morning', 'phase-midday', 'phase-evening', 'phase-midnight');
@@ -667,7 +781,11 @@ export function createZombiesStage({ siegeModels = false } = {}) {
       els.arena.classList.toggle('is-chopper', !!s.chopper);
       els.arena.classList.toggle('has-barricade', s.barricade > 0);
       els.arena.classList.toggle('low-hp', s.hp <= 2 && s.winner == null);
-      fx?.setRain(!gl && (phase === 'evening' || phase === 'midnight'));
+      fx2d?.setRain(!gl && !(siegeModels && use3d) && (phase === 'evening' || phase === 'midnight'));
+      if (els.still && els.arena.classList.contains('curtain') && els.still.dataset.phase !== phase) {
+        els.still.dataset.phase = phase;
+        els.still.src = `arcade/models/stage/still-${phase}.webp`;
+      }
 
       // Top HUD
       els.hpNum.textContent = `${s.hp}/${s.maxHp}`;
@@ -737,6 +855,15 @@ export function createZombiesStage({ siegeModels = false } = {}) {
         }
       }
 
+      if (siegeModels && rtMode) {                         // the clock's own button is a picture too, and says which
+        const name = els.rtBtn.textContent;
+        if (els.rtBtn.dataset.says !== name) {
+          els.rtBtn.dataset.says = name;
+          els.rtBtn.setAttribute('aria-label', name);
+          els.rtBtn.title = name;
+        }
+        els.rtBtn.innerHTML = `${rt?.running && !rt?.paused && !(rt?.countdown > 0) ? BAR_SVG.pause : BAR_SVG.go}<span class="zs-lbl">${name}</span>`;
+      }
       els.undoBtn.disabled = !match?.log?.length;
       els.soundBtn.classList.toggle('on', !!sfxEnabled);
       els.soundBtn.textContent = sfxEnabled ? t('SFX On') : t('SFX Off');
@@ -787,6 +914,7 @@ export function createZombiesStage({ siegeModels = false } = {}) {
             <img class="zb-img" src="${SPRITE_SRC.barrel}" alt="${t('Explosive barrel')}" draggable="false">
             <div class="zm-ground-shadow"></div>`;
           els.mobs.appendChild(barrelEl);
+          barrelEl.tag = { el: barrelEl };
           barrelId = s.barrel.id;
         }
         if (!gl) {
@@ -806,7 +934,8 @@ export function createZombiesStage({ siegeModels = false } = {}) {
       latestArgs = { s, meta: glMeta };
       if (gl) gl.syncState(s, glMeta);
 
-      // Crisp 2D Canvas FX & floating pops on new events
+      // Crisp 2D Canvas FX & floating pops on new events (the siege street in 3D has its own, in their right places)
+      const fx = siegeModels && gl ? null : fx2d;
       if (grew && !shrank && newEvents.length) {
         for (const ev of newEvents) {
           if (ev.type === 'hit') {
@@ -875,7 +1004,7 @@ export function createZombiesStage({ siegeModels = false } = {}) {
       if (s.wave > lastWave && lastWave > 0 && grew) {
         if (s.zombies.some(z => z.type === 'boss' && z.wave === s.wave)) {
           showCallout(t('ABOMINATION BOSS INCOMING!'), 'boss');
-          if (sfxEnabled && getAudioCtx) playBossRoar(getAudioCtx);
+          if (sfxEnabled && getAudioCtx) sounds.playBossRoar?.(getAudioCtx);
         } else if (s.dayTime === 'Midnight') {
           showCallout(`${t('WAVE {wave}', { wave: s.wave })} · ${t('MIDNIGHT')}`, 'boss');
         }
@@ -948,12 +1077,15 @@ export function createZombiesStage({ siegeModels = false } = {}) {
     },
 
     unmount() {
-      stopArcadeMusic();
+      sounds.stopArcadeMusic?.();
       mounted = false;
       latestArgs = null;
+      curtain(false);
       if (gl) { gl.destroy(); gl = null; }
-      fx?.destroy();
-      fx = null;
+      fx2d?.destroy();
+      fx2d = null;
+      bars?.disconnect();
+      bars = null;
       mobEls.clear();
       barrelEl = null;
       barrelId = null;

@@ -7,15 +7,16 @@
 // tournaments & daily warm-up routine.
 
 import { won as playerWon, supportsTeams } from '../teams.js';
-import { challengePlay, challengeScore, dailyDouble, dailyGoal, practicePlay, weeklyScores } from '../practice.js';
+import { challengePlay, challengeScore, dailyBeaten, dailyDouble, dailyGoal, practicePlay, weeklyScores } from '../practice.js';
 import { compute, gameById, selectSetupGame } from '../engine.js';
 import { levelFor } from '../bot.js';
 import { x01HubSummary, x01Legs, x01Stats } from '../stats.js';
-import { WARMUP_STEPS, practiceStreak, warmupStepsToday } from '../routine.js';
+import { isRandomMatch } from '../online.js';
+import { WARMUP_STEPS, dayKey, practiceStreak, warmupStepsToday } from '../routine.js';
 import { localeFor, t } from '../i18n.js';
 import { renderLanding } from './landing.js';
 import { currentTournament, onMatchWon, slotTitle, tourMarked } from './tournament.js';
-import { onlineEnabled } from './home.js';
+import { dailyCardEnabled, easierStartEnabled, findMatchEnabled, onlineEnabled } from './home.js';
 import { cupCardHtml, leagueCardHtml } from '../gated.js';
 import {
   $app, BOT, account, connected, data, dartsFor, esc, fit, loadStats, makeBotSeat, match, nameOf, pageFoot, pageHead,
@@ -31,9 +32,11 @@ let lastFocusSel = null;
 
 export function hubResetCache() { hubCache.clear(); }
 
+// A guest's Home of its own: their games, and no band of figures there are none of yet. (Off: Home as everyone has it.)
+const guestHome = () => account.guest && easierStartEnabled();
 const primaryPlayer = () => {
   // A guest is the player made for them (guestplay.js), or whoever they put first: never a name by its alphabet.
-  if (account.guest) {
+  if (guestHome()) {
     const kept = store.get('guestPlayer', null)?.id, first = seats().find(id => typeof id === 'number' && id !== BOT);
     return players.find(p => p.id === kept) ?? players.find(p => p.id === first) ?? null;
   }
@@ -150,6 +153,7 @@ export function summarizeHubStats(allMatches, playerList = players) {
       ...(teams ? { doubles: m } : {}),
       oppId,
       oppBot,
+      found: isRandomMatch(m),  // a stranger (screens/findmatch.js), who is not here to play again
       score,
       res: won ? 'W' : lost ? 'L' : '·',
       when: relDate(playedAt(m)),
@@ -327,6 +331,49 @@ function doubleSuggestion(focus) {
   </div>`;
 }
 
+// ---------- the daily challenge as a card (dailyCard, server/features.py) ----------
+// The board's double ring, its twenty beds filled as far as today's best has got towards the target, which is written
+// where the bull would be. Beaten: all of them, and a tick.
+function dailyArt({ target, best }) {
+  const beaten = best >= target, lit = beaten ? 20 : Math.min(19, Math.floor((best ?? 0) / target * 20));
+  const at = (r, deg) => [Math.sin(deg * Math.PI / 180), -Math.cos(deg * Math.PI / 180)].map(n => (n * r).toFixed(1)).join(',');
+  const bed = i => `<path${i < lit ? ' class="lit"' : ''} d="M${at(58, i * 18 - 8)} A58,58 0 0,1 ${at(58, i * 18 + 8)} L${at(48, i * 18 + 8)} A48,48 0 0,0 ${at(48, i * 18 - 8)} Z"/>`;
+  return `<svg class="hub-daily-art" viewBox="-60 -60 120 120" aria-hidden="true">${Array.from({ length: 20 }, (_, i) => bed(i)).join('')}
+    <circle r="40"/>${beaten ? '<path class="tick" d="M-17,1 L-5,14 L18,-13"/>' : `<text y="11" text-anchor="middle">${target}</text>`}</svg>`;
+}
+// Of Play Now's make beside it, and quieter once it is beaten or while a match waits to be resumed.
+function dailyCard(goal, days, quiet) {
+  const beaten = goal.best >= goal.target;
+  const said = beaten ? (days > 1 ? t('Beaten {n} days in a row', { n: days }) : t('Goal reached!'))
+    : days ? t('Make it {n} days in a row', { n: days + 1 }) : t('New target every day');
+  const best = [goal.best != null ? t('Best today: {n}', { n: goal.best }) : '',
+    goal.best != null && !beaten ? t('{n} points short', { n: goal.target - goal.best }) : ''].filter(Boolean).map(said => `<span class="nb">${said}</span>`).join(' · ');
+  return `<button class="${beaten || quiet ? 'hub-hero-sec' : 'hub-hero-primary'} hub-daily" data-hub="practice" data-target="${goal.target}">
+    <span class="${beaten || quiet ? 'hub-sec-tag' : 'hub-kicker'}">${said}</span>
+    ${dailyArt(goal)}
+    <div class="hub-hero-body">
+      <h2>${t('Daily Challenge')}</h2>
+      <p>${t('{n} points in 15 darts', { n: goal.target })}</p>
+      ${best ? `<span class="hub-hero-meta">${best}</span>` : ''}
+    </div>
+  </button>`;
+}
+// The tour, the demo and the reminder: for someone who has finished fewer than three games, for three days (account.js,
+// newHere) or until they close it. They stay under Settings, Help.
+const NEW_GAMES = 3;
+function newHereHtml(st) {
+  const played = account.guest ? guestGames().length : st?.count;
+  if (played == null) return '';  // their games are still on the way
+  if (played >= NEW_GAMES) { account.introOver(); return ''; }
+  return account.newHere(dayKey()) ? `<div class="hub-new" role="group" aria-label="${esc(t('New here?'))}">
+    <b>${t('New here?')}</b>
+    <button class="link" data-act="feature-tour">${t('Take a quick tour')}</button>
+    <button class="link" data-act="practice-demo">${t('Try the demo')}</button>
+    <button class="link" data-act="practice-reminder">${t('Practice reminder')}</button>
+    <button class="hub-new-close" data-hub="intro-close" aria-label="${esc(t('Close'))}">✕</button>
+  </div>` : '';
+}
+
 export function renderHub() {
   if (account.locked) return renderLanding();
   setScreen('hub');
@@ -346,6 +393,7 @@ export function renderHub() {
   const goal = dailyGoal(scores, player?.id);
   const challenge = challengeScore(location.hash);
   const ranks = weeklyScores(scores).filter(([pid]) => players.some(p => p.id === pid));
+  const card = !!player && dailyCardEnabled();
   const cup = currentTournament();
   const cupNext = cup && tourMarked(cup);
   const botLvl = st?.average != null ? levelFor(st.average).level : (setup.bot ?? 4);
@@ -392,8 +440,8 @@ export function renderHub() {
       <span class="hub-sec-tag"><span class="hub-live-dot"></span> ${t('Online Play')}</span>
       ${CAM_MATCH_ART}
       <div class="hub-hero-body">
-        <h2>${t('Play a friend online')}</h2>
-        <p>${t('Send a link, or join with their code.')}</p>
+        <h2>${findMatchEnabled() ? t('Play online') : t('Play a friend online')}</h2>
+        <p>${findMatchEnabled() ? t('Find a match, or send a friend a link.') : t('Send a link, or join with their code.')}</p>
       </div>
     </button>`;
   } else {
@@ -407,7 +455,7 @@ export function renderHub() {
   }
 
   // Recent Matches
-  const kept = account.guest ? guestGames() : [];
+  const kept = guestHome() ? guestGames() : [];
   const recentHtml = kept.length ? `<div class="hub-recent-list">${kept.map(guestGameRow).join('')}</div>` : st?.recent?.length
     ? `<div class="hub-recent-list">${st.recent.map(m => `
         <div class="hub-recent-item">
@@ -419,7 +467,7 @@ export function renderHub() {
             </div>
             <div class="hub-recent-meta">${[m.when, m.gameName, m.stat].filter(Boolean).map(esc).join(' · ')}</div>
           </button>
-          <button class="hub-rematch-btn" data-hub="rematch" data-game="${esc(m.game)}" ${m.doubles ? `data-doubles="${esc(m.id)}"` : ''} data-opp="${esc(m.oppId ?? '')}" data-opp-name="${esc(m.opp !== t('Solo') ? m.opp : '')}" data-opp-bot="${esc(m.oppBot ?? '')}">${t('Rematch')}</button>
+          ${m.found ? '' : `<button class="hub-rematch-btn" data-hub="rematch" data-game="${esc(m.game)}" ${m.doubles ? `data-doubles="${esc(m.id)}"` : ''} data-opp="${esc(m.oppId ?? '')}" data-opp-name="${esc(m.opp !== t('Solo') ? m.opp : '')}" data-opp-bot="${esc(m.oppBot ?? '')}">${t('Rematch')}</button>`}
         </div>`).join('')}</div>`
     : `<div class="hub-empty">
         <b>${t('No recent matches')}</b>
@@ -454,28 +502,34 @@ export function renderHub() {
     </div>
   </div>` : '';
 
+  // The daily double and the week's best scores: in a box with the challenge, or (dailyCard) with the rest of the routine.
+  const leaderboard = ranks.length ? `<details><summary>${t('Weekly leaderboard on this device')}</summary>
+          ${ranks.map(([pid, points]) => `<div class="hub-warmup-top"><b>${esc(nameOf(pid))} · ${points}</b>
+            <button class="link" data-act="practice-share" data-score="${points}">${t('Challenge a friend')}</button></div>`).join('')}
+        </details>` : '';
+  const double = player ? doubleSuggestion(dailyDouble(store, player.id, st?.practiceDoubles)) : '';
+
   $app.innerHTML = `<div class="page hub-page">
     ${pageHead('hub')}
     <div class="hub-scroll">
       ${account.guest ? `<p class="guestnote muted small">${t('Your games are kept on this device only. {signin} to keep them and see your stats.',
         { signin: `<button class="link" data-act="guest-signin">${t('Sign in')}</button>` })}</p>` : ''}
       ${player && challenge != null ? `<button class="primary" data-hub="challenge">${t('Challenge · {n} points in 15 darts', { n: challenge })}</button>` : ''}
-      ${account.guest ? '' : renderPlayerBand(player, st)}
-      <section class="hub-actions" aria-label="${esc(t('Primary actions'))}">
+      ${guestHome() ? '' : renderPlayerBand(player, st)}
+      <section class="hub-actions${card ? ' with-daily' : ''}" aria-label="${esc(t('Primary actions'))}">
         ${primaryHero}
+        ${card ? dailyCard(goal, dailyBeaten(scores, player.id), !!match) : ''}
         ${secondaryHero}
       </section>
-      ${player ? `<div class="hub-warmup-box practice-box">
+      ${card ? newHereHtml(st) : ''}
+      ${player && !card ? `<div class="hub-warmup-box practice-box">
         <div class="hub-warmup-top">
           <b>${goal.best >= goal.target ? '✓ ' : ''}${t('Daily challenge · {n} points in 15 darts', { n: goal.target })}</b>
           ${goal.best != null ? `<span class="hub-streak-tag">${t('Best today: {n}', { n: goal.best })}</span>` : ''}
         </div>
         <button data-hub="practice" data-target="${goal.target}">${t('Start 15-dart practice')}</button>
-        ${ranks.length ? `<details><summary>${t('Weekly leaderboard on this device')}</summary>
-          ${ranks.map(([pid, points]) => `<div class="hub-warmup-top"><b>${esc(nameOf(pid))} · ${points}</b>
-            <button class="link" data-act="practice-share" data-score="${points}">${t('Challenge a friend')}</button></div>`).join('')}
-        </details>` : ''}
-        ${doubleSuggestion(dailyDouble(store, player.id, st?.practiceDoubles))}
+        ${leaderboard}
+        ${double}
         <div class="practice-links">
           ${account.showHubIntro() ? `<button class="ghost" data-act="feature-tour">${t('Take a quick tour')}</button>
             <button class="ghost" data-act="practice-demo">${t('Try the demo')}</button>` : ''}
@@ -498,6 +552,7 @@ export function renderHub() {
           <div class="hub-modes-stack">
             ${cupCardHtml()}${leagueCardHtml()}${cupCard}
             ${warmupBox}
+            ${card && (double || leaderboard) ? `<div class="hub-warmup-box hub-more">${double}${leaderboard}</div>` : ''}
           </div>
         </div>
       </section>
@@ -534,6 +589,11 @@ export function hubAct(act, d, { confirmNewGame, startMatch, openSheet, goPlay }
     case 'sheet-close':
     case 'sheet-bg':
       closeHubSheet();
+      return true;
+    case 'intro-close':
+      account.introOver();
+      renderHub();
+      $app.querySelector('.hub-daily')?.focus();  // (the button that was pressed has gone)
       return true;
     case 'quick-bot': {
       const pid = primaryPlayer()?.id;

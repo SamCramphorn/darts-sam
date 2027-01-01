@@ -137,7 +137,7 @@ on your own board ([what to tune](docs/detection.md#tuning)), and please
 - A dart only one camera can see (hidden behind earlier darts from the others)
   is not scored: tap it in on the board.
 - Not every bounce-out is noticed: if the app doesn't ask **Bounce-out?**, press
-  **Miss**.
+  **Miss**, or pull your darts out and the rest of the visit counts as misses.
 - Stats count every dart saved, those of a game still in progress included. **Quit
   game** offers to save your results; unticked, the game is thrown away.
 - X01 is double out unless you change it; its checkout hints follow the standard published chart.

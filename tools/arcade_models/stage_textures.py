@@ -11,6 +11,7 @@ import math
 
 import numpy as np
 
+import stage_vehicles as vehicles
 from stage_letters import write
 from stage_paint import Atlas, F, Sheet, clamp, mix, rng, smooth, srgb
 
@@ -485,6 +486,20 @@ def lamp_bowl(seed, w=0.64, h=0.32, ppm=128):
     return s
 
 
+def render(seed, w=2.7, h=2.7, ppm=100):
+    """Pebbledash and painted render: pale, so a house can tint it, with cracks and damp showing through."""
+    s = Sheet(w, h, ppm, '#c4c0b4', rough=0.93, seed=seed)
+    s.shade(1 + 0.05 * s.noise(0.025, octaves=2) + 0.05 * s.noise(0.7, octaves=4))
+    s.hgt = 0.0016 * s.noise(0.025, octaves=2)
+    r = rng(seed)
+    for k in range(4):
+        for j, path in enumerate(s.crack(r.uniform(0.3, w - 0.3), r.uniform(0.3, h - 0.3), r.uniform(0, 6.3), r.uniform(0.6, 1.4), seed + k)):
+            s.lay(s.edge(s.path(path) - 0.004, 0.006) * 0.7, '#4a463e', rough=0.95, lift=-0.002)
+    s.lay(smooth(0.9, 1.9, s.noise(0.6, octaves=4)) * 0.45, '#6f6a5c')
+    s.lay(smooth(1.5, 1.7, s.noise(0.45, octaves=4)) * 0.8, '#7d5a48', rough=0.95, lift=-0.004)      # fallen off, down to the brick
+    return s
+
+
 def flat(colour, rough=0.95, metal=0.0, seed=1, w=0.25, h=0.25):
     s = Sheet(w, h, 128, colour, rough=rough, metal=metal, seed=seed)
     s.shade(1 + 0.10 * s.noise(0.08, octaves=3))
@@ -514,6 +529,11 @@ def street_atlas(size=2048):
     a.add('sign_oche', pub_sign(54))
     a.add('lamp_foot', lamp_foot(61))
     a.add('lamp_bowl', lamp_bowl(62))
+    a.add('render', render(81), 'xy')
+    a.add('fascia_butcher', fascia(55, 'BRIGG & SON', ('FAMILY', 'BUTCHERS'), ground='#571f1c', ink='#c9bfa4'))
+    a.add('fascia_wash', fascia(56, 'SUDS', ('COIN LAUNDRY', 'OPEN LATE'), ground='#2c4a5c', ink='#b9c4c2', missing=(1,), slab=0.0))
+    a.add('fascia_chip', fascia(57, 'THE HOT PLAICE', (), ground='#b09a4e', ink='#27323a', size=0.36, slab=0.0))
+    vehicles.tiles(a)
     a.add('dark', flat('#070808', seed=71))
     a.add('pot', flat('#6e4333', 0.9, seed=72))
     return a

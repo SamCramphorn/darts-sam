@@ -123,6 +123,12 @@ export default {
     const done = s.winner == null && this.out(s, i);
     return { big: done ? s.made[i] : s.left[i], small: t('{made} of {tried} out', { made: s.made[i], tried: s.tried[i] }), out: done };
   },
+  // On a phone: what the thrower needs of the table on one line, the most needed first (it is cut at its end), and less
+  // of it for who waits. The table itself is behind the ⋯ button there.
+  phone(s, i) {
+    const { small } = this.summary(s, i), n = s.opts.count;
+    return i !== s.current ? small : [t('{n} of {total} thrown', { n: s.used[i], total: s.opts.darts }), `${t('Finish')} ${Math.min(s.tried[i] + 1, n)}/${n}`, s.tried[i] ? small : ''].filter(Boolean).join(' · ');
+  },
 
   panel(s) {
     const col = i => [

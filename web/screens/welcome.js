@@ -9,6 +9,7 @@ import { challengeScore } from '../practice.js';
 import { shareAsk } from './sharing.js';
 import { camScreen } from './cameras.js';
 import { $app, THEMES, account, applyTheme, begin, countriesFor, data, esc, fit, loadPlayers, open, phone, players, saveSetup, screen, setPlayerFlag, setScreen, setup, store } from '../app.js';
+import { easierStartEnabled } from './home.js';
 import { langPickerHtml, t } from '../i18n.js';
 
 // Visual swatch colours for the live theme picker on the welcome screen.
@@ -47,7 +48,8 @@ function themePickerHtml() {
 // no name: then their name is asked first (nameDue), and the account and its
 // player take it. Only their name: nameAccount() keeps no country, so none is asked.
 export const welcomeDue = () => account.hosted && !!account.account && store.get('newcomer', null) === account.account.id;
-export const nameDue = () => account.hosted && !!account.account && store.get('unnamed', null) === account.account.id;
+// (An account without a name is called "Player", server/syncdata.py. It may have been given one in Settings since.)
+export const nameDue = () => account.hosted && account.account?.nickname === 'Player' && store.get('unnamed', null) === account.account.id;
 export const welcomeForm = {
   name: '',  // their name, once given
   flag: '',  // their country code
@@ -59,36 +61,52 @@ export function renderWelcome() {
   const hosted = welcomeDue();
   const score = challengeScore(location.hash);
   const countries = countriesFor();
-  // Neither answer starts a game: both cards lead into the app, and a warm-up is a button of its own.
-  const cards = `<div class="camkinds">
+  const easier = easierStartEnabled();
+  const note = welcomeForm.note ? `<p class="warn">${esc(welcomeForm.note)}</p>` : '';
+  // easierStart: neither answer starts a game, both cards lead into the app, and a warm-up is a button of its own.
+  const ask = `<b class="camlead">${t('How will you score?')}</b>
+    <p class="dim">${t('You can change this at any time.')}</p>
+    <div class="camkinds">
       <button class="game-card" data-act="welcome-nocam"><b>${t('By hand')}</b><span>${t('Tap the board or type your scores')}</span></button>
       <button class="game-card" data-act="welcome-cam"><b>${t('With cameras')}</b><span>${t('Walk me through setup')}</span></button>
     </div>
-    ${welcomeForm.note ? `<p class="warn">${esc(welcomeForm.note)}</p>` : ''}`;
+    ${note}`;
   const warmup = `<p><button class="ghost" data-act="welcome-quick">${score == null ? t('Warm up: 15 darts') : t('Challenge · {n} points in 15 darts', { n: score })}</button></p>`;
-  const step = hosted && !nameDue() ? `<b class="camlead">${t('How will you score?')}</b>
-    <p class="dim">${t('You can change this at any time.')}</p>
-    ${cards}
+  // Off, the welcome page as released before: scoring by hand starts 15-dart practice.
+  const chooseGame = `<p><button class="ghost" data-act="welcome-nocam">${t('Choose a game')}</button></p>`;
+  const step = hosted && !nameDue() ? `${easier ? ask : `<b class="camlead">${t('Do you want to connect your auto-scorer?')}</b>
+    <p class="dim">${t('Connect the computer running Darts S.A.M by your board, or try the device camera where available.')}</p>
+    <div class="camkinds">
+      <button class="game-card" data-act="welcome-cam"><b>${t('Yes, connect my auto-scorer')}</b><span>${t('Walk me through setup')}</span></button>
+      <button class="game-card" data-act="welcome-quick"><b>${t('No, I’ll score by hand')}</b><span>${score == null ? t('Start 15-dart practice') : t('Challenge · {n} points in 15 darts', { n: score })}</span></button>
+    </div>
+    ${note}`}
     ${phone.offeredNow() ? `<p><button class="ghost" data-act="welcome-phone">${t('Use this Device Camera')} · Beta</button></p>` : ''}
-    ${warmup}
+    ${easier ? warmup : chooseGame}
     <p><button class="link" data-act="email-preferences">${t('Email preferences')}</button></p>
     <p class="practice-links"><button class="link" data-act="feature-tour">${t('Take a quick tour')}</button>
       <button class="link" data-act="practice-demo">${t('No board? Try the demo')}</button></p>`
-    : !nameDue() && welcomeForm.step === 'camera' ? `<b class="camlead">${t('How will you score?')}</b>
-    <p class="dim">${t('You can change this at any time.')}</p>
-    ${cards}
-    ${warmup}
+    : !nameDue() && welcomeForm.step === 'camera' ? `${easier ? `${ask}
+    ${warmup}` : `<b class="camlead">${t('Ready to play?')}</b>
+
+    <p class="dim">${t('Start with 15 darts. Tap the board to score, or set up a camera for automatic scoring.')}</p>
+    ${note}
+    <div class="camkinds">
+      <button class="game-card" data-act="welcome-cam"><b>${t('Set up a camera')}</b><span>${t('Walk me through setup')}</span></button>
+      <button class="game-card" data-act="welcome-quick"><b>${t('Start 15-dart practice')}</b><span>${t('No camera: score by tapping the board')}</span></button>
+    </div>
+    ${chooseGame}`}
     <p><button class="link" data-act="feature-tour">${t('Take a quick tour')}</button></p>
     <p><button class="ghost" data-act="practice-demo">${t('No board? Try the demo')}</button></p>`
     : `<b class="camlead">${t('Welcome to Darts S.A.M')}</b>
-    <p class="dim"><label for="welcome-name">${t('What\'s your name?')}</label></p>
+    <p class="dim"><label for="welcome-name">${easier || nameDue() ? t('What\'s your name?') : t('What\'s your name and country?')}</label></p>
     <div class="row camadd"><input type="text" id="welcome-name" placeholder="${esc(t('Your name'))}" maxlength="16" autocomplete="off" value="${esc(welcomeForm.name)}">
       ${nameDue() ? '' : `<select class="plain" id="welcome-flag" aria-label="${esc(t('Country'))}">
-        <option value="">${t('Country (optional)')}</option>
+        <option value="">${easier ? t('Country (optional)') : t('Country…')}</option>
         ${countries.map(([code, , name]) => `<option value="${code}" ${code === welcomeForm.flag ? 'selected' : ''}>${esc(name)}</option>`).join('')}
       </select>`}
       <button class="primary" data-act="welcome-name">${t('Continue')}</button></div>
-    ${welcomeForm.note ? `<p class="warn">${esc(welcomeForm.note)}</p>` : ''}`;
+    ${note}`;
   $app.innerHTML = `<div class="page"><div class="camsetup fill">
     <div class="row">${welcomeForm.step && !hosted ? `<button class="ghost" data-act="welcome-back">${t('‹ Back')}</button>` : ''}<span class="spacer"></span>${langPickerHtml()}</div>
     <div class="camwizard">${step}${hosted ? '' : themePickerHtml()}</div></div></div>`;
@@ -99,6 +117,12 @@ export function welcomeNamed() {
   welcomeForm.name = document.getElementById('welcome-name').value.trim();
   welcomeForm.flag = document.getElementById('welcome-flag')?.value ?? '';
   if (!welcomeForm.name) { welcomeForm.note = t('Type your name first.'); return renderWelcome(); }
+  if (!easierStartEnabled() && !nameDue() && !welcomeForm.flag) {  // (nameDue: no country is asked for, none would be kept)
+    welcomeForm.note = t('Pick your country.');
+    renderWelcome();
+    document.getElementById('welcome-flag')?.focus();
+    return;
+  }
   welcomeForm.note = '';
   if (nameDue()) return nameAccount();
   welcomeForm.step = 'camera';
@@ -161,7 +185,7 @@ export async function finishWelcome(camera, play) {
   camScreen.adding = camScreen.first = camera && !account.hosted;
   camScreen.step = camScreen.note = '';
   if (play) return play();
-  open({ screen: camera ? 'cameras' : 'hub' });
+  open({ screen: camera ? 'cameras' : easierStartEnabled() ? 'hub' : 'home' });
 }
 
 // A modal leaves the current setup step (including a partly typed code) intact.

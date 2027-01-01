@@ -7,11 +7,12 @@
 
 import { compute, newMatch } from '../engine.js';
 import {
-  PROS, TIERS, applyRecommendedTier, canPromote, careerMatchFits, careerMatchSummary, careerPlace, careerUndoKeep, cupRoundName, dropUnnumberedResets, formatCareerEvent, moveCareers, newCareer, nextCareerMatch,
+  PROS, TIERS, canPromote, careerMatchFits, careerMatchSummary, careerPlace, careerUndoKeep, cupRoundName, dropUnnumberedResets, formatCareerEvent, moveCareers, newCareer, nextCareerMatch,
   orderOfMerit, proById, recommendedTier, recordCareerResult, seasonComplete, seasonReview, selectCareerPlayer, startNextSeason, tierByIndex
 } from '../career.js';
 import { x01Stats } from '../stats.js';
-import { accentFor, banterClipUrl, careerIntensity, pickBanter, tierAtmosphere } from '../banter.js';
+import { banterClipUrl, careerIntensity, pickBanter, tierAtmosphere } from '../banter.js';
+import { createOpponents, delivery, loadLines } from '../opponents.js';
 import { starterCall } from '../voice.js';
 import { renderLanding } from './landing.js';
 import { confirmNewGame, renderGame } from './game.js';
@@ -19,9 +20,9 @@ import { switchRow } from './settings.js';
 import {
   $app, account, atmosphereOn, botPlayer, careerOpt, connected, dartsFor, data, esc, flagHtmlFor, flagOf, gameEvent, loadStats, mark, match, nameOf,
   pageFoot, pageHead, players, refreshStatus, saveSettings, say, sayBanter, screen, setMatch, setScreen,
-  settings, sfx, sfxOn, statsPath, store, keepFocus, setup,
+  settings, sfx, sfxOn, statsPath, store, keepFocus, setup, voice,
 } from '../app.js';
-import { t as tr, tp } from '../i18n.js';
+import { getLang, t as tr, tp } from '../i18n.js';
 
 export const careerView = {
   player: null,
@@ -35,19 +36,40 @@ export const careerView = {
 // (made when asked: app.js, where the store is, imports this file before it has made it)
 const undoKeep = () => careerUndoKeep(store);
 
+// The opponents: what they say in a match and how long they take over a dart, for screens/game.js (through
+// gated.js, so none of it is fetched with Career off).
+let across = null;
+const opponents = () => (across ??= createOpponents({ store, lang: getLang }));
+export const opponentIntro = match => opponents().intro(match);
+export const opponentReacts = (match, before, after) => opponents().react(match, before, after);
+export const opponentSpoke = line => opponents().spoken(line);
+export const opponentCough = match => opponents().cough(match);
+export const opponentMayCough = (match, s, heard) => opponents().mayCough(match, s, heard);
+export const opponentCoughed = (match, s) => opponents().coughed(match, s);
+export const opponentGap = (match, s, held) => opponents().gap(match, s, held);
+
 export function careerOf(playerId) {
   return playerId != null ? settings.careers?.[playerId] ?? null : null;
 }
 
+// The number a career match's player is kept under. Somebody who signs in, or who was added with no connection, can get
+// their real one while they play. The match's own list of players has it at once; the one written in opts.career when the
+// match began stays as it was, and is only where their career still is until that sync is over (careerRemapped).
+const playerOf = m => {
+  const now = m?.playerIds?.[0] ?? null, then = m?.opts?.career?.playerId;
+  return !careerOf(now) && careerOf(then) ? then : now;
+};
+
 // Saved with the time it was saved (career.saved), so the newest copy wins when devices meet (sync.js);
 // a reset (career null) is noted in settings.careerResets so an older copy elsewhere is not brought back.
+// One that has come from an old number (moveCareers; saved 0: a version up to 2.12 moved it) stays marked as moved: played
+// on before it has met what the server has, it is the newest, but still not to take the place of the account's own (mergeCareers).
 // Gives back the career as saved.
 function saveCareer(playerId, career) {
-  const next = { ...(settings.careers ?? {}) };
-  const prevSaved = settings.careers?.[playerId]?.saved ?? 0;
+  const next = { ...(settings.careers ?? {}) }, was = next[playerId];
   const prevReset = settings.careerResets?.[playerId] ?? 0;
-  const now = Math.max(Date.now(), prevSaved + 1, prevReset + 1);
-  if (career) next[playerId] = career = { ...career, saved: now };
+  const now = Math.max(Date.now(), (was?.saved ?? 0) + 1, prevReset + 1);
+  if (career) next[playerId] = career = { ...career, ...((was?.moved || was?.saved === 0) && { moved: true }), saved: now };
   else {
     delete next[playerId];
     settings.careerResets = { ...(settings.careerResets ?? {}), [playerId]: now };
@@ -59,8 +81,11 @@ function saveCareer(playerId, career) {
 
 export function careerRemapped(remapped) {
   if (!remapped.length) return;
-  for (const [old, id] of remapped) if (careerView.player === old) careerView.player = id;
   const next = moveCareers(settings.careers, remapped);
+  for (const [old, id] of remapped) {
+    if (careerView.player === old) careerView.player = id;
+    undoKeep().moved(careerOf(old), next?.[id]);
+  }
   const nextResets = dropUnnumberedResets(settings.careerResets, remapped);
   let changed = false;
   if (next !== settings.careers) { settings.careers = next; changed = true; }
@@ -83,7 +108,7 @@ export function openCareer(playerId = pickedPlayer()) {
 export function onCareerWon(m) {
   const info = m?.opts?.career;
   if (!info || undoKeep().find(m.id)) return;  // already recorded (and not undone since)
-  const cur = careerOf(info.playerId);
+  const pid = playerOf(m), cur = careerOf(pid);
   if (!cur) return;
   const s = compute(m);
   if (s.winner == null || !careerMatchFits(cur, info)) return;  // (not for whichever match is next now)
@@ -91,22 +116,21 @@ export function onCareerWon(m) {
   const legs = (m.opts.sets ?? 1) > 1 ? [s.sets[0], s.sets[1]] : [s.legs[0], s.legs[1]];
   const avg = s.thrown[0] ? s.points[0] / s.thrown[0] * 3 : 0;
   const prev = structuredClone(cur);
-  const after = saveCareer(info.playerId, recordCareerResult(cur, { won, legs, avg, matchId: m.id }));
-  undoKeep().record(m.id, info.playerId, prev, after);
+  const after = saveCareer(pid, recordCareerResult(cur, { won, legs, avg, matchId: m.id }));
+  undoKeep().record(m.id, pid, prev, after);
 }
 
 export function onCareerUndone(m) {
-  const info = m?.opts?.career;
-  if (!info) return;
-  const prev = undoKeep().take(m.id, careerOf(info.playerId));
-  if (prev) saveCareer(info.playerId, prev);
+  if (!m?.opts?.career) return;
+  const pid = playerOf(m), prev = undoKeep().take(m.id, careerOf(pid));
+  if (prev) saveCareer(pid, prev);
 }
 
 // What a finished career match did to the career, for the game's end screen. Measured against the
 // career before the match while that is still kept (until undone, the next career match, or the career
 // moved on elsewhere); otherwise only the points of the last recorded match are known, so no promotion line.
 export function careerResultHtml(m) {
-  const cur = careerOf(m?.opts?.career?.playerId);
+  const cur = m?.opts?.career && careerOf(playerOf(m));
   if (!cur) return '';
   let sum;
   const snap = undoKeep().find(m.id), last = cur.history[0];
@@ -170,6 +194,16 @@ async function playCareerMatch() {
   mark(true);
 }
 
+// One line in an accent, as a match has it: the recorded, shared bank; or in English, where opponents have
+// their own words and those are not recorded, an opponent from there in the device's voice.
+const ACCENT_PRO = { english: 'p01', american: 'p16', french: 'p27', spanish: 'p23', central_european: 'p07', eastern_european: 'p12', japanese: 'p19' };
+async function previewVoice(accent) {
+  await loadLines();
+  const pro = proById(ACCENT_PRO[accent]), own = opponents().sample(pro.id);
+  if (own) sayBanter(own, { own: true, proId: pro.id, country: pro.country, ...delivery(pro.id) });
+  else sayBanter(tr("Pint's on the loser then, mate?"), { intensity: 0, proId: accent, clipUrl: banterClipUrl(accent, 'intro', 0, 0) });
+}
+
 export function careerAct(act, d) {
   const pid = careerView.player;
   switch (act) {
@@ -211,19 +245,12 @@ export function careerAct(act, d) {
       if (next && sfxOn()) {
         if (key === 'coughing') sfx.cough(2);
         else if (key === 'crowdCheers') sfx.cheer('small', 2);
-        else if (key === 'banterVoice') sayBanter(tr("Pint's on the loser then, mate?"), {
-          intensity: 0, proId: 'p01', clipUrl: banterClipUrl('english', 'intro', 0, 0),
-        });
+        else if (key === 'banterVoice') previewVoice('english');
       }
       if (!next && key === 'pubNoise') sfx.ambienceStop();
       return renderCareer();
     }
-    case 'career-preview': {
-      const accent = d.accent || 'english';
-      const url = banterClipUrl(accent, 'intro', 0, 0);
-      sayBanter(tr("Pint's on the loser then, mate?"), { intensity: 0, proId: accent, clipUrl: url });
-      return;
-    }
+    case 'career-preview': return previewVoice(d.accent || 'english');
     case 'career-reset':
       if (!careerView.resetArmed) { careerView.resetArmed = true; return renderCareer(); }
       careerView.resetArmed = false;
@@ -244,39 +271,48 @@ function formatOpts(opts) {
 const avgByPlayer = new Map();
 function loadAvg(pid) {
   if (avgByPlayer.has(pid) || !(pid > 0)) return;
-  avgByPlayer.set(pid, null);
+  avgByPlayer.set(pid, undefined);
   loadStats(statsPath(pid, 'x01'), connected ? 10000 : 2500)
     .then(st => x01Stats(st.matches ?? [])?.average ?? null, () => null)
     .then(avg => {
       avgByPlayer.set(pid, avg);
-      if (avg != null && screen === 'career' && careerView.player === pid) {
-        applyRecommendedTier(careerView, avg);
-        renderCareer();
-      }
+      if (screen === 'career' && careerView.player === pid) markSuggested(pid);
     });
+}
+// The tier to suggest to them: none yet while their average is still on its way.
+const suggestedTier = pid => (pid > 0 && avgByPlayer.get(pid) === undefined ? null : recommendedTier(avgByPlayer.get(pid) ?? 0));
+// ... and why, beside Start: that is always in sight, and the tier itself may be further down.
+const suggestedFrom = pid => {
+  const avg = avgByPlayer.get(pid);
+  return avg == null ? '' : `${tr('Suggested from your X01 average of {avg}', { avg: avg.toFixed(1) })}: ${esc(tr(tierByIndex(suggestedTier(pid)).name))}`;
+};
+// The average has come with the page open: that tier is marked, and no more. Were the page drawn again, a press that is
+// down would be lost; were the pick moved, the career would start on another tier than the one the player saw picked.
+function markSuggested(pid) {
+  const from = $app.querySelector('.career-suggested');
+  if (from) from.innerHTML = suggestedFrom(pid);
+  for (const card of $app.querySelectorAll('.tier-card')) card.querySelector('.badge').hidden = +card.dataset.tier !== suggestedTier(pid);
 }
 
 function setupHtml(pid) {
   const name = esc(nameOf(pid));
   loadAvg(pid);
-  const avg = avgByPlayer.get(pid) ?? null;
-  const rec = recommendedTier(avg ?? 0);
-  applyRecommendedTier(careerView, avg);
+  const rec = suggestedTier(pid);
   return `<div class="career-setup">
     <h2>${tr("Start {name}'s pro career", { name })}</h2>
     <p class="muted">${tr('Climb 5 tiers from the Pub League to the World Championship against 30 named AI pros. Earn Order of Merit points and trophies in league fixtures and knockout cups.')}</p>
     <h3>${tr('Choose your starting tier')}</h3>
-    ${avg != null ? `<p class="muted small">${tr('Suggested from your X01 average of {avg}', { avg: avg.toFixed(1) })}</p>` : ''}
     <div class="tier-list">${TIERS.map(t => {
       const atm = tierAtmosphere(t.index);
       return `<button class="tier-card ${careerView.pickTier === t.index ? 'on' : ''}" aria-pressed="${careerView.pickTier === t.index}" data-act="career-picktier" data-tier="${t.index}">
-      <div class="tier-head"><span><b>${esc(tr(t.name))}</b>${t.index === rec ? ` <small class="badge">${tr('Suggested')}</small>` : ''}</span>
+      <div class="tier-head"><span><b>${esc(tr(t.name))}</b> <small class="badge"${t.index === rec ? '' : ' hidden'}>${tr('Suggested')}</small></span>
         <span class="muted small">${tr('Levels {lo}–{hi}', { lo: t.levels[0], hi: t.levels[1] })}</span></div>
       <div class="muted small">${esc(tr(t.blurb))}</div>
       <div class="career-atm small"><span>${esc(tr(atm.vibe))}</span> · <span class="muted">${esc(tr(atm.venue))}</span></div>
     </button>`;
     }).join('')}</div>
-    <div class="row career-startbar"><button class="primary" data-act="career-start">${tr('Start career')}</button></div>
+    <div class="row career-startbar"><button class="primary" data-act="career-start">${tr('Start career')}</button>
+      <span class="career-suggested muted small" role="status">${suggestedFrom(pid)}</span></div>
   </div>`;
 }
 
@@ -314,8 +350,10 @@ function tourPane(career, playerName, playerFlag) {
     const isFinal = up.kind === 'cup' && career.cup && up.slotIdx === career.cup.slots.length - 1;
     const lvl = careerIntensity({ tier: career.tier, proLevel: up.pro.level, isFinal });
     const atm = tierAtmosphere(lvl);
-    const seed = (up.pro.level * 17 + career.season * 7 + (up.fixtureIdx ?? up.slotIdx ?? 0) * 3) % 100 / 100;
-    const taunt = tr(pickBanter('intro', lvl, { random: () => seed }));
+    // In English their own words, which the match then doesn't open with again; else the shared bank's.
+    const place = careerPlace(career, up), seed = (up.pro.level * 17 + career.season * 7 + (up.fixtureIdx ?? up.slotIdx ?? 0) * 3) % 100 / 100;
+    if (opponents().waiting()) loadLines().then(() => { if (screen === 'career') renderCareer(); });
+    const taunt = opponents().waiting() ? '' : opponents().card({ ...place, proCountry: up.pro.country }, Object.values(place).join(':')) ?? tr(pickBanter('intro', lvl, { random: () => seed }));
     actionCard = `<div class="career-next">
       <div class="career-next-top">
         <span class="muted small">${esc(up.label)} · ${esc(formatOpts(up.opts))}</span>
@@ -326,7 +364,7 @@ function tourPane(career, playerName, playerFlag) {
         <div><b>${esc(up.pro.name)} "${esc(up.pro.nick)}"</b>
           <div class="muted small">${tr('Level {n}', { n: up.pro.level })} · ${tr('~{avg} avg', { avg: up.pro.average })}</div></div>
       </div>
-      <div class="career-taunt">“${esc(taunt)}”</div>
+      <div class="career-taunt">${taunt ? `“${esc(taunt)}”` : '&nbsp;'}</div>
       <button class="primary start" data-act="career-play">${tr('Play match')}</button>
     </div>`;
   } else if (done) {
@@ -406,15 +444,18 @@ function settingsPane() {
   const banter = careerOpt('banter');
   const banterVoice = careerOpt('banterVoice');
   const coughing = careerOpt('coughing');
+  // Their own words, in English, are said by the device's voice: without one worth hearing there is nothing to try.
+  const mute = getLang() === 'en' && !voice.opponentVoice('p01', 'GB-ENG');
   return `<h3>${tr('Career atmosphere and audio')}</h3>
     <div class="settings"><div class="rows">
       ${switchRow(tr('Pub & crowd background noise'), pubNoise, 'data-act="career-opt" data-key="pubNoise"', tr('Background pub murmur, clinking pint glasses, and arena hum that builds with each tier.'))}
       ${switchRow(tr('Crowd cheering & groans'), crowdCheers, 'data-act="career-opt" data-key="crowdCheers"', tr('Cheers on trebles, bulls, tons and checkouts; groans on busts and misses.'))}
-      ${switchRow(tr('Opponent back-chat'), banter, 'data-act="career-opt" data-key="banter"', tr('Fiercer darts slang and sledging as you climb from the Pub League to the World stage.'))}
+      ${switchRow(tr('Opponent back-chat'), banter, 'data-act="career-opt" data-key="banter"', tr('What opponents say about your throws and their own. Some talk a lot, some hardly speak.'))}
       ${banter ? switchRow(tr('Speak banter aloud'), banterVoice, 'data-act="career-opt" data-key="banterVoice"', tr('Opponents deliver their back-chat aloud in regional accents between score calls.')) : ''}
       ${switchRow(tr('Mid-throw coughing'), coughing, 'data-act="career-opt" data-key="coughing"', tr('Opponents may cough during your visit to try to put you off, especially on a finish.'))}
     </div></div>
-    ${banter && banterVoice ? `<div class="row" style="flex-wrap:wrap;gap:6px">
+    ${banter && banterVoice && mute ? `<p class="muted small">${tr('This device has no voice for them, so what they say is only on screen.')}</p>` : ''}
+    ${banter && banterVoice && !mute ? `<div class="row" style="flex-wrap:wrap;gap:6px">
       <span class="muted small" style="width:100%">${tr('Preview accent voices:')}</span>
       <button class="ghost" data-act="career-preview" data-accent="english">${tr('English')}</button>
       <button class="ghost" data-act="career-preview" data-accent="american">${tr('American')}</button>

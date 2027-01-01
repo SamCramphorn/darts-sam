@@ -11,7 +11,7 @@ import { register } from 'node:module';
 import { compute } from '../web/engine.js';
 import { createOnlineClient, roomToMatch } from '../web/online.js';
 
-const play = globalThis.__play = { settings: { entry: 'board' }, toasts: [], store: new Map(), online: null };
+const play = globalThis.__play = { settings: { entry: 'board' }, toasts: [], store: new Map(), online: null, finds: false, notAgain: null, over: [], said: [], cams: false };
 globalThis.matchMedia = () => ({ matches: false });
 globalThis.requestAnimationFrame = () => 0;
 globalThis.setInterval = () => 0;
@@ -45,16 +45,25 @@ export async function load(url, ctx, next) {
   const m = [...readFileSync(fileURLToPath(from), 'utf8').matchAll(/^import\\s*\\{([^}]*)\\}\\s*from\\s*'([^']+)';/gm)].find(x => x[2] === spec);
   const names = m ? m[1].split(',').map(s => s.trim()).filter(Boolean) : [];
   const special = {
-    account: '{ account: { id: "ann" } }', boardClaim: '{ asking: () => false, taken: () => false }', cameraCount: '0',
-    connected: 'true', data: '{ sync() {}, saveMatch() {} }', dartsName: '() => ""', esc: 's => String(s)',
-    online: 'globalThis.__play.online', phone: '{ scoring: () => false }', rtc: '{ snapshot: () => ({}) }', screen: '"game"', setsOf: '() => []',
+    account: '{ account: { id: "ann" } }', boardClaim: '{ asking: () => false, taken: () => false }', cameraCount: '3',
+    announce: 'words => { globalThis.__play.said.push(words); }',
+    data: '{ sync() {}, saveMatch() {} }', dartsName: '() => ""', esc: 's => String(s)',
+    online: 'globalThis.__play.online', phone: '{ scoring: () => false }', rtc: '{ supported: true, localState: { audio: false, muted: false, video: false, source: null, speaking: false }, peers: {}, snapshot: () => ({}) }', screen: '"game"', setsOf: '() => []',
     settings: 'globalThis.__play.settings', speech: '{ active: () => false, supported: () => false, stop() {} }',
     sfx: 'new Proxy({}, { get: () => () => {} })', tracker: '{ entered() {}, moved() {}, undone() {} }',
     store: '{ get: (k, d) => globalThis.__play.store.get(k) ?? d, set: (k, v) => globalThis.__play.store.set(k, v) }',
+    autoScoreOn: '() => globalThis.__play.cams', boardScoring: '() => globalThis.__play.cams', findMatchEnabled: '() => globalThis.__play.finds', findLine: 'on => (globalThis.__play.finds ? "<p>line on " + on + "</p>" : "")',
+    notAgain: 'id => globalThis.__play.notAgain === id', randomOver: '(...args) => globalThis.__play.over.push(args)',
+    rateHtml: '(id, name, more) => "<div class=mm-rate data-room=" + id + ">" + name + more + "</div>"',
+    reportCheatingButton: 'id => "<button data-act=cheating data-room=" + id + "></button>"', reportPlayerButton: '() => "<button data-act=report></button>"', blockPlayerButton: '() => "<button data-act=block></button>"',
+    safetyButton: '() => "<button data-act=safety></button>"', closeSafety: '() => { globalThis.__play.shut++; }',
     WARMUP_STEPS: '[]', menu: '{}', knockHold: '{ list: () => [] }', bases: 'null', photoAsk: 'null',
   };
-  const quiet = new Set(['icon', 'castButtonHtml', 'flagHtml', 'flagHtmlFor', 'boardAskBanner', 'knockedBanner', 'earnedLine', 'slipHtml', 'summaryHtml', 'quitTerms', 'inputBadgeLabel', 'resultHtml']);
+  // (of web/gated.js, the names that draw something: '' until their part is loaded, as it says itself)
+  const blank = spec === '../gated.js' ? [...readFileSync(new URL('../gated.js', from), 'utf8').matchAll(/(\\w+) = blank\\b/g)].map(m => m[1]) : [];
+  const quiet = new Set(['icon', 'castButtonHtml', 'flagHtml', 'flagHtmlFor', 'boardAskBanner', 'knockedBanner', 'earnedLine', 'slipHtml', 'summaryHtml', 'quitTerms', 'resultHtml', ...blank]);
   const source = names.map(n => n === 'match' ? 'export let match = null;'
+    : n === 'connected' ? 'export let connected = true; globalThis.__play.line = on => { connected = on; };'
     : n === 'setMatch' ? 'export const setMatch = m => { match = m; globalThis.__play.match = m; };'
       : 'export const ' + n + ' = ' + (special[n] ?? (quiet.has(n) ? '() => ""' : '() => {}')) + ';').join('\\n');
   return { format: 'module', source, shortCircuit: true };
@@ -90,6 +99,7 @@ function site({ opts = { start: 501, legs: 1 }, log = [], turnSeat = 0, visitSta
     onEvent: msg => game.applyOnlineEvent(msg),
     onError: msg => game.applyOnlineError(msg),
     onDropped: evs => play.toasts.push(evs.length),
+    onRematch: msg => game.applyOnlineRematch(msg),
     wsSend: m => {
       if (!st.open) return false;
       asked.push(m);
@@ -306,4 +316,389 @@ test('leaving names a winner only when the site would: a leg the missing board n
     s.client.onWsMessage(s.state());
     assert.match(game.leaveTerms(play.match), says);
   }
+});
+
+test('between two who were found for each other there is nothing to talk with but the reactions', async () => {
+  const fixture = { kind: 'random', ref: '0123456789abcdef', slot: 0 };
+  const acts = () => [...`${el('.side').innerHTML}${game.viewOptions()}`.matchAll(/data-act="(online-[\w-]+)"/g)].map(m => m[1]);
+  const talk = /^online-(chat|rtc|dart)/;
+  const seen = [];
+  const { fetch: realFetch } = globalThis;
+  globalThis.fetch = async url => { seen.push(url); throw new Error('no camera'); };
+  try {
+    for (const [opts, random] of [[{ start: 501, legs: 2 }, false], [{ start: 501, legs: 2, fixture }, true]]) {
+      seen.length = 0;
+      const s = await start({ opts });
+      tap(T20); s.answer();
+      game.renderGame();
+      assert.equal(acts().some(a => talk.test(a)), !random, `my turn, random: ${random}`);
+      assert.equal(seen.length > 0, !random, 'a close-up of my dart is taken only where it may be shown');
+      s.room.turnSeat = 1;
+      s.client.onWsMessage(s.state());
+      game.renderGame();
+      assert.equal(acts().filter(a => a === 'online-react').length, 4, 'the reactions stay');
+      assert.equal(acts().some(a => talk.test(a)), !random);
+      assert.match(el('.side').innerHTML, random ? />Hide reactions</ : />Hide chat</);
+      play.settings.muteReactions = true;
+      for (const seat of [1, 0]) {  // their turn, then mine: the way to have them back is there on both
+        s.room.turnSeat = seat;
+        s.client.onWsMessage(s.state());
+        game.renderGame();
+        assert.match(el('.side').innerHTML, random ? />Show reactions</ : />Show chat & reactions</);
+      }
+      delete play.settings.muteReactions;
+    }
+  } finally { globalThis.fetch = realFetch; delete play.settings.muteReactions; }
+});
+
+const FOUND = { kind: 'random', ref: '0123456789abcdef', slot: 0 };
+test('"Hide reactions" against a stranger is for that match alone; in a friend\'s room it is the setting, as ever', async () => {
+  const bar = () => (game.renderGame(), el('.side').innerHTML.match(/>(Hide|Show) (chat|reactions|chat & reactions)</)?.[0]);
+  const hears = s => { s.client.onWsMessage({ type: 'room.react', roomId: s.room.id, code: 'nice', fromSeat: 1 }); game.applyOnlineReact({ roomId: s.room.id, code: 'nice', fromSeat: 1 }); return /class="banter online-react"/.test(el('.side').innerHTML); };
+  try {
+    let s = await start({ opts: { start: 501, legs: 2, fixture: FOUND }, turnSeat: 1 });
+    assert.equal(bar(), '>Hide reactions<');
+    assert.equal(hears(s), true);
+    game.onlineGameAct('online-react-mute');
+    assert.deepEqual([bar(), hears(s), play.settings.muteReactions], ['>Show reactions<', false, undefined]);
+    s.room.turnSeat = 0;  // (my turn: the same button, by its other name)
+    s.client.onWsMessage(s.state());
+    assert.equal(bar(), '>Show reactions<');
+    game.onlineGameAct('online-chat-mute');
+    assert.equal(/class="banter online-react"/.test((game.renderGame(), el('.side').innerHTML)), false, 'nor what was sent meanwhile');
+    s.room.turnSeat = 1;
+    s.client.onWsMessage(s.state());
+    assert.deepEqual([bar(), hears(s), play.settings.muteReactions], ['>Hide reactions<', true, undefined]);
+    game.onlineGameAct('online-react-mute');
+    s = await start({ opts: { start: 501, legs: 2 }, turnSeat: 1 });
+    assert.equal(bar(), '>Hide chat<', 'a friend is heard');
+    game.onlineGameAct('online-react-mute');
+    assert.deepEqual([bar(), play.settings.muteReactions], ['>Show chat & reactions<', true]);
+    await start({ opts: { start: 501, legs: 2, fixture: FOUND }, turnSeat: 1 });
+    assert.equal(bar(), '>Show reactions<', 'hidden everywhere, so here too');
+    game.onlineGameAct('online-react-mute');
+    assert.deepEqual([bar(), play.settings.muteReactions], ['>Hide reactions<', true]);
+  } finally { delete play.settings.muteReactions; }
+});
+
+// Ann's match with Bob, won by Ann, as the site has it once both boards agree. finds: "Find a match" is on.
+async function won({ fixture = FOUND, finds = true, status = 'finished' } = {}) {
+  Object.assign(play, { finds, notAgain: null, over: [] });
+  const s = await start({ opts: { start: 301, legs: 1, ...(fixture && { fixture }) }, log: legOne().slice(0, -1), turnSeat: 0, visitStart: 6 });
+  tap(legOne().at(-1)); s.answer();
+  s.room.status = status;
+  s.client.onWsMessage(s.state());
+  game.renderGame();
+  return s;
+}
+const buttons = () => [...el('.side').innerHTML.split('<div class="actions')[1].split('</div>')[0].matchAll(/<button ([^>]*)>/g)]
+  .map(([, b]) => `${b.match(/data-act="([\w-]+)"/)[1]}${/class="primary"/.test(b) ? '!' : ''}${/disabled/.test(b) ? ' (off)' : ''}`).filter(b => !b.startsWith('undo'));
+const stats = () => el('.matchstats').innerHTML;
+
+test('two who were found for each other, at the end: the stars come first, then somebody else or the same two again', async () => {
+  try {
+    const agreed = await won({ status: 'confirming' });
+    assert.match(stats(), new RegExp(`^<div class=mm-rate data-room=${agreed.room.id}>Bob<button data-act=cheating data-room=${agreed.room.id}></button><button data-act=block></button></div>`));
+    assert.deepEqual(buttons(), ['find-another', 'online-rematch! (off)'], 'stars at once, a rematch once both boards agree');
+    const s = await won();
+    assert.deepEqual(buttons(), ['find-another', 'online-rematch!']);
+    assert.doesNotMatch(el('.side').innerHTML, /data-act=(report|block)/, 'Report and Block are under the stars, not a second time');
+    const vote = (votes, more = {}) => { s.client.onWsMessage({ type: 'room.rematch', roomId: s.room.id, votes, ...more }); game.renderGame(); };
+    vote(['ann']);
+    assert.deepEqual(buttons(), ['find-another', 'online-rematch-cancel!']);
+    vote([], { declined: true, fromAccountId: 'ann' });
+    assert.deepEqual(buttons(), ['find-another', 'online-rematch!'], 'I said no, and may think again');
+    vote([], { declined: true, fromAccountId: 'bob' });
+    assert.deepEqual(buttons(), ['find-another!'], 'they said no');
+    vote([]);
+    assert.deepEqual(buttons(), ['find-another', 'online-rematch!']);
+    vote([], { gone: true });
+    assert.deepEqual(buttons(), ['find-another!'], 'they have gone');
+    vote([]);
+    play.notAgain = s.room.id;  // one star
+    game.renderGame();
+    assert.deepEqual(buttons(), ['find-another!']);
+  } finally { Object.assign(play, { finds: false, notAgain: null }); }
+});
+
+test('the end of any other match is as it was, and so is that of one between strangers once the feature is off', async () => {
+  try {
+    for (const [what, o] of [['a friend', { fixture: null }], ['off', { finds: false }]]) {
+      await won(o);
+      assert.deepEqual(buttons(), ['home', 'online-back', 'online-rematch!'], what);
+      assert.doesNotMatch(stats(), /mm-rate/, what);
+      assert.match(el('.side').innerHTML, /data-act=report/, what);
+    }
+  } finally { play.finds = false; }
+});
+
+// ---------- the other one of two who were found for each other has gone, or doesn't throw ----------
+const strangers = (more = {}) => start({ opts: { start: 301, legs: 3, fixture: FOUND }, ...more });
+const banner = () => (game.renderGame(), [...el('.side').innerHTML.matchAll(/<div class="online-banner[^]*?<\/div>/g)].map(m => m[0]).filter(b => !b.includes('Rematch declined')).join(''));  // (a toast of the test before)
+const plainly = html => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+
+test('leaving once the other one has been gone for a while: it is said that it counts for nothing, and when waiting would win', async () => {
+  const now = Date.now(), ends = [], free = "Bob has been gone for a while. If you leave now, it doesn't count as a match you left.";
+  const usual = 'Nobody wins, and it counts as a match you left unfinished.', won = 'Bob wins, and it counts as a match you left unfinished.';
+  play.finds = true;
+  try {
+    for (const [seat, legDone, says] of [
+      [{ connected: false, graceUntil: now + 115000, leaveFreeAt: now + 15000 }, false, `${usual} Bob can still rate you.`],
+      [{ connected: false, graceUntil: now + 80000, leaveFreeAt: now - 1000 }, false, free],
+      [{ connected: false, graceUntil: now + 80000, leaveFreeAt: now - 1000 }, true, `${free} In 80 s you can end the match and win it.`],
+      [{ connected: false, graceUntil: now - 1000, leaveFreeAt: now - 101000 }, true, 'Bob has not come back. End the match to win it.'],
+      [{ connected: false, graceUntil: now - 1000, leaveFreeAt: now - 101000 }, false, free],
+      [{ connected: true, graceUntil: null }, null, `${usual} Bob can still rate you.`],
+    ]) {
+      const s = await strangers();
+      Object.assign(s.room.seats[1], seat);
+      s.room.legDone = legDone;
+      s.client.onWsMessage(s.state());
+      ends.push([game.leaveTerms(play.match), says]);
+    }
+    for (const [got, says] of ends) assert.equal(got.replace(/In (79|80) s/, 'In 80 s'), says);
+    // with no line from here, they may be back by now: what it costs at worst
+    const s = await strangers();
+    Object.assign(s.room.seats[1], { connected: false, graceUntil: now + 80000, leaveFreeAt: now - 1000 });
+    s.client.onWsMessage(s.state());
+    play.line(false);
+    assert.equal(game.leaveTerms(play.match), `${usual} Bob can still rate you.`);
+    play.line(true);
+    // between friends nothing of it: the site sends no such time
+    const f = await start({ opts: { start: 301, legs: 3 }, log: legOne(), turnSeat: 1 });
+    Object.assign(f.room.seats[1], { connected: false, graceUntil: now + 80000 });
+    f.room.legDone = true;
+    f.client.onWsMessage(f.state());
+    assert.equal(game.leaveTerms(play.match), won);
+  } finally { play.finds = false; play.line(true); }
+});
+
+test('a turn that does not end: both are told from a minute before, and the one waiting can then end the match', async () => {
+  const at = async (ms, turnSeat, change = () => {}) => {
+    const s = await strangers({ turnSeat });
+    s.room.stalledAt = Date.now() + ms;
+    change(s.room);
+    s.client.onWsMessage(s.state());
+    return banner();
+  };
+  assert.equal(await at(61000, 1), '', 'nothing before');
+  let html = await at(40000, 1);
+  assert.match(html, /<b class="stall-sec">40<\/b>/);
+  assert.equal(plainly(html), 'Waiting for Bob to throw. In 40 s you can end the match.');
+  assert.doesNotMatch(html, /online-forfeit|role=/);
+  html = await at(-1, 1);
+  assert.equal(plainly(html), "Bob's turn has taken 3 minutes. End match");
+  assert.match(html, /data-act="online-forfeit" data-id="aaaabbbbccccdddd"/);
+  assert.equal(plainly(await at(40000, 0)), 'Bob is waiting. In 40 s they can end the match.');
+  html = await at(-1, 0);
+  assert.equal(plainly(html), 'Bob can end the match now.');
+  assert.doesNotMatch(html, /online-forfeit/, 'not by the one who is to throw');
+  // what else is going on comes first
+  const pending = r => { r.pendingCorrection = { reqId: 'q', fromSeat: 0, index: 0, ev: null, oldEv: S20, expiresAt: Date.now() + 9000 }; };
+  assert.doesNotMatch(await at(-1, 1, pending), /3 minutes|online-forfeit/, 'they are asked about a dart, and cannot throw');
+  assert.equal(await at(-1, 1, r => { r.holdUntil = Date.now() + 2000; }), '', 'they have thrown, and it is being looked over');
+  const gone = r => Object.assign(r.seats[1], { connected: false, graceUntil: Date.now() + 90000 });
+  assert.match(plainly(await at(40000, 1, gone)), /^Bob disconnected · Waiting 1:(30|29) to rejoin$/);
+  assert.match(plainly(await at(-1, 0, gone)), /^Bob disconnected/, 'nobody is waiting for this one');
+  assert.equal(plainly(await at(-1, 1, gone)), "Bob's turn has taken 3 minutes. End match", 'their turn is over all the same');
+  const long = r => Object.assign(r.seats[1], { connected: false, graceUntil: Date.now() - 1 });
+  assert.match(plainly(await at(-1, 1, long)), /^Bob has not come back\. .* End match$/);
+  play.line(false);
+  try { assert.doesNotMatch(await at(-1, 1), /3 minutes/); } finally { play.line(true); }
+});
+
+test('the time a turn may take comes with every dart; a completed visit begins it anew', async () => {
+  const s = await strangers({ turnSeat: 0 });
+  s.room.stalledAt = Date.now() + 40000;
+  s.client.onWsMessage(s.state());
+  assert.match(banner(), /stall-sec/);
+  const dart = more => s.client.onWsMessage({ type: 'room.ev', roomId: s.room.id, seq: ++s.room.seq, ev: { t: 'dart', ...S20 }, fromSeat: 0, turnSeat: 0, status: 'playing', ...more });
+  dart({ stalledAt: s.room.stalledAt });
+  assert.match(banner(), /stall-sec/);
+  dart({ stalledAt: Date.now() + 180000 });
+  assert.equal(banner(), '');
+  dart();
+  assert.equal(play.match.online.stalledAt, null);
+});
+
+test('the seconds go by in their place, and each stage is read out once', async t => {
+  const s = await strangers({ turnSeat: 1 });
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_800_000_000_000 });
+  s.room.stalledAt = Date.now() + 62000;
+  s.client.onWsMessage(s.state());
+  play.said.length = 0;
+  banner();
+  assert.deepEqual(play.said, []);
+  t.mock.timers.tick(2050);
+  assert.deepEqual(play.said, ['Waiting for Bob to throw. In 60 s you can end the match.']);
+  assert.match(el('.side').innerHTML, /stall-sec">60</);
+  const secs = el('.online-banner .stall-sec');
+  for (let n = 0; n < 20; n++) t.mock.timers.tick(500);
+  assert.equal(secs.textContent, 50);
+  assert.match(el('.side').innerHTML, /stall-sec">60</, 'the screen is not drawn for it');
+  for (let n = 0; n < 101; n++) t.mock.timers.tick(500);
+  assert.match(plainly(el('.side').innerHTML), /Bob's turn has taken 3 minutes\. End match/);
+  assert.deepEqual(play.said.slice(1), ["Bob's turn has taken 3 minutes."]);
+  game.renderGame();
+  t.mock.timers.tick(5000);
+  assert.equal(play.said.length, 2);
+  s.room.turnSeat = 0;  // they have thrown after all
+  s.room.stalledAt = Date.now() + 180000;
+  s.client.onWsMessage(s.state());
+  assert.equal(banner(), '');
+  t.mock.timers.tick(120100);
+  assert.deepEqual(play.said.slice(2), ['Bob is waiting. In 60 s they can end the match.'], 'and now it is this one who is waited for');
+  play.line(false);
+  try {
+    game.renderGame();
+    t.mock.timers.tick(61000);
+    game.renderGame();
+    assert.equal(play.said.length, 3, 'nothing is known without a line');
+  } finally { play.line(true); }
+});
+
+test('the question before leaving says what is so now: they may go, or come back, while it is up', async () => {
+  const ticks = [], real = globalThis.setInterval, realClear = globalThis.clearInterval;
+  const line = { textContent: '' }, up = Object.assign(fakeEl(), { querySelector: sel => (sel === 'p' ? line : { focus() {} }), remove() {} });
+  Object.assign(document, { createElement: () => up });
+  document.body.appendChild = e => e;
+  globalThis.setInterval = (fn, ms) => ticks.push({ fn, ms });
+  globalThis.clearInterval = id => { if (ticks[id - 1]) ticks[id - 1] = null; };
+  const tick = () => { for (const it of ticks) if (it?.ms === 1000) it.fn(); };
+  try {
+    const s = await strangers();
+    ticks.length = 0;
+    game.askQuit();
+    assert.match(up.innerHTML, /<p class="muted">Nobody wins, and it counts as a match you left unfinished\./);
+    Object.assign(s.room.seats[1], { connected: false, graceUntil: Date.now() + 80000, leaveFreeAt: Date.now() - 1 });
+    s.client.onWsMessage(s.state());
+    tick();
+    assert.match(line.textContent, /^Bob has been gone for a while\./);
+    Object.assign(s.room.seats[1], { connected: true, graceUntil: null, leaveFreeAt: undefined });
+    s.client.onWsMessage(s.state());
+    tick();
+    assert.match(line.textContent, /^Nobody wins, and it counts/);
+    game.closeQuit();
+    assert.equal(ticks.filter(Boolean).length, 0);
+    await start();  // a friend's room: as ever
+    ticks.length = 0;
+    game.askQuit();
+    assert.equal(ticks.filter(it => it?.ms === 1000).length, 0);
+    game.closeQuit();
+  } finally { Object.assign(globalThis, { setInterval: real, clearInterval: realClear }); }
+});
+
+test('a correction asked for twice about the same visit: the app says it in its own words, as the site\'s are English only', async () => {
+  const s = await strangers();
+  s.client.onWsMessage({ type: 'room.err', roomId: s.room.id, code: 'correction_refused', detail: 'whatever the site says' });
+  assert.match(banner(), /You have already asked about this visit\. It stays as it is\./);
+});
+
+test('Report or block is at the foot of a match between strangers, in every view, until it is won; a friend\'s has the two where they were', async () => {
+  const foot = () => el('.side').innerHTML.split('<div class="tools">')[1].split('</div>')[0], both = '<button data-act=safety></button><button class="ghost" data-act="quit">Leave match</button>';
+  try {
+    for (const view of [{}, { simple: true }, { view: 'tv' }, { simple: true, view: 'tv' }]) {
+      const about = JSON.stringify(view), usual = !view.simple && !view.view;
+      Object.assign(play.settings, { simple: false, view: null, ...view });
+      for (const [fixture, finds] of [[FOUND, true], [FOUND, false], [null, true]]) {
+        Object.assign(play, { finds, shut: 0 });
+        const s = await start({ opts: { start: 301, legs: 1, ...(fixture && { fixture }) }, log: legOne().slice(0, -1), turnSeat: 0, visitStart: 6 });
+        game.renderGame();
+        const here = !!fixture && finds;
+        assert.equal(foot().endsWith(both), here, `${about} ${here}`);
+        assert.equal(/data-act=report></.test(el('.side').innerHTML), usual && !here, `${about}: the row in the scores`);
+        if (!here) continue;
+        assert.equal(play.shut, 0, 'its sheet stays while the match is on');
+        tap(legOne().at(-1)); s.answer();
+        game.renderGame();
+        assert.doesNotMatch(foot(), /safety/, `${about}: won`);
+        assert.ok(play.shut > 0, 'and the sheet goes with the button');
+        assert.match(stats(), /data-act=block/);
+      }
+    }
+  } finally { play.finds = false; Object.assign(play.settings, { simple: false, view: null }); }
+});
+
+test('leaving somebody who was found: they can still give stars, and it is kept as the last match, left by me', async () => {
+  try {
+    for (const [fixture, finds, over] of [[FOUND, true, false], [FOUND, true, true], [FOUND, false, false], [null, true, false]]) {
+      const mine = !!fixture && finds && !over, about = JSON.stringify({ found: !!fixture, finds, over });
+      const s = over ? await won({ fixture, finds }) : await start({ opts: { start: 501, legs: 1, ...(fixture && { fixture }) } });
+      Object.assign(play, { finds, over: [] });
+      assert.equal(/Bob can still rate you\.$/.test(game.leaveTerms(play.match)), mine, about);
+      game.quitGame(false);
+      assert.deepEqual(play.over.map(([id, seats, left]) => [id, seats.map(x => x.displayName), left]), mine ? [[s.room.id, ['Ann', 'Bob'], true]] : [], about);
+    }
+  } finally { play.finds = false; }
+});
+
+test('the line about the search is on the game screen too', async () => {
+  try {
+    for (const finds of [true, false]) {
+      play.finds = finds;
+      await start();
+      game.renderGame();
+      assert.equal(/<p>line on game<\/p>/.test(el('.side').innerHTML), finds);
+    }
+  } finally { play.finds = false; }
+});
+
+// ---------- your own cameras in an online match ----------
+const cam = (...darts) => { for (const d of darts) game.push({ t: 'dart', ...d, src: 'cam' }); };
+// Bob's darts, scored by his cameras, as the site passes them on. at once: his app gives the turn away with his third.
+function bob(s, darts, atOnce = false) {
+  const r = s.room;
+  for (const d of darts) {
+    const ev = { t: 'dart', ...d, src: 'cam', ts: 1000 + r.log.length };
+    r.log.push(ev); r.seq++;
+    if (compute(play.match).turn.length === 2) {
+      s.next = 0;
+      if (atOnce) Object.assign(r, { prevVisit: { seat: 1, start: r.visitStart, end: r.log.length }, visitStart: r.log.length, turnSeat: 0 });
+      else r.holdUntil = Date.now() + 3000;
+    }
+    s.client.onWsMessage({ type: 'room.ev', roomId: r.id, seq: r.seq, ev, fromSeat: 1, turnSeat: r.turnSeat, status: r.status, winnerSeat: null, visitStart: r.visitStart, prevVisit: r.prevVisit, holdUntil: r.holdUntil });
+  }
+}
+const annThrew = () => [S5, S5, S5].map(d => ({ t: 'dart', ...d, src: 'cam' }));
+
+test('the other player hands over with their last dart: this board does not wait for darts to be pulled, and the first one counts', async () => {
+  play.cams = true;
+  try {
+    for (const atOnce of [true, false]) {
+      const s = await start({ turnSeat: 1, log: annThrew() });
+      bob(s, [T20, S20, S5], atOnce);
+      assert.equal(game.pullWaiting(), false, `at once: ${atOnce}`);
+      if (!atOnce) s.carryOn();
+      cam(T20); s.answer();
+      assert.deepEqual(s.room.log.slice(6).map(e => e.seg * e.mult), [60], `at once: ${atOnce}`);
+    }
+  } finally { play.cams = false; }
+});
+
+test('your own last dart, handed over at once: pulled out while the other player throws, your next visit still ends with a pull', async () => {
+  play.cams = play.settings.advanceAfterThree = true;
+  try {
+    const s = await start();
+    cam(T20, S20, S5); s.answer();
+    assert.deepEqual([s.room.turnSeat, game.pullWaiting()], [1, false]);
+    game.cameraRemoval(true); s.answer();
+    assert.equal(s.room.log.length, 3, 'nothing is entered for the other player');
+    bob(s, [S5, S5, S5], true);
+    cam(T20); s.answer();
+    game.cameraRemoval(true); s.answer();
+    assert.deepEqual(s.room.log.slice(6).map(e => e.t), ['dart', 'next']);
+  } finally { play.cams = false; delete play.settings.advanceAfterThree; }
+});
+
+test('the score of the other player\'s visit goes by itself, also when it was handed over at once', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  play.cams = true;
+  try {
+    const s = await start({ turnSeat: 1, log: annThrew() });
+    const up = () => (game.renderGame(), /class="vflash/.test(el('.side').innerHTML));
+    bob(s, [T20, S20, S5], true);
+    assert.equal(up(), true);
+    t.mock.timers.tick(game.FLASH_MS + 100);
+    assert.equal(up(), false);
+  } finally { play.cams = false; }
 });

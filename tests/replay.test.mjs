@@ -9,11 +9,11 @@ import { dismissReplayOffer, openReplay, replayOffer, replayScores, saveReplayIn
 import { captureCheckout } from '../web/sharecard.js';
 import { add } from '../web/achievements.js';
 
-function play(t, start, opts = {}, keepOffer = false) {
+function play(t, start, opts = {}, keepOffer = false, gameId = 'x01') {
   globalThis.Image = class { set src(url) { this.onload(); } };
   t.after(() => { delete globalThis.Image; });
   t.after(stopReplay);
-  const m = { ...newMatch('x01', ['A'], { start, ...opts }), id: 'local' };
+  const m = { ...newMatch(gameId, ['A'], { start, ...opts }), id: 'local' };
   const messages = [];
   function follow() {
     const s = compute(m);
@@ -24,7 +24,7 @@ function play(t, start, opts = {}, keepOffer = false) {
     const before = compute(m);
     m.log.push({ t: 'dart', ts: m.log.length + 1, src: 'cam', seg, mult });
     const after = compute(m);
-    if (start <= 180) captureCheckout(m, before, after);
+    if (gameId === 'x01' && start <= 180) captureCheckout(m, before, after);
     replayDart(m, before, after, false, { bestX01Visit: 120 }, keepOffer);
     follow();
   }
@@ -145,8 +145,9 @@ function mockReplayDom(t, fetchImpl) {
   const revoked = [];
   let box = null;
   let els = {};
+  const labels = [];
   const ctx = {
-    fillRect() {}, fillText() {}, drawImage() {},
+    fillRect() {}, fillText(text) { labels.push(text); }, drawImage() {},
     getImageData: () => ({ data: new Uint8Array(4) }),
   };
   const canvas = { width: 0, height: 0, getContext: () => ctx };
@@ -203,12 +204,37 @@ function mockReplayDom(t, fetchImpl) {
   const flush = () => new Promise(r => setImmediate(r));
   t.mock.method(globalThis, 'setTimeout', () => 0);
   return {
-    opener, downloads, revoked, flush, listeners,
+    opener, downloads, revoked, flush, listeners, labels,
     get els() { return els; },
     get box() { return box; },
     get focused() { return focused; },
     get removed() { return removed; },
   };
+}
+
+for (const id of ['d99', 'free']) {
+  test(id + ' saves a camera visit with the correct scores and no checkout countdown', async t => {
+    const { m, land, messages, follow } = play(t, undefined, { seg: 19, darts: 3 }, false, id);
+    assert.deepEqual(messages[0].aim, id === 'd99' ? [19, 1] : [25, 2]);
+    land(19, 1);
+    land(19, 3);
+    assert.equal(replayOffer(m), null);
+    land(5, 1);
+    const clip = replayOffer(m);
+    const total = id === 'd99' ? 4 : 81;
+    assert.equal(clip.total, total);
+    assert.equal(clip.checkout, false);
+    assert.equal(messages.find(msg => msg.finish === clip.key).total, total);
+    assert.deepEqual(clip.scores, id === 'd99' ? [1, 3, 0] : [19, 57, 5]);
+    const dom = mockReplayDom(t, async () => ({ ok: true, blob: async () => new Blob(['mp4']) }));
+    await saveReplayInBackground(m, clip.key, () => {});
+    assert.ok(dom.downloads[0][1].startsWith('dartssam-' + total + '-'));
+    assert.ok(!dom.labels.includes('Remaining') && !dom.labels.includes(NaN));
+    assert.ok(dom.labels.includes(id === 'd99' ? '2 hits' : 'Free Mode'));
+    m.log.pop();
+    follow();
+    assert.deepEqual(clipsFor(m), []);
+  });
 }
 
 test('background save keeps scoring and downloads the selected visit even as another completes', async t => {

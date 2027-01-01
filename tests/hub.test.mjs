@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import { newMatch } from '../web/engine.js';
-import { recordPracticeDay, recordWarmupStep } from '../web/routine.js';
+import { dayKey, recordPracticeDay, recordWarmupStep } from '../web/routine.js';
 
 const storeMap = new Map();
 const appEl = {
@@ -52,7 +52,7 @@ globalThis.matchMedia = () => ({ matches: false });
 const loader = `
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-const REAL_HUB = new Set(['../practice.js', '../engine.js', '../bot.js', '../stats.js', '../routine.js', '../i18n.js', '../teams.js']);
+const REAL_HUB = new Set(['../practice.js', '../engine.js', '../bot.js', '../stats.js', '../routine.js', '../i18n.js', '../teams.js', '../online.js']);
 const REAL_STATS = new Set(['../games/index.js', '../engine.js', '../board.js', '../stats.js', '../boards.js', '../i18n.js', '../teams.js']);
 export async function resolve(spec, ctx, next) {
   const parent = ctx.parentURL ?? '';
@@ -128,7 +128,10 @@ export async function load(url, ctx, next) {
     onMatchWon: '() => {}',
     slotTitle: '() => ""',
     tourMarked: '() => null',
-    onlineEnabled: '() => false',
+    onlineEnabled: '() => !!globalThis.__hubTestState.online',
+    findMatchEnabled: '() => !!globalThis.__hubTestState.finds',
+    easierStartEnabled: '() => globalThis.__hubTestState.easierStart !== false',
+    dailyCardEnabled: '() => !!globalThis.__hubTestState.dailyCard',
     guestWall: '() => {}',
     achTab: '{ all: null }',
     achievementView: '() => null',
@@ -407,6 +410,22 @@ test('Stats screen shows markup kept in an old saved game as text, in every list
   statsView.drill = [];
 });
 
+test('Home: a game against somebody who was found is among the recent ones, without a rematch: they are not here to play again', async () => {
+  const fixture = { kind: 'random', ref: '0123456789abcdef', slot: 0 };
+  const matches = [x01Match('g-mate', 1000, 2000, []), x01Match('g-found', 3000, 4000, [], { players: ['Sam', 'Rob'], opts: { start: 501, out: 'double', fixture } })];
+  state.screen = 'hub';
+  state.statsPayload = { player: { id: 1, name: 'Sam' }, matches };
+  hubResetCache();
+  renderHub();
+  await new Promise(done => setTimeout(done, 5));
+  renderHub();
+  const [found, mate] = appEl.innerHTML.split('<div class="hub-recent-item">').slice(1);
+  assert.match(found, /data-id="g-found"[^]*vs Rob/);
+  assert.doesNotMatch(found, /rematch/i);
+  assert.match(mate, /data-id="g-mate"[^]*vs Alex[^]*data-hub="rematch"/);
+  hubResetCache();
+});
+
 test('Doubles history lists both opponents and credits the partner of the scorer', () => {
   const m = { id: 'pairs', game: 'football-soccer', opts: { teams: [1, 0, 1, 0] },
     players: ['Jo', 'Lee', 'Pat', 'Kim'], me: 2, winner: 0, started: 1, finished: 2, visits: [] };
@@ -427,12 +446,110 @@ test('a guest on Home: no name picked for them, and the games they finished here
   ];
   try {
     renderHub();
-    assert.doesNotMatch(appEl.innerHTML, /hub-player-band|hub-monogram|No recent matches/);
+    assert.doesNotMatch(appEl.innerHTML, /hub-player-row|hub-monogram|No recent matches/);
     assert.match(appEl.innerHTML, /data-id="g1"[\s\S]*Guest vs Ben[\s\S]*Ben won/);
     assert.doesNotMatch(appEl.innerHTML, /data-id="g2"/, 'one left unfinished is not listed');
+    state.easierStart = false;
+    renderHub();
+    assert.match(appEl.innerHTML, /hub-monogram/, 'easierStart off: Home as released before');
+    assert.doesNotMatch(appEl.innerHTML, /data-id="g1"/);
   } finally {
     state.account.guest = false;
     state.setup.players = was.players;
     delete state.waiting;
+    delete state.easierStart;
   }
+});
+
+test('the card for online play: with Find a match on, it says that as well', () => {
+  const card = () => { renderHub(); return appEl.innerHTML.match(/<button class="hub-hero-sec" data-nav="online">[^]*?<\/button>/)?.[0]; };
+  try {
+    assert.equal(card(), undefined);
+    state.online = true;
+    assert.match(card(), /<h2>Play a friend online<\/h2>\s*<p>Send a link, or join with their code\.<\/p>/);
+    state.finds = true;
+    assert.match(card(), /<h2>Play online<\/h2>\s*<p>Find a match, or send a friend a link\.<\/p>/);
+  } finally {
+    delete state.online;
+    delete state.finds;
+  }
+});
+
+// ---------- dailyCard (server/features.py) ----------
+const HUB = new URL('../web/screens/hub.js', import.meta.url).href;
+const hubApp = await import('hub-stub:///' + encodeURIComponent('../app.js') + '?from=' + encodeURIComponent(HUB));  // hub.js's own stand-in for app.js
+const LINKS = /data-act="(?:feature-tour|practice-demo|practice-reminder)"/g;
+async function dailyHome({ rows = [], finished = 0, card = true, paused = null, act = null } = {}) {
+  storeMap.clear();
+  hubResetCache();
+  const over = [];
+  const day = n => { const d = new Date(); d.setDate(d.getDate() - n); return dayKey(d); };
+  storeMap.set('practiceResults', rows.map(([ago, score, target], i) => ({ pid: 1, id: `r${i}`, day: day(ago), score, target })));
+  Object.assign(state, { dailyCard: card, screen: 'hub', setup: { ...state.setup, players: [1] },
+    statsPayload: { matches: Array.from({ length: finished }, (_, i) => x01Match(`f${i}`, i * 1000 + 1, i * 1000 + 500, [])) } });
+  Object.assign(state.account, { newHere: () => !over.length, introOver: () => over.push(1), showHubIntro: () => true });
+  try {
+    hubApp.setMatch(paused);
+    renderHub();
+    await new Promise(r => setTimeout(r, 10));  // the stats have come
+    if (act) hubAct(act, {}, {});
+    return { html: appEl.innerHTML, over: over.length };
+  } finally {
+    hubApp.setMatch(null);
+    state.dailyCard = false;
+    state.account.showHubIntro = () => false;
+    storeMap.clear();
+  }
+}
+const cardOf = html => html.match(/<button class="[^"]*hub-daily"[^]*?<\/button>/)?.[0] ?? '';
+const lit = html => (html.match(/class="lit"/g) ?? []).length;
+
+test('dailyCard: the daily challenge is a card like Play Now, its ring filled as far as today\'s best has got', async () => {
+  const fresh = cardOf((await dailyHome()).html);
+  assert.match(fresh, /^<button class="hub-hero-primary hub-daily" data-hub="practice" data-target="\d+">/);
+  assert.match(fresh, /New target every day[^]*<h2>Daily Challenge<\/h2>/);
+  assert.equal(lit(fresh), 0);
+  assert.doesNotMatch(fresh, /Best today|class="tick"/);
+
+  const short = cardOf((await dailyHome({ rows: [[2, 140, 132], [1, 137, 136], [0, 121, 139], [0, 90, 139]] })).html);
+  assert.match(short, /^<button class="hub-hero-primary hub-daily" data-hub="practice" data-target="139">/);
+  assert.match(short, /Make it 3 days in a row/);
+  assert.match(short, /139 points in 15 darts[^]*Best today: 121[^]*18 points short/);
+  assert.equal(lit(short), 17);
+  assert.equal(lit(cardOf((await dailyHome({ rows: [[0, 138, 139]] })).html)), 19, 'the last bed is for reaching it');
+
+  const beaten = cardOf((await dailyHome({ rows: [[1, 137, 136], [0, 139, 139]] })).html);
+  assert.match(beaten, /^<button class="hub-hero-sec hub-daily"/, 'quieter once it is done');
+  assert.match(beaten, /Beaten 2 days in a row[^]*class="tick"[^]*Best today: 139/);
+  assert.doesNotMatch(beaten, /points short/);
+  assert.equal(lit(beaten), 20);
+  assert.match(cardOf((await dailyHome({ rows: [[0, 150, 139]] })).html), /Goal reached!/);
+});
+
+test('dailyCard: one main card at a time: quieter while a match waits to be resumed', async () => {
+  const paused = { ...newMatch('x01', ['Sam', 'Alex'], { start: 501, out: 'double', legs: 1, sets: 1 }), id: 'p1' };
+  const { html } = await dailyHome({ paused });
+  assert.match(html, /<button class="hub-hero-primary" data-act="resume">/);
+  assert.match(cardOf(html), /^<button class="hub-hero-sec hub-daily"/);
+});
+
+test('dailyCard: the tour, the demo and the reminder are for someone new, and closed for good', async () => {
+  const fresh = await dailyHome({ finished: 2 });
+  assert.equal(fresh.html.match(LINKS).length, 3);
+  assert.match(fresh.html, /class="hub-new" role="group" aria-label="New here\?"/);
+  assert.equal(fresh.over, 0);
+  const played = await dailyHome({ finished: 3 });
+  assert.equal(played.html.match(LINKS), null, 'three games finished: not new');
+  assert.equal(played.over, 1, 'and it is not brought back for another player here');
+  const closed = await dailyHome({ act: 'intro-close' });
+  assert.equal(closed.html.match(LINKS), null);
+  assert.equal(closed.over, 1);
+});
+
+test('dailyCard off: Home as released, the reminder always there', async () => {
+  const { html, over } = await dailyHome({ card: false, finished: 3, rows: [[0, 121, 139]] });
+  assert.equal(cardOf(html), '');
+  assert.doesNotMatch(html, /with-daily|hub-new|hub-more/);
+  assert.match(html, /practice-box[^]*Daily challenge · 139 points in 15 darts[^]*Best today: 121[^]*Weekly leaderboard[^]*data-act="practice-reminder"/);
+  assert.equal(over, 0);
 });

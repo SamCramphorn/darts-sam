@@ -16,8 +16,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const CHROME = process.env.CHROME || '/home/sam/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome';
-const PYTHON = process.env.PYTHON || '/srv/services/darts-sam/.venv/bin/python';
+const CHECKOUT = fileURLToPath(new URL('../..', import.meta.url));
+const CHROME = process.env.CHROME || path.join(process.env.HOME || '', '.cache/ms-playwright/chromium-1255/chrome-linux64/chrome');
+const PYTHON = process.env.PYTHON || path.join(CHECKOUT, '.venv/bin/python');
 const [outA, what = 'phases', packsA = 'siege,realistic', portA = '8670'] = process.argv.slice(2);
 if (!outA) { console.error('usage: node tools/arcade_models/shoot_siege.mjs <outdir> <phases|near|game|stats> [packs] [port]'); process.exit(2); }
 const out = path.resolve(outA), port = +portA, cport = port + 1;
@@ -94,7 +95,7 @@ const mountStage = (b, pack) => b.ev(`(async () => {
   const div = document.createElement('div'); div.id = 'zstest';
   div.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#000';
   document.body.appendChild(div);
-  const { createZombies3D } = await import('/arcade/zombies-3d.js?v=3');
+  const { createZombies3D } = await import('/arcade/zombies-3d.js?v=4');
   window.__gl = await createZombies3D(div, { modelPack: ${JSON.stringify(pack)} });
   return true; })()`);
 const setState = (b, phase, zombies, extra = {}) => b.ev(`window.__gl.syncState(${JSON.stringify({ dayTime: phase, barricade: 6, barrel: null, chopper: false, hp: 5, zombies, ...extra })}, { moving: true })`);

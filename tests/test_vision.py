@@ -361,6 +361,28 @@ def test_takeout_with_something_left_different():
     assert rig.settle([], paint=left) == ["takeout"]
 
 
+def test_takeout_during_white_balance():
+    """One camera turns blue after a pull, then goes back to normal seconds later."""
+    rig = Rig(12)
+    t = rig.tracker
+    t.use_nn = False
+    rig.settle([])
+    dart = dart_at(30, 40)
+    assert rig.settle([dart]) == ["dart"]
+    clear = dict(t.empty)
+    blue = dict(clear)
+    blue[1] = cv2.add(clear[1], (36, 0, 0))
+    # A remaining dart visible only in the affected camera still rules out a match.
+    assert not t._is_empty({**blue, 1: cv2.add(t.ref[1], (36, 0, 0))})
+    assert not t._is_empty({1: blue[1]})
+    assert not t._is_empty({**blue, 0: cv2.add(clear[0], (36, 0, 0))})
+    t.hand = True
+    assert [e for _ in range(STABLE_FRAMES + 1) for e in t.update(blue)] == [{"type": "takeout"}]
+    assert t.clean and t.darts == 0
+    assert rig.settle([]) == [] and t.clean
+    assert rig.settle([dart]) == ["dart"]
+
+
 def test_empty_picture_with_darts_in_is_known_to_be_wrong():
     """A person in view can make the tracker start again from a picture with
     darts in it. Earlier pictures of the empty board still show a takeout."""
@@ -612,6 +634,7 @@ def main(trials=120, seed=7):
     test_moving_low_contrast_dart()
     test_takeout_needs_matching_cameras()
     test_takeout_with_something_left_different()
+    test_takeout_during_white_balance()
     test_empty_picture_with_darts_in_is_known_to_be_wrong()
     test_ignored_dart_is_not_the_empty_board()
     test_drooping_dart_is_not_another_dart()

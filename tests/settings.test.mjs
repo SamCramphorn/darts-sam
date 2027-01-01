@@ -118,6 +118,7 @@ export async function load(url, ctx, next) {
     boardsPanel: '() => ""',
     wallName: '() => ""',
     refreshLink: 'async () => false',
+    dailyCardEnabled: '() => !!globalThis.__settingsTestState.dailyCard',
   };
   return {
     format: 'module',
@@ -249,4 +250,13 @@ test('Players and Boards panels mark errors with role="alert" and confirmations 
   const bHtml = boardsPanel();
   assert.match(bHtml, /<p class="warn" role="alert">Pick a valid date<\/p>/);
   assert.match(bHtml, /<p class="muted small" role="status">Saved\.<\/p>/);
+});
+
+test('Help keeps the tour, the demo and the reminder once they are only for new players on Home (dailyCard)', () => {
+  const links = () => { renderSettings(); return (appEl.innerHTML.match(/id="sect-help"[^]*?<\/section>/)[0].match(/data-act="[\w-]+"/g) ?? []).join(' '); };
+  try {
+    state.dailyCard = true;
+    assert.equal(links(), 'data-act="feature-tour" data-act="practice-demo" data-act="practice-reminder"');
+  } finally { delete state.dailyCard; }
+  assert.equal(links(), '', 'off: as released');
 });

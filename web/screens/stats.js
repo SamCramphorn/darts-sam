@@ -65,7 +65,7 @@ const GAME_TILES = {
     ['Hit rate', 'hit_rate', '%']],
   segment: [['Hit rate', 'hit_rate', '%'], ['Points per dart', 'points_per_dart'], ['Best session', 'best_points']],
   d99: [['Hit rate', 'hit_rate', '%'], ['Singles', 'single_rate', '%'], ['Doubles', 'double_rate', '%'], ['Trebles', 'treble_rate', '%'],
-    ['Best game (hit rate)', 'best_rate', '%'], ['Darts thrown', 'darts']],
+    ['Best game (hit rate)', 'best_rate', '%'], ['Best run of hits', 'best_run'], ['Best score', 'best_points'], ['Darts thrown', 'darts']],
   bullseye: [['Hit rate', 'hit_rate', '%'], ['Inner bulls', 'bulls'], ['Outer bulls', 'outer'],
     ['Points per dart', 'points_per_dart'], ['Best session', 'best_points']],
   gotcha: [['Games won', 'won'], ['3-dart average', 'average']],

@@ -7,18 +7,21 @@
 import { getLang, t } from '../i18n.js';
 import { account, api, esc, online, screen } from '../app.js';
 import { renderGame } from './game.js';
-import { playerBlockEnabled } from './home.js';
+import { playerBlockEnabled, playerReportsEnabled } from './home.js';
 import { onlineAct, renderOnline } from './online.js';
-import { othersIn, roomNow, trapKeys } from './reportplayer.js';
+import { openPlayerReport, othersIn, reportPlayerButton, roomNow, trapKeys } from './reportplayer.js';
 import { renderTournament } from './tournament.js';
 
 let sheet = null;
 let opener = null;
+// Blocked from here, and still not on our list: they had blocked us first, and the site keeps one block for two people.
+// That is never told, so the button goes as it does for everybody else.
+const unlisted = new Set();
 
 // The others in the room who are not blocked already (by us: a block by them is never told).
-function toBlock() {
-  const blocked = new Set((online.friends?.blocked ?? []).map(f => f.accountId));
-  return othersIn(roomNow().seats, account.account?.id).filter(p => !blocked.has(p.id));
+function toBlock(seats = roomNow().seats) {
+  const blocked = new Set([...(online.friends?.blocked ?? []).map(f => f.accountId), ...unlisted]);
+  return othersIn(seats, account.account?.id).filter(p => !blocked.has(p.id));
 }
 
 // The button by a player (id), or for the room: then the sheet asks who, if there are several.
@@ -28,6 +31,14 @@ export function blockPlayerButton(id = null) {
   const one = id ? all.find(p => p.id === id) : all.length === 1 ? all[0] : null;
   if (!all.length || (id && !one)) return '';
   return `<button type="button" class="ghost online-report" data-act="online-block"${id ? ` data-id="${esc(id)}"` : ''} aria-label="${esc(one ? t('Block {name}', { name: one.name }) : t('Block a player'))}">${t('Block')}</button>`;
+}
+
+// Beside "Report cheating" (reportplayer.js), once a match against somebody who was found is over or they have left it:
+// the button says which match, as nothing on screen may hold its room any more.
+export function blockFoundButton(roomId, seats) {
+  const [other] = playerBlockEnabled() ? toBlock(seats) : [];
+  if (!other) return '';
+  return `<button type="button" class="ghost online-report" data-act="online-block" data-room="${esc(roomId)}" data-id="${esc(other.id)}" data-name="${esc(other.name)}" aria-label="${esc(t('Block {name}', { name: other.name }))}">${t('Block')}</button>`;
 }
 
 export function closeBlock() {
@@ -41,8 +52,9 @@ export function closeBlock() {
 export function openBlock(from) {
   if (!playerBlockEnabled()) return;
   closeBlock();
-  const { id: roomId } = roomNow();
-  let people = toBlock();
+  const { room, id, name } = from?.dataset ?? {};
+  const { id: roomId, found, seats } = room ? { id: room, found: true, seats: [{ controllerAccountId: id, displayName: name }] } : roomNow();
+  let people = toBlock(seats);
   if (from?.dataset.id) people = people.filter(p => p.id === from.dataset.id);
   if (!roomId || !people.length) return;
   opener = from ?? null;
@@ -50,20 +62,22 @@ export function openBlock(from) {
   const leaves = online.room?.id === roomId && online.room.status === 'lobby' && !online.room.opts?.fixture;
   sheet = document.body.appendChild(document.createElement('div'));
   sheet.className = 'modal reportsheet';
-  sheet.innerHTML = blockHtml(people, leaves);
+  sheet.innerHTML = blockHtml(people, leaves, found);
   sheet.onclick = e => { if (e.target.closest?.('[data-block="close"]')) closeBlock(); };
   sheet.onsubmit = e => { e.preventDefault(); send(roomId, people, leaves); };
   trapKeys(sheet, closeBlock);
   (sheet.querySelector('select') ?? sheet.querySelector('[type="submit"]')).focus();
 }
 
-export function blockHtml(people, leaves) {
+// found: they were found for each other (screens/findmatch.js).
+export function blockHtml(people, leaves, found = false) {
   const one = people.length === 1 ? people[0] : null;
   return `<form class="modal-card" role="dialog" aria-modal="true" aria-labelledby="blockTitle" novalidate>
     <h1 id="blockTitle">${esc(one ? t('Block {name}', { name: one.name }) : t('Block a player'))}</h1>
     ${one ? '' : `<label for="blockWho">${t('Who?')}</label>
     <select id="blockWho" class="plain" required><option value="">${t('Choose…')}</option>${people.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>`}
-    <p>${t('Neither of you can join or invite the other. Chat, voice and camera between you stop. They are not told.')}</p>
+    ${found && one ? `<p>${esc(t("You won't be matched with {name} again.", { name: one.name }))}</p>` : ''}
+    <p>${found ? t('Neither of you can join or invite the other. Reactions between you stop. They are not told.') : t('Neither of you can join or invite the other. Chat, voice and camera between you stop. They are not told.')}</p>
     ${leaves ? `<p>${t('You will leave this room.')}</p>` : ''}
     <p class="warn small" role="alert" hidden></p>
     <div class="modal-actions"><button type="submit" class="primary">${t('Block')}</button>
@@ -89,7 +103,12 @@ async function send(roomId, people, leaves) {
     return problem([400, 403, 404].includes(e?.status) ? t('This player can no longer be blocked from here.')
       : t('Could not block the player. Check your connection and try again.'));
   }
-  online.loadFriends().then(() => { if (screen === 'game') renderGame(); }).catch(() => {});  // the button by them goes
+  online.loadFriends().then(list => {  // the button by them goes
+    const listed = list?.blocked?.some(f => f.accountId === who.id);
+    if (!listed) unlisted.add(who.id);
+    if (screen === 'game') renderGame(); else if (!listed) draw();
+  }).catch(() => {});
+  for (const b of document.querySelectorAll('.leftask [data-act="online-block"]')) b.remove();  // (nothing draws that dialog again)
   if (leaves && online.room?.id === roomId) onlineAct('online-leave');
   if (sheet !== here) return;  // closed meanwhile
   here.innerHTML = `<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="blockTitle">
@@ -99,8 +118,53 @@ async function send(roomId, people, leaves) {
   $('button').focus();
 }
 
+// ---------- both, during a match against somebody who was found (screens/findmatch.js) ----------
+// One button in the row at the foot, the only one that every view has in sight. It sends nothing, and nor does the next press.
+// (The keyboard finds its way back to it by itself, also when a dart has drawn it again meanwhile: web/focus.js.)
+let choice = null;
+
+export function safetyButton() {
+  const [other] = othersIn(roomNow().seats, account.account?.id);
+  if (!other || !(reportPlayerButton() || blockPlayerButton())) return '';
+  return `<button type="button" class="ghost" data-act="online-safety" aria-haspopup="dialog" aria-label="${esc(t('Report or block {name}', { name: other.name }))}">${t('Report or block')}</button>`;
+}
+
+export function closeSafety() {
+  choice?.remove();
+  choice = null;
+}
+
+export function openSafety(from) {
+  closeSafety();
+  const [other] = othersIn(roomNow().seats, account.account?.id);
+  if (!other) return;
+  const name = esc(other.name), open = { report: openPlayerReport, block: openBlock };
+  const blocked = !toBlock().length;
+  choice = document.body.appendChild(document.createElement('div'));
+  choice.className = 'modal reportsheet';
+  choice.innerHTML = `<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="safetyTitle">
+    <h1 id="safetyTitle">${t('Report or block {name}', { name })}</h1>
+    <p class="muted">${t('The match goes on, and {name} is not told.', { name })}</p>
+    <div class="view-opts">
+      ${playerReportsEnabled() ? `<button type="button" class="ghost" data-safety="report">${t('Report {name}', { name })}<small>${t('For cheating, abuse or an offensive name. A person reads it.')}</small></button>` : ''}
+      ${!playerBlockEnabled() ? '' : blocked ? `<p class="muted">${t('{name} is blocked', { name })}</p>`
+    : `<button type="button" class="ghost" data-safety="block">${t('Block {name}', { name })}<small>${t("You won't be matched again, and reactions between you stop.")}</small></button>`}
+    </div>
+    <div class="modal-actions"><button type="button" class="primary" data-safety="close">${t('Keep playing')}</button></div></div>`;
+  choice.onclick = e => {
+    const what = e.target === choice ? 'close' : e.target.closest?.('[data-safety]')?.dataset.safety;
+    if (!what) return;
+    closeSafety();
+    open[what]?.(from);
+  };
+  trapKeys(choice, closeSafety);
+  choice.querySelector('[data-safety="close"]').focus();  // (pressed by accident: Enter goes on with the match)
+}
+
 // ---------- what stands in the way of online play ----------
 let agreeing = { busy: false, error: '' };
+let next = null;  // what they had pressed when they were asked for the rules: it goes on once they agree
+export const onceAgreed = go => { next = go; };
 
 // '' for an account that may play.
 export function gateHtml() {
@@ -135,4 +199,8 @@ export async function agreeRules() {
   }
   agreeing = { busy: false, error };
   draw();
+  if (error) return;
+  const go = next;
+  next = null;
+  go?.();
 }

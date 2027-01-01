@@ -78,6 +78,7 @@ for (const id of ids) {
     check('pick/forest-deep', t('pick'), t('forest-deep'), 4.5);
     check('on-yellow/yellow', t('on-yellow'), t('yellow'), 4.5);
     check('yellow/charcoal-0', t('yellow'), t('charcoal-0'), 3);
+    check('white/b-red (the daily challenge card)', '#fff', own['--b-red'], 4.5);
     if (t('yellow-ink')) for (const n of ['0', '1', '2', '3']) check(`yellow-ink/charcoal-${n}`, t('yellow-ink'), t('charcoal-' + n), 4.5);
     check('warn/charcoal-2 (a dialog\'s danger button)', own['--warn'], t('charcoal-2'), 4.5);
   });

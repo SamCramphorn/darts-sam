@@ -103,6 +103,11 @@ def web_stamp(folder: Path) -> str:
     return kept[1]
 
 
+# The throw analyser's worker sees the pictures of the player: it may load its own files and
+# nothing else, whatever the library in it asks for. (A page's policy doesn't reach a worker.)
+WORKER_POLICY = {"throw/pose-worker.js": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'"}
+
+
 class WebFiles(StaticFiles):
     """The app's files, always checked with the server before a saved copy is used.
     Otherwise a browser can run a new app.js against an old board.js after an update.
@@ -128,4 +133,6 @@ class WebFiles(StaticFiles):
             page = Path(response.path).read_text(encoding="utf-8")
             response = HTMLResponse(page.replace("</head>", head + "</head>", 1), status_code=response.status_code)
         response.headers["Cache-Control"] = "no-cache"
+        if policy := WORKER_POLICY.get(path.replace("\\", "/")):
+            response.headers["Content-Security-Policy"] = policy
         return response

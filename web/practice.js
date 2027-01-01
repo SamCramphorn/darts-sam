@@ -4,7 +4,7 @@
 
 import { buildBoard, dartLabel, value } from './board.js';
 import { x01Stats } from './stats.js';
-import { dayKey } from './routine.js';
+import { dayKey, daysInARow } from './routine.js';
 import { t } from './i18n.js';
 
 export function practicePlay(pid, practice = { rounds: 5 }) {
@@ -37,6 +37,11 @@ export function dailyGoal(history, pid, date = new Date()) {
   const pace = previous.length ? previous.reduce((n, r) => n + r.score, 0) / previous.length : 120;
   const target = today[0]?.target ?? Math.min(900, Math.round(pace) + [5, 10, 5, 15, 10, 20, 15][date.getDay()]);
   return { target, best: today.length ? Math.max(...today.map(r => r.score)) : null };
+}
+
+// Days in a row the day's own target was reached (each score is kept with it).
+export function dailyBeaten(history, pid, date = new Date()) {
+  return daysInARow(new Set(history.filter(r => r.pid === pid && r.score >= r.target).map(r => r.day)), date);
 }
 
 export function savePractice(store, match, state) {

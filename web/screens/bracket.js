@@ -187,13 +187,14 @@ export function animate(svg, t, i, { nameOf, reduced, skip }) {
 // Scales the drawing to its box (box: the element it scrolls in): as big as the width
 // allows, and the height too when `fill` (the bracket's own screen), but never so small
 // that a name is under the theme's small size (--sz-fine): then the box scrolls.
-export function sizeBracket(box, svg, { fill }) {
+// roomy: larger on an upright tablet (a tournament on this device has it with tournamentDesk).
+export function sizeBracket(box, svg, { fill, roomy = true }) {
   // (the box takes its size from the screen, not from the drawing, which only scrolls in it)
   const [, , w, h] = svg.getAttribute('viewBox').split(' ').map(Number);
   const fine = parseFloat(getComputedStyle(box).getPropertyValue('--sz-fine')) || 13;
   let k = box.clientWidth / w;
   // An upright tablet has height to spare: names to be read at arm's length, and it scrolls sideways.
-  if (fill && box.clientWidth > 600 && box.clientHeight > box.clientWidth) k = Math.max(k, 19 / NAME);
+  if (fill && roomy && box.clientWidth > 600 && box.clientHeight > box.clientWidth) k = Math.max(k, 19 / NAME);
   if (fill) k = Math.min(k, box.clientHeight / h);
   k = Math.max(k, fine / NAME);
   // Scrolling (a phone), the box's edge is put where a column starts, not through its boxes: whole rounds

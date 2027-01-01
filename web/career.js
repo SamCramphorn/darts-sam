@@ -107,9 +107,10 @@ export function recommendedTier(avg) {
   return 4;
 }
 
-// Track starting-tier auto-selection on the Career setup screen: switching players
-// resets any manual pick, and an incoming X01 average auto-selects the recommended
-// tier unless the user explicitly clicked a tier card.
+// Track starting-tier auto-selection on the Career setup screen, as it is opened: switching
+// players resets any manual pick, and an X01 average that is known by then selects the
+// recommended tier unless the user explicitly clicked a tier card. (One that comes later moves
+// nothing on the open page: that tier is only marked, screens/career.js.)
 export function selectCareerPlayer(view, playerId, avg = null) {
   if (view.player !== playerId) {
     view.player = playerId;
@@ -119,11 +120,6 @@ export function selectCareerPlayer(view, playerId, avg = null) {
     view.pickTier = recommendedTier(avg);
   }
   return view;
-}
-
-export function applyRecommendedTier(view, avg) {
-  if (!view.pickTierManual) view.pickTier = recommendedTier(avg ?? 0);
-  return view.pickTier;
 }
 
 // Deterministic-friendly shuffle using supplied random().
@@ -251,6 +247,7 @@ function simulateAiCupMatches(cup, tier, proPoints, random = Math.random) {
   }
 }
 
+const careerId = (random = Math.random) => Math.floor(random() * 2 ** 40).toString(36);
 export function newCareer(playerId, { startTier = 0, random = Math.random } = {}) {
   const tier = tierByIndex(startTier);
   const proPoints = Object.fromEntries(PROS.map(p => [p.id, p.basePts]));
@@ -267,7 +264,7 @@ export function newCareer(playerId, { startTier = 0, random = Math.random } = {}
     fixtures: makeFixtures(tier, random),
     cup: null,
     stats: { played: 0, won: 0, lost: 0, bestAvg: 0, cupsWon: 0 },
-    id: Math.floor(random() * 2 ** 40).toString(36),  // tells it from the one after a reset (none in careers from before this)
+    id: careerId(random),  // tells it from the one after a reset (none in careers from before this)
   };
 }
 
@@ -524,6 +521,15 @@ export function careerUndoKeep(store) {
       store.set(KEY, null);
       return snap.prev;
     },
+    // The career `was` is `now`: its player has a new number (moveCareers). If it is the one kept here, both copies
+    // go with it, so that the match can still be undone.
+    moved(was, now) {
+      const snap = store.get(KEY, null);
+      // (one that was at the new number already is another one, and theirs is gone)
+      if (!snap || !was || was.saved !== snap.after?.saved || !now?.moved || now.saved !== 0 || (was.id ?? now.id) !== now.id) return;
+      const to = { id: now.id, playerId: now.playerId, saved: 0 };
+      store.set(KEY, { ...snap, playerId: now.playerId, prev: { ...snap.prev, ...to }, after: { ...snap.after, ...to } });
+    },
     clear() { store.set(KEY, null); },
   };
 }
@@ -531,16 +537,27 @@ export function careerUndoKeep(store) {
 // The careers of two copies of the settings (this device's and the server's) put together: for each
 // player the one saved last (a career from before `saved` counts as never; a tie keeps mine), resets
 // kept by their latest time, and a career saved before (or as) its player's reset is gone.
+// One of mine that has moved to this number (moveCareers; saved 0 without the mark: moved by a version up to 2.12) gives
+// way to another one there, however new it is; if it is the one that stays, it is the player's own from here on.
 // (Players not numbered yet, id < 0, are this device's alone: the server's copy never has a say on them.)
+const drawn = career => JSON.stringify((career.fixtures ?? []).map(f => f.proId));
+// Whether theirs is a copy of mine: by the id. Careers from before they had one: by the season's opponents, or by its last
+// result being in mine too (a season on). One with no result yet counts as a copy: nothing is lost with it.
+const sameCareer = (mine, theirs) => (mine.id != null || theirs.id != null ? mine.id === theirs.id
+  : drawn(mine) === drawn(theirs) || !theirs.history?.length || !!mine.history?.some(h => h.date === theirs.history[0].date));
 export function mergeCareers(mine, theirs) {
   const careerResets = numbered(theirs?.careerResets);
   for (const [pid, at] of Object.entries(mine?.careerResets ?? {})) careerResets[pid] = Math.max(at, careerResets[pid] ?? 0);
   const careers = {};
   const a = mine?.careers ?? {}, b = numbered(theirs?.careers);
   for (const pid of new Set([...Object.keys(a), ...Object.keys(b)])) {
-    const x = a[pid], y = b[pid];
-    const pick = !y ? x : !x ? y : (y.saved ?? 0) > (x.saved ?? 0) ? y : x;
-    if (pick && (pick.saved ?? 0) > (careerResets[pid] ?? -1)) careers[pid] = pick;
+    const reset = careerResets[pid] ?? -1, left = c => (c && (c.saved ?? 0) > reset ? c : null);
+    // (what was reset at this number was not the one that has moved to it)
+    const x = a[pid]?.moved ? { ...a[pid], saved: Math.max(a[pid].saved ?? 0, reset + 1) } : left(a[pid]), y = left(b[pid]);
+    const pick = !y ? x : !x || ((x.moved || x.saved === 0) && !sameCareer(x, y)) ? y : (y.saved ?? 0) > (x.saved ?? 0) ? y : x;
+    if (!pick) continue;
+    const { moved, ...career } = pick;
+    careers[pid] = career;
   }
   return { careers, careerResets };
 }
@@ -552,8 +569,9 @@ export const unnumbered = map => Object.fromEntries(Object.entries(map ?? {}).fi
 
 // Players the server has now numbered (remapped: [[old id, new id]]): their careers go to the new
 // number. Where the account already has a career at that number it is kept, and the old one (a
-// guest's, say) is dropped. A moved career counts as saved never (saved 0), so a career the account
-// has on the server wins over it when they meet (mergeCareers); with none there it carries over.
+// guest's, say) is dropped. A moved career counts as saved never (saved 0) and is marked as moved, so a career
+// the account has on the server wins over it when they meet, though it was played on before that (mergeCareers); with
+// none there it carries over. One from before careers had an id gets one, to know its own copy by once it has been sent.
 // Gives back the same map when nothing moved.
 export function moveCareers(careers, remapped) {
   if (!careers) return careers;
@@ -561,7 +579,7 @@ export function moveCareers(careers, remapped) {
   for (const [old, id] of remapped) {
     if (!next[old]) continue;
     if (next === careers) next = { ...careers };
-    if (!next[id]) next[id] = { ...next[old], playerId: id, saved: 0 };
+    if (!next[id]) next[id] = { ...next[old], id: next[old].id ?? careerId(), playerId: id, saved: 0, moved: true };
     delete next[old];
   }
   return next;

@@ -151,3 +151,13 @@ FFmpeg, in the desktop app only (it makes the replay videos), as a separate prog
     see tools/ffmpeg-sources.json in its source.
   imageio-ffmpeg itself. Licence: BSD-2-Clause.
     https://github.com/imageio/imageio-ffmpeg
+
+Finding a body in a picture, for the throw analyser (not in this repository:
+  tools/fetch_pose.py puts it in web/vision/pose/, and the site gives it out):
+  MediaPipe Tasks Vision 0.10.35 (vision_bundle.mjs, vision_wasm_module_internal.js and
+  .wasm) and the Pose Landmarker model "lite" (pose_landmarker_lite.task), by the
+  MediaPipe authors, Google. Unchanged. Licence: Apache-2.0; the text is in
+  licences/Apache-2.0.txt. Added 2026-12-30.
+  https://github.com/google-ai-edge/mediapipe
+  https://www.npmjs.com/package/@mediapipe/tasks-vision/v/0.10.35
+  https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker

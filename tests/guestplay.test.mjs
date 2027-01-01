@@ -105,8 +105,9 @@ test('signing in: a guest\'s career moves to the account\'s player, unless the a
     const s = store.get('settings');
     data.saveSetting('settings', { ...s, careers: moveCareers(s.careers, reports[0].remapped) });
     await data.sync(true);
-    const want = { 7: has ?? { ...c(7, 50), saved: 0 } };
-    assert.deepEqual(store.get('settings').careers, want);
+    const { id, ...now } = store.get('settings').careers[7], want = { 7: has ?? { ...c(7, 0), id } };  // (it got an id of its own)
+    assert.deepEqual({ ...now, ...(id && { id }) }, want[7]);
+    assert.equal(!!id, !has);
     assert.deepEqual(srv.settings.settings.careers, want);
   }
 });

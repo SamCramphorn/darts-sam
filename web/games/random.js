@@ -119,6 +119,12 @@ export default {
     const n = s.thrown[i];
     return { big: s.hits[i], small: n ? tp(n, '{n} dart', '{n} darts') : '' };
   },
+  // On a phone: what the thrower needs of the table on one line, the most needed first (it is cut at its end), and less
+  // of it for who waits. The table itself is behind the ⋯ button there.
+  phone(s, i) {
+    const go = `${tr('Go')} ${Math.min(s.round, s.opts.goes)}/${s.opts.goes}`;
+    return i === s.current ? [this.hint(s), go].filter(Boolean).join(' · ') : this.summary(s, i).small;
+  },
 
   panel(s) {
     return `<table class="cricket"><tr><td>${tr('Go')}</td><td>${Math.min(s.round, s.opts.goes)} / ${s.opts.goes}</td></tr></table>`;

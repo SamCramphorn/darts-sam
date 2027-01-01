@@ -264,7 +264,13 @@ def main():
         dd = [throw(0, 1, 20, 1), throw(0, 1, 20, 3), throw(0, 1, 5, 1), throw(0, 2, 20, 2)]
         assert db.save_match("dd1", match(1, [alex["id"]], dd, winner=0, game="d99", opts={"seg": 20, "darts": 33}))
         d = db.stats(alex["id"], "d99")["detail"]
-        assert d == {"hit_rate": 75.0, "single_rate": 25.0, "double_rate": 25.0, "treble_rate": 25.0, "best_rate": 75.0, "darts": 4}, d
+        assert d == {"hit_rate": 75.0, "single_rate": 25.0, "double_rate": 25.0, "treble_rate": 25.0,
+                     "best_rate": 75.0, "darts": 4, "best_run": 2, "best_points": 6}, d
+        # A new game starts a fresh run. A different player's visit doesn't break it.
+        bulls = [throw(0, 1, 25, 2)] * 3 + [throw(1, 1, 1, 1)] * 3 + [throw(0, 2, 25, 1)]
+        assert db.save_match("dd2", match(1, [alex["id"], sam["id"]], bulls, game="d99", opts={"seg": 25}))
+        d = db.stats(alex["id"], "d99")["detail"]
+        assert (d["best_run"], d["best_points"]) == (4, 6), d  # unfinished games don't set best score
 
         # Bullseye: inner bull is 2 pts, outer bull is 1 pt
         bull_throws = [throw(0, 1, 25, 2), throw(0, 1, 25, 1), throw(0, 1, 20, 3), throw(0, 2, 25, 2)]
@@ -634,6 +640,7 @@ def main():
         db.save_match("fill", match(1, ids[:1], rolls, winner=0, game="bowling"))
         assert [len(v[4]) for v in db.match("fill")["visits"]] == [3, 1]
     several_first_games_at_once()
+    one_name_from_several_devices()
     print("OK")
 
 
@@ -651,6 +658,32 @@ def several_first_games_at_once():
             assert len(set(pool.map(named, [f"Player {n}"] * 8))) == 1
         with db.at(path):
             assert len(db.list_players()) == 30
+
+
+def one_name_from_several_devices():
+    """The same new player added on eight devices at once, then eight players all given one name: one of each gets it,
+    and the others are told the name is taken, which the app knows what to do with (sync.js), and never an error."""
+    with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(8) as pool:
+        path, together = Path(tmp) / "new.db", threading.Barrier(8)
+        db.prepare(path)
+
+        def ask(fn, *args):
+            together.wait()
+            with db.at(path):
+                try:
+                    return fn(*args)["name"]
+                except db.Invalid as e:
+                    return str(e)
+        for n in range(30):
+            name = f"Player {n}"
+            got = list(pool.map(lambda _: ask(db.add_player, name), range(8)))
+            assert sorted(got) == [name] + [f"there is already a player called {name}"] * 7, got
+        with db.at(path):
+            ids = [p["id"] for p in db.list_players()][:8]
+        for n in range(30):
+            name = f"Renamed {n}"
+            got = list(pool.map(lambda pid: ask(db.rename_player, pid, name), ids))
+            assert sorted(got) == [name] + [f"there is already a player called {name}"] * 7, got
 
 
 if __name__ == "__main__":

@@ -23,9 +23,12 @@ PA3_DIRS = ('.claude-state/', '.claude/', 'phase-ends/', 'rules/', 'cookbook/',
             'research/', 'templates/', 'docs/retired/')
 PA3_FILES = ('HOW_WE_WORK.md', 'GENERATION_PLAN.md', 'CLAUDE.md', 'PROJECT_CONTEXT.md')
 PA3_PREFIXES = ('docs/PRE_PA3_',)
+# Kept back too: pictures of a real board, not approved for publishing (tests/test_pullout.py skips without them).
+PRIVATE_DIRS = ('tests/frames/pullout/',)
 MANAGED = '.claude/pa3-managed.json'  # PA3's own file list (agents, skills, tools, templates)
 # The pre-push hook refuses a push to GitHub whose tip still holds any of these.
-SENTINELS = ('phase-ends', '.claude-state', '.claude', 'HOW_WE_WORK.md', 'CLAUDE.md', 'rules', 'cookbook')
+SENTINELS = ('phase-ends', '.claude-state', '.claude', 'HOW_WE_WORK.md', 'CLAUDE.md', 'rules', 'cookbook',
+             'tests/frames/pullout')
 
 HOOK = """#!/bin/sh
 # Installed by tools/public_export.py --setup. GitHub gets the code-only copy
@@ -63,7 +66,7 @@ def is_ancestor(a, b):
 
 def pa3_path(path, managed):
     return (path in managed or path in PA3_FILES or path.startswith(PA3_DIRS)
-            or path.startswith(PA3_PREFIXES))
+            or path.startswith(PA3_PREFIXES) or path.startswith(PRIVATE_DIRS))
 
 
 def public_tree(source):

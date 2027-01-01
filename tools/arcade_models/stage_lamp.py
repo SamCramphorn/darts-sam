@@ -3,8 +3,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """The street lamp: a council steel column of the 1970s with a sodium lantern on a swept arm.
 
-The game keeps the light itself (zombies-3d.js: column at x = 9.1 from the middle, light 1.85 m out over the road at
-7.38 m), so the lantern hangs exactly there. Frame: Y up from the pavement, the arm reaches along +X over the road.
+The game makes the light itself, at the places stage_build.py writes on the lamps ("lanterns": x, y, z, x, y, z, ...).
+Frame: Y up from the pavement, the arm reaches 1.85 m along +X over the road.
 """
 import math
 
@@ -56,7 +56,7 @@ def bowl(g, at):
 
 
 def lamp(b, g, turn=0.0, lean=0.0, tilt=0.0, door=0.0):
-    """One lamp. turn spins the column (and so its bills) about itself; lean is how far a van has pushed it over."""
+    """One lamp. turn spins the column (and so its bills) about itself; lean is how far a van has pushed it over. Returns where its light is."""
     b.push(turn_x(lean))
     b.lathe((0, 0, 0), [(0.093, 0.0), (0.093, 1.42), (0.086, 1.50), (0.066, 1.60), (0.064, 2.6)], 10, 'lamp_foot', wrap_tile=True, turn=math.radians(turn))
     b.lathe((0, 0, 0), [(0.17, 0.0), (0.155, 0.045), (0.10, 0.06)], 8, 'stone', paint('#6b6a63'))
@@ -72,5 +72,7 @@ def lamp(b, g, turn=0.0, lean=0.0, tilt=0.0, door=0.0):
     b.push(move(0, 2.38, 0) @ turn_y(96) @ turn_x(-7))
     b.box(-0.13, -0.17, 0.062, 0.13, 0.17, 0.072, 'metal', paint('#8a7c3c'))
     b.pop()
-    bowl(g, lantern(b, tilt))
+    at = lantern(b, tilt)
+    bowl(g, at)
     b.pop()
+    return (at @ np.array([0.03, -0.08, 0.0, 1.0]))[:3].tolist()

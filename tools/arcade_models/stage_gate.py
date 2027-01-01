@@ -3,10 +3,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """The barricade in front of the safehouse, and the four rows of boards that go up on it.
 
-Where it stands is decided by the camera (zombies-3d.js: at 0, 6, 16 looking at 0, 1.8, -12). The bottom of the
-picture cuts the gate off at about 0.8 m and the game's lower bar at about 1.4 m, so everything that has to be read
-stands above that: sandbags to 1.8 m, the four rows of boards from 1.57 to 2.62 m. Higher would hide the zombies' feet
-too soon. Each row is its own object (board_1 the lowest), shown as the gate's strength grows: scaffold boards, a red
+Where it stands is decided by the camera (siege-street.js: at 0, 4.8, 17, looking up the road). The bottom of the
+picture cuts the gate off at about 0.8 m and the game's lower bar at about 1.3 m, so everything that has to be read
+stands above that: the four rows of boards from 1.2 to 2.25 m, a fifth of the picture. Higher would hide the zombies'
+feet too soon. Each row is its own object (board_1 the lowest), shown as the gate's strength grows: scaffold boards, a red
 and white roadworks plank, half a chip-shop sign, a tarred sleeper bound with wire. The middle 3 m matter most: that is
 all an upright phone shows.
 """
@@ -19,7 +19,8 @@ from stage_mesh import WHITE, move, paint, scale, turn_x, turn_y, turn_z
 
 Z = 7.5                                   # the plane the boards are nailed in
 POSTS = (-8.2, -4.92, -1.64, 1.64, 4.92, 8.2)
-ROWS = (1.68, 1.955, 2.23, 2.51)
+ROWS = (1.28, 1.555, 1.83, 2.11)
+EYE = np.array([0, 4.8, 17.0])            # where the wire turns its flat side
 THICK = 0.045
 
 
@@ -146,7 +147,7 @@ def coil(b, x0, x1, y, z, radius=0.23, pitch=0.24, sides=9, sag=0.05):
 
 def ribbon(b, pts, half):
     """A flat band through points, turned towards the camera and drawn from both sides."""
-    eye = np.array([0, 6.0, 16.0])
+    eye = EYE
     side = []
     for i, p in enumerate(pts):
         d = pts[min(i + 1, len(pts) - 1)] - pts[max(i - 1, 0)]
@@ -158,7 +159,7 @@ def ribbon(b, pts, half):
 
 
 def blade(b, p, along, size):
-    eye = np.array([0, 6.0, 16.0])
+    eye = EYE
     up = np.cross(along, eye - p)
     up = up / (np.linalg.norm(up) + 1e-9)
     c = [p - along * size * 0.5, p - up * size, p + along * size * 0.5, p + up * size]
@@ -169,32 +170,32 @@ def gate(b, bags):
     """Everything that is always there: posts, braces, blocks, sandbags, wire, and the stumps of earlier boards."""
     r = b.rng
     back = Z - THICK / 2 - 0.062
-    for x, top, lean in zip(POSTS, (2.95, 2.86, 2.80, 2.88, 2.78, 3.0), (1.2, -0.8, 0.5, -0.6, 1.4, -1.0)):
+    for x, top, lean in zip(POSTS, (2.55, 2.46, 2.40, 2.48, 2.38, 2.60), (1.2, -0.8, 0.5, -0.6, 1.4, -1.0)):
         post(b, x, back, top, lean)
         # a scaffold tube props each post from behind, on the player's side
         s = r.uniform(-0.25, 0.25)
-        b.tube([(x + 0.09, 2.30, back + 0.02), (x + 0.09 + s, 0.45, Z + 1.55)], 0.030, 6, 'rust')
-        b.tube([(x + 0.09, 2.36, back), (x + 0.09 + s * 0.06, 2.20, back + 0.16)], 0.045, 6, 'rust', WHITE * 0.8)
-    b.tube([(-8.7, 2.70, back - 0.09), (-3.2, 2.665, back - 0.09)], 0.026, 6, 'rust')
-    b.tube([(3.0, 2.69, back - 0.09), (8.8, 2.72, back - 0.09)], 0.026, 6, 'rust')
+        b.tube([(x + 0.09, 1.90, back + 0.02), (x + 0.09 + s, 0.05, Z + 1.55)], 0.030, 6, 'rust')
+        b.tube([(x + 0.09, 1.96, back), (x + 0.09 + s * 0.06, 1.80, back + 0.16)], 0.045, 6, 'rust', WHITE * 0.8)
+    b.tube([(-8.7, 2.30, back - 0.09), (-3.2, 2.265, back - 0.09)], 0.026, 6, 'rust')
+    b.tube([(3.0, 2.29, back - 0.09), (8.8, 2.32, back - 0.09)], 0.026, 6, 'rust')
     # stumps of boards that did not hold, still nailed up
-    for x, y, n, tile, turn, end in ((-1.52, 2.34, 0.42, 'floorboard', -9, 1), (1.40, 1.86, 0.36, 'pallet', 12, 0), (-4.7, 2.02, 0.5, 'sleeper', 7, 1),
-                                     (4.74, 2.40, 0.46, 'floorboard', -13, 0), (8.0, 2.1, 0.5, 'pallet', 6, 0), (-8.0, 2.45, 0.5, 'pallet', -8, 1)):
+    for x, y, n, tile, turn, end in ((-1.52, 1.94, 0.42, 'floorboard', -9, 1), (1.40, 1.46, 0.36, 'pallet', 12, 0), (-4.7, 1.62, 0.5, 'sleeper', 7, 1),
+                                     (4.74, 2.00, 0.46, 'floorboard', -13, 0), (8.0, 1.7, 0.5, 'pallet', 6, 0), (-8.0, 2.05, 0.5, 'pallet', -8, 1)):
         plank(b, tile, x - (0.1 if end else n - 0.1), x + (n - 0.1 if end else 0.1), y, Z - 0.018, turn, jag=(0.0, 0.16) if end else (0.16, 0.0), start=0.05 if end else LONG - n - 0.05, bow=0)
     # concrete along the foot, a second tier at the sides
     for x in (-7.35, -4.9, -2.45, 0.0, 2.45, 4.9, 7.35):
         block(b, x, 0.0, Z + 0.62, 2.38, 0.92, 0.62, r.uniform(-1.5, 1.5))
     for x, turn in ((-6.75, 3), (6.55, -4), (-8.9, -6), (8.75, 5)):
-        block(b, x, 0.92, Z + 0.56, 2.1, 0.80, 0.60, turn, WHITE * r.uniform(0.9, 1.05))
-    # sandbags: two courses to be seen in the middle, climbing towards the sides
-    bags.wall(b, -5.6, 5.7, 1.36, Z + 0.50, 3, gaps=((-0.25, 0.25, 2), (2.5, 2.9, 2), (-3.4, -2.9, 2)))
-    bags.wall(b, -5.35, -3.35, 1.80, Z + 0.47, 2, gaps=((-3.8, -3.2, 1),))
-    bags.wall(b, 3.75, 5.5, 1.80, Z + 0.47, 2, gaps=((3.5, 4.1, 1),))
-    bags.wall(b, -9.6, -5.6, 1.72, Z + 0.52, 3)
-    bags.wall(b, 5.7, 9.6, 1.72, Z + 0.52, 3, gaps=((5.6, 6.2, 2),))
-    bags.wall(b, -9.4, -6.6, 2.16, Z + 0.50, 2, gaps=((-7.2, -6.5, 1),))
+        block(b, x, 0.92, Z + 0.56, 2.1, 0.62, 0.60, turn, WHITE * r.uniform(0.9, 1.05))
+    # sandbags on top of it, climbing towards the sides
+    bags.wall(b, -5.6, 5.7, 0.93, Z + 0.50, 3, gaps=((-0.25, 0.25, 2), (2.5, 2.9, 2), (-3.4, -2.9, 2)))
+    bags.wall(b, -5.35, -2.65, 1.37, Z + 0.47, 2, gaps=((-3.3, -2.5, 1),))
+    bags.wall(b, 2.95, 5.5, 1.37, Z + 0.47, 2, gaps=((2.8, 3.5, 1),))
+    bags.wall(b, -9.6, -5.6, 1.54, Z + 0.52, 3)
+    bags.wall(b, 5.7, 9.6, 1.54, Z + 0.52, 3, gaps=((5.6, 6.2, 2),))
+    bags.wall(b, -9.4, -6.6, 1.98, Z + 0.50, 2, gaps=((-7.2, -6.5, 1),))
     # a corrugated sheet, a road sign, tyres
-    b.push(move(6.9, 1.95, Z + 0.06) @ turn_z(-5) @ turn_x(-4))
+    b.push(move(6.9, 1.60, Z + 0.06) @ turn_z(-5) @ turn_x(-4))
     n = 6
     for i in range(n):
         u0, u1 = i / n, (i + 1) / n
@@ -203,20 +204,20 @@ def gate(b, bags):
         q = [(1.8 * u0, 0), (1.8 * u1, 0), (1.8 * u1, 0.84), (1.8 * u0, 0.84)]
         b.face(p, 'sheet_iron', q, two_sided=True)
     b.pop()
-    b.push(move(-4.15, 2.42, Z + 0.30) @ turn_y(9) @ turn_z(7) @ turn_x(-9))
+    b.push(move(-2.05, 1.86, Z + 0.46) @ turn_y(7) @ turn_z(6) @ turn_x(-10))
     b.panel((-0.525, -0.35, 0.012), (1, 0, 0), (0, 1, 0), 1.05, 0.70, 'road_sign')
     b.panel((0.525, -0.35, -0.006), (-1, 0, 0), (0, 1, 0), 1.05, 0.70, 'sheet_iron', part=(0.2, 0.05, 1.25, 0.75))
     for s in (-0.3, 0.3):
         b.tube([(s, -0.9, -0.03), (s, 0.3, -0.03)], 0.02, 5, 'rust')
     b.pop()
-    for k, (y, dx) in enumerate(((2.15, 0.0), (2.35, 0.05), (2.54, -0.06))):
+    for k, (y, dx) in enumerate(((1.97, 0.0), (2.17, 0.05), (2.36, -0.06))):
         b.push(move(7.75 + dx, y, Z + 0.60) @ turn_y(40 * k) @ turn_z(3 - 3 * k))
         ring = [(0.31 + 0.085 * math.cos(a), 0.095 * math.sin(a)) for a in np.linspace(math.pi, -math.pi, 8)]
         b.lathe((0, 0, 0), ring[::-1], 12, 'rubber', WHITE * 1.2)
         b.pop()
     # wire along both shoulders; none in the middle, where it would lie across the zombies
-    coil(b, -8.9, -3.9, 2.98, back - 0.02)
-    coil(b, 3.6, 8.9, 2.98, back - 0.02)
+    coil(b, -8.9, -3.9, 2.58, back - 0.02)
+    coil(b, 3.6, 8.9, 2.58, back - 0.02)
 
 
 def boards(make):

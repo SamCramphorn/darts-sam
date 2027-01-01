@@ -27,7 +27,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from starlette.testclient import httpx  # noqa: E402  (whichever of its names is installed)
 from starlette.websockets import WebSocketDisconnect  # noqa: E402
 
-from server import auth, db, host, hoststore, mail  # noqa: E402
+from server import auth, db, features, host, hoststore, mail  # noqa: E402
 
 PEOPLE = {"tok-ann": {"sub": "g-1", "email": "ann@example.com", "name": " Ann "},
           "tok-bob": {"sub": "g-2", "email": "bob@example.com", "name": "Bob"},
@@ -199,7 +199,7 @@ def main():
 
         me = nobody.get("/api/me").json()
         assert me == {"hosted": True, "google_client_id": "client-123", "apple_client_id": None, "facebook_app_id": None, "email": True,
-                      "cast_app_id": None, "ice_servers": [], "features": [],
+                      "cast_app_id": None, "ice_servers": [], "features": sorted(features.RELEASED),
                       "home": None, "app": None, "account": None, "helper": None}  # "dev": the sign-in email is printed, not sent
         assert nobody.post("/auth/apple", json={"credential": "tok-cat"}).status_code == 404  # not set up here
         assert nobody.post("/auth/facebook", json={"credential": "tok-cat"}).status_code == 404
@@ -979,6 +979,16 @@ def abuse():
                 raise AssertionError("opened for another site")
         except WebSocketDisconnect as e:
             assert e.code == 1008, e.code
+        with ann.websocket_connect("/ws") as ws:  # one that had stopped reading is closed, so that its app connects anew
+            assert ws.receive_json()["type"] == "hello"
+            line, = app.state.rooms.screens(ann.get("/api/me").json()["account"]["id"])
+            app.state.rooms._given_up.add(line)
+            ws.send_text("ping")
+            try:
+                ws.receive_json()
+                raise AssertionError("still answered on a line that was given up")
+            except WebSocketDisconnect as e:
+                assert e.code == 1001
         with ann.websocket_connect("/ws") as ws:
             assert ws.receive_json()["type"] == "hello"
             ws.send_text(json.dumps({"type": "room.sub", "roomId": "x" * host.WS_MOST}))  # (read, it would be answered)

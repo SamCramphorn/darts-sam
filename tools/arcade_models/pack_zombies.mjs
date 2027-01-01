@@ -12,8 +12,9 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const WORK = process.env.WORK || '/srv/services/darts-sam/.run/2.4/art/zombies';
-const TOOLS = process.env.GLTF_OPT || '/srv/services/darts-sam/.run/gltf-opt';
+const CHECKOUT = fileURLToPath(new URL('../..', import.meta.url));
+const WORK = process.env.WORK || path.join(CHECKOUT, '.run/2.4/art/zombies');
+const TOOLS = process.env.GLTF_OPT || path.join(CHECKOUT, '.run/gltf-opt');
 const req = createRequire(path.join(TOOLS, 'package.json'));
 const load = name => import(pathToFileURL(req.resolve(name)).href);
 const { NodeIO, PropertyType } = await load('@gltf-transform/core');

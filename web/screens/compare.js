@@ -14,7 +14,7 @@ const ROWS = [
   ['Career Mode', 'Climb five tiers from Pub League to World Championship*', 'Not listed', 'Not listed', 'Not listed', 'Not listed'],
   ['Practice', 'Daily warm-up and 15 bot levels', 'A bot that matches your average', 'Segment drills and random checkouts', 'Doubles drills and a custom bot', 'X01 and Cricket bots'],
   ['Training feedback', '30-dart drills for weaker doubles, with hit rates compared to X01', 'Virtual Coach via GoDartsPro', 'Live hit rate for your target segment', 'Practice averages and trends over time', 'Stats for each practice game'],
-  ['Stats and replays', 'Heat maps, webcam replays and account data export*', 'Heat maps and checkout rates', 'Averages and match history', 'Doubles stats and action replays', 'Automatic X01 highlight clips'],
+  ['Stats and replays', 'Heat maps, webcam replays and account data export', 'Heat maps and checkout rates', 'Averages and match history', 'Doubles stats and action replays', 'Automatic X01 highlight clips'],
   ['Online play', 'Coming soon · Private rooms, leagues and tournaments', 'Lobby and hourly tournaments', 'Matchmaking and tournaments', 'Lobby and ranked matches', 'Lobby with optional video'],
 ];
 

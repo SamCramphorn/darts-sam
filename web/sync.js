@@ -15,6 +15,7 @@
 //                            server has given them a real one. A computer player
 //                            also has bot: its level (see bot.js)
 //   ops       [{n, op: 'add'|'rename'|'remove', id, name?, bot?}]  player changes to send
+//   renumbered [[old id, new id]]  players the server has numbered, until the app has been told (changed, below)
 //   darts     [{id, player, name, grams, created, retired, details}]  every player's sets of
 //                            darts; the app makes up their ids, so none is renumbered.
 //                            details: brand, barrel and so on (DARTS_DETAILS), or null
@@ -33,7 +34,9 @@
 //   dirty     {setup?, settings?}   settings changed here since they were last sent
 //   settingsRev  the revision of the server's settings blob this device last took in or sent on (the server
 //                refuses a save from an older one, 409); settingsChanged [[key] | [key, sub]] what was changed here
-//                in the blob since it was last sent, to put on the server's copy again if it was refused
+//                in the blob since it was last sent, to put on the server's copy again if it was refused;
+//                settingsNoted: those of them that were not noted by a version up to 2.12 (see noted; up to 2.11
+//                there was no list)
 //   settingsSent {id, value}  the save of the blob on its way, until the server answers. The blob on the server lists
 //                the ids of the latest saves in it (`saves`, taken off here), so one whose answer was lost is known
 //   pending   {matchId: {seq, m: match} | {seq, quit: true}}  matches to send
@@ -42,7 +45,7 @@ import { winners } from './teams.js';
 import { gameById, compute, elapsed, pausedBefore } from './engine.js';
 import { mergeCareers, numbered, unnumbered } from './career.js';
 import { remapIds } from './tournament.js';
-import { roomToMatch, onlineEnd } from './online.js';
+import { isRandomMatch, onlineEnd, roomToMatch } from './online.js';
 
 export const cleanName = name => String(name).trim().split(/\s+/).join(' ');
 
@@ -150,7 +153,8 @@ export function matchSheet(m) {
 //   offline, part way through a sync that may run on for a while yet. For what is
 //   held outside the store and saved back whole, like the game in progress: saved
 //   again before the sync is over, it would put the old number back.
-export function createSync({ store, api, changed = () => {}, renumbered = () => {} }) {
+// starts: the settings the app goes by until some are saved. Nobody chose them, so they are not sent as changes.
+export function createSync({ store, api, changed = () => {}, renumbered = () => {}, starts = null }) {
   const { get, set } = store;
   // Player ids in a queued match (entries queued by older versions keep them in .players).
   const idsOf = item => item.m?.playerIds ?? item.players ?? [];
@@ -172,7 +176,7 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
     name = checkName(name);
     const players = get('players', []);
     // (below every id still in use, so a new player is never taken for one that went)
-    const id = Math.min(0, ...players.map(p => p.id), ...get('ops', []).map(o => o.id),
+    const id = Math.min(0, ...players.map(p => p.id), ...get('ops', []).map(o => o.id), ...get('renumbered', []).map(([old]) => old),
       ...tournaments().flatMap(t => t.data.entrants.map(e => e.id))) - 1;
     const p = bot ? { id, name, bot } : { id, name };
     set('players', byName([...players, p]));
@@ -312,22 +316,68 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
   }
 
   const plain = v => v && typeof v === 'object' && !Array.isArray(v);
-  // What differs between two settings blobs: [key] or, inside a map such as flags, [key, entry].
+  // What differs between two settings blobs: [key] or, inside a map such as flags, [key, entry] (its first ones too).
   function changedPaths(was, now) {
     const a = plain(was) ? was : {}, b = plain(now) ? now : {}, out = [];
     for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
       if (JSON.stringify(a[k]) === JSON.stringify(b[k])) continue;
-      if (plain(a[k]) && plain(b[k])) {
-        for (const e of new Set([...Object.keys(a[k]), ...Object.keys(b[k])])) {
-          if (JSON.stringify(a[k][e]) !== JSON.stringify(b[k][e])) out.push([k, e]);
+      const before = a[k] ?? {};
+      if (plain(before) && plain(b[k])) {
+        for (const e of new Set([...Object.keys(before), ...Object.keys(b[k])])) {
+          if (JSON.stringify(before[e]) !== JSON.stringify(b[k][e])) out.push([k, e]);
         }
       } else out.push([k]);
     }
     return out;
   }
   const addPaths = (list, more) => [...list, ...more.filter(m => !list.some(l => JSON.stringify(l) === JSON.stringify(m)))];
+  // What was changed here (settingsChanged, above). What a version up to 2.12 noted is put right the first time it is read:
+  // a device's first save noted all that the app starts with as well (the caller, off), which is nobody's choice where the
+  // server's settings have not been seen yet; and it noted a map whole where one entry was new.
+  // A device last used on 2.11 or before has no list at all: all it had still to send counts as changed there, as which part
+  // of it was can't be told any more. (What only the server has stays. `recent` comes with the server's settings, only.)
+  const note = list => { set('settingsChanged', list); set('settingsNoted', list); };
+  function noted() {
+    const mine = get('settings', starts) ?? {}, kept = get('settingsChanged', null);
+    const list = kept ?? (get('dirty', {}).settings ? Object.keys(mine).filter(k => k !== 'saves').map(k => [k]) : []);
+    const ours = new Set(get('settingsNoted', []).map(path => JSON.stringify(path)));
+    if (list.every(path => ours.has(JSON.stringify(path)))) return list;
+    const seen = get('settingsRev', null) != null || (!kept && get('recent', null) != null);
+    note(list.flatMap(path => {
+      const [k, entry] = path;
+      if (entry !== undefined || ours.has(JSON.stringify(path))) return [path];
+      if (!seen && k in (starts ?? {}) && JSON.stringify(mine[k]) === JSON.stringify(starts[k])) return [];
+      return plain(mine[k]) ? Object.keys(mine[k]).map(e => [k, e]) : [path];
+    }));
+    return get('settingsChanged', []);
+  }
+  // `changes` (paths, with their values in `mine`), put on another copy of the settings.
+  function putOn(blob, changes, mine) {
+    for (const [k, sub] of changes) {
+      if (sub === undefined) {
+        if (k in mine) blob[k] = mine[k]; else delete blob[k];
+        continue;
+      }
+      const map = plain(blob[k]) ? { ...blob[k] } : {};
+      if (plain(mine[k]) && sub in mine[k]) map[sub] = mine[k][sub]; else delete map[sub];
+      blob[k] = map;
+    }
+    return blob;
+  }
+  // The settings as the app still has them, once a sync going on has put the server's in the store: the app takes those
+  // in when it is over (`changed`). Saved before that, its older copy is one change, not all that differs from the
+  // server's: the rest of it would put back what other devices have changed.
+  let older = null;
+  const took = value => { older ??= get('settings', starts) ?? {}; set('settings', value); };
   function saveSetting(key, value) {
-    if (key === 'settings') set('settingsChanged', addPaths(get('settingsChanged', []), changedPaths(get('settings', null), value)));
+    if (key === 'settings') {
+      const changes = changedPaths(older ?? get('settings', starts), value);
+      note(addPaths(noted(), changes));
+      if (older) {
+        older = JSON.parse(JSON.stringify(value));  // (the app goes on changing the one it has)
+        value = putOn({ ...get('settings', {}) }, changes, value);
+      }
+    }
     set(key, value);
     set('dirty', { ...get('dirty', {}), [key]: true });
   }
@@ -404,10 +454,14 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
   // ---------- sending to the server ----------
   // The server has numbered a player who was made offline: swap the number everywhere.
   function remap(old, id) {
-    const swap = ids => ids.map(i => i === old ? id : i);
     const mine = get('players', []).find(p => p.id === old);
     const others = get('players', []).filter(p => p.id !== old && p.id !== id);
     set('players', byName(mine ? [...others, { ...mine, id }] : others));
+    remapKept(old, id);
+  }
+  // ... in all that is kept of theirs, but for the settings (the app does those: `remapped`, above).
+  function remapKept(old, id) {
+    const swap = ids => ids.map(i => i === old ? id : i);
     set('darts', get('darts', []).map(d => d.player === old ? { ...d, player: id } : d));
     const setup = get('setup', null);
     if (setup?.players?.includes(old) || setup?.darts?.[old]) {
@@ -458,6 +512,7 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
           }
           remap(op.id, p.id);
           report.remapped.push([op.id, p.id]);
+          set('renumbered', report.remapped);
           renumbered(op.id, p.id);
         } else if (op.id > 0) {
           const rename = op.op === 'rename';
@@ -534,16 +589,10 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
   // Take the server's copy (its answer to GET /settings) and put on it only what was changed here: since the
   // save that landed, if one did, or else since the last one it answered.
   function rebase(now) {
-    const blob = plain(now?.settings) ? { ...unlisted(now.settings) } : {}, local = get('settings', null) ?? {};
-    const changes = landed(now?.settings) ? changedPaths(get('settingsSent').value, local) : get('settingsChanged', []);
-    for (const [k, sub] of changes) {
-      if (sub === undefined) { if (k in local) blob[k] = local[k]; else delete blob[k]; continue; }
-      const map = plain(blob[k]) ? { ...blob[k] } : {};
-      if (plain(local[k]) && sub in local[k]) map[sub] = local[k][sub]; else delete map[sub];
-      blob[k] = map;
-    }
-    set('settings', withUnsent(blob, local));
-    set('settingsChanged', changes);
+    const local = get('settings', null) ?? {};
+    const changes = landed(now?.settings) ? changedPaths(get('settingsSent').value, local) : noted();
+    took(withUnsent(putOn(plain(now?.settings) ? { ...unlisted(now.settings) } : {}, changes, local), local));
+    note(changes);
     set('settingsRev', now?.settings_rev ?? null);
     set('settingsSent', null);
   }
@@ -557,7 +606,7 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
         const now = get(key, null);
         const more = JSON.stringify(now) !== sending;  // changed again meanwhile: that goes next time
         if (key === 'settings') set('settingsSent', null);
-        if (key === 'settings') set('settingsChanged', more ? changedPaths(JSON.parse(sending), now) : []);
+        if (key === 'settings') note(more ? changedPaths(JSON.parse(sending), now) : []);
         if (more) return;
         const dirty = get('dirty', {});
         delete dirty[key];
@@ -567,18 +616,23 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
         // Careers are not ours to overwrite whole: another device may have played on since this one
         // last heard (career.js, mergeCareers). The rest of the settings are this device's, as sent.
         const send = async () => {
-          let theirs = null;
+          let theirs = null, heard = false;
           if (key === 'settings') {
             try {
               const now = await api('/settings');
               theirs = now?.settings ?? null;
-              if (landed(theirs)) rebase(now);
+              heard = true;
+              // No revision: the server's copy has never been here. A guest, say, who has just signed in to the account
+              // they had: what they changed goes on its settings, and not all of theirs in place of them.
+              // (Nothing changed here, and nothing there yet: then this device's go up as they are.)
+              const unseen = theirs && get('settingsRev', null) == null && (noted().length > 0 || Object.keys(unlisted(theirs)).length > 0);
+              if (unseen || landed(theirs)) rebase(now);
             } catch (e) { if (!refused(e)) throw e; }
             const local = get(key, null);
-            if (theirs && local) {
+            if (heard && local) {  // (none there yet: one that has moved is the player's own from here on, as well)
               const merged = mergeCareers(local, theirs);
               for (const k of Object.keys(merged)) if (!Object.keys(merged[k]).length && !(k in local)) delete merged[k];
-              set(key, { ...local, ...merged });
+              took({ ...local, ...merged });
             }
           }
           const rev = key === 'settings' ? get('settingsRev', null) : null;
@@ -672,8 +726,9 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
     }
     const dirty = get('dirty', {});
     for (const key of ['settings', 'setup']) if (saved[key] && !dirty[key]) {
-      set(key, key === 'settings' ? withUnsent(unlisted(saved[key]), get(key, null)) : saved[key]);
-      if (key === 'settings') set('settingsRev', saved.settings_rev ?? null);
+      if (key === 'setup') { set(key, saved[key]); continue; }
+      took(withUnsent(unlisted(saved[key]), get(key, null)));
+      set('settingsRev', saved.settings_rev ?? null);
     }
     if (saved.onlinePlayers) set('onlinePlayers', saved.onlinePlayers);
     set('recent', games);
@@ -739,6 +794,9 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
             continue;
           }
           const created = addPlayer(cand);
+          // Somebody the site found for them ("Find a match") is in the game like a player who was removed since, by name,
+          // and never one of their own: every such match brings another.
+          if (metAs(seat) && isRandomMatch(room)) removePlayer(created.id);
           chosenId = created.id;
           addedHere = true;
           createdAny = true;
@@ -757,7 +815,7 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
         return cur;
       });
       if (resolvedIds.some(id => id < 0)) continue;
-      const newlyMet = seats.map((s, i) => [metAs(s), resolvedIds[i]]).filter(([key, id]) => key && met[key] !== id);
+      const newlyMet = isRandomMatch(room) ? [] : seats.map((s, i) => [metAs(s), resolvedIds[i]]).filter(([key, id]) => key && met[key] !== id);
       if (newlyMet.length) {
         Object.assign(met, Object.fromEntries(newlyMet));
         set('onlinePlayers', met);
@@ -808,7 +866,8 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
     wantPull ||= withPull;
     if (running) { again = true; return withPull && !pulling ? running.then(() => running) : running; }
     pulling = wantPull;
-    const report = { remapped: [], sent: 0, pull: wantPull, pulled: false, tournaments: false };
+    // (renumbered: the app was closed before the sync that numbered them was over)
+    const report = { remapped: get('renumbered', []), sent: 0, pull: wantPull, pulled: false, tournaments: false };
     wantPull = false;
     running = (async () => {
       try {
@@ -828,7 +887,10 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
         wantPull ||= report.pull;  // still owed, next time the server answers
         return false;
       } finally {
-        running = null;
+        running = older = null;
+        // The app goes by the old numbers until now: what was begun by one meanwhile is that player's all the same.
+        for (const [old, id] of report.remapped) { remapKept(old, id); renumbered(old, id); }
+        if (report.remapped.length) set('renumbered', []);
         changed(report);
         if (again) { again = false; sync(); }
       }

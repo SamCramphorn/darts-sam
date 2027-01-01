@@ -52,6 +52,12 @@ with darts or a person in it): matching any of them is a takeout. What may
 still differ is measured against the size of the darts thrown, and after a
 pull-out it is checked again as the picture settles.
 
+One camera can take several seconds to restore its white balance after a hand
+leaves. If at least two cameras match the empty board and only one differs,
+the tracker checks that view for a colour cast. It can recognise the empty
+board straight away if brightness and strong colour changes both stay below
+the size of a dart.
+
 **Is it really a dart?** Five checks, each there because of a dart scored out
 of thin air:
 
@@ -92,10 +98,19 @@ app over a WebSocket (`/ws`):
 ```json
 {"type": "dart", "x": 0.4, "y": 103.2, "seg": 20, "mult": 3, "confidence": 0.95, "cameras": 3}
 {"type": "takeout"}
+{"type": "takeout", "hand": false}
 {"type": "removed"}
 ```
 
 `x` and `y` are millimetres from the bull, `x` to the right and `y` up.
+
+A takeout after one or two darts ends the visit: the game counts the darts it
+didn't see as misses, which is how a bounce-out gets counted, and **Undo**
+opens the visit again. `"hand": false` means the one dart left in the board
+went with nothing the size of a hand moving in front of it (`HAND_FRACTION` in
+`tracker.py`): it dropped out by itself, so an unfinished visit stays open. With the feature
+`pullOut` turned off ([hosting.md](hosting.md)) the app doesn't read it, and any takeout
+ends the visit.
 
 When a takeout schedules automatic calibration, the server sends
 `board_readiness` with state `waiting` before the takeout. The visit ends
@@ -196,7 +211,7 @@ flights still fool it now and then, which is what **Report** and
 - A dart only one camera can see (hidden behind earlier darts from the others)
   is not scored: enter it by tapping the board.
 - Not every bounce-out is noticed: if the app doesn't ask **Bounce-out?**, press
-  **Miss**.
+  **Miss**, or pull your darts out, and the dart that isn't there counts as a miss.
 
 Reports with the pictures and the right answer are the most useful thing to
 send: see [CONTRIBUTING.md](../CONTRIBUTING.md).

@@ -1577,10 +1577,13 @@ def test_friend_block_silent_drop_and_unblock():
             assert c_bob.delete(f"/api/friends/{ann['id']}").status_code == 404
             assert app.state.store.friendship(ann["id"], bob["id"])["status"] == "blocked"
 
-            # Mutual block attempt by Bob does NOT overwrite Ann's requester_id
+            # Mutual block attempt by Bob does NOT overwrite Ann's: his is kept beside it, and is all that he can lift
             assert c_bob.post(f"/api/friends/{ann['id']}/block").status_code == 200
             assert app.state.store.friendship(ann["id"], bob["id"])["requester_id"] == ann["id"]
+            assert c_bob.delete(f"/api/friends/{ann['id']}").status_code == 200
             assert c_bob.delete(f"/api/friends/{ann['id']}").status_code == 404
+            still = app.state.store.friendship(ann["id"], bob["id"])
+            assert (still["status"], still["requester_id"]) == ("blocked", ann["id"])
 
             # Ann trying to request Bob while blocking him gets 409
             assert c_ann.post("/api/friends/request", json={"code": bob_code}).status_code == 409

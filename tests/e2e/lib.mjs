@@ -11,7 +11,7 @@
 //   E2E_PORTS   the ports that may be used (default 8830-8849; the first free one is taken)
 //   E2E_SHOTS   a folder for a picture of every open page when a test fails (default: none)
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -72,23 +72,35 @@ async function stopProcess(p) {
 
 // Everything one test file uses: call open() first and close() last.
 //   site: true for the hosted site (accounts, online play), else the server at home, without cameras.
-export async function open({ site = false, players = [], settings = {} } = {}) {
+//   host, or settings with site: more for the hosted site's settings file, such as the features it has on (else it has them all, as a site being worked on).
+export async function open({ site = false, players = [], settings = {}, host = {} } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dartssam-e2e-')), logFile = path.join(dir, 'server.log');
   const port = await freePort(), base = `http://localhost:${port}`;
   let args = ['-u', '-m', 'server.app', '--no-cameras', '--bind', '127.0.0.1', '--port', String(port)];
+  const file = path.join(dir, 'host.json');
+  // "dev": sign-in codes are printed instead of sent by email
+  const setUp = more => fs.writeFileSync(file, JSON.stringify({ dev: true, google_client_id: 'x.apps.googleusercontent.com', site: base, home: '', ...settings, ...host, ...more }));
   if (site) {
-    const file = path.join(dir, 'host.json');
-    // "dev": sign-in codes are printed instead of sent by email
-    fs.writeFileSync(file, JSON.stringify({ dev: true, google_client_id: 'x.apps.googleusercontent.com', site: base, home: '', ...settings }));
+    setUp({});
     args = ['-u', '-m', 'server.host', '--port', String(port), '--data', path.join(dir, 'data'), '--settings', file];
   }
-  const out = fs.openSync(logFile, 'a');
-  const server = spawn(python(), args, { cwd: ROOT, stdio: ['ignore', out, out],
-    env: { ...process.env, DARTSSAM_HOME: dir, DARTSSAM_UPDATES: '', PYTHONDONTWRITEBYTECODE: '1' } });
-  fs.closeSync(out);
-  let failed = null;
-  server.once('error', e => { failed = e; });
+  let server, failed = null;
+  const start = () => {
+    const out = fs.openSync(logFile, 'a');
+    server = spawn(python(), args, { cwd: ROOT, stdio: ['ignore', out, out],
+      env: { ...process.env, DARTSSAM_HOME: dir, DARTSSAM_UPDATES: '', PYTHONDONTWRITEBYTECODE: '1' } });
+    fs.closeSync(out);
+    server.once('error', e => { failed = e; });
+  };
+  const answers = async () => {
+    await until(async () => {
+      if (failed || ended(server)) return true;
+      return (await fetch(`${base}/`)).status > 0;
+    }, 'the server to answer', 60000);
+    if (failed || ended(server)) throw new Error(`the server did not start (E2E_PYTHON?): ${failed?.message ?? log().slice(-1500)}`);
+  };
   const log = () => fs.readFileSync(logFile, 'utf8');
+  start();
   const e2e = {
     base, log, pages: [],
     async api(method, url, body) {
@@ -105,6 +117,18 @@ export async function open({ site = false, players = [], settings = {} } = {}) {
       await page.goto(url);
       return page;
     },
+    // Something in the hosted site's own data, set by hand while it runs.
+    sql(text, ...values) {
+      execFileSync(python(), ['-c', 'import sqlite3, sys\nwith sqlite3.connect(sys.argv[1]) as c: c.execute(sys.argv[2], sys.argv[3:])', path.join(dir, 'data', 'host.db'), text, ...values]);
+    },
+    // The server stops and starts again, as for a new version: what it only had in memory is gone. more: what else is in
+    // the hosted site's settings file from now on.
+    async restart(more) {
+      await stopProcess(server);
+      if (more) setUp(more);
+      start();
+      await answers();
+    },
     async close() {
       await e2e.browser?.stop();
       await stopProcess(server);
@@ -113,11 +137,7 @@ export async function open({ site = false, players = [], settings = {} } = {}) {
   };
   process.once('exit', () => { for (const p of [server, e2e.browser?.process]) if (p && !ended(p)) p.kill('SIGKILL'); });
   try {
-    await until(async () => {
-      if (failed || ended(server)) return true;
-      return (await fetch(`${base}/`)).status > 0;
-    }, 'the server to answer', 60000);
-    if (failed || ended(server)) throw new Error(`the server did not start (E2E_PYTHON?): ${failed?.message ?? log().slice(-1500)}`);
+    await answers();
     if (!site) {
       await e2e.api('PUT', '/api/share', { on: false });  // nothing is ever sent to the real site
       for (const name of players) await e2e.api('POST', '/api/players', { name });
@@ -252,6 +272,12 @@ class Page {
     for (const type of ['mousePressed', 'mouseReleased']) await this.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
   }
   // A real click on the first visible, enabled element that fits, once nothing lies over it and it has stopped moving.
+  // A finger's tap: the browser sends its click afterwards, to whatever is there by then.
+  async touch(x, y) {
+    await this.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    await this.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await this.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
   async click(sel, { text = null, ms } = {}) {
     let was = null;
     const at = await until(async () => {
@@ -355,16 +381,68 @@ export async function after(e2e, t) {
   assert.deepEqual(errors, [], 'errors in the browser');
 }
 
+// ---------- online, on the hosted site ----------
+// Signs in by email through the screens a new person sees. features: those to see, which a site of our own does not list.
+export async function signIn(e2e, name, email, { features = ['online'], ...opts } = {}) {
+  const page = await e2e.page(`/?${features.map(f => `${f}=1`).join('&')}#/online`, opts);
+  await signInOn(e2e, page, email, name);
+  return page;
+}
+// The same on a page where nobody is signed in (any more). name: for somebody new, who is asked for it.
+export async function signInOn(e2e, page, email, name = null) {
+  await until(async () => {
+    if (await page.has('#mail-addr')) return true;
+    if (await page.has('[data-act="mail"]')) await page.click('[data-act="mail"]', { ms: 1000 });
+    else await page.click('[data-act="guest-signin"]', { ms: 1000 });
+    return false;
+  }, 'the box for the address', 20000);
+  const codes = () => [...e2e.log().matchAll(new RegExp(`--- email to ${email} ---\\s+Your Darts S\\.A\\.M sign-in code is (\\d{3}) (\\d{3})`, 'g'))];
+  const sent = codes().length;
+  await page.fill('#mail-addr', email);
+  await until(async () => {  // (within a minute of the last one to this address, the site says to wait)
+    if (await page.has('#mail-code')) return true;
+    await page.click('[data-act="mail-send"]', { ms: 1000 });
+    return until(() => page.has('#mail-code'), 'the box for the code', 3000);
+  }, 'the email', 70000);
+  await page.fill('#mail-code', await until(() => codes()[sent]?.slice(1).join(''), 'the code'));
+  await page.click('[data-act="mail-code"]');
+  if (name) {
+    await page.wait('#welcome-name', 20000);
+    await page.fill('#welcome-name', name);
+    await page.ev(() => { const f = document.getElementById('welcome-flag'); if (f) { f.value = [...f.options].find(o => o.value).value; f.dispatchEvent(new Event('change', { bubbles: true })); } });
+    await page.click('[data-act="welcome-name"]');
+  }
+  await until(async () => {
+    if (await page.has('[data-act="welcome-nocam"]')) await page.click('[data-act="welcome-nocam"]', { ms: 1000 });
+    return page.has('[data-nav="online"]');
+  }, 'the app after signing in', 20000);
+  await until(() => page.ev(async () => (await import('/app.js')).connected), 'the live line', 20000);
+}
+
+// Waits for the throw, then throws; after a whole visit, "Carry on" ends the pause that follows it.
+export async function visit(page, ...darts) {
+  await until(() => page.ev(async () => { const g = await import('/screens/game.js'); return !g.onlineWait(); }), 'the throw', 12000);
+  await page.throw(...darts);
+  if (darts.length === 3) await until(async () => {
+    if (!await page.ev(async () => { const g = await import('/screens/game.js'); return g.onlineHolding(); })) return true;
+    await page.click('.visithold [data-act="holdgo"]', { ms: 1000 });
+    return false;
+  }, 'the pause to end');
+}
+
 // ---------- at home ----------
 // From the Play screen to a match between these people, on the board.
 export async function startLocal(page, names) {
   await page.go('[data-nav="home"]', '.home-body');
   if (!await page.has('.player-add-row [data-pick], .picked-player')) await page.go('[data-step="players"]', '.player-add-row [data-pick]');
-  while (await page.has('.picked-remove')) {
-    const n = await page.ev(() => document.querySelectorAll('.picked-remove').length);
-    await page.click('.picked-remove');
-    await until(() => page.ev(k => document.querySelectorAll('.picked-remove').length < k, n), 'a player to be taken off');
-  }
+  const picked = () => page.ev(() => document.querySelectorAll('.picked-remove').length);
+  await until(async () => {  // (pressed again if nothing comes of it, as in go())
+    const n = await picked();
+    if (!n) return true;
+    await page.click('.picked-remove', { ms: 2000 });
+    await until(async () => await picked() < n, 'a player to be taken off', 2500);
+    return false;
+  }, 'everybody to be taken off', 30000);
   for (const [i, name] of names.entries()) {
     await page.click('.player-add-row .chip', { text: name });
     await until(() => page.ev(k => document.querySelectorAll('.picked-player').length > k, i), `${name} to be picked`);
@@ -372,7 +450,7 @@ export async function startLocal(page, names) {
   await page.go('[data-act="start"]', '.firstask');
   await throwsFirst(page);
 }
-export const throwsFirst = page => page.go('.firstask [data-first="random"]', '.game .side');
+export const throwsFirst = page => page.go('.firstask [data-first="random"]', '.game .side, .game.phone .actions');  // (.side has no box of its own in a phone's layout)
 // A knockout between these people: drawn, started, and its first match offered.
 export async function startTournament(page, name, people) {
   await page.go('[data-nav="tournament"]', '.tourpage');
@@ -391,7 +469,48 @@ export async function tournamentMatch(page) {
 export async function startCareer(page) {
   await page.go('[data-nav="home"]', '.home-body');
   if (!await page.has('[data-act="career"]')) await page.go('[data-hometab="modes"]', '[data-act="career"]');
-  await page.go('[data-act="career"]', '.career-setup');
+  await page.go('[data-act="career"]', '.career-setup, .career-tiles');
+  if (!await page.has('.career-setup')) return;  // (one is going already)
   await page.click('[data-act="career-picktier"][data-tier="0"]');
   await page.go('[data-act="career-start"]', '.career-tiles');
+}
+
+// ---------- on the site ----------
+// Somebody who plays without an account, in a browser that is new here.
+export async function asGuest(e2e, url, opts) {
+  const page = await e2e.page(url, opts);
+  await page.click('[data-act="guest-play"]', { ms: 20000 });
+  await until(() => page.ev(async () => (await import('/app.js')).players.length > 0), 'the guest to be seated');
+  return page;
+}
+// Signs in by email, from the welcome page or as a guest. name: for an account that is made by it.
+export async function signInNew(page, email, name) {
+  const codes = () => [...page.e2e.log().matchAll(/--- email to \S+ ---\s+Your Darts S\.A\.M sign-in code is (\d{3}) (\d{3})/g)].map(m => m[1] + m[2]);
+  await until(async () => {
+    if (await page.has('#mail-addr')) return true;
+    if (await page.has('[data-act="mail"]')) await page.click('[data-act="mail"]', { ms: 1000 });
+    else await page.click('[data-act="guest-signin"]', { ms: 1000 });
+    return false;
+  }, 'the box for the address', 20000);
+  await page.fill('#mail-addr', email);
+  const had = codes().length;
+  await page.click('[data-act="mail-send"]');
+  await page.wait('#mail-code');
+  await page.fill('#mail-code', await until(() => codes()[had], 'the code'));
+  await page.click('[data-act="mail-code"]');
+  if (name) {
+    await page.wait('#welcome-name', 20000);
+    await page.fill('#welcome-name', name);
+    await page.ev(() => { const f = document.getElementById('welcome-flag'); if (f) { f.value = [...f.options].find(o => o.value).value; f.dispatchEvent(new Event('change', { bubbles: true })); } });
+    await page.click('[data-act="welcome-name"]');
+  }
+  // (no box for a name any more is not enough: the question about cameras may be about to come, and the name comes with a sync)
+  await until(async () => {
+    if (await page.has('[data-act="welcome-nocam"]')) await page.click('[data-act="welcome-nocam"]', { ms: 1000 });
+    return page.ev(async name => {
+      const { account, players, screen } = await import('/app.js');
+      return !!account.account && !['landing', 'welcome'].includes(screen) && (!name || players.some(p => p.name === name));
+    }, name ?? null);
+  }, 'the app after signing in', 20000);
+  await page.synced();
 }

@@ -31,7 +31,7 @@
   </nav>
   <h1>Questions and answers</h1>
   <p class="lead">How to connect your cameras, how the scoring works, what happens to your data and what the project is for.</p>
-  <p class="jump">On this page: <a href="#connect">How to connect</a> · <a href="#how">How it works</a> · <a href="#data">Your data</a> · <a href="#project">The project</a></p>
+  <p class="jump">On this page: <a href="#connect">How to connect</a> · <a href="#how">How it works</a><span hidden data-feature="matchmaking"> · <a href="#match">Find a match</a></span> · <a href="#data">Your data</a> · <a href="#project">The project</a></p>
 
   <section id="connect">
     <h2>How do I connect?</h2>
@@ -88,6 +88,27 @@
       <p>Camera scoring through this site needs the computer by the board and the screen you are scoring on to both be online.</p>
   </section>
 
+  <!-- OWNER APPROVAL NEEDED (matchmaking), with privacy.html: this section, its link above and three pieces of "Your data".
+       Hidden until the app on this device was told that the feature is on (site-toc.js). -->
+  <section id="match" hidden data-feature="matchmaking">
+    <h2>How does Find a match work?</h2>
+    <p>It finds you somebody new to play online, each at your own board. The match is 501, double out, first to 2 legs. Open <b>Online</b>, then <b>Find a match</b>.</p>
+    <h3>Who will I play?</h3>
+    <p>Somebody who is looking too, with an online average close to yours. The longer you wait, the wider it looks, and after two minutes it can be anybody. When a player is found, you both have 30 seconds to press <b>Play</b>. Say <b>Not now</b>, or don't answer, three times within an hour, and you wait 5 minutes before you can look again.</p>
+    <h3>How is my online average worked out?</h3>
+    <p>From the finished legs of your online matches of 501, double out, against one other player, over about your last 600 darts. Matches with friends, in leagues and in tournaments count too. Games at home don't, and nobody can type an average in. Until your first online 501 you count as a typical player.</p>
+    <h3>What do the stars do?</h3>
+    <p>For 24 hours after the match you can give each other 1 to 5 stars, unless you left it. Low stars mean a longer wait: better rated players look for somebody else first, for up to three minutes. Stars count for a year, once three people who have finished 3 online matches have given you some, and each person counts once, with their last stars. Others see one figure and how many people it is from. It is a day behind and moves three people at a time, so that it doesn't show who gave what.</p>
+    <h3>What does the other player see of me?</h3>
+    <p>Your name, your online average, your stars, what share of your online matches you finished and how many you left, and whether you score by hand or with cameras. There is no typed chat, voice or camera between you, only ready-made reactions.</p>
+    <h3>What if the other player disappears, or stops throwing?</h3>
+    <p>Once they have been gone for 20 seconds, you can leave. Nobody wins then, and it counts as a match they left, not you. After two minutes you can end the match, and you win it if a leg was finished. You can also end it that way when their turn takes longer than 3 minutes.</p>
+    <h3>How do I report cheating?</h3>
+    <p>During the match, press <b>Report or block</b>, next to <b>Leave match</b>. After it, press <b>Report cheating</b> under the stars, or for 24 hours beside your last match under <b>Find a match</b>, on the same device while you stay signed in. The match goes with the report: every visit, how it was entered, and what you both average. A person reads it. The other player is not told.</p>
+    <h3>Can I make sure I don't meet somebody again?</h3>
+    <p>Yes. Find a match keeps you apart for a year after you give them 1 star, for 60 days after you report them, and for as long as you block them. <b>Block</b> is beside <b>Report cheating</b>, and you can unblock them under <b>Friends</b>. They are not told.</p>
+  </section>
+
   <section id="data">
     <h2>How do we use the data?</h2>
     <p>For two things: to keep your games and stats, so they are there on any device you sign in on, and to find out
@@ -101,6 +122,8 @@
       <li>Your players, and every game you save with each dart in it.</li>
       <li>When you joined and when you last used the site.</li>
       <li>Problem reports and feedback, only when you choose to send them.</li>
+      <li hidden data-feature="matchmaking">What you threw in online matches of 501, for your online average, and the stars players give each other after a match from <b>Find a match</b>. Stars are deleted after a year.</li>
+      <li hidden data-feature="matchmaking">The match itself, visit by visit, when someone reports a player from an online X01 match. Deleted after 60 days.</li>
       <!-- OWNER APPROVAL NEEDED (playerReports), with privacy.html:
       <li>Reports about a player in Online play, with the room's latest chat messages, only when someone sends one. Deleted after 60 days.</li>
       --></ul>
@@ -111,9 +134,11 @@
     <h3>Does the phone camera send video anywhere?</h3>
     <p>No. When you score with your phone's camera (Beta), the video is worked on by the phone itself and only each dart's score is saved. Pictures are sent only when you press <b>Report</b>, or the one picture kept with an achievement if you said yes to it.</p>
     <h3>Who can see my games?</h3>
-    <p>You, on any device you sign in on, and Sam Cramphorn, who runs Darts S.A.M. Nobody else.</p>
+    <p>You, on any device you sign in on, and Sam Cramphorn, who runs Darts S.A.M. Nobody else.<span hidden data-feature="matchmaking"> The people you play online see your name and a few totals, such as your online average and your stars. The full list is under <a href="privacy.html">Who sees it</a>.</span></p>
     <h3>What is the number of darts on the home page?</h3>
     <p>Every dart thrown by everyone, added together, and the number of games they were thrown in. Two totals: nothing in them says who threw what.</p>
+    <h3>Can I have a copy of my data?</h3>
+    <p>Yes. In the app, go to <b>Settings</b>, then <b>Account</b>, and press <b>Download my data</b>. You get one zip file; the <a href="privacy.html#download">privacy page</a> says what is in it.</p>
     <h3>How do I delete my data?</h3>
     <p>In the app, go to <b>Settings</b>, then <b>Account</b>, and press <b>Delete my account</b>. Your account, games, stats and reports are removed from the site straight away. The site's nightly <a href="privacy.html#backups">backups</a> keep a copy for about two weeks.</p>
     <h3>What does linking a home server send?</h3>

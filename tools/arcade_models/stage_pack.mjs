@@ -62,6 +62,7 @@ async function picture(name) {
 }
 
 for (const m of doc.getRoot().listMaterials()) {
+  if (m.getName() === 'shade') { m.setBaseColorFactor([0, 0, 0, 1]); continue; }   // only ever throws a shadow
   const d = DRESS[m.getName()];
   if (!d) throw new Error(`no pictures are listed for the material "${m.getName()}"`);
   m.setBaseColorFactor([1, 1, 1, 1]).setBaseColorTexture(await picture(d.colour)).setAlphaMode('OPAQUE').setDoubleSided(false);
@@ -82,7 +83,8 @@ for (const node of doc.getRoot().listNodes()) {
   const mesh = node.getMesh();
   if (!mesh) continue;
   for (const p of mesh.listPrimitives()) {
-    const d = DRESS[p.getMaterial().getName()];
+    const d = DRESS[p.getMaterial().getName()] || {};
+    if (p.getMaterial().getName() === 'shade') for (const name of ['TEXCOORD_0', 'COLOR_0', 'NORMAL']) p.setAttribute(name, null);
     if (!d.second) p.setAttribute('TEXCOORD_1', null);
     if (p.getMaterial().getName() === 'ground' || p.getMaterial().getName() === 'lit') p.setAttribute('COLOR_0', null);
     for (const name of p.listSemantics()) if (/^_|TEXCOORD_[2-9]|COLOR_[1-9]|TANGENT/.test(name)) p.setAttribute(name, null);

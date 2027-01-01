@@ -867,6 +867,9 @@ body:has(> #app > .site) {
   background: none; border: 0; border-radius: 0; box-shadow: none;
   color: var(--s-subtle); font: 600 12px/1 var(--s-ui);
 }
+/* six places: a long name takes the room a short one leaves */
+#app > .page > .nav.foot:has(> :nth-child(6)) button { flex: 1 1 auto; min-width: 44px; }
+@media (max-width: 340px) { #app > .page > .nav.foot:has(> :nth-child(6)) button { padding-inline: 0; font-size: 11px; } }
 #app > .page > .nav.foot button svg { display: block; width: 20px; height: 20px; }
 #app > .page > .nav.foot button .long { display: none; }
 #app > .page > .nav.foot button .short { display: inline; }
@@ -895,6 +898,7 @@ body:has(> #app > .site) {
     position: fixed; left: 0; top: 0; bottom: 0; width: 88px; z-index: 30;
     background: var(--s-charcoal-0); border-right: 1px solid var(--s-hair);
     padding: 14px 6px; align-items: center;
+    overflow-y: auto; scrollbar-width: thin;  /* Cameras and Settings, at its foot, are never out of reach */
   }
   #app > .page .side-brand {
     width: 100%; min-height: 44px; padding: 2px 0 12px; background: none; border: 0;
@@ -968,6 +972,12 @@ body:has(> #app > .site) {
   #app > .page .side-util-left { flex-direction: row; gap: 8px; }
   #app > .page .desk-only { display: inline; }
   #app > .page .tab-only { display: none; }
+}
+/* A phone on its side: every place in sight, and as much of the foot as fits. The dart above them leads where Home does. */
+@media (min-width: 720px) and (max-height: 540px) {
+  #app > .page > .side-nav { gap: 6px; padding-block: 6px; }
+  #app > .page .side-brand { display: none; }
+  #app > .page .side-item { min-height: 44px; padding-block: 4px; }
 }
 
 /* ---------- Home Hub Screen (web/screens/hub.js) ---------- */
@@ -1091,6 +1101,40 @@ body:has(> #app > .site) {
   #app > .page .hub-hero-primary, #app > .page .hub-hero-sec { min-height: 152px; padding: 20px 22px; }
   #app > .page .hub-hero-primary h2 { font-size: 29px; }
   .hub-play-art { width: 172px; height: 172px; right: -18px; bottom: -22px; }
+}
+
+/* dailyCard (server/features.py): the daily challenge is a card of Play Now's make beside it, and the second card goes under both.
+   It is the red of the board's own rings, so that it isn't taken for Play Now; its words are plain white (fainter, they fall under 4.5:1). */
+.hub-daily.hub-hero-primary { --s-yellow: var(--b-red); --s-yellow-hover: color-mix(in srgb, var(--b-red) 88%, #000); --s-on-yellow: #fff; }
+.hub-daily.hub-hero-primary :is(.hub-kicker, p) { color: #fff; }
+#app > .page .hub-daily:focus-visible { outline-color: var(--accent); }
+#app > .page .hub-daily > :not(svg) { max-width: calc(100% - 112px); }  /* clear of the ring */
+#app > .page .hub-daily h2 { font-size: 26px; line-height: 1.1; margin: 0 0 4px; }
+#app > .page .with-daily h2 { border: 0; }  /* (League Scoresheet rules a line under every h2) */
+.hub-daily .hub-hero-meta { color: inherit; }  /* (fainter, Classic's falls under 4.5:1) */
+.hub-daily-art { position: absolute; right: 16px; top: 50%; width: 104px; height: 104px; margin-top: -52px; pointer-events: none; }
+.hub-daily-art :is(path, circle) { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-opacity: .4; }
+.hub-daily-art .lit { fill: currentColor; }
+.hub-daily-art .tick { stroke-width: 6; stroke-opacity: 1; stroke-linecap: round; stroke-linejoin: round; }
+.hub-daily-art text { font: 700 31px/1 var(--s-display); fill: currentColor; }
+.hub-new { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; padding: 4px 56px 4px 16px; border: 1px solid var(--s-hair); border-radius: 10px; font-size: 14.5px; }
+#app > .page .hub-new button { min-height: 44px; }
+#app > .page .hub-new-close { position: absolute; top: 4px; right: 6px; width: 44px; padding: 0; background: none; border: 0; box-shadow: none; color: var(--s-muted); }
+#app > .page .hub-new-close:hover { color: var(--s-cream); }
+.hub-more .hub-warmup-top { flex-wrap: wrap; }
+@media (min-width: 720px) {
+  .hub-actions.with-daily { grid-template-columns: 1fr 1fr; }
+  #app > .page .with-daily > :is(.hub-hero-primary, .hub-daily) h2 { font-size: 24px; }
+  #app > .page .with-daily > .hub-hero-sec:last-child { grid-column: 1 / -1; min-height: 0; padding: 14px 22px; flex-direction: row; align-items: center; }
+  .with-daily > .hub-hero-sec:last-child .hub-hero-body { order: -1; }
+  .with-daily > .hub-hero-sec:last-child .hub-sec-tag { align-self: center; }
+  .with-daily > .hub-hero-sec:last-child .hub-sec-art { display: none; }
+}
+@media (min-width: 1024px) { #app > .page .with-daily > :is(.hub-hero-primary, .hub-daily) h2 { font-size: 26px; } }
+@media (min-width: 1200px) {
+  #app > .page .with-daily > :is(.hub-hero-primary, .hub-daily) h2 { font-size: 29px; }
+  .hub-daily-art { right: 22px; width: 116px; height: 116px; margin-top: -58px; }
+  #app > .page .hub-daily > :not(svg) { max-width: calc(100% - 124px); }
 }
 
 /* Lower Hub Sections */
@@ -1802,6 +1846,8 @@ html.t-dark-blue {
   color: var(--muted); font-weight: 500;
 }
 .t-dark-blue .hub-play-art { opacity: calc(.5 + .5 * var(--night-strength)); }
+.t-dark-blue .hub-daily-art { color: var(--accent); }
+.t-dark-blue .hub-daily.hub-hero-primary { filter: hue-rotate(150deg); }  /* (another hue than Play Now's, whichever was chosen) */
 .t-dark-blue .hub-play-art g { stroke: var(--accent); }
 .t-dark-blue .hub-play-art :is(path, text) { fill: var(--accent); }
 .t-dark-blue #app > .hub-page :is(.hub-hero-sec, .hub-cup-card, .hub-warmup-box, .hub-empty) {
@@ -1925,8 +1971,6 @@ html.t-dark-blue {
   .t-dark-blue #app .home-body .setup .opt { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 }
 @media (orientation: landscape) and (max-height: 540px) {
-  .t-dark-blue #app > .page > .side-nav { overflow-y: auto; gap: 6px; padding-block: 6px; }
-  .t-dark-blue #app > .page .side-item { min-height: 44px; padding-block: 4px; }
   .t-dark-blue #app .home-body { overflow-y: auto; grid-template-rows: auto auto max-content; }
   .t-dark-blue #app .home-body > :is(.pick, .setup) { overflow: visible; }
   .t-dark-blue #app .inprogress-bar { position: static; padding: 0; margin: 0; }

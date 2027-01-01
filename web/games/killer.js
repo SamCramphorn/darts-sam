@@ -121,6 +121,9 @@ export default {
     return { big, small: '♥'.repeat(s.lives[i]) + (s.killer[i] ? ` · ${t('KILLER')}` : '') };
   },
 
+  // On a phone (screens/phonegame.js) this is in sight of everybody all the time: it is the score.
+  phoneLives(s, i) { return { n: Math.max(0, s.lives[i]), killer: s.killer[i] && s.lives[i] > 0 }; },
+
   // Spoken by the app after the dart itself.
   call(s) { return s.event; },
 

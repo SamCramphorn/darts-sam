@@ -67,6 +67,7 @@ export async function shareMatchCard(match) {
 
   // Key stats table (up to 7 most informative rows)
   const keep = ['Sets won', 'Legs won', '3-dart average', 'First 9 average', 'Highest visit', '180s', '140+', '100+', 'Checkout rate', 'Highest checkout', 'Best leg (darts)', 'Darts thrown'];
+  if (match.gameId === 'd99') keep.push('Hits', 'Points', 'Best run of hits');
   const picked = rows.filter(r => keep.includes(r.label)).slice(0, 7);
   const show = picked.length ? picked : rows.slice(0, 7);
 

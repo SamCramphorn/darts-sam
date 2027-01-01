@@ -57,7 +57,7 @@ export const makeBotSeat = level => `bot-seat:${++setup.botSeatSeq}:${level}`;
 export const isBotId = id => id === BOT || isBotSeat(id) || bots.some(b => b.id === id);
 export const levelOf = id => botSeatInfo(id)?.level ?? (id === BOT ? botAt().level : bots.find(b => b.id === id)?.bot ?? null);
 export const nameOf = id => (players.find(p => p.id === id) ?? bots.find(p => p.id === id))?.name ?? '?';
-export const dartsFor = () => null, randomOrder = ids => ids, saveSetup = () => {}, seats = () => setup.players;
+export const dartsFor = () => null, randomOrder = ids => ids, saveSetup = () => {}, throwsKept = async () => {}, seats = () => setup.players;
 // What score calling was asked to say, in order.
 export const said = [];
 export const say = text => { said.push(text); };

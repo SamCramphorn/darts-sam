@@ -3,6 +3,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Stand-in for web/screens/home.js: the menu is only said to be on screen.
-import { setScreen } from './app.mjs';
+import { account, setScreen } from './app.mjs';
 export const renderHome = () => setScreen('home'), startOpts = () => ({});
-export const onlineEnabled = () => false, cupsEnabled = () => false, onlineFeature = () => false;
+export const onlineEnabled = () => false, cupsEnabled = () => false, onlineFeature = () => false, featureOn = name => !!account.features?.includes(name);
+// What is on (server/features.py): the tests are of the new screens, unless one turns a name off.
+export const flags = { easierStart: true, tournamentDesk: true };
+export const easierStartEnabled = () => flags.easierStart, tournamentDeskEnabled = () => flags.tournamentDesk;

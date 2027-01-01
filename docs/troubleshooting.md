@@ -7,7 +7,7 @@ is in [using.md](using.md); setting it up is in [setup.md](setup.md).
 
 1. Tap that dart in your visit and tap the board where it really landed (or choose **Miss** or **Remove**).
    **Undo** takes back the last dart. After the darts are pulled, use **Fix last visit**.
-2. To help us find out why, press **View**, then **Report a dart**, *before* you pull the darts out.
+2. To help us find out why, press **Report** in the top bar *before* you pull the darts out.
 
 If it keeps happening:
 

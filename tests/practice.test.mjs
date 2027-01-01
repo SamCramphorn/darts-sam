@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { x01HubSummary } from '../web/stats.js';
 import { compute, gameById, newMatch } from '../web/engine.js';
-import { calendar, challengePlay, challengeScore, dailyDouble, dailyGoal, practicePlay, resultHtml, savePractice, weeklyScores } from '../web/practice.js';
+import { calendar, challengePlay, challengeScore, dailyBeaten, dailyDouble, dailyGoal, practicePlay, resultHtml, savePractice, weeklyScores } from '../web/practice.js';
 import { practiceStreak, recordPracticeDay, recordWarmupStep, warmupStepsToday } from '../web/routine.js';
 
 test('quick practice ends after 15 darts and updates once even after a correction', () => {
@@ -36,6 +36,19 @@ test('daily goal stays fixed during retries and weekly ranks reset Monday', () =
   history.push({ pid: 1, day: '2026-12-14', target: 310, score: 200 }, { pid: 1, day: '2026-12-14', score: 100 });
   assert.deepEqual(dailyGoal(history, 1, date), { target: 310, best: 200 });
   assert.deepEqual(weeklyScores(history, date), [[2, 400], [1, 200]]);
+});
+
+test('days in a row the daily target was beaten: any go that day will do, and today can still be to come', () => {
+  const today = new Date(2026, 11, 31, 12);
+  const row = (day, score, target, pid = 1) => ({ pid, day: `2026-12-${day}`, score, target });
+  const three = [row(28, 130, 130), row(29, 90, 135), row(29, 136, 135), row(30, 150, 140)];
+  assert.equal(dailyBeaten([], 1, today), 0);
+  assert.equal(dailyBeaten(three, 1, today), 3, 'not thrown yet today: it still stands');
+  assert.equal(dailyBeaten([...three, row(31, 100, 145)], 1, today), 3, 'nor does falling short end it while the day lasts');
+  assert.equal(dailyBeaten([...three, row(31, 145, 145)], 1, today), 4);
+  assert.equal(dailyBeaten(three, 1, new Date(2027, 0, 1, 12)), 0, 'a day missed ends it');
+  assert.equal(dailyBeaten(three, 2, today), 0, 'each player has their own');
+  assert.equal(dailyBeaten([{ pid: 1, day: '2026-12-31', score: 300 }], 1, today), 0, 'kept without a target: not a win');
 });
 
 test('friend challenges only accept bounded scores and cap perfect games', () => {

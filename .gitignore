@@ -35,6 +35,7 @@ dist/
 .agents/
 dartssam.txt
 web/vision/pyodide/
+web/vision/pose/
 docs/roadmap.csv
 docs/marketing.md
 

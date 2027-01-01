@@ -88,6 +88,7 @@ of its own:
 | `python -m tests.test_online` | Online play rooms: storage, HTTP API, WebSocket multiplex, validation and limits. |
 | `python -m tests.test_relay`, `test_link`, `test_share` | Passing darts and camera requests between a home server and the site; the home server's line to it, and sharing without an account, against a real running host. |
 | `python -m tests.test_accountsync`, `test_accountsync_link` | Account sync: every player synced once, nobody counted twice or mixed up; then a home server and a real running host kept in step. |
+| `python -m tests.test_pullout` | A new dart, darts pulled out by hand, or a dart that dropped out, over pictures recorded on a real board. |
 | `python -m tests.test_insight`, `test_reportsync` | The accuracy numbers from saved games; packing problem reports and sending them to the site. |
 | `python -m tests.test_awake` | Keeping the cameras' computer awake. |
 | `node --test tests/*.mjs` | Game rules, offline saving and syncing, stats, the caller's voice. |

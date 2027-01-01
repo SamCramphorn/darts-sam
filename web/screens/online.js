@@ -10,7 +10,7 @@ import { GAMES } from '../games/index.js';
 import { CURRENT_RULES } from '../games/zombies.js';
 import { compute, gameById } from '../engine.js';
 import {
-  CHAT_MAX_CHARS, cleanChatText, cleanRoomOpts, formatCode, groupSeatsByBoard, nextOnlineWizardStep, normalizeCode,
+  CHAT_MAX_CHARS, cleanChatText, cleanRoomOpts, formatCode, groupSeatsByBoard, isRandomMatch, nextOnlineWizardStep, normalizeCode,
   onlineOptionsForGame, presenceLabel, profileMetrics, qrSvg, resolveOnlineHubTab, resolveOnlineWizardStep,
   shouldShowChat, shouldShowRtc, sortFriendsByPresence, syncOnlineGameOpts,
 } from '../online.js';
@@ -18,20 +18,21 @@ import { dropGoing } from '../pairkeep.js';
 import { invitedHtml } from './invited.js';
 import { localeFor, t, tp } from '../i18n.js';
 import { roomNews, tell } from '../announce.js';
-import { onlineEnabled, onlineFeature } from './home.js';
+import { findMatchEnabled, onlineEnabled, onlineFeature } from './home.js';
 import { renderLanding } from './landing.js';
 import { reportEndedButton, reportMessageButton, reportPlayerButton } from './reportplayer.js';
 import { blockPlayerButton, gateHtml } from './onlinesafety.js';
 import { confirmNewGame, isOnlineMatch } from './game.js';
 import { askLeaveBull, bulloffHolding, bulloffLive, bulloffUndo, inBull, renderBulloff } from './bulloff.js';
 import { askStopCamera, leagueLobbyHtml } from './leagueroom.js';
+import { averageLine, findHtml, findTab, lookAgain, randomOver, searching, starsLine } from './findmatch.js';
 import {
   $app, account, cameraCount, connected, esc, fit, focusSelectorFor, mark, match, online, pageFoot, pageHead, goStore, phone, players,
   refreshStatus, rtc, saveSettings, screen, setMatch, setScreen, settings, store,
 } from '../app.js';
 
 export const onlineView = {
-  hubTab: 'create',
+  hubTab: null,  // not chosen yet
   wizardStep: 1,
   showMoreGames: false,
   sportsOpen: false,  // the World of Sports card is opened
@@ -121,13 +122,13 @@ export function inputBadgeLabel(mode) {
   return t('Manual');
 }
 
-function currentInputMode() {
+export function currentInputMode() {
   if (connected && cameraCount > 0) return 'multi-cam';
   if (phone.scoring()) return 'phone-beta';
   return 'manual';
 }
 
-function myDisplayName() {
+export function myDisplayName() {
   return account.account?.nickname || players[0]?.name || t('Player');
 }
 
@@ -160,7 +161,10 @@ export function openOnline(opts = {}) {
     onlineView.codeInput = formatCode(opts.joinCode);
     onlineView.hubTab = resolveOnlineHubTab({ tab: onlineView.hubTab, hasJoinCode: true });
     onlineView.error = '';
+  } else if (findTab()) {  // the tab they last used here, but always the search while one is on
+    onlineView.hubTab = searching() ? 'find' : onlineView.hubTab ?? store.get('onlineTab', 'find');
   }
+  lookAgain();
   if (account.hosted && account.account) {
     online.loadFriends().catch(() => {});
     // in a match, or a room, that is not on this page: the way back to it
@@ -213,7 +217,7 @@ function guestPromptHtml() {
   if (onlineView.joinCode) return invitedHtml('room', onlineView.joinCode, () => { if (screen === 'online') renderOnline(); });
   return `<div class="online-card online-notice">
     <h2>${t('Online play')}</h2>
-    <p class="muted">${t('Sign in to create a private room or join a friend with a 6-character code.')}</p>
+    <p class="muted">${findMatchEnabled() ? t('Sign in to find a match, or to play a friend with a 6-character code.') : t('Sign in to create a private room or join a friend with a 6-character code.')}</p>
     <div class="row"><button class="primary" data-act="guest-signin">${t('Sign in')}</button></div>
   </div>`;
 }
@@ -679,29 +683,33 @@ function hubHtml() {
   const err = onlineView.error || online.error;
   const notice = onlineView.notice || online.notice;
   const noticeVars = onlineView.notice ? onlineView.noticeVars : online.noticeVars;
-  const canCreate = onlineEnabled();
-  let tab = resolveOnlineHubTab({ tab: onlineView.hubTab });
+  const canCreate = onlineEnabled(), finds = findTab();
+  let tab = resolveOnlineHubTab({ tab: onlineView.hubTab ?? (finds ? 'find' : null), finds });
   if (!canCreate && tab === 'create') tab = 'join';
   onlineView.hubTab = tab;
   const pendingCount = online.friends?.pendingIn?.length ?? 0;
 
-  const panel = tab === 'join' ? joinCardHtml()
+  const panel = tab === 'find' ? findHtml()
+    : tab === 'join' ? joinCardHtml()
     : tab === 'friends' ? friendsHtml()
     : createWizardHtml();
   const ar = onlineView.activeRoom;
   const over = ar?.status === 'confirming';  // the last match: it has no code, and is over by itself in a moment
-  const activeBanner = ar ? `<div class="online-banner warn online-correct-banner" role="alert">
-    <span>${over ? t('Confirming match result…') : t("You're already in room {code}", { code: `<b>${esc(formatCode(ar.code || ''))}</b>` })}</span>
+  const found = isRandomMatch(ar), rival = found && ar.seats?.find(s => s.controllerAccountId !== account.account?.id)?.displayName;
+  const activeBanner = ar && !(found && over) ? `<div class="online-banner warn online-correct-banner" role="alert">
+    <span>${over ? t('Confirming match result…') : found ? t('You are in a match against {name}.', { name: `<b>${esc(rival || t('Opponent'))}</b>` })
+      : t("You're already in room {code}", { code: `<b>${esc(formatCode(ar.code || ''))}</b>` })}</span>
     <span class="online-correct-acts">
       <button type="button" class="primary" data-act="online-active-rejoin" ${onlineView.busy ? 'disabled' : ''}>${t('Rejoin')}</button>
-      ${over ? '' : `<button type="button" class="ghost" data-act="online-active-leave" ${onlineView.busy ? 'disabled' : ''}>${t('Leave room')}</button>`}
+      ${over ? '' : `<button type="button" class="ghost" data-act="online-active-leave" ${onlineView.busy ? 'disabled' : ''}>${!found ? t('Leave room') : armed('online-active-leave') ? t('Tap again to leave') : t('Leave match')}</button>`}
     </span>
   </div>` : '';
 
-  return `<p class="online-lead muted">${t('Play a friend over the internet, each at your own board.')}</p>
+  return `<p class="online-lead muted">${finds ? t('Play somebody new, or a friend, each at your own board.') : t('Play a friend over the internet, each at your own board.')}</p>
     ${notice ? `<div class="banner" role="status">${esc(t(notice, noticeVars))}${onlineView.notice ? reportEndedButton() : ''}</div>` : ''}
     ${activeBanner}
-    <div class="online-tabs" role="tablist">
+    <div class="online-tabs${finds ? ' four' : ''}" role="tablist">
+      ${finds ? `<button type="button" role="tab" aria-selected="${tab === 'find'}" class="${tab === 'find' ? 'on' : ''}" data-act="online-tab" data-tab="find">${t('Find a match')}</button>` : ''}
       ${canCreate ? `<button type="button" role="tab" aria-selected="${tab === 'create'}" class="${tab === 'create' ? 'on' : ''}" data-act="online-tab" data-tab="create">${t('Create room')}</button>` : ''}
       <button type="button" role="tab" aria-selected="${tab === 'join'}" class="${tab === 'join' ? 'on' : ''}" data-act="online-tab" data-tab="join">${t('Join')}</button>
       <button type="button" role="tab" aria-selected="${tab === 'friends'}" class="${tab === 'friends' ? 'on' : ''}" data-act="online-tab" data-tab="friends">${t('Friends')}${pendingCount ? ` <span class="online-tab-badge">${pendingCount}</span>` : ''}</button>
@@ -717,6 +725,7 @@ function profileHtml(view) {
   if (!view.data) return `<span role="alert">${t('Profile unavailable')}</span>`;
   const own = view.id === view.viewer;
   const stats = profileMetrics(view.data);
+  const finds = findMatchEnabled() && view.data.ratings != null;  // (stars, and what the average is made of, come with Find a match)
   const n = stats.unfinished;
   const why = n === '—' ? '' : n ? tp(n, '{n} match left unfinished', '{n} matches left unfinished') : t('Every match finished');
   const rows = [
@@ -724,16 +733,19 @@ function profileHtml(view) {
     ...(own ? [] : [[t('Head-to-head') + ' · ' + t('Won–lost'), stats.record]]),
     [t('Matches finished'), stats.completion, why],
     [t('Camera scoring'), stats.camera],
-    [t('3-dart average'), stats.average],
+    ...(finds ? [] : [[t('3-dart average'), stats.average]]),
     [t('Turn pace'), stats.pace],
     [t('Career'), stats.tier && t(stats.tier), '', ' tile-name'],
     [t('Best wave'), stats.wave],
   ].filter(([, value]) => value != null && value !== '—');
   const none = !view.data.matches_done && !view.data.matches_dnf;
-  return `<div class="tiles" aria-live="polite">${rows.map(([label, value, small, cls = '']) =>
+  const first = finds ? starsLine(t('Stars'), view.data, own ? t('They show a day or more after 3 players have rated you.') : t('Shown a day or more after 3 players have rated them.'))
+    + (view.data.avg_3d == null ? '' : averageLine(t('Online average'), view.data.avg_3d, view.data.online_darts ? t('Over the last {n} darts in online 501', { n: view.data.online_darts }) : '')) : '';
+  return `<div class="tiles" aria-live="polite">${first}${rows.map(([label, value, small, cls = '']) =>
     `<div class="tile${cls}" role="img" aria-label="${esc(`${label} ${value}${small ? `, ${small}` : ''}`)}"><b>${esc(String(value))}</b><span>${esc(label)}${small ? `<small class="muted">${esc(small)}</small>` : ''}</span></div>`).join('')}</div>
     ${none ? `<p class="muted small">${t('No online matches finished yet.')}</p>` : ''}
-    ${own ? `<p class="muted small">${t('Your friends see this card, and so can anyone in a room with you. Unfinished means you left the match, or were away over 2 minutes and the other player ended it.')}</p>` : ''}`;
+    ${own ? `<p class="muted small">${finds ? t('Your friends see this card, and so can anyone in a room with you or matched with you. Unfinished means you left the match, or kept the other player waiting so long that they ended it.')
+    : t('Your friends see this card, and so can anyone in a room with you. Unfinished means you left the match, or were away over 2 minutes and the other player ended it.')}</p>` : ''}`;
 }
 
 function friendsHtml() {
@@ -852,7 +864,7 @@ export function renderOnline() {
 
   // A tap, or a friend's news, draws the page again: stay where it was, unless it is another view now.
   const view = room?.status === 'lobby' ? `lobby ${room.id}`
-    : [onlineView.hubTab, onlineView.hubTab === 'create' ? `${onlineView.wizardStep} ${onlineView.sportsOpen}` : ''].join(' ');
+    : [onlineView.hubTab, onlineView.hubTab === 'create' ? `${onlineView.wizardStep} ${onlineView.sportsOpen}` : onlineView.hubTab === 'find' ? searching() : ''].join(' ');
   const old = document.querySelector('.online-page');
   const scrolled = old?.dataset?.view === view ? old.scrollTop : 0;
   // The button in use keeps the focus; one that is off while it works gets it back once it is on again.
@@ -905,7 +917,8 @@ function homeGameAsked(then) {
   return true;
 }
 export async function onlineAct(act, dataset = {}) {
-  if (['online-friend-rotate', 'online-friend-remove', 'online-friend-block'].includes(act) && !onlineView.friendBusy && !armed(act, dataset.id)) {
+  if ((['online-friend-rotate', 'online-friend-remove', 'online-friend-block'].includes(act) && !onlineView.friendBusy
+      || (act === 'online-active-leave' && isRandomMatch(onlineView.activeRoom) && !onlineView.busy)) && !armed(act, dataset.id)) {
     onlineView.armed = armKey(act, dataset.id);
     return renderOnline();
   }
@@ -922,7 +935,8 @@ export async function onlineAct(act, dataset = {}) {
   if (act === 'online-tab') {
     if (onlineView.busy) return;
     syncLiveInputs();
-    onlineView.hubTab = resolveOnlineHubTab({ tab: dataset.tab });
+    onlineView.hubTab = resolveOnlineHubTab({ tab: dataset.tab, finds: findTab() });
+    if (findTab()) store.set('onlineTab', onlineView.hubTab);
     onlineView.profile = null;
     onlineView.error = '';
     if (onlineView.hubTab === 'friends') online.loadFriends().catch(() => {});
@@ -1041,6 +1055,7 @@ export async function onlineAct(act, dataset = {}) {
     onlineView.error = '';
     onlineView.notice = '';
     renderOnline();
+    lookAgain();  // (their average and stars after that match)
     return mark();
   }
   if (act === 'online-create') {
@@ -1097,6 +1112,7 @@ export async function onlineAct(act, dataset = {}) {
     try {
       await online.leaveRoomById(ar.id);
       onlineView.activeRoom = null;
+      if (isRandomMatch(ar)) randomOver(ar.id, ar.seats, true);
     } catch (e) {
       onlineView.error = why(e, t('Could not leave room.'));
     } finally {

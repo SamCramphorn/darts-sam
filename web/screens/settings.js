@@ -17,6 +17,7 @@ import {
   $app, THEMES, account, applyTheme, cast, depth, esc, fit, icon, mark, pageFoot, pageHead, players, refreshStatus, replayStatus,
   screen, setScreen, settings, sfxOn, store, voice
 } from '../app.js';
+import { dailyCardEnabled } from './home.js';
 import { BOT_HOLD_MAX, BOT_HOLD_USUAL, TURN_HOLD_MAX, TURN_HOLD_USUAL, VISIT_HOLD_MAX, botHoldSecs, botPullWaitOn, flashHoldOn, flashOn, simpleOn, turnHoldSecs, visitHoldSecs } from './game.js';
 import { achievementsOn, photosOn } from './earned.js';
 import { aboutPanel, appRelease, whatsNewPanel } from './release.js';
@@ -110,8 +111,8 @@ function replaySetting() {
   const hint = status === 'update' ? t('Update Darts S.A.M on your linked computer to enable video replay.')
     : status === 'offline' ? t('Connect your linked computer to enable video replay.')
     : account.hosted
-    ? t('Your linked computer keeps the latest visit and a highlight in memory for local X01, 121 and Random Checkout games. Opening a replay sends the video through the site to this device.')
-    : t('Keep the latest visit and highlight in memory during local X01, 121 and Random Checkout games. Camera scoring required. Long pauses are trimmed.');
+    ? t('Your linked computer keeps the latest visit and a highlight in memory for local X01, 121, Random Checkout, 99 Darts and Free Mode games. Opening a replay sends the video through the site to this device.')
+    : t('Keep the latest visit and highlight in memory during local X01, 121, Random Checkout, 99 Darts and Free Mode games. Camera scoring required. Long pauses are trimmed.');
   return switchRow(t('Video replay'), settings.visitVideo !== false, `data-visit-video="${settings.visitVideo !== false ? 'off' : 'on'}"`, hint);
 }
 
@@ -201,7 +202,8 @@ export function renderSettings(jump) {
     [...(account.hosted ? [] : [['online', t('Online account'), t('Online account'), linkStatus(), linkPanel()]]),
       ...(!account.hosted && share ? [['share', t('Sharing'), t('Sharing'), share.on ? t('On') : t('Off'), sharePanel()]] : []),
       ...(canFeedBack() ? [['feedback', t('Send feedback'), t('Feedback'), '', `<div class="settings">${feedbackBox()}</div>`]] : []),
-      ['help', t('Help'), t('Help'), '', `<div class="settings"><div class="row"><a class="btn ghost" href="howto.html" target="_blank" rel="noopener">${t('How to')}</a><a class="btn ghost" href="faq.html" target="_blank" rel="noopener">${t('FAQ')}</a></div></div>`],
+      ['help', t('Help'), t('Help'), '', `<div class="settings"><div class="row"><a class="btn ghost" href="howto.html" target="_blank" rel="noopener">${t('How to')}</a><a class="btn ghost" href="faq.html" target="_blank" rel="noopener">${t('FAQ')}</a></div>${dailyCardEnabled() ? `
+        <div class="row"><button data-act="feature-tour">${t('Take a quick tour')}</button><button data-act="practice-demo">${t('Try the demo')}</button><button data-act="practice-reminder">${t('Practice reminder')}</button></div>` : ''}</div>`],
       ['whatsnew', t("What's new"), t("What's new"), '', whatsNewPanel()],
       ['about', t('About'), t('About'), appRelease() && t('Version {v}', { v: esc(appRelease()) }), aboutPanel()]],
   ].filter(g => g.length);

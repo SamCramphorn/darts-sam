@@ -37,6 +37,8 @@
 //   endTurnLabel?(state)      -> optional translated label for the End turn action
 //   summary(state, i)         -> {big, small} for player i's scoreboard card
 //   panel?(state)             -> optional extra HTML (e.g. cricket marks)
+//   simplePanel?(state, names, inBar) -> optional: what the card of Simple mode has of it (flag newDefaults).
+//                                names: the players' names, as HTML; inBar: the TV view has the scores in its bar
 //   hint?(state, {checkouts}) -> optional one-line tip for the current player;
 //                                checkouts: false leaves out the checkout route
 //   result?(state)            -> optional end-of-game line, for games with no real winner

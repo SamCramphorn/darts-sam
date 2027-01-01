@@ -3,7 +3,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 
 """The link between an online room and a fixture that waits for its result: a
-match of a shared tournament (tournaments.py) or of a league (leagues.py).
+match of a shared tournament (tournaments.py) or of a league (leagues.py). A match
+between two who were found for each other (RANDOM, matchmaking.py) is one as well:
+nothing waits for its result, but its players are set and the host keeps its score.
 
 A fixture is (kind, ref, slot): which sort of thing, which one, which match of
 it. Its room is opened with `open_room`; whoever owns the kind registers what to
@@ -24,7 +26,7 @@ from . import db, x01
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS room_fixtures (
   room_id TEXT PRIMARY KEY REFERENCES online_matches(id) ON DELETE CASCADE,
-  kind    TEXT NOT NULL,        -- 'tournament' | 'league'
+  kind    TEXT NOT NULL,        -- 'tournament' | 'league' | 'random'
   ref     TEXT NOT NULL,
   slot    INTEGER NOT NULL
 );
@@ -32,6 +34,7 @@ CREATE INDEX IF NOT EXISTS room_fixtures_ref ON room_fixtures(kind, ref, slot);
 """
 HANDLERS = {}
 WATCHERS = {}
+RANDOM = "random"
 LIVE = "('lobby','playing','confirming')"
 
 
@@ -97,6 +100,11 @@ def kind_of(room: dict) -> str | None:
     """The kind of fixture a room was opened for (only the host writes that mark)."""
     mark = room["opts"].get("fixture")
     return mark.get("kind") if isinstance(mark, dict) else None
+
+
+def is_random(room: dict) -> bool:
+    """A match between two who don't know each other: rooms.py lets less pass between them."""
+    return kind_of(room) == RANDOM
 
 
 def watcher(room: dict):

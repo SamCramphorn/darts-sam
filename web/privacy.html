@@ -30,7 +30,7 @@
     Google Play, which is the same site in its own window, and the desktop
     app you download to score with cameras.
   </p>
-  <p class="muted small">Last changed 30 December 2026.</p>
+  <p class="muted small">Last changed 31 December 2026.</p>
 
   <section>
     <h2>What is stored</h2>
@@ -81,6 +81,32 @@
         kept without their name.
       </li>
       -->
+      <!-- OWNER APPROVAL NEEDED (matchmaking): all that this page, faq.html and terms.html say about "Find a match" is marked
+           data-feature="matchmaking". The wording for playerReports, playerBlock and accountSuspend, in the comments above,
+           has to be published before it. At launch: as the comment over "Daily counts" says. The numbers in all three are those
+           of server/onlineform.py, matchmaking.py, rooms.py and playerreports.py: tests/test_findwords.py compares them. -->
+      <li hidden data-feature="matchmaking">
+        <b>What your online average is worked out from.</b> For each online match of
+        501 (straight in, double out) between two people with accounts, with a
+        friend or in a league or tournament too, the site keeps the points you
+        scored and the darts you threw in its finished legs. Your online average is
+        over about the last 600 of those darts.
+      </li>
+      <li hidden data-feature="matchmaking">
+        <b>Stars, only when a player gives them.</b> After a match from <b>Find a
+        match</b>, the two players can give each other 1 to 5 stars. The site keeps
+        who gave them, to whom, for which match and when, so that each person
+        counts once, and only people who have finished 3 online matches. No player
+        is told who gave what.
+      </li>
+      <li hidden data-feature="matchmaking">
+        <b>The match, when someone reports a player from it.</b> A report from any
+        online X01 match, one with a friend too, takes the match with it: every
+        visit (up to the last 600), how and by whose app it was entered (by camera,
+        by hand or typed as a total), each player's average in it, and their usual
+        online average.
+        Anyone else in the match is kept without their name.
+      </li>
       <li>
         <b>A picture of the board with an achievement, only if you say yes:</b>
         when a camera scores a dart that earns an achievement, the app can keep
@@ -96,8 +122,12 @@
         can be sent with your account when you sign in. They help us see which
         devices people use to start and keep playing. Download requests are counted
         by day and platform without tying those counts to an account.</li>
-      <!-- FOR THE OWNER'S APPROVAL: new, for the daily counts ("featureCounts", off until this is approved) -->
-      <li><b>Daily counts.</b> We count how often each day online invites, rooms and matches, Career and Zombie Siege are
+      <!-- What is about a feature that is not released yet has its name (server/features.py) and stays hidden until the
+           app on this device has been told it is on (site-toc.js). At launch, once the owner has approved the words: take
+           "hidden" and data-feature off, and change the date at the top. -->
+      <!-- FOR THE OWNER'S APPROVAL: new, for the daily counts -->
+      <li hidden data-feature="featureCounts"><b>Daily counts.</b> We count how often each day online invites, rooms and matches<!-- OWNER APPROVAL NEEDED (matchmaking)
+        --><span hidden data-feature="matchmaking">, searches for a match</span>, Career and Zombie Siege are
         used, given up or go wrong. A count is only a number: no account, name, device or address is kept with it.</li>
       <li><b>When you joined, each time you signed in, and when you last used the site.</b></li>
     </ul>
@@ -124,7 +154,7 @@
       For people who allowed it, each game also counts
       the kind of game played, the number of players, whether a computer
       <!-- FOR THE OWNER'S APPROVAL: "whether it was an online match" is new here -->
-      opponent played, how it was scored, whether it was an online match and whether it was finished, but
+      opponent played, how it was scored<span hidden data-feature="featureCounts">, whether it was an online match</span> and whether it was finished, but
       never names or scores. Google keeps the detail for two months, and after
       that only totals; it is only ever seen added up. A cookie named <code>dartssam_analytics</code> keeps
       your answer for six months. If you say no, nothing is sent to Google.
@@ -155,7 +185,23 @@
     </p>
   </section>
 
-  <section>
+  <!-- FOR THE OWNER'S APPROVAL: this section -->
+  <section id="throw" hidden data-feature="throwAnalyser">
+    <h2>The throw analyser</h2>
+    <p>
+      The throw analyser finds your body's points and works out your arm's angles from your camera or a video you
+      choose. All of it is done on your own device: the film, the points and the angles are not sent to the
+      site. Film is never saved. A recording stays in the device's memory for the replay and is dropped when you
+      leave the screen. Your set-up (what it learned of your arm and stance), and the points and moments of the
+      throws you press <b>Save</b> for, are kept in this browser until you delete them there, under
+      <b>Saved visits</b>, or clear the browser's data for this site. Signing out does not remove them, but nobody
+      who signs in to another account in this browser is shown them. Deleting your account removes them from the browser
+      you delete it in.
+    </p>
+  </section>
+
+  <!-- FOR THE OWNER'S APPROVAL: this section -->
+  <section hidden data-feature="online">
     <h2>Talking and showing your board in Online play</h2>
     <p>
       In an online room you can talk to the other players and share a camera.
@@ -172,7 +218,7 @@
       devices can't reach each other directly, a relay may pass the encrypted
       sound and video on.
     </p>
-    <p>
+    <p hidden data-feature="boardSnaps">
       <b>Dart close-ups</b> are off unless you turn them on. While they are on
       and your cameras are scoring, the site gets a small picture of the board
       for each dart you throw and shows it to the players in the room. The site
@@ -183,6 +229,11 @@
       <b>Chat messages</b> go through the site to the players in the room. The
       site holds the last 50 in memory until the room closes, and does not save
       them with your account.
+    </p>
+    <!-- OWNER APPROVAL NEEDED (matchmaking) -->
+    <p hidden data-feature="matchmaking">
+      <b>Find a match has none of this.</b> Two players it puts together can only
+      send each other a few ready-made reactions.
     </p>
   </section>
 
@@ -211,6 +262,15 @@
       to find out how well the automatic scoring works and where it goes
       wrong, so it can be improved.
     </p>
+    <!-- OWNER APPROVAL NEEDED (matchmaking) -->
+    <p hidden data-feature="matchmaking">
+      Online averages and stars are used to choose who plays whom in <b>Find a
+      match</b>, by the site itself. Close averages come first. If a player's stars
+      are low, counting those that don't show yet too, better rated players look
+      for somebody else first, for up to three minutes. Two players with 1 star or a
+      report between them are not put together while the site keeps it. It suspends
+      nobody by itself: a person decides that.
+    </p>
     <p id="training">
       <b>Pictures in problem reports are also used to train the part of the
       app that finds darts.</b> For that, a report is copied from the site to
@@ -232,6 +292,12 @@
       Reports about a player are deleted after 60 days too, or sooner if either
       of the two deletes their account.
       -->
+      <!-- OWNER APPROVAL NEEDED (matchmaking) -->
+      <span hidden data-feature="matchmaking">The match kept with a report about a
+      player is deleted with it, after 60 days. Stars are deleted after a year, or
+      sooner if either of the two deletes their account. What your online average is
+      worked out from is kept for 8 days. Of what is older, the site keeps about the
+      last 600 darts.</span>
       Optional email details follow the rules above. Other account data is kept until
       you delete your account. If Darts S.A.M ever closes, everything it keeps is
       deleted. What is on your own computer stays there until you delete it.
@@ -255,6 +321,21 @@
       cameras, Career tier if available and your win–loss record against them.
       Blocking someone hides your profile from them. The site keeps these
       totals separately from individual room records until you delete your account.
+    </p>
+    <!-- OWNER APPROVAL NEEDED (matchmaking): these two -->
+    <p hidden data-feature="matchmaking">
+      Friends and players in your current room can also see your online average, and
+      one figure for your stars with how many people it is from. It starts with
+      three people and moves three at a time, a day late, so that it doesn't show
+      who gave what.
+    </p>
+    <p hidden data-feature="matchmaking">
+      <b>Find a match</b> puts you together with someone you don't know. Before
+      either of you plays, they see your nickname, online average and stars, what
+      share of your online matches you finished and how many you left, and whether
+      you score by hand or with cameras. You see the same of them. While you look,
+      others who are looking can be told that somebody is free, with your average
+      as a whole number, your stars and how you score, but not your nickname.
     </p>
     <p>
       Anyone with a private room link can use its code to try to join.
@@ -280,10 +361,10 @@
     </p>
   </section>
 
-  <!-- FOR SAM'S APPROVAL (dataExport): take "hidden" off when "Download my data" is turned on, and change the date at the top. -->
-  <section id="download" hidden>
+  <section id="download">
     <h2>Getting a copy</h2>
-    <p>In the app: <b>Settings → Account → Download my data</b>. You get one zip file with your profile, friends' names, games, stats, gear, settings, tournaments, leagues and photos; the pictures in problem reports are not in it.</p>
+    <p>In the app: <b>Settings → Account → Download my data</b>. You get one zip file with your profile, friends' names, games, stats, gear, settings, tournaments, leagues and photos; the pictures in problem reports are not in it.<!-- OWNER APPROVAL NEEDED (matchmaking)
+      --><span hidden data-feature="matchmaking"> What your online average is worked out from and the stars you gave are in it too. The stars you were given are in it as others see them, without who gave them.</span></p>
   </section>
 
   <section id="delete">

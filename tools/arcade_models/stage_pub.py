@@ -72,6 +72,7 @@ def pub(b):
     # ----- eaves, roof, gables -----
     b.strip([(0.0, 0.0), (0.07, 0.03), (0.09, 0.12), (0.0, 0.17)], (0, 7.15, 0), (W, 7.15, 0), (0, 0, 1), 'stone', STONE)
     b.strip([(0.0, 0.0), (0.06, 0.0), (0.06, 0.15), (0.12, 0.15), (0.12, 0.30), (0.17, 0.30), (0.17, 0.42)], (0, EAVES - 0.42, 0), (W, EAVES - 0.42, 0), (0, 0, 1), 'brick', SOOT)
+    b.quad((0, EAVES, 0), (W, EAVES, 0), (W, EAVES + 0.17, 0), (0, EAVES + 0.17, 0), 'brick', SOOT * 0.5)        # up to the slates, or the sky shows under them
     gutter(b, -0.05, W + 0.05, EAVES + 0.05, 0.30)
     downpipe(b, W - 0.14, EAVES, 0.12, out=0.30)
     slope = math.hypot(RUN, RIDGE - EAVES)

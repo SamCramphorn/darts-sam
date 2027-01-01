@@ -18,6 +18,9 @@ test('other refusals still carry their status and message', async () => {
   const e = await request(reply(400, { detail: 'That name is taken' }), '/api/players', 'POST', { name: 'x' }).catch(e => e);
   assert.equal(e.status, 400);
   assert.equal(e.message, 'That name is taken');
+  // what else the answer says goes with it: of a search that has to wait, until when (web/online.js, findMatch)
+  const wait = await request(reply(429, { detail: 'Wait.', code: 'pause', pausedUntil: 5 }), '/api/matchmaking', 'POST', {}).catch(e => e);
+  assert.deepEqual([wait.message, wait.status, wait.body], ['Wait.', 429, { detail: 'Wait.', code: 'pause', pausedUntil: 5 }]);
   assert.deepEqual(await request(reply(200, [1]), '/api/players'), [1]);
 });
 
@@ -151,6 +154,25 @@ test('a different person signing in does not inherit the last one\'s games', asy
   assert.ok(empty(mem.get('players')) && empty(mem.get('pending')));
   assert.equal(mem.get('owner'), 'b2');
 });
+test('the last match found and the tab last used on the Online page are the person\'s, not the device\'s', async () => {
+  const kept = { owner: 'a1', lastRandom: { owner: 'a1', id: 'r1', seats: [{ displayName: 'Cat' }] }, onlineTab: 'friends' };
+  const replies = {
+    'GET /api/me': { hosted: true, google_client_id: 'c', account: null }, 'POST /auth/signout': { ok: true },
+    'POST /auth/google': { account: { id: 'a1', nickname: 'Ann', admin: false } },
+  };
+  const here = () => { const d = setup(replies); for (const [k, v] of Object.entries(kept)) d.mem.set(k, v); return d; };
+  const again = here();  // Ann, whose session had run out
+  await again.account.load();
+  await again.account.signIn('google', {});
+  assert.deepEqual([again.mem.get('lastRandom').id, again.mem.get('onlineTab')], ['r1', 'friends']);
+  await again.account.signOut();
+  assert.deepEqual([again.mem.get('lastRandom'), again.mem.get('onlineTab')], [null, null]);
+  replies['POST /auth/google'] = { account: { id: 'b2', nickname: 'Bob', admin: false } };
+  const other = here();
+  await other.account.load();
+  await other.account.signIn('google', {});
+  assert.deepEqual([other.mem.get('lastRandom'), other.mem.get('onlineTab')], [null, null]);
+});
 test('a failed sign-out or delete clears nothing', async () => {
   const { account, mem } = setup({
     'GET /api/me': { hosted: true, google_client_id: 'c', account: { id: 'a1', nickname: 'Ann', admin: false } },
@@ -162,6 +184,29 @@ test('a failed sign-out or delete clears nothing', async () => {
   await assert.rejects(account.remove());
   assert.equal(mem.get('players').length, 1);
   assert.equal(account.account.id, 'a1');
+});
+test('a guest who signs in is not taken to have seen the account\'s settings, whatever an earlier sign-out left here', async () => {
+  const { account, mem } = setup({ 'POST /auth/google': { account: { id: 'a1', nickname: 'Ann', admin: false }, new: false } });
+  mem.delete('owner');
+  mem.set('settingsRev', 7);
+  await account.signIn('google', {});
+  assert.equal(mem.get('settingsRev'), null);
+  mem.set('settingsRev', 8);  // Ann again, once her session has run out: what this device has seen still counts
+  await account.signIn('google', {});
+  assert.equal(mem.get('settingsRev'), 8);
+});
+
+test('somebody else signs in where a session ran out: all of the first one\'s goes, from the app\'s memory too, before it draws', async () => {
+  const seen = [];
+  const mem = new Map([['owner', 'a1'], ...DEVICE_KEYS.map(k => [k, 'Ann\'s'])]);
+  const store = { get: (k, d) => mem.get(k) ?? d, set: (k, v) => mem.set(k, v) };
+  const account = createAccount({ store, request: async () => ({ account: { id: 'a2', nickname: 'Bob', admin: false } }),
+    onClear: () => seen.push(`cleared, match ${mem.get('match')}`), onChange: () => seen.push(`drawn for ${account.account.nickname}`) });
+  await account.signIn('google', {});
+  assert.deepEqual(seen, ['cleared, match null', 'drawn for Bob']);
+  for (const k of DEVICE_KEYS) assert.ok(empty(mem.get(k)), k);
+  await account.signIn('google', {});  // Bob again: nothing of his goes
+  assert.deepEqual(seen.slice(2), ['drawn for Bob']);
 });
 test('a session that ran out: signed out, nothing cleared', async () => {
   const { account, mem } = setup({ 'GET /api/me': { hosted: true, google_client_id: 'c', account: { id: 'a1', nickname: 'Ann', admin: false } } });
@@ -329,4 +374,22 @@ test('reloading the hub in the same tab preserves the third visit', () => {
     if (previous) Object.defineProperty(globalThis, 'sessionStorage', previous);
     else delete globalThis.sessionStorage;
   }
+});
+
+test('dailyCard: "New here?" goes after three days, though the app is never closed, or for good once it is over', async () => {
+  const login = { account: { id: 'a' } };
+  const { account, mem } = setup({ 'POST /auth/google': login, 'DELETE /api/me': {} });
+  await account.signIn('google', {});
+  for (const [day, visible] of [['d1', true], ['d1', true], ['d2', true], ['d3', true], ['d3', true], ['d4', false], ['d9', false]]) {
+    assert.equal(account.newHere(day), visible, day);
+  }
+  login.account = { id: 'b' };
+  await account.signIn('google', {});
+  assert.equal(account.newHere('d9'), true, 'someone else here is new');
+  account.introOver();
+  assert.equal(account.newHere('d9'), false);
+  assert.equal(account.newHere('d10'), false);
+  assert.equal(account.showHubIntro(), false, 'and stays gone if dailyCard is turned off again');
+  await account.remove();
+  assert.deepEqual([mem.get('hubIntro:b'), mem.get('hubIntro:b:day')], [null, null], 'nothing is left of a deleted account');
 });

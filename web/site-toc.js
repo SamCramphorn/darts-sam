@@ -222,7 +222,7 @@
     }).filter(Boolean);
   } else {
     const used = new Set([...document.querySelectorAll('[id]')].map(el => el.id));
-    entries = [...main.querySelectorAll('h2')].filter(h => !h.closest('#signin')).map(h => {
+    entries = [...main.querySelectorAll('h2')].filter(h => !h.closest('#signin, [hidden]')).map(h => {
       const target = h.closest('section') || h;
       const label = h.textContent.trim();
       let id = target.id || h.id;

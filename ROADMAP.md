@@ -492,6 +492,64 @@ See the [collection roadmap and design checks](docs/world-of-sports-roadmap.md) 
 
 ---
 
+## Scoring Fixes
+
+### `CAM-05` — Pulling the Darts Out Ends the Turn
+- **Status:** `[ ]` asked for by Sam (2026-12-30), being built on `swarm/pull-out`
+- **Goal & Player Value:** Throw one or two darts, pull them out, and the turn is over. It covers bounce-outs, which the cameras often miss.
+- **Scope:** camera scoring; darts not scored in the visit count as misses and can be corrected or undone. A dart dropping out by itself, or a partial pull, does not end the turn.
+- **Acceptance Criteria:** replayed against `data/reports/`, a test with recorded frames for new dart versus pull-out, and Sam's try at the board.
+- **Dependencies:** None
+- **Autonomy:** `safe` to build; `needs-sam` for the board try
+
+---
+
+## Money
+
+### `MON-02` — Paid Features (Later)
+- **Status:** `[ ]` idea only, not in a phase. Sam (2026-12-30): the app will need some paid features in time; which ones is not decided (rule L6).
+- **Candidates:** the throw analyser (`THR-01`) and online play, about £2.99 a month.
+- **Decide before Online is switched on:** whether online play will be paid, so that nothing given free is taken away.
+- **To check when planned:** Google Play billing inside the Android app, card payments on the web, what the open-source home server gives for free, and terms, refunds and privacy wording.
+- **Promises to reword first:** published pages say there is "no paid plan" or "no subscriptions" (`web/about.html`, `web/compare.html`, `web/screens/compare.js`, `web/free-darts-scorer.html`), and the Play listing says "nothing to buy".
+- **Licence note:** `models/dart-pose.onnx` carries Ultralytics AGPL-3.0 terms. Charging is allowed with the source published; bundling closed code with it is the problem.
+- **Autonomy:** `needs-sam`
+
+---
+
+### `MON-01` — Adverts Review: Options, Least Disruption and an Earnings Forecast
+- **Status:** `[~]` parked by Sam (2026-12-30): not worth it at about 20 players a day. Review and prototype only; nothing goes into the app. Unfinished notes are in `.run/2.4/squad/admob/`.
+- **Goal:** Know what Google adverts (AdMob) could earn, what they would cost players and what adding them would take, before deciding.
+- **Scope:** how AdMob or web adverts could fit (the Android app is a Trusted Web Activity with no code of its own); placements that never interrupt a match; consent, Google Play and privacy obligations; whether a closed ad library can ship in an AGPL app; low, middle and high forecasts with their assumptions; mock screens with placeholder ad boxes.
+- **Conflicts with:** rule L6 (no adverts), and the store answers and privacy page, which say there are none. Sam would have to change these before anything ships.
+- **Acceptance Criteria:** a written review, a forecast whose numbers can be changed, and a prototype to look at. No ad library, ad account or ad request in the product.
+- **Autonomy:** `needs-sam` for anything beyond the review.
+
+---
+
+## Throw Analyser
+
+### `THR-01` — Throw Analyser: See Your Throw from the Side
+- **Status:** `[ ]` draft scope, not in a phase. Asked for by Sam (2026-12-30); research and a first version behind the `throwAnalyser` flag (off) are on `swarm/throw-analyser`
+- **Goal & Player Value:** Film your throw from the side, replay it slowly and see what your arm and dart did, so you can build an action you can repeat.
+- **Examples Sam pointed to:** <https://www.youtube.com/shorts/NgURXYj-BVY> and <https://play.google.com/store/apps/details?id=com.takeapps88.PoseAndTrackingForDarts>. Our own design: no code, names or art copied.
+- **Camera:** built for a phone first, but any camera works. It faces the thrower and is separate from the board cameras.
+- **Proposed first version:** the arm and body traced live on the camera view, found on the device; record or open a video of a throw; slow-motion, frame-by-frame replay with the skeleton drawn; elbow angle, release and follow-through; compare throws. Each dart of a visit is traced in its own colour (and numbered), so the three can be compared. The arm's angles are shown as numbers in degrees all through the throw, live and on replay, with a graph of the three darts in their colours. The dart's flight path only if the camera's frame rate proves good enough.
+- **Feature target (Sam, 2026-12-30):** something similar to the example app, with our own code, design and name.
+- **Set-up first (Sam, 2026-12-30):** choose the throwing hand (left or right), place the camera on that side, check the whole arm is in view and the camera is square-on, then hold a pose so the app learns the player's own arm and stance.
+- **Save and review (Sam, 2026-12-30):** players save throws and review them against their own body and their own saved throws, covering stance, lean and head movement as well as the arm.
+- **Where it lives (Sam, 2026-12-30):** a side tab of its own (along the bottom on a phone), not under Modes.
+- **Privacy (Sam, 2026-12-30: GDPR):** film and pictures are never stored or sent anywhere; video is processed on the device and held in memory only for replay. Saved throws hold only angles and skeleton points, on that device, and can be deleted.
+- **Acceptance Criteria:**
+  - Works on a phone and a computer against a local host, and is off by default.
+  - No video or picture leaves the device, checked by a test.
+  - Every measurement says how far it can be trusted from one side camera.
+  - Sam tries it on real throws before it is switched on.
+- **Dependencies:** None
+- **Autonomy:** `safe` to build behind the flag; `needs-sam` for real-throw testing, privacy wording and switching it on
+
+---
+
 ## Track 5: Phone Camera (Beta) Stability, Focus & Anti-Movement
 
 **Separate Work Stream** — Dedicated to making Phone Cam (Beta) reliable on real phone mounts/tripods by solving autofocus hunting and touch/mount movement. Always labelled **Beta** wherever shown (`HOW_WE_WORK.md`).

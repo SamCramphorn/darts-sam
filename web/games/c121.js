@@ -201,6 +201,12 @@ export default {
       out: s.winner == null && this.out(s, i),
     };
   },
+  // On a phone: what the thrower needs of the table on one line, the most needed first (it is cut at its end), and less
+  // of it for who waits. The table itself is behind the ⋯ button there.
+  phone(s, i) {
+    const n = s.opts.rounds, r = Math.min((s.players.length > 1 ? s.legsPlayed : s.results[i].length) + 1, n), target = tr('target {n}', { n: s.target[i] });
+    return i !== s.current ? target : [tr('{n} of {total} thrown', { n: s.used[i], total: s.opts.darts }), target, tr('round {r}/{n}', { r, n })].join(' · ');
+  },
 
   panel(s) {
     const h2h = s.players.length > 1;

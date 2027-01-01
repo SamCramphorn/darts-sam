@@ -13,7 +13,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from server import host, onlinesafety, rooms
+from server import db, host, hoststore, onlinesafety, rooms
 from tests.test_online import Sock, check
 from tests.test_online_leagues import Season
 
@@ -21,14 +21,18 @@ SAFE = "online, playerReports, playerBlock, accountSuspend"
 
 
 @contextmanager
-def site(features=SAFE, **more):
-    """Ann and Bob are players, Cat is an admin. In a site's own settings: not "dev" and lenient."""
+def site(features=SAFE, agreed=True, **more):
+    """Ann and Bob are players, Cat is an admin. In a site's own settings: not "dev" and lenient.
+    agreed: all three have said yes to the rules, where there are any."""
     with tempfile.TemporaryDirectory() as tmp:
         app = host.create(Path(tmp), {"google_client_id": "client-123", "dev": True, "admins": ["cat@example.com"],
                                       "features": features, **more}, check_google=check)
         clients = [TestClient(app) for _ in range(3)]
         ids = [c.post("/auth/google", json={"credential": f"tok-{n}"}).json()["account"]["id"]
                for c, n in zip(clients, ("ann", "bob", "cat"))]
+        version = onlinesafety.rules(app.state.flags.names)
+        for c in clients if agreed and version else ():
+            assert c.post("/api/online-rules", json={"version": version}).status_code == 200
         yield app, clients, ids
 
 
@@ -75,6 +79,45 @@ def test_block_who_may():
         assert block(ann, room, b).json() == {"ok": True}
         assert [f["accountId"] for f in ann.get("/api/friends").json()["blocked"]] == [b]  # to be undone there
         assert bob.get("/api/friends").json()["blocked"] == []
+
+
+def test_both_block_each_other():
+    """Each can lift only their own block, and the one made second is still there when the first has gone."""
+    with site() as (app, (ann, bob, cat), (a, b, c)):
+        store = app.state.store
+        with store.connect() as db_:
+            db_.execute("ALTER TABLE friendships DROP COLUMN also")  # as older versions have it
+        hoststore.Store(store.folder)  # started again with this one
+        room = room_of(ann, bob)
+        listed = lambda who: [f["accountId"] for f in who.get("/api/friends").json()["blocked"]]  # noqa: E731
+        lift = lambda who, other: who.delete(f"/api/friends/{other}").status_code  # noqa: E731
+        apart = lambda: store.blocks_among((a, b)) == {frozenset((a, b))}  # noqa: E731
+        for one, two, first, second in ((ann, bob, a, b), (bob, ann, b, a)):
+            assert block(one, room, second).status_code == 200 and lift(two, first) == 404  # not theirs to lift
+            assert block(two, room, first).status_code == 200
+            assert (listed(one), listed(two)) == ([second], [first])
+            code = one.get("/api/friends").json()["code"]
+            assert two.post("/api/friends/request", json={"code": code}).status_code == 409  # their own block, so they are told
+            assert lift(one, second) == 200 and (listed(one), listed(two)) == ([], [first]) and apart()
+            assert lift(one, second) == 404
+            assert block(one, room, second).status_code == 200  # and the other way round
+            assert lift(two, first) == 200 and (listed(one), listed(two)) == ([second], []) and apart()
+            assert lift(one, second) == 200 and (listed(one), listed(two)) == ([], []) and not apart()
+        # Bob's own list tells him nothing of whether, or when, she had blocked him first: not by its order, nor by its times
+        (real, db.now_ms), now = (db.now_ms, lambda: now[0]), [db.now_ms()]
+        try:
+            for hers in (False, True):
+                for who, other in ((ann, b),) * hers + ((bob, c), (bob, a)):
+                    now[0] += 1000
+                    assert who.post(f"/api/friends/{other}/block").status_code == 200
+                assert [(f["accountId"], f["updated"]) for f in bob.get("/api/friends").json()["blocked"]] == [(a, now[0]), (c, now[0] - 1000)]
+                now[0] += 1000
+                assert bob.post(f"/api/friends/{a}/block").status_code == 200  # once more
+                assert bob.get("/api/friends").json()["blocked"][0]["updated"] == now[0]
+                assert lift(bob, a) == lift(bob, c) == 200
+            assert lift(ann, b) == 200
+        finally:
+            db.now_ms = real
 
 
 def test_blocked_neither_joins_the_other():
@@ -179,7 +222,7 @@ def test_suspend():
             sock = Sock()
             who = app.state.store.account_by_sub("g-2")
             for kind in ("room.sub", "room.chat"):
-                await say(app, room, b, sock, kind, onlinesafety.barred(who, False), text="hello")
+                await say(app, room, b, sock, kind, onlinesafety.barred(who, None), text="hello")
             assert [m["code"] for m in sock.sent] == ["suspended"] * 2
         asyncio.run(go())
         # turned off again, it holds, and can be lifted
@@ -208,7 +251,7 @@ def test_rules_first():
         assert ann.post("/api/online-rules", json={"version": onlinesafety.RULES}).status_code == 403
         assert ann.get("/terms.html").status_code == 404 and TestClient(app).get("/terms.html").status_code == 404
         assert "Draft" in cat.get("/terms.html").text  # the owner can read it before anybody is asked
-    with site(SAFE + ", onlineRules, onlineTournaments, onlineLeagues") as (app, (ann, bob, cat), (a, b, c)):
+    with site(SAFE + ", onlineRules, onlineTournaments, onlineLeagues", agreed=False) as (app, (ann, bob, cat), (a, b, c)):
         assert "Draft" in TestClient(app).get("/terms.html").text
         code = bob.get("/api/friends").json()["code"]
         tries = (("/api/rooms", {"gameId": "x01"}), ("/api/friends/request", {"code": code}),
@@ -229,10 +272,10 @@ def test_rules_first():
 
         async def go():
             sock = Sock()
-            await say(app, room, b, sock, "room.sub", onlinesafety.barred({"id": b}, True))
+            await say(app, room, b, sock, "room.sub", onlinesafety.barred({"id": b}, onlinesafety.RULES))
             assert sock.sent[-1]["code"] == "rules"
             # already in its seat, on the line, when the rules came in: nothing it says reaches the others
-            due = onlinesafety.barred({"id": b}, True)
+            due = onlinesafety.barred({"id": b}, onlinesafety.RULES)
             assert bob.post("/api/online-rules", json={"version": onlinesafety.RULES}).status_code == 200
             assert bob.post("/api/rooms/join", json={"code": room["code"]}).status_code == 200
             sa, sb = await lines(app, room, (a, b))
@@ -256,12 +299,33 @@ def test_rules_first():
             await say(app, room, b, sb, "room.sub", due)
             assert got(sb, "room.state") and not got(sb, "room.err")  # the match itself goes on
         asyncio.run(go())
+        # somebody who has agreed to more than is asked here (Find a match was on, and is off again) is left alone
+        app.state.store.agree_rules(b, onlinesafety.RULES + onlinesafety.STRANGERS)
+        assert "rulesDue" not in bob.get("/api/me").json() and bob.get("/api/rooms/active").status_code == 200
         # a new version asks again
         old, onlinesafety.RULES = onlinesafety.RULES, "next"
         try:
             assert ann.get("/api/me").json()["rulesDue"] == "next"
         finally:
             onlinesafety.RULES = old
+
+
+def test_the_part_of_the_rules_about_strangers():
+    """It is hidden until "matchmaking" is on: whoever said yes before that is asked once more."""
+    with tempfile.TemporaryDirectory() as tmp:
+        for features, due in ((SAFE + ", onlineRules", onlinesafety.RULES),
+                              (SAFE + ", onlineRules, matchmaking", onlinesafety.RULES + "+random"),
+                              (SAFE + ", onlineRules", None)):  # turned off again
+            app = host.create(Path(tmp), {"google_client_id": "client-123", "features": features}, check_google=check)
+            ann = TestClient(app, base_url="https://testserver")
+            assert ann.post("/auth/google", json={"credential": "tok-ann"}).json().get("rulesDue") == due
+            room = ann.post("/api/rooms", json={"gameId": "x01"})
+            assert room.status_code == (403 if due else 200)
+            if due:
+                other = onlinesafety.RULES if due.endswith("+random") else onlinesafety.RULES + "+random"
+                assert ann.post("/api/online-rules", json={"version": other}).status_code == 409
+                assert ann.post("/api/online-rules", json={"version": due}).status_code == 200
+                assert "rulesDue" not in ann.get("/api/me").json()
 
 
 def test_the_gate():

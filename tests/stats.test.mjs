@@ -209,6 +209,17 @@ test('matchSummary: everyone side by side, the best marked, X01 leg by leg', asy
     ['Darts thrown', 'Trebles', 'Doubles', 'Bulls (25 and 50)', 'Misses']);
 });
 
+test('99 Darts scoresheet counts only the selected number and keeps runs across visits', () => {
+  const { rows } = matchSummary({ game: 'd99', players: ['A', 'B'], opts: { seg: 19 }, visits: [
+    [0, 1, 0, 0, [203, 191, 193]], [1, 1, 0, 0, [191, 0, 191]], [0, 2, 0, 0, [192]],
+  ] });
+  assert.deepEqual(rows.slice(0, 3), [
+    { label: 'Hits', cells: ['3', '2'], best: 0 },
+    { label: 'Points', cells: ['6', '2'], best: 0 },
+    { label: 'Best run of hits', cells: ['3', '1'], best: 0 },
+  ]);
+});
+
 test('matchSummary: 121 Checkout and Random Checkout count darts at a double, not rounds', async () => {
   const { matchSummary } = await import('../web/stats.js');
   // 121 in nine darts: T20 T11 D14 hits 1/1 dart at a double; then 122 gets down to 40

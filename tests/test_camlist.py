@@ -579,8 +579,10 @@ def ids_behind_the_flag():
         with patch.dict(os.environ, DARTSSAM_FEATURES="all"):
             assert features.home({}) == features.HOME
         with patch.dict(os.environ, DARTSSAM_FEATURES=""):
-            assert features.home({}) == frozenset() and features.home({"features": ["cameraIds", "online"]}) == {"cameraIds"}
-            assert features.home({"features": ["nonsense"]}) == frozenset()  # and the server still starts
+            released = features.RELEASED & features.HOME
+            assert features.home({}) == released and features.home({"features": ["cameraIds", "online"]}) == {"cameraIds"} | released
+            assert features.home({"features": "-pullOut"}) == released - {"pullOut"}
+            assert features.home({"features": ["nonsense"]}) == released  # and the server still starts
     finally:
         camlist.os_ids_on = True
         camlist.identify([])

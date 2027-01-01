@@ -168,6 +168,28 @@ test('x01: the TV scoreboard counts each finished visit once', () => {
   assert.equal(x01.tv(w, 0).t100, 0);
 });
 
+test('cricket: for Simple mode the marks are a row for each player, and what everybody has closed is dimmed', () => {
+  const { simplePanel } = gameById('cricket');
+  // each row's cells as they are read out, and whether it is the thrower's
+  const rows = html => [...html.matchAll(/<tr( class="cur" aria-current="true")?>(.*?)<\/tr>/g)].map(([, cur, cells]) => [!!cur,
+    ...[...cells.matchAll(/<(t[hd])([^>]*)>(.*?)<\/\1>/g)].map(([, , attrs, inner]) => /aria-label="([^"]*)"/.exec(attrs)?.[1] ?? inner.replace(/<[^>]+>/g, ''))]);
+  const count = (html, what) => html.split(what).length - 1;
+  let s = play('cricket', ['A', 'B'], {}, [D(20, 3), D(19), D(25, 2), NEXT, D(20, 3), D(18, 3), D(18), NEXT]);
+  let html = simplePanel(s, ['&lt;A', 'B'], false);
+  assert.deepEqual(rows(html), [
+    [false, '', '20', '19', '18', '17', '16', '15', 'Bull', 'Score'],
+    [true, '&lt;A', 'closed', 'one mark', '', '', '', '', 'two marks', '0'],
+    [false, 'B', 'closed', '', 'closed', '', '', '', '', '18'],
+  ]);
+  assert.equal(count(html, ' dead"'), 3);  // the 20s: their heading and both players' marks
+  // the scores are marked as being in the TV view's bar as well, where they are
+  assert.deepEqual([false, true].map(inBar => count(simplePanel(s, s.players, inBar), 'pts in-bar')), [0, 3]);
+  // alone there is nobody to tell apart, and the score is the figure above
+  s = play('cricket', ['A'], {}, [D(20)]);
+  html = simplePanel(s, s.players, false);
+  assert.deepEqual(rows(html), [[false, '20', '19', '18', '17', '16', '15', 'Bull'], [true, 'one mark', '', '', '', '', '', '']]);
+});
+
 test('cricket: marks, points and win', () => {
   let s = play('cricket', ['A', 'B'], {}, [D(20, 3), D(20, 3), D(1)]);
   assert.equal(s.marks[0][20], 3); assert.equal(s.points[0], 60);
@@ -1348,12 +1370,29 @@ test('segment: two players, most points wins, a tie goes to the first', () => {
 test('99 darts: hits anywhere in the number, counted by ring', () => {
   const s = play('d99', ['A'], { seg: 20, darts: 33 }, [D(20), D(20, 2), D(20, 3), D(1), D(0, 0), D(20, 3)]);
   assert.deepEqual([s.hits[0], s.thrown[0], s.by[0]], [4, 6, [2, 1, 1, 2]]);
+  assert.deepEqual([s.points[0], s.bestStreak[0], s.streak[0]], [9, 3, 1]);
   assert.equal(s.winner, null);
   assert.match(gameById('d99').summary(s, 0).small, /S 1 · D 1 · T 2 · 6 of 33 thrown · 67%/);
+});
+test('99 darts: each player keeps their own run across visits, including after undo', () => {
+  const log = [D(20), D(20, 3), D(5)];
+  const get = () => play('d99', ['A', 'B'], {}, log);
+  const game = gameById('d99');
+  assert.equal(game.summary(get(), 0).big, 2);
+  assert.match(game.summary(get(), 0).small, /^4 points · Best streak 2/);
+  log.push(D(20), D(20), D(20, 2), D(1), D(20), D(5), D(20, 3), D(0, 0));
+  const s = get();
+  assert.deepEqual(s.bestStreak, [2, 4]);
+  assert.deepEqual(s.streak, [0, 0]);
+  assert.deepEqual(s.points, [5, 7]);
+  assert.match(game.panel(s), /<td>7<\/td><td>4<\/td>/);
+  log.pop();
+  assert.deepEqual(get().streak, [0, 4]);
 });
 test('99 darts: ends after the set number of darts; on the bull, 25 and bull', () => {
   const s = play('d99', ['A'], { seg: 25, darts: 33 }, [...Array(32).fill(D(25)), D(25, 2)]);
   assert.equal(s.winner, 0); assert.deepEqual(s.by[0], [0, 32, 1, 0]);
+  assert.deepEqual([s.points[0], s.bestStreak[0]], [34, 33]);
   assert.equal(gameById('d99').result(s), 'You hit 33 of 33 in the bull (100%).');
 });
 test('99 darts: most hits wins, then more trebles', () => {
@@ -1569,9 +1608,10 @@ test('the comparison page and the app agree on features and mobile scorer labels
   assert.deepEqual(rows(table), rows(compareTable()));
   assert.match(table, /<th scope="row">Career Mode<\/th>\s*<td data-label="Darts S.A.M">[^<]*World Championship\*<\/td>/);
   assert.match(table, /<th scope="row">Training feedback<\/th>\s*<td data-label="Darts S.A.M">[^<]*weaker doubles/);
-  for (const feature of ['voice activation', 'Zombie Siege (arcade)', 'data export']) {
+  for (const feature of ['voice activation', 'Zombie Siege (arcade)']) {
     assert.ok(table.includes(`${feature}*`), `missing upcoming feature: ${feature}`);
   }
+  assert.ok(table.includes('account data export<'), 'the data export is out');
   for (const html of [page, compareTable()]) assert.ok(html.includes('* Coming soon to Darts S.A.M.'));
   assert.ok(page.includes(`>${COMPARE_CHECKED}</time>`));
   assert.doesNotMatch(table, /<a\b|[£€]/);

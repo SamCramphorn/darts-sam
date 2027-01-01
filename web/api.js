@@ -27,8 +27,8 @@ export async function request(fetchFn, url, method = 'GET', body, timeout = 1000
     throw Object.assign(new TypeError(t("Couldn't reach Darts S.A.M. Check your connection and try again."), { cause }), { unreached: true });
   }
   if (r.ok) return r.status === 204 ? null : r.json();
-  const detail = (await r.json().catch(() => ({}))).detail;
-  const error = new Error(typeof detail === 'string' ? detail : t("That didn't work. Try again."));
+  const said = await r.json().catch(() => ({}));
+  const error = Object.assign(new Error(typeof said?.detail === 'string' ? said.detail : t("That didn't work. Try again.")), { body: said });  // (with what else it says)
   if (r.status === 401) error.signedOut = true; else error.status = r.status;
   throw error;
 }

@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createVoice, rank, resolveCallerClips, slugName, starterCall } from '../web/voice.js';
+import { createVoice, rank, resolveCallerClips, resolveSomeClips, slugName, starterCall } from '../web/voice.js';
 import { loadLang, setLang } from '../web/i18n.js';
 
 await Promise.all(['de', 'it', 'nl', 'ja'].map(loadLang));  // fetched when asked for: here all are used at once
@@ -399,6 +399,28 @@ test('createVoice plays built-in caller pack even on a device with no voices, an
   assert.equal(speaking.at(-1), false);
 });
 
+test('with a name there is no recording of, the device says the whole call; with no voice of its own, every number is still called', async () => {
+  const available = new Set(['bed-0-0', 'bed-20-3', 'score-65', 'score-40', 'phrase-yourequire', 'phrase-gameon', 'phrase-gameshot', 'phrase-gameshot-leg', 'phrase-nextleg'].map(f => `${f}.mp3`));
+  const some = text => resolveSomeClips(text, { pack: 'british', available }).map(f => f.replace(/^.*\/|\.mp3$/g, ''));
+  assert.deepEqual(some('Miss. Robin'), ['bed-0-0']);
+  assert.deepEqual(some('Miss. 65. Robin, you require 40'), ['bed-0-0', 'score-65', 'phrase-yourequire', 'score-40']);
+  assert.deepEqual(some('Treble 20. Robin, Treble 20'), ['bed-20-3', 'bed-20-3']);
+  assert.deepEqual(some('Game on. Robin to throw first'), ['phrase-gameon']);
+  assert.deepEqual(some('Game shot, and the leg, Robin. Next leg, Robin to throw first'), ['phrase-gameshot-leg', 'phrase-nextleg']);
+  assert.deepEqual(some('Game shot. Robin wins'), ['phrase-gameshot']);
+  assert.deepEqual(some('Robin'), []);
+  const called = async (text, voices) => {
+    const played = [], f = fakes({ voices });
+    const voice = createVoice({ ...f, caller: { manifest: id => (id === 'british' ? available : null), ready: async () => true, play: urls => (played.push(...urls), { secs: 1, stop() {} }) } });
+    voice.say(text);
+    await tick();
+    return [played.length, f.spoken.length];
+  };
+  assert.deepEqual(await called('Miss. Robin', []), [1, 0]);
+  assert.deepEqual(await called('Robin', []), [0, 0]);
+  assert.deepEqual(await called('Miss. Robin', [{ name: 'Daniel', lang: 'en-GB' }]), [0, 1]);  // never two voices in one call
+});
+
 test('createVoice emits onSpeaking(false) when active caller playback is cancelled and next ready() fails or rejects with no device voices', async () => {
   const available = new Set(['score-180.mp3', 'score-100.mp3']);
   for (const mode of ['false', 'reject']) {
@@ -430,4 +452,172 @@ test('createVoice emits onSpeaking(false) when active caller playback is cancell
     assert.equal(stopped.length, 1, `mode=${mode}: first playback was stopped`);
     assert.deepEqual(speaking, [true, false], `mode=${mode}: onSpeaking(false) emitted so mic is not stuck muted`);
   }
+});
+
+// ---------- a Career opponent's own lines ----------
+const cutOff = f => { let n = 0; f.synth.cancel = () => { n++; }; return () => n; };
+// Time passing, a little at a time: a timer set by another one is only due in a later step of the mock clock.
+const pass = (t, ms) => { for (let k = 0; k < ms; k += 10) t.mock.timers.tick(10); };
+// A recorded caller whose clips load, and end, when the test says.
+function fakeCaller() {
+  const c = { loads: [], plays: [], manifest: id => (id === 'british' ? new Set(['score-60.mp3', 'score-100.mp3']) : null),
+    ready: () => new Promise(res => c.loads.push(res)),
+    play: (urls, opts, onEnd) => { c.plays.push({ urls, onEnd }); return { secs: 1, stop() {} }; } };
+  return c;
+}
+
+test('a score call waits for an opponent to finish the sentence, and only the latest is made', () => {
+  const f = twoVoices(), cuts = cutOff(f), voice = createVoice(f);
+  voice.sayBanter('Lovely darts, those.', { proId: 'p01', own: true, match: 'a' });
+  voice.say('60');
+  voice.say('100');
+  assert.deepEqual(f.spoken.map(u => u.text), ['Lovely darts, those.']);
+  assert.equal(cuts(), 0, 'nobody is cut off half way');
+  f.spoken[0].onend();
+  assert.deepEqual(f.spoken.map(u => u.text), ['Lovely darts, those.', '100']);
+});
+
+test('a voice that forgets to say it has finished does not hold the score for ever', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = twoVoices(), voice = createVoice(f);
+  voice.sayBanter('Your go.', { proId: 'p01', own: true, match: 'a' });
+  voice.say('60');
+  pass(t, 2000);
+  assert.equal(f.spoken.length, 1);
+  pass(t, 3000);
+  assert.deepEqual(f.spoken.map(u => u.text), ['Your go.', '60']);
+});
+
+test('a voice that never says it has finished a call is not waited for: the opponent speaks, and the microphone listens again', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const f = twoVoices(), cuts = cutOff(f), heard = [], said = [], voice = createVoice({ ...f, onSpeaking: on => heard.push(on) });
+  for (const call of ['Treble 20', '60', '1']) {
+    voice.say(call);
+    voice.whenQuiet(500, () => said.push(call));
+    pass(t, 1000);
+    assert.ok(voice.speaking(), `${call}: it may still be going`);
+    pass(t, 5000);
+    assert.equal(voice.speaking(), false, call);
+    assert.equal(said.at(-1), call);
+  }
+  assert.deepEqual(heard, [true, false, true, false, true, false]);
+  assert.equal(cuts(), 3, 'the browser\'s own queue is not left waiting for it');
+  // What the opponent wanted to say meanwhile is said then.
+  voice.say('100');
+  voice.sayBanter('Lovely darts, those.', { proId: 'p01', own: true, match: 'a' });
+  pass(t, 6000);
+  assert.deepEqual(f.spoken.slice(-2).map(u => u.text), ['100', 'Lovely darts, those.']);
+  f.spoken.at(-1).onend();
+  assert.equal(voice.speaking(), false);
+});
+
+test('a voice at half the usual speed gets to the end of the longest call, and of an opponent\'s line', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const say = [
+    ['180', 'one hundred and eighty'],
+    ['Bust. Davey, you require 40', 'bust Davey you require forty'],
+    ['140. Davey, you require 167', 'one hundred and forty Davey you require one hundred and sixty seven'],
+    ['Treble 20. 180. Margaret, you require 167', 'treble twenty one hundred and eighty Margaret you require one hundred and sixty seven'],
+    ['Double 20. Game shot, and the leg, Margaret. Next leg, Davey to throw first', 'double twenty game shot and the leg Margaret next leg Davey to throw first'],
+  ].map(([text, words]) => [text, words.split(' ').length * 60000 / 80]);  // 80 words a minute: people, and voices, say 160
+  // 7 sounds a second is how fast Japanese is read out: here half that.
+  say.push(['トリプル20。180。残りは167です', 'とりぷるとぅえんてぃひゃくはちじゅうのこりはひゃくろくじゅうななです'.length * 1000 / 3.5]);
+  for (const how of ['say', 'sayBanter']) for (const [text, ms] of say) {
+    const f = twoVoices(), cuts = cutOff(f), voice = createVoice(f);
+    voice[how](text, { proId: 'p01', match: text });
+    pass(t, ms);
+    assert.deepEqual([f.spoken.length, cuts(), voice.speaking()], [1, 0, true], `${how}: ${text}`);
+    f.spoken[0].onend();
+    pass(t, 30000);
+    assert.deepEqual([cuts(), voice.speaking()], [0, false], 'and once it has finished, that is that');
+  }
+});
+
+test('an opponent waits until the call is over, also while its recording is still loading', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const f = twoVoices(), caller = fakeCaller(), voice = createVoice({ ...f, caller }), said = [];
+  voice.say('60');
+  voice.whenQuiet(500, () => said.push('Easy does it.'));
+  pass(t, 3000);
+  assert.deepEqual(said, [], 'the call has not been heard yet');
+  caller.loads[0](true);
+  await tick();
+  assert.equal(caller.plays.length, 1);
+  pass(t, 900);
+  assert.deepEqual(said, [], 'nor is it over');
+  caller.plays[0].onEnd();
+  pass(t, 450);
+  assert.deepEqual(said, [], 'and then a breath');
+  pass(t, 250);
+  assert.deepEqual(said, ['Easy does it.']);
+});
+
+test('what was going to be said can be called off, and is dropped when the moment has gone', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const f = twoVoices(), voice = createVoice(f), said = [];
+  voice.whenQuiet(400, () => said.push(1))();
+  pass(t, 2000);
+  voice.say('60');  // and never says that it has ended
+  voice.whenQuiet(400, () => said.push(2), 3000);  // (the call only counts as over after 4 s)
+  pass(t, 6000);
+  f.spoken[0].onend();
+  pass(t, 2000);
+  assert.deepEqual(said, []);
+  voice.whenQuiet(0, () => said.push(3));
+  pass(t, 20);
+  assert.deepEqual(said, [3], 'at once when nobody is speaking');
+});
+
+test('one opponent, one voice: whatever said the first line of a match says the rest', async () => {
+  const f = twoVoices(), clips = fakeClips(), voice = createVoice({ ...f, clips });
+  // A recording first: a line that has none is not said by another voice.
+  voice.sayBanter('One', { clipUrl: 'a.mp3', match: 'a' });
+  clips.waiting[0].res(true);
+  await tick();
+  clips.played[0].onEnd();
+  voice.sayBanter('Two', { match: 'a' });
+  voice.sayBanter('Three', { clipUrl: 'c.mp3', match: 'a' });
+  clips.waiting[1].res(false);
+  await tick();
+  assert.equal(f.spoken.length, 0);
+  // The device voice first: no recording comes in later.
+  voice.sayBanter('Four', { match: 'b' });
+  f.spoken[0].onend();
+  voice.sayBanter('Five', { clipUrl: 'e.mp3', match: 'b' });
+  assert.deepEqual(f.spoken.map(u => [u.text, u.voice.name]), [['Four', 'Oliver'], ['Five', 'Oliver']]);
+  assert.equal(clips.waiting.length, 2);
+});
+
+test('an opponent whose voice fails says no more in that match, in anybody else\'s', () => {
+  const f = fakes({ voices: [{ name: 'Daniel', lang: 'en-GB' }, { name: 'Google UK English Male', lang: 'en-GB' }, { name: 'Oliver', lang: 'en-GB' }] });
+  const voice = createVoice({ ...f, chosen: 'Daniel' });
+  voice.sayBanter('One', { own: true, proId: 'p01', match: 'a' });
+  const first = f.spoken[0].voice.name;
+  f.spoken[0].onerror({ error: 'network' });
+  voice.sayBanter('Two', { own: true, proId: 'p01', match: 'a' });
+  assert.equal(f.spoken.length, 1, 'on screen only');
+  voice.sayBanter('Three', { own: true, proId: 'p01', match: 'b' });
+  assert.notEqual(f.spoken[1].voice.name, first);
+});
+
+test('their own lines are never read by a robot, and go to a man\'s or a woman\'s voice where there is a choice', () => {
+  const by = (voices, opts, more) => {
+    const f = fakes({ voices });
+    createVoice({ ...f, ...more }).sayBanter('Good evening.', { own: true, match: 'a', ...opts });
+    return f.spoken[0]?.voice.name ?? null;
+  };
+  const robots = [{ name: 'eSpeak German', lang: 'de-DE' }, { name: 'eSpeak English', lang: 'en-GB' }];
+  assert.equal(by(robots, { proId: 'p07', country: 'DE' }), null, 'only on screen');
+  assert.equal(by([...robots, { name: 'Daniel', lang: 'en-GB' }, { name: 'Oliver', lang: 'en-GB' }], { proId: 'p07', country: 'DE' }), 'Oliver');
+  const edge = ['Libby', 'Maisie', 'Ryan', 'Sonia', 'Thomas'].map(n => ({ name: `Microsoft ${n} Online (Natural) - English (United Kingdom)`, lang: 'en-GB' }));
+  for (let n = 1; n <= 30; n++) {
+    assert.match(by(edge, { proId: `p${n}`, country: 'GB-ENG', woman: false }), /Ryan|Thomas/);
+    assert.match(by(edge, { proId: `p${n}`, country: 'GB-ENG', woman: true }), /Libby|Maisie|Sonia/);
+  }
+  // With the recorded caller, the device's best voice is free for an opponent.
+  const phone = [{ name: 'Daniel', lang: 'en-GB' }, { name: 'Karen', lang: 'en-AU' }];
+  assert.equal(by(phone, { proId: 'p01', country: 'GB-ENG', woman: false }), 'Karen');
+  assert.equal(by(phone, { proId: 'p01', country: 'GB-ENG', woman: false }, { caller: fakeCaller() }), 'Daniel');
+  assert.equal(createVoice(fakes({ voices: robots })).opponentVoice('p07', 'DE'), '');
+  assert.equal(createVoice(fakes({ voices: phone })).opponentVoice('p09', 'AU'), 'Karen');
 });
