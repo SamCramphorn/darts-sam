@@ -110,7 +110,7 @@ jobs:
           if (-not (Test-Path "$env:LOCALAPPDATA\DartsSAM\data\dartssam.db")) { throw "no database in %LOCALAPPDATA%\DartsSAM" }
       - id: release
         shell: bash
-        run: echo "version=$(python -c "import json; print(json.load(open('release.json'))['version'])")" >> "$GITHUB_OUTPUT"
+        run: python -c "import json; print('version=' + json.load(open('release.json', encoding='utf-8'))['version'])" >> "$GITHUB_OUTPUT"
       # Signed with the key only GitHub holds, so the apps' Update can tell the
       # build is genuine (tools/sign_release.py, server/release.py).
       - name: Sign the build
