@@ -351,6 +351,18 @@ class Gone(Exception):
     """The account was deleted while something of its was being done."""
 
 
+@contextmanager
+def connect(folder: Path):
+    c = sqlite3.connect(folder / "host.db", timeout=10)
+    c.row_factory = sqlite3.Row
+    c.execute("PRAGMA foreign_keys = ON")
+    try:
+        with c:
+            yield c
+    finally:
+        c.close()
+
+
 class Store:
     def __init__(self, folder: Path):
         self.folder = Path(folder)
@@ -390,16 +402,8 @@ class Store:
             if "started" not in room_cols:
                 c.execute("ALTER TABLE online_matches ADD COLUMN started INTEGER")
 
-    @contextmanager
     def connect(self):
-        c = sqlite3.connect(self.folder / "host.db", timeout=10)
-        c.row_factory = sqlite3.Row
-        c.execute("PRAGMA foreign_keys = ON")
-        try:
-            with c:  # commit on success, roll back on error
-                yield c
-        finally:
-            c.close()
+        return connect(self.folder)
 
     def hold(self):
         """Keep one idle connection open while the site runs (host.py). SQLite folds its log

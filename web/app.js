@@ -63,7 +63,7 @@ import {
   askQuit, botThrow, botTimer, botUp, bustVisit, cameraPhase, cameraReadiness, cameraRemoval, cameraWaitMessage, syncHelperReadiness, closeGameRules, closeQuit, confirmNewGame, dismissWearPrompt, endHold, finishWarmup, handleVoice, leaveQuit,
   isOnlineMatch, localEditing, localGameAct, micState, noScore, numPad, onBounce, onlineGameAct, onlineHolding, onlineWait, onTakeout, padCommit, padKey, padQuick,
   entryMode, gridDart, gridRing, overFresh, setEntry, startTurnNow, thirdFresh, usingPad,
-  gameBoard, typeDart, typesDarts, startNextEnd, openGameRules, pullWaiting, push, renderGame, showGameToast, toggleArcadeBoard, toggleMatchStats, toggleRealtime, toggleTv, undo, unmountArcade, viewOptions, viewTitle, canTv, tvCamOn, pauseSiege, toggleStreet3d
+  gameBoard, typeDart, typesDarts, startNextEnd, openGameRules, pullWaiting, push, renderGame, revealMentalMath, showCaption, showGameToast, toggleArcadeBoard, toggleMatchStats, toggleRealtime, toggleTv, undo, unmountArcade, viewOptions, viewTitle, canTv, tvCamOn, pauseSiege, toggleStreet3d
 } from './screens/game.js';
 import {
   askFirst, bull, bullDart, bullRandom, bullStart, closeBull, closeFirst, dropBull, homePlay, playRemapped, rematchPlay, renderBull, startMatch
@@ -1352,6 +1352,7 @@ export const sfxOn = () => settings.sfx !== false;
 export const atmosphereOn = () => settings.atmosphere !== false;
 export const careerOpt = key => atmosphereOn() && settings.careerOpts?.[key] !== false;
 export function say(text, opts) {
+  if (settings.captions && text) showCaption(text);
   if (settings.voice) voice.say(text, opts);
 }
 export function sayBanter(text, opts = {}) {
@@ -1851,7 +1852,7 @@ const FOCUS_ATTRS = ['data-stab', 'data-hometab', 'data-tab', 'data-sopen', 'dat
 const SWITCH_ATTRS = [
   'data-sfx', 'data-atmosphere', 'data-checkouts', 'data-checkouthighlight', 'data-achievements', 'data-photos',
   'data-advanceafterthree', 'data-visitflash', 'data-flashhold', 'data-simple', 'data-flight', 'data-botpullwait', 'data-voice',
-  'data-visit-video', 'data-tvpip', 'data-eachdart',
+  'data-visit-video', 'data-tvpip', 'data-eachdart', 'data-captions', 'data-learn501',
 ];
 const ACT_ATTRS = ['data-game', 'data-dir', 'data-val', 'data-tier', 'data-step', 'data-name', 'data-seat', 'data-entry'];
 const cssEsc = v => String(v).replace(/["\\]/g, '\\$&');
@@ -2169,6 +2170,7 @@ $app.addEventListener('click', e => {
   if (d.sheet) { renderSheet(d.sheet); return mark(true); }
   if (d.tab) { statsView.tab = d.tab; keepFocus(drawPlayers, focusSelectorFor(b)); return mark(); }
   if (d.heatmode) { settings.heatMode = d.heatmode; saveSettings(); return drawPlayers(); }
+  if (d.aimrange) { statsView.aimRange = d.aimrange; return drawPlayers(); }
   if (d.trend) { statsView.trendBy = d.trend; drawPlayers(); return; }
   if (d.slip !== undefined) return slipTapped();
   if (d.drill) { statsView.drill.push(JSON.parse(d.drill)); drawPlayers(); return mark(true); }
@@ -2241,6 +2243,8 @@ $app.addEventListener('click', e => {
   }
   if (d.checkouts) { settings.checkouts = d.checkouts === 'on'; saveSettings(); return keepFocus(renderSettings, focusSelectorFor(b)); }
   if (d.checkouthighlight) { settings.checkoutHighlight = d.checkouthighlight === 'on'; saveSettings(); return keepFocus(renderSettings, focusSelectorFor(b)); }
+  if (d.captions) { settings.captions = d.captions === 'on'; saveSettings(); return keepFocus(renderSettings, focusSelectorFor(b)); }
+  if (d.learn501) { settings.learn501 = d.learn501 === 'on'; saveSettings(); return keepFocus(renderSettings, focusSelectorFor(b)); }
   if (d.achievements) { settings.achievements = d.achievements === 'on'; saveSettings(); return keepFocus(renderSettings, focusSelectorFor(b)); }
   if (d.photos) { settings.photos = d.photos === 'on'; saveSettings(); return keepFocus(renderSettings, focusSelectorFor(b)); }
   if (d.advanceafterthree) { settings.advanceAfterThree = d.advanceafterthree === 'on'; saveSettings(); return keepFocus(renderSettings, focusSelectorFor(b)); }
@@ -2519,6 +2523,8 @@ $app.addEventListener('click', e => {
     case 'noscore': return thirdFresh() ? undefined : noScore();
     case 'bust': closeViewSheet($app); return bustVisit();
     case 'holdgo': return isOnlineMatch(match) && onlineHolding(match) ? online.sendHandoff() : endHold();
+    case 'math-reveal': return revealMentalMath();
+    case 'learn501-off': settings.learn501 = false; saveSettings(); return renderGame();
     case 'rt-toggle': return toggleRealtime();
     case 'arcade-board': return toggleArcadeBoard();
     case 'arcade-gfx': return toggleStreet3d();
@@ -2654,6 +2660,11 @@ $app.addEventListener('change', e => {
   }
   if (e.target.dataset?.visithold !== undefined) {
     settings.visitHold = +e.target.value;
+    saveSettings();
+    return;
+  }
+  if (e.target.dataset?.mentalmath !== undefined) {
+    settings.mentalMath = +e.target.value;
     saveSettings();
     return;
   }

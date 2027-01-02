@@ -484,7 +484,7 @@ export async function asGuest(e2e, url, opts) {
   return page;
 }
 // Signs in by email, from the welcome page or as a guest. name: for an account that is made by it.
-export async function signInNew(page, email, name) {
+export async function signInNew(page, email, name, { stayOnWelcome = false } = {}) {
   const codes = () => [...page.e2e.log().matchAll(/--- email to \S+ ---\s+Your Darts S\.A\.M sign-in code is (\d{3}) (\d{3})/g)].map(m => m[1] + m[2]);
   await until(async () => {
     if (await page.has('#mail-addr')) return true;
@@ -503,6 +503,10 @@ export async function signInNew(page, email, name) {
     await page.fill('#welcome-name', name);
     await page.ev(() => { const f = document.getElementById('welcome-flag'); if (f) { f.value = [...f.options].find(o => o.value).value; f.dispatchEvent(new Event('change', { bubbles: true })); } });
     await page.click('[data-act="welcome-name"]');
+  }
+  if (stayOnWelcome) {
+    await page.wait('[data-act="welcome-nocam"]', 20000);
+    return;
   }
   // (no box for a name any more is not enough: the question about cameras may be about to come, and the name comes with a sync)
   await until(async () => {

@@ -33,7 +33,7 @@
 #app > .game.phone > .boardwrap { grid-area: board; }
 #app > .game.phone .side > .statusslot { grid-area: board; align-self: end; position: relative; bottom: auto; z-index: 6; height: 0; margin: 0; }
 #app > .game.phone .side > .statusslot:has(.modal) { z-index: 30; }
-#app > .game.phone .statusslot-in { bottom: -5px; gap: 0; background: none; }  /* (into the gap over the buttons: 44px high, it ends below the double 3) */
+#app > .game.phone .statusslot-in { bottom: -5px; gap: 4px; background: none; }  /* (into the gap over the buttons: 44px high, it ends below the double 3) */
 #app > .game.phone .statusslot-in > :not(.modal) {
   display: flex; flex-flow: row nowrap; align-items: center; justify-content: flex-start; gap: 8px; min-height: 44px; margin: 0; padding: 0 12px;
   background: var(--note); border: 0; border-radius: var(--round); box-shadow: inset 0 0 0 1px var(--line), 0 4px 14px rgba(0, 0, 0, .35);
@@ -56,6 +56,8 @@
 #app > .game.phone .statusslot-in > .mm-line { padding: 0; }  /* a match found for them is on without them */
 html #app > .game.phone .mm-line > .online-banner { flex: 1; min-width: 0; min-height: 44px; margin: 0; padding: 0 0 0 12px; background: none; border: 0; box-shadow: none; }
 #app > .game.phone .statusslot-in > .banner.bust { box-shadow: inset 0 0 0 1px var(--warn), 0 4px 14px rgba(0, 0, 0, .35); }
+#app > .game.phone .statusslot-in > .bust-why { padding: 7px 12px; box-shadow: inset 0 0 0 1px var(--warn), 0 4px 14px rgba(0, 0, 0, .35); }
+#app > .game.phone .statusslot-in > .learn-501-tip { padding: 6px 0 6px 12px; box-shadow: inset 0 0 0 1px var(--accent), 0 4px 14px rgba(0, 0, 0, .35); }
 
 @container app (min-height: 740px) and (orientation: portrait) {
   #app > .game.phone.close { --face: min(100cqw - 16px, 42cqh); }
@@ -120,6 +122,8 @@ html #app > .game.phone .mm-line > .online-banner { flex: 1; min-width: 0; min-h
 .pg-head { grid-area: head; display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .pg-head .pg-name { color: var(--accent-ink, var(--accent)); font-weight: 700; }
 .pg-head .pg-small { text-align: right; }
+.pg-now.bust .pg-head { align-items: flex-start; }
+.pg-now.bust .pg-head .pg-small { white-space: normal; line-height: 1.15; }
 .pg-head.tight .pg-name { max-width: 5.2em; }  /* (a long name gives way to a long line) */
 .pg-small.parts { display: flex; flex-wrap: wrap; height: 20px; line-height: 20px; }
 .pg-small.parts > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: pre; }

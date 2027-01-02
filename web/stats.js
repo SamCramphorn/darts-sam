@@ -14,7 +14,7 @@
 // what the stats screen shows when the figure is tapped, so the two can never
 // disagree. Plain data in, plain data out: nothing here touches the page.
 import { won } from './teams.js';
-import { value, label } from './board.js';
+import { value, label, scoreAt, SEGMENTS } from './board.js';
 import { compute, gameById } from './engine.js';
 import { doubleAttempt } from './games/x01.js';
 import { localeFor, t, tp } from './i18n.js';
@@ -149,7 +149,7 @@ export function x01Stats(matches, start = null) {
 //   average   X01 darts (about 100 visits)
 //   checkout  darts thrown at a double to win
 //   trebles   single darts (typed visits have none), in any game
-export const ENOUGH = { average: 300, checkout: 50, trebles: 300 };
+export const ENOUGH = { average: 300, checkout: 50, trebles: 300, dispersion: 60 };
 
 // Each set's figures from a player's history (every match says the set they
 // threw: m.darts, null if not said), as a Map from set id (or null) to:
@@ -680,4 +680,215 @@ export function statsCsv(matches) {
     }
   }
   return lines.join('\r\n') + '\r\n';
+}
+
+// ---------- ANA-01: 2D shot dispersion, Tibshirani EV optimal aim & X01 breakdowns ----------
+
+// The board as points per 2 mm square (each the mean of four spots in it), for optimalAim. The beds are only 8 mm
+// deep, so a few sample points per throw are not enough: they made some spots look twice as good as they are.
+const CELL = 2, EDGE = 85, SIDE = 2 * EDGE + 1;  // squares from the middle to the double wire, and across
+let cells = null;
+function boardCells() {
+  if (cells) return cells;
+  cells = new Float64Array(SIDE * SIDE);
+  for (let j = 0; j < SIDE; j++) {
+    for (let i = 0; i < SIDE; i++) {
+      const x = (i - EDGE) * CELL, y = (j - EDGE) * CELL;
+      let v = 0;
+      for (const [dx, dy] of [[-.5, -.5], [-.5, .5], [.5, -.5], [.5, .5]]) v += value(scoreAt(x + dx, y + dy));
+      cells[j * SIDE + i] = v / 4;
+    }
+  }
+  return cells;
+}
+
+const TREBLE_R = 103;
+// What a player is told to aim at: the trebles of the big numbers. Other spots can come out higher on paper for a wide
+// spread (the single 8, say), but nobody wants to practise those.
+const AIM_SPOTS = [20, 19, 18].map(seg => {
+  const a = SEGMENTS.indexOf(seg) * 18 * Math.PI / 180;
+  return { label: `T${seg}`, x: TREBLE_R * Math.sin(a), y: TREBLE_R * Math.cos(a) };
+});
+
+// Filter camera aim samples ([dx, dy, ts], newest first) by time range or dart count.
+export function filterAimSamples(samples, range = 'all', now = Date.now()) {
+  const list = samples ?? [];
+  if (range === '1000') return list.slice(0, 1000);
+  if (range === '30d' || range === '90d') {
+    const days = range === '30d' ? 30 : 90;
+    const cutoff = now - days * 86400e3;
+    return list.filter(s => {
+      const ts = Array.isArray(s) ? s[2] : s?.ts;
+      return ts != null && ts >= cutoff;
+    });
+  }
+  return list;
+}
+
+// Per-target accuracy ranking from camera aim samples ([dx, dy, ts, targetCode]).
+// Ranks targets with at least `minDarts` throws by average radial distance (mm)
+// from the target centre — lower mm means tighter accuracy.
+export function targetAccuracyBreakdown(samples, minDarts = 6) {
+  const groups = new Map();
+  for (const s of samples ?? []) {
+    const dx = Array.isArray(s) ? s[0] : s?.dx;
+    const dy = Array.isArray(s) ? s[1] : s?.dy;
+    const code = Array.isArray(s) ? s[3] : s?.target;
+    if (!Number.isFinite(dx) || !Number.isFinite(dy) || !code) continue;
+    const g = groups.get(code) ?? { code, sumR: 0, n: 0 };
+    g.sumR += Math.hypot(dx, dy);
+    g.n++;
+    groups.set(code, g);
+  }
+  const rows = [...groups.values()]
+    .filter(g => g.n >= minDarts)
+    .map(g => {
+      const seg = Math.floor(g.code / 10), mult = g.code % 10;
+      return { code: g.code, seg, mult, label: label({ seg, mult }), n: g.n, avgMm: g.sumR / g.n };
+    })
+    .sort((a, b) => a.avgMm - b.avgMm);
+  if (rows.length < 2) return { rows, best: rows.slice(0, 1), worst: [] };
+  const half = Math.min(3, Math.floor(rows.length / 2));
+  const best = rows.slice(0, Math.max(1, half));
+  const bestCodes = new Set(best.map(r => r.code));
+  const worst = rows.slice(-Math.max(1, half)).filter(r => !bestCodes.has(r.code)).reverse();
+  return { rows, best, worst };
+}
+
+// Fit a 2D Gaussian dispersion model in mm from camera-only [dx, dy] offsets
+// relative to each dart's intended target (origin at target, +x right, +y up).
+export function fitDispersion(samples) {
+  const pts = [];
+  for (const s of samples ?? []) {
+    const dx = Array.isArray(s) ? s[0] : s?.dx;
+    const dy = Array.isArray(s) ? s[1] : s?.dy;
+    if (Number.isFinite(dx) && Number.isFinite(dy)) pts.push([dx, dy]);
+  }
+  const n = pts.length;
+  const need = Math.max(0, ENOUGH.dispersion - n);
+  if (!n) return { n: 0, need, ready: false };
+  let sx = 0, sy = 0;
+  for (const [dx, dy] of pts) { sx += dx; sy += dy; }
+  const meanX = sx / n, meanY = sy / n;
+  let vx = 0, vy = 0, cxy = 0;
+  for (const [dx, dy] of pts) {
+    const ex = dx - meanX, ey = dy - meanY;
+    vx += ex * ex;
+    vy += ey * ey;
+    cxy += ex * ey;
+  }
+  const denom = n > 1 ? n - 1 : 1;
+  const varX = vx / denom, varY = vy / denom, covXY = cxy / denom;
+  const sigmaX = Math.sqrt(varX), sigmaY = Math.sqrt(varY);
+  const trace = varX + varY, diff = varX - varY;
+  const disc = Math.hypot(diff, 2 * covXY);
+  const major = Math.sqrt(Math.max(0, (trace + disc) / 2));
+  const minor = Math.sqrt(Math.max(0, (trace - disc) / 2));
+  const angleDeg = 0.5 * Math.atan2(2 * covXY, diff) * 180 / Math.PI;
+  const absX = Math.abs(meanX), absY = Math.abs(meanY);
+  let cue = 'Steady grouping — keep working both spreads under 15 mm.';
+  if (absX >= 6 && absX >= absY) {
+    cue = meanX < 0
+      ? 'Drifting left — check your stance alignment and follow straight through.'
+      : 'Drifting right — line up slightly left and keep your elbow still.';
+  } else if (absY >= 6) {
+    cue = meanY < 0
+      ? 'Dropping low — release a touch earlier or follow through higher.'
+      : 'Running high — hold your release a fraction longer and stay relaxed.';
+  } else if (sigmaX <= 12 && sigmaY <= 12) {
+    cue = 'Dialled in — tight line and steady weight.';
+  } else if (sigmaX >= 18 && sigmaX > sigmaY + 5) {
+    cue = 'Height is steady, line is wandering — keep your elbow still through release.';
+  } else if (sigmaY >= 18 && sigmaY > sigmaX + 5) {
+    cue = 'Line is straight, height is varying — focus on a consistent release point.';
+  } else if (sigmaX > 24 && sigmaY > 24) {
+    cue = 'Wide grouping — slow your tempo and aim for under 15 mm.';
+  }
+  return {
+    n, need, ready: need === 0,
+    meanX, meanY, sigmaX, sigmaY, covXY,
+    major, minor, angleDeg, cue,
+  };
+}
+
+// Tibshirani-style expected single-dart score over a player's 2D Gaussian spread (the drift is left out: the spot is
+// where the middle of the group should be), at treble 20, 19 and 18: which of them scores this player the most.
+export function optimalAim(disp) {
+  if (!disp || !disp.n) return null;
+  const sx = Math.max(3, Math.min(80, disp.sigmaX || 15));
+  const sy = Math.max(3, Math.min(80, disp.sigmaY || 15));
+  const rho = Math.max(-0.95, Math.min(0.95, (disp.covXY || 0) / (sx * sy)));
+  const board = boardCells(), k = 1 - rho * rho;
+  const peak = CELL * CELL / (2 * Math.PI * sx * sy * Math.sqrt(k));
+  const chance = (dx, dy) => {  // of a dart in the square that far from the spot aimed at
+    const u = dx / sx, v = dy / sy;
+    return peak * Math.exp(-(u * u - 2 * rho * u * v + v * v) / (2 * k));
+  };
+  const nx = Math.ceil(4 * sx / CELL), ny = Math.ceil(4 * sy / CELL);  // (further off than that, next to no darts)
+  const evAt = (ax, ay) => {
+    const ci = Math.round(ax / CELL), cj = Math.round(ay / CELL);
+    let ev = 0;
+    for (let j = Math.max(-EDGE, cj - ny); j <= Math.min(EDGE, cj + ny); j++) {
+      for (let i = Math.max(-EDGE, ci - nx); i <= Math.min(EDGE, ci + nx); i++) {
+        const v = board[(j + EDGE) * SIDE + i + EDGE];
+        if (v) ev += v * chance(i * CELL - ax, j * CELL - ay);
+      }
+    }
+    return ev;
+  };
+  const spots = AIM_SPOTS.map(s => ({ ...s, ev: evAt(s.x, s.y) }));
+  const t20Ev = spots[0].ev, top = spots.reduce((a, b) => b.ev > a.ev ? b : a);
+  const best = top.ev - t20Ev < 0.1 ? spots[0] : top;  // treble 20, unless another is really better
+  return { best, t20Ev, gainVsT20: best.ev - t20Ev, spots: spots.sort((a, b) => b.ev - a.ev) };
+}
+
+// X01 Scoring Phase (>170) vs. Checkout Phase (<=170) three-dart average split.
+export function x01PhaseSplit(s) {
+  if (!s?.visits?.length) return null;
+  const sc = s.visits.filter(v => v.before > 170);
+  const co = s.visits.filter(v => v.before <= 170);
+  const scPts = sum(sc, v => v.score), scDarts = sum(sc, v => v.thrown);
+  const coPts = sum(co, v => v.score), coDarts = sum(co, v => v.thrown);
+  return {
+    scoring: { avg: avg3(scPts, scDarts), darts: scDarts, points: scPts, visits: sc.length },
+    checkout: { avg: avg3(coPts, coDarts), darts: coDarts, points: coPts, visits: co.length },
+  };
+}
+
+// Double hit rates grouped by physical clock orientation on a standard board.
+const VERTICAL_DOUBLES = new Set([20, 3]);
+const HORIZONTAL_DOUBLES = new Set([11, 6]);
+export function doubleClockBreakdown(s) {
+  const bucket = () => ({ hit: 0, darts: 0, rate: null });
+  const out = { vertical: bucket(), horizontal: bucket(), diagonal: bucket(), bull: bucket() };
+  for (const d of s?.doubles ?? []) {
+    const b = d.aim === 25 ? out.bull
+      : VERTICAL_DOUBLES.has(d.aim) ? out.vertical
+      : HORIZONTAL_DOUBLES.has(d.aim) ? out.horizontal
+      : out.diagonal;
+    b.hit += d.hit;
+    b.darts += d.darts;
+  }
+  for (const b of Object.values(out)) b.rate = b.darts ? (b.hit / b.darts) * 100 : null;
+  return out;
+}
+
+// Intentional double attempts (e.g. D16/D20) vs. "missed-inside save" rescue
+// doubles (e.g. dropping from D16 -> D8 -> D4 -> D2 within the same visit).
+export function doubleIntentBreakdown(s) {
+  const intentional = { hit: 0, darts: 0, rate: null };
+  const rescue = { hit: 0, darts: 0, rate: null };
+  for (const v of s?.visits ?? []) {
+    let prevAim = null;
+    for (const a of v.atDouble ?? []) {
+      const isRescue = prevAim != null && prevAim !== 25 && a.aim * 2 === prevAim;
+      const b = isRescue ? rescue : intentional;
+      b.darts++;
+      b.hit += a.hit;
+      prevAim = a.aim;
+    }
+  }
+  intentional.rate = intentional.darts ? (intentional.hit / intentional.darts) * 100 : null;
+  rescue.rate = rescue.darts ? (rescue.hit / rescue.darts) * 100 : null;
+  return { intentional, rescue };
 }

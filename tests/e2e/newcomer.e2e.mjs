@@ -50,6 +50,27 @@ describe('on the site', () => {
     assert.deepEqual([await here(page), some(await saved(page))], [NEW, NEW]);
   });
 
+  test('registration offers release emails and activates them only after confirmation', async () => {
+    const page = await e2e.page('/');
+    await signInNew(page, 'signup@example.com', 'Sam', { stayOnWelcome: true });
+    const option = '[data-signup-email] [name=updates]';
+    await page.wait(option);
+    const choices = () => page.ev(async () => (await fetch('/api/email-preferences')).json());
+    assert.equal(await page.ev(selector => document.querySelector(selector).checked, option), false);
+    assert.equal((await choices()).address, '');
+    await page.click(option);
+    await page.fill('[data-signup-email] [name=address]', 'release-choice@example.com');
+    await page.click('[data-signup-email] button[type=submit]');
+    await page.wait('[data-signup-email] [name=code]:enabled');
+    assert.equal((await choices()).updates, false);
+    const code = await until(() => e2e.log().match(/email to release-choice@example\.com ---\s+Enter (\d{8})/)?.[1],
+                             'the release email confirmation code');
+    await page.fill('[data-signup-email] [name=code]', code);
+    await page.click('[data-signup-email] button[type=submit]');
+    await until(async () => (await choices()).updates, 'the confirmed release choice');
+    assert.equal((await choices()).practice, false);
+  });
+
   test('an account from before keeps its settings when its owner plays here as a guest first', async () => {
     await e2e.restart({ features: OFF });
     const old = await e2e.page('/');

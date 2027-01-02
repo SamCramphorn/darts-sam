@@ -591,7 +591,7 @@ See the [collection roadmap and design checks](docs/world-of-sports-roadmap.md) 
 **Priority Order (Sam, 2027-01-02):** `BRD-01` → `GME-01` → `CHK-01` → `TRN-01` → `ANA-01` → `VBD-01` (quick wins first).
 
 ### `BRD-01` — Physical Board Wear Tracker & Rotation Reminder
-- **Status:** `[ ]` scoped with Sam (2027-01-02), not in a phase yet
+- **Status:** `[x]`
 - **Goal & Player Value:** Track cumulative dart hits per physical wedge on the active wall board, show a wear-ring visual on the Boards card, alert players when a bed reaches a wear threshold so they rotate their sisal board evenly, and guide them to their freshest black bed with a 1-tap camera re-lineup flow.
 - **Decisions (Sam, 2027-01-02):**
   - **Wear model:** Track per-physical-sector wear (`0–19`) + current rotation offset per board, preserving true lifetime wear across rotations and identifying the freshest black bed.
@@ -602,7 +602,7 @@ See the [collection roadmap and design checks](docs/world-of-sports-roadmap.md) 
 - **Autonomy:** `safe` to build once scheduled
 
 ### `GME-01` — Quick Game Mode Variants
-- **Status:** `[ ]` scoped with Sam (2027-01-02), not in a phase yet
+- **Status:** `[x]`
 - **Goal & Player Value:** High-value options for existing games that add variety and pub-night fairness without cluttering the main menu.
 - **Decisions (Sam, 2027-01-02):**
   - **Included variants:**
@@ -617,7 +617,7 @@ See the [collection roadmap and design checks](docs/world-of-sports-roadmap.md) 
 - **Autonomy:** `safe` to build once scheduled
 
 ### `CHK-01` — Upgraded Checkout & Setup Advisor
-- **Status:** `[ ]` scoped with Sam (2027-01-02), not in a phase yet
+- **Status:** `[x]`
 - **Goal & Player Value:** Upgrade X01 checkout guidance with a dynamic solver for custom/remapped boards, per-player favourite double & handedness preferences (e.g., D16 vs. D20 vs. D10, 1D vs. 2D travel), setup-phase advice to dodge bogey numbers (169, 168, 166, 165, 163, 162, 159), and miss-safe / border-aiming tips.
 - **Decisions (Sam, 2027-01-02):**
   - **Favourite Double & Handedness:** Stored per player in `Settings → Players` (so two players at the same board can prefer different doubles).
@@ -629,7 +629,7 @@ See the [collection roadmap and design checks](docs/world-of-sports-roadmap.md) 
 - **Autonomy:** `safe` to build once scheduled
 
 ### `TRN-01` — Training Drills & Accessibility Toggles
-- **Status:** `[ ]` scoped with Sam (2027-01-02), not in a phase yet
+- **Status:** `[x]`
 - **Goal & Player Value:** Help players sharpen mental arithmetic, reaction speed, and throw consistency while making 501 clearer for beginners and muted/hard-of-hearing rooms.
 - **Decisions (Sam, 2027-01-02):**
   - **Mental Math Pause:** `Settings → In a game` toggle that hides the remaining score and checkout hint for 3–5 seconds (or until tap/next dart) so camera-scoring players keep doing subtraction in their head.
@@ -641,7 +641,7 @@ See the [collection roadmap and design checks](docs/world-of-sports-roadmap.md) 
 - **Autonomy:** `safe` to build once scheduled
 
 ### `ANA-01` — 2D Shot-Dispersion Analytics & Personal Optimal Aim Advisor
-- **Status:** `[ ]` scoped with Sam (2027-01-02), not in a phase yet
+- **Status:** `[x]`
 - **Goal & Player Value:** Turn raw camera `(x, y)` dart coordinates into actionable coaching: fit each player's 2D Gaussian dispersion in millimetres (horizontal "line" spread $\sigma_x$ vs. vertical "weight/gravity" spread $\sigma_y$ and directional bias), recommend their statistically highest-EV aim point (Tibshirani model), group double hit rates by clock orientation (vertical vs. horizontal vs. diagonal), split Scoring Phase (>170) vs. Checkout Phase (≤170), and distinguish intentional doubles from "missed-inside save" doubles.
 - **Decisions (Sam, 2027-01-02):**
   - **Intended target source:** Both explicit-target training games (99 Darts, Segment, Bullseye, Clock) and clear-intent X01 shots (e.g. double attempts).

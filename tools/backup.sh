@@ -17,6 +17,7 @@
 # Anything wrong and it stops with a message and a non-zero exit, before
 # telling anyone it went well.
 set -eu
+umask 077
 
 # Unpack a backup somewhere temporary and check every database in it.
 check() {

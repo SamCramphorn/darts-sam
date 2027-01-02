@@ -880,7 +880,7 @@ test('games are grouped into matches, training, and arcade', () => {
   const ids = (list, k) => list.filter(g => g.kind === k).map(g => g.id);
   assert.deepEqual(ids(LISTED_GAMES, 'match'), ['x01', 'cricket', 'killer', 'gotcha', 'aussie-rules', 'football-soccer', 'english-cricket', 'baseball', 'golf', 'snooker', 'bowling', 'curling', 'sumo', 'petanque']);
   assert.deepEqual(GAMES.filter(g => g.collection === 'world-of-sports').map(g => g.id), ['aussie-rules', 'football-soccer', 'english-cricket', 'baseball', 'golf', 'snooker', 'bowling', 'curling', 'sumo', 'petanque']);
-  assert.deepEqual(ids(LISTED_GAMES, 'training'), ['clock', 'bobs27', 'shanghai', 'bermuda', 'segment', 'd99', 'bullseye', 'rcheckout', 'c121', 'countup', 'random', 'free']);
+  assert.deepEqual(ids(LISTED_GAMES, 'training'), ['clock', 'bobs27', 'shanghai', 'bermuda', 'segment', 'd99', 'bullseye', 'rcheckout', 'c121', 'countup', 'random', 'lineweight', 'free']);
   assert.ok(GAMES.every(g => g.kind === 'match' || g.kind === 'training' || g.kind === 'arcade'));
 });
 
@@ -2007,4 +2007,75 @@ test('CHK-01: miss-safe adjacent-wire tips identify 16/8 on 48 and 8/16 on 44', 
   assert.match(g.safeHint(compute(m)), /Aim 16\/8 wire \(16 → D16, 8 → D20\)/);
   // 1 dart left: no 2-dart wire tip
   assert.equal(safeTip(48, 1), null);
+});
+
+test('TRN-01: Line & Weight targets, scoring, diagonal switching, and horizontal/vertical drift readout', () => {
+  const g = gameById('lineweight');
+  assert.ok(g, 'lineweight game is registered');
+  assert.equal(g.kind, 'training');
+
+  // Vertical 20 -> Bull -> 3
+  const m = newMatch('lineweight', ['Sam'], { pattern: 'vertical', goes: 5 });
+  assert.deepEqual(g.target(compute(m)), { seg: 20, mult: 3 });
+  // Throw slightly right (+6 mm) and low (-4 mm) at T20 (0, 103)
+  m.log.push({ t: 'dart', seg: 20, mult: 3, x: 6, y: 99 });
+  assert.deepEqual(g.target(compute(m)), { seg: 25, mult: 2 });
+  // Throw slightly right (+4 mm) and low (-6 mm) at Bull (0, 0)
+  m.log.push({ t: 'dart', seg: 25, mult: 1, x: 4, y: -6 });
+  assert.deepEqual(g.target(compute(m)), { seg: 3, mult: 3 });
+  // Throw slightly right (+8 mm) and low (-2 mm) at T3 (0, -103)
+  m.log.push({ t: 'dart', seg: 3, mult: 1, x: 8, y: -105 });
+  const s = compute(m);
+  // T20 = 2 pts, outer bull = 1 pt, S3 = 1 pt => 4 pts, 3/3 hits
+  assert.equal(s.points[0], 4);
+  assert.equal(s.hits[0], 3);
+  assert.match(g.summary(s, 0).small, /Line: 6 mm right/);
+  assert.match(g.summary(s, 0).small, /Weight: 4 mm low/);
+  assert.match(g.panel(s), /Drifting right/);
+  assert.match(g.tipVoice(s), /Drifting right/);
+  assert.equal(g.phone, undefined);
+
+  // Diagonal alternates 18-Bull-7 (round 1) and 12-Bull-15 (round 2)
+  const md = newMatch('lineweight', ['Sam'], { pattern: 'diagonal', goes: 5 });
+  assert.deepEqual(g.target(compute(md)), { seg: 18, mult: 3 });
+  md.log.push(D(18, 1), D(25, 2), D(7, 1));
+  assert.deepEqual(g.target(compute(md)), { seg: 12, mult: 3 });
+});
+
+test('TRN-01: Random Targets includes Shot-Clock option (1.5s–5s)', () => {
+  const g = gameById('random');
+  const opt = g.options.find(o => o.key === 'shotClock');
+  assert.ok(opt, 'shotClock option exists on Random Targets');
+  assert.equal(opt.default, 0);
+  const vals = opt.choices.map(c => c[0]);
+  assert.deepEqual(vals, [0, 1.5, 2, 3, 4, 5]);
+  assert.match(opt.brief(3), /3s shot clock/);
+  assert.equal(opt.brief(0), '');
+});
+
+test('TRN-01: X01 tracks bustReason="one" and provides guided Learn 501 hints', () => {
+  const g = gameById('x01');
+  // Opening 501 welcome tip
+  const m0 = newMatch('x01', ['Sam'], { start: 501, out: 'double' });
+  assert.match(g.learnHint(compute(m0)), /Welcome to 501!/);
+
+  // Bust leaving 1 sets bustReason = 'one'
+  const m1 = newMatch('x01', ['Sam'], { start: 21, out: 'double' });
+  m1.log.push(D(20, 1));  // 21 - 20 = 1 -> bust!
+  const s1 = compute(m1);
+  assert.equal(s1.bust, 0);
+  assert.equal(s1.bustReason, 'one');
+  assert.match(g.learnHint(s1), /You left 1/);
+
+  // Next dart clears bustReason
+  m1.log.push(D(1, 1));  // 21 - 1 = 20 (D10)
+  const s2 = compute(m1);
+  assert.equal(s2.bust, null);
+  assert.equal(s2.bustReason, null);
+  assert.match(g.learnHint(s2), /D10/);
+
+  // Odd finish tip
+  const m3 = newMatch('x01', ['Sam'], { start: 19, out: 'double' });
+  m3.log.push(D(0, 0));
+  assert.match(g.learnHint(compute(m3)), /Odd number left \(19\)/);
 });

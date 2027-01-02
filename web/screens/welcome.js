@@ -8,6 +8,7 @@
 import { challengeScore } from '../practice.js';
 import { shareAsk } from './sharing.js';
 import { camScreen } from './cameras.js';
+import { signupEmailPreferences } from './accountpanel.js';
 import { $app, THEMES, account, applyTheme, begin, countriesFor, data, esc, fit, loadPlayers, open, phone, players, saveSetup, screen, setPlayerFlag, setScreen, setup, store } from '../app.js';
 import { easierStartEnabled } from './home.js';
 import { langPickerHtml, t } from '../i18n.js';
@@ -83,7 +84,7 @@ export function renderWelcome() {
     ${note}`}
     ${phone.offeredNow() ? `<p><button class="ghost" data-act="welcome-phone">${t('Use this Device Camera')} · Beta</button></p>` : ''}
     ${easier ? warmup : chooseGame}
-    <p><button class="link" data-act="email-preferences">${t('Email preferences')}</button></p>
+    <section class="email-options" data-signup-email aria-label="${esc(t('Email preferences'))}"><p role="status"></p></section>
     <p class="practice-links"><button class="link" data-act="feature-tour">${t('Take a quick tour')}</button>
       <button class="link" data-act="practice-demo">${t('No board? Try the demo')}</button></p>`
     : !nameDue() && welcomeForm.step === 'camera' ? `${easier ? `${ask}
@@ -110,6 +111,8 @@ export function renderWelcome() {
   $app.innerHTML = `<div class="page"><div class="camsetup fill">
     <div class="row">${welcomeForm.step && !hosted ? `<button class="ghost" data-act="welcome-back">${t('‹ Back')}</button>` : ''}<span class="spacer"></span>${langPickerHtml()}</div>
     <div class="camwizard">${step}${hosted ? '' : themePickerHtml()}</div></div></div>`;
+  const email = $app.querySelector('[data-signup-email]');
+  if (email) void signupEmailPreferences(email);
   fit();
   if (!shareAsk) document.getElementById('welcome-name')?.focus();
 }

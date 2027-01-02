@@ -13,6 +13,7 @@ undone dart simply isn't in the next copy.
 All times are milliseconds since 1970 (what JavaScript's Date.now() gives).
 """
 import json
+import math
 import re
 import secrets
 import sqlite3
@@ -1870,6 +1871,117 @@ def _board_use(db, player_id: int, game_id: str | None, darts: str | None) -> li
             for b in db.execute("SELECT * FROM boards ORDER BY created, id") for u in [used.get(b["id"], {})]]
 
 
+_SEGMENTS = (20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5)
+_LW_SEQ = {
+    "vertical": (((20, 3), (25, 2), (3, 3)),),
+    "diagonal": (((18, 3), (25, 2), (7, 3)), ((12, 3), (25, 2), (15, 3))),
+    "mixed": (((20, 3), (25, 2), (3, 3)), ((18, 3), (25, 2), (7, 3)), ((12, 3), (25, 2), (15, 3))),
+}
+
+
+def _target_xy(seg: int, mult: int) -> tuple[float, float] | None:
+    if seg == 25:
+        return (0.0, 0.0)
+    try:
+        idx = _SEGMENTS.index(seg)
+    except ValueError:
+        return None
+    r = 103.0 if mult == 3 else 166.0 if mult == 2 else 134.5
+    rad = math.radians(idx * 18)
+    return (r * math.sin(rad), r * math.cos(rad))
+
+
+def _camera_aim_samples(loaded, player_id: int, limit: int = 5000) -> list[list[float]]:
+    """Return [dx, dy, ts, target_code] mm offsets (newest first) for camera-scored
+    throws (src='cam') at known intended targets across explicit-target training
+    games and X01 double attempts. target_code is seg * 10 + mult (e.g. 203 = T20)."""
+    out: list[list[float]] = []
+    for m, ids, throws in reversed(loaded):
+        gid = m["game_id"]
+        if gid not in ("bullseye", "d99", "segment", "lineweight", "clock", "x01"):
+            continue
+        opts = json.loads(m["opts"]) if isinstance(m["opts"], str) else (m["opts"] or {})
+        m_ts = m["started"] or 0
+        if gid == "x01":
+            if opts.get("out") == "straight" or opts.get("bull", "standard") != "standard":
+                continue
+            start = int(opts.get("start") or 501)
+            left = {pid: start for pid in ids}
+            for v in _visits(throws):
+                pid = v[0]["player_id"]
+                before = left.get(pid, start)
+                if v[0]["src"] == "visit":
+                    bust = any(t["bust"] for t in v)
+                    if not bust:
+                        left[pid] = before - v[0]["seg"]
+                        if left[pid] == 0:
+                            left = {p: start for p in ids}
+                    continue
+                r = before
+                bust = any(t["bust"] for t in v)
+                for t in v:
+                    if pid == player_id and t["src"] == "cam" and t["x"] is not None and t["y"] is not None:
+                        tgt = (25, 2) if r == 50 else (r // 2, 2) if 2 <= r <= 40 and r % 2 == 0 else None
+                        if tgt:
+                            pt = _target_xy(*tgt)
+                            if pt is not None:
+                                out.append([round(float(t["x"]) - pt[0], 1), round(float(t["y"]) - pt[1], 1), t["ts"] or m_ts, tgt[0] * 10 + tgt[1]])
+                                if len(out) >= limit:
+                                    return out
+                    r -= (t["seg"] * t["mult"]) if t["mult"] else 0
+                if not bust:
+                    left[pid] = r
+                    if r == 0:
+                        left = {p: start for p in ids}
+            continue
+
+        if gid == "clock":
+            target = 1
+            for t in throws:
+                if t["player_id"] != player_id:
+                    continue
+                if t["src"] == "cam" and t["x"] is not None and t["y"] is not None:
+                    t_seg, t_mult = (25, 2) if target > 20 else (target, 1)
+                    pt = _target_xy(t_seg, t_mult)
+                    if pt is not None:
+                        out.append([round(float(t["x"]) - pt[0], 1), round(float(t["y"]) - pt[1], 1), t["ts"] or m_ts, t_seg * 10 + t_mult])
+                        if len(out) >= limit:
+                            return out
+                if t["mult"] and ((target <= 20 and t["seg"] == target) or (target > 20 and t["seg"] == 25)):
+                    target = min(21, target + 1)
+            continue
+
+        if gid == "lineweight":
+            seqs = _LW_SEQ.get(opts.get("pattern") or "vertical", _LW_SEQ["vertical"])
+            for v in _visits(throws):
+                if v[0]["player_id"] != player_id:
+                    continue
+                seq = seqs[(max(1, int(v[0]["round"] or 1)) - 1) % len(seqs)]
+                for idx, t in enumerate(v):
+                    if t["src"] == "cam" and t["x"] is not None and t["y"] is not None:
+                        tgt = seq[min(idx, len(seq) - 1)]
+                        pt = _target_xy(*tgt)
+                        if pt is not None:
+                            out.append([round(float(t["x"]) - pt[0], 1), round(float(t["y"]) - pt[1], 1), t["ts"] or m_ts, tgt[0] * 10 + tgt[1]])
+                            if len(out) >= limit:
+                                return out
+            continue
+
+        # bullseye, d99, segment
+        tgt_seg = 25 if gid == "bullseye" else int(opts.get("target") or 20)
+        tgt_mult = 2 if tgt_seg == 25 else 3
+        pt = _target_xy(tgt_seg, tgt_mult)
+        if pt is None:
+            continue
+        code = tgt_seg * 10 + tgt_mult
+        for t in throws:
+            if t["player_id"] == player_id and t["src"] == "cam" and t["x"] is not None and t["y"] is not None:
+                out.append([round(float(t["x"]) - pt[0], 1), round(float(t["y"]) - pt[1], 1), t["ts"] or m_ts, code])
+                if len(out) >= limit:
+                    return out
+    return out
+
+
 def stats(player_id: int, game_id: str | None = None, darts: str | None = None, board: str | None = None) -> dict:
     """A player's stats: for every game together, or for one game type.
 
@@ -1948,6 +2060,7 @@ def stats(player_id: int, game_id: str | None = None, darts: str | None = None, 
         "matches": matches,
         "segments": [dict(s) for s in segs],
         "recent": [[r["x"], r["y"]] for r in recent],
+        "camAim": _camera_aim_samples(loaded, player_id),
         "gear": gear,
         "boards": boards,
     }

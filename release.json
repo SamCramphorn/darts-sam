@@ -1,6 +1,10 @@
 {
-  "version": "2.13",
+  "version": "2.14",
   "unreleased": [],
+  "published": {
+    "2.13": "2027-01-01T00:00:00+00:00",
+    "2.14": "2027-01-02T11:10:00+00:00"
+  },
   "notes": {
     "1.0": [
       "First release."
@@ -349,6 +353,16 @@
       "Tap Report in the top bar to report a misread dart, even with the simple scoreboard on.",
       "99 Darts shows your longest hit streak and points alongside hits. A single on target earns 1 point, a double 2 and a treble 3. Your saved games count too.",
       "Save a video replay of a camera-scored visit in 99 Darts and Free Mode. In 99 Darts the replay shows your hits and points for that visit."
+    ],
+    "2.14": [
+      "Stats now have an Aim tab: with 60+ camera-scored darts at known targets, see your 2D grouping ellipse, side-to-side and up-and-down spread, directional drift, personal best spot to aim, and sharpest vs. weakest targets — filterable by 30 days, 3 months, last 1,000 darts or all time.",
+      "New Line & Weight training drill (20–Bull–3 vertical and diagonal switching) with live millimetre drift readout, plain-English coaching tips and spoken visit feedback, plus a Shot Clock option (1.5s–5s) in Random Targets.",
+      "Upgraded X01 checkouts and quick variants: set per-player favourite doubles and handedness in Settings → Players, get bogey-avoidance setup hints and miss-safe wire tips, and play Equal Darts, Cut-Throat Cricket, Custom Bullseye, or 301/501/701/1001.",
+      "Track physical board wear per wedge under Settings → Boards with a wear ring, rotation reminders pointing to your freshest black bed, and a one-tap camera re-lineup flow.",
+      "New accessibility and practice toggles under Settings → In a game: Mental math pause (briefly hides the score and checkout hint), Visual callout captions, Guided Learn 501 beginner hints, and an inline explanation when leaving 1 busts.",
+      "X01 stats now split Scoring phase (>170) vs. Checkout phase (≤170) averages, group doubles by board orientation (vertical, horizontal and diagonals), and separate intentional doubles from missed-inside saves.",
+      "Choose whether to get release emails when you create an account or in Settings → Account.",
+      "Show the player average in mobile TV view and keep the Fix last visit prompt below the visit box on desktop."
     ]
   }
 }

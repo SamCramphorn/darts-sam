@@ -28,6 +28,15 @@ isn't new. GitHub keeps each build for 14 days.
 Putting the builds on a site's download page is in
 [hosting.md](hosting.md#the-apps-to-download).
 
+Add the release's UTC publication timestamp under `"published"` in
+`release.json`, for example `"2.14": "2027-01-03T18:00:00+00:00"`.
+Use the time you publish the release notes and keep it fixed afterwards.
+The hosted site lists dated releases at `/releases.xml` with a stable ID per
+version. [Release emails](hosting.md#release-emails) use the first three
+notes and link to the full notes. Delivery follows publication on the public
+site and the next run of the host's Resend job. Builds reach the download page
+on their own schedule.
+
 ## Pushing to GitHub
 
 GitHub gets a code-only copy: branch `public`, which is `main` without the

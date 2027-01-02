@@ -90,9 +90,10 @@ export function phoneMarks({ rows, table, turn = '', slip = '' }) {
 // There is room for one message at a time at the foot of the board: one that waits for an answer first, then the latest.
 // Gives back whether the one shown waits for an answer.
 export function oneMessage(slot) {
-  const all = [...slot?.children ?? []].filter(e => !e.matches('.modal'));
+  const all = [...slot?.children ?? []].filter(e => !e.matches('.modal') && !e.matches('.bust-why'));
   const show = all.filter(e => e.querySelector('button')).at(-1) ?? all.at(-1);
   for (const e of all) e.hidden = e !== show;
+  for (const e of slot?.querySelectorAll?.(':scope > .bust-why') ?? []) e.hidden = false;
   return !!show?.querySelector('button');
 }
 

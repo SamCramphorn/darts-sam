@@ -277,3 +277,14 @@ test('Help keeps the tour, the demo and the reminder once they are only for new 
   } finally { delete state.dailyCard; }
   assert.equal(links(), '', 'off: as released');
 });
+
+test('TRN-01: Settings > In game renders Mental math pause, Visual callout captions, and Guided Learn 501 hints', () => {
+  renderSettings();
+  const html = appEl.innerHTML;
+  assert.match(html, /data-mentalmath/);
+  assert.match(html, /Mental math pause/);
+  assert.match(html, /data-captions="on"/);
+  assert.match(html, /Visual callout captions/);
+  assert.match(html, /data-learn501="on"/);
+  assert.match(html, /Guided Learn 501 hints/);
+});

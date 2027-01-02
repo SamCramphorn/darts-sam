@@ -13,7 +13,7 @@ import { register } from 'node:module';
 register('./tourscreen/hooks.mjs', import.meta.url);
 register('data:text/javascript,' + encodeURIComponent(`
 const made = { '../app.js': 'export const { $app, THEMES, account, applyTheme, begin, countriesFor, data, esc, fit, loadPlayers, open, phone, players, saveSetup, screen, setPlayerFlag, setScreen, setup, store } = globalThis.__welcome;',
-  './home.js': 'export const easierStartEnabled = () => globalThis.__welcome.easier;', './sharing.js': 'export const shareAsk = null;', './cameras.js': 'export const camScreen = {};' };
+  './home.js': 'export const easierStartEnabled = () => globalThis.__welcome.easier;', './sharing.js': 'export const shareAsk = null;', './cameras.js': 'export const camScreen = {};', './accountpanel.js': 'export const signupEmailPreferences = () => {};' };
 export const resolve = (spec, ctx, next) => (/screens\\/welcome\\.js$/.test(ctx.parentURL ?? '') && made[spec]
   ? { url: 'data:text/javascript,' + encodeURIComponent(made[spec]), shortCircuit: true } : next(spec, ctx));`));
 
@@ -24,7 +24,7 @@ globalThis.document = { addEventListener() {}, querySelector: () => null,
 globalThis.matchMedia = () => ({ matches: false });
 const opened = [], kept = {}, made = [];
 const world = globalThis.__welcome = {
-  easier: true, $app: { innerHTML: '' }, THEMES: [], account: { hosted: false, account: null }, applyTheme: () => ({ id: 'chalk' }), begin() {},
+  easier: true, $app: { innerHTML: '', querySelector: () => null }, THEMES: [], account: { hosted: false, account: null }, applyTheme: () => ({ id: 'chalk' }), begin() {},
   countriesFor: () => [['GB', '', 'United Kingdom']], data: { addPlayer: name => { made.push(name); return { id: 7, name }; }, sync() {} }, esc: String, fit() {},
   loadPlayers() {}, open: at => opened.push(at.screen), phone: { offeredNow: () => false }, players: [], saveSetup() {}, screen: 'welcome', setPlayerFlag() {}, setScreen() {},
   setup: { players: [] }, store: { get: (k, d) => kept[k] ?? d, set: (k, v) => { kept[k] = v; } },

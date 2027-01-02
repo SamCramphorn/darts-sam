@@ -518,6 +518,7 @@ export function renderHub() {
       ${guestHome() ? '' : renderPlayerBand(player, st)}
       <section class="hub-actions${card ? ' with-daily' : ''}" aria-label="${esc(t('Primary actions'))}">
         ${primaryHero}
+        ${match ? `<button class="resume-close" data-act="quit" aria-label="${t('Quit game')}" title="${t('Quit game')}">✕</button>` : ''}
         ${card ? dailyCard(goal, dailyBeaten(scores, player.id), !!match) : ''}
         ${secondaryHero}
       </section>

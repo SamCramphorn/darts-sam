@@ -5,6 +5,7 @@
   "site": "https://app.dartssam.co.uk",
   "home": "https://dartssam.co.uk",
   "email": {"resend_key": "", "from": "\"Darts S.A.M\" <signin@dartssam.co.uk>"},
+  "release_email_from": "",
   "analytics_token": "",
   "google_analytics_id": "",
   "analytics_skip_ips": [],

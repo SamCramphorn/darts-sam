@@ -68,8 +68,9 @@ dig +short dartssam.co.uk www.dartssam.co.uk app.dartssam.co.uk
 apt update
 apt install -y python3-venv git sqlite3 caddy
 useradd --system --home /opt/dartssam --shell /usr/sbin/nologin dartssam
-mkdir -p /opt/dartssam /var/lib/dartssam /etc/dartssam/ssh /var/backups/dartssam
-chown dartssam: /opt/dartssam /var/lib/dartssam /etc/dartssam/ssh /var/backups/dartssam
+mkdir -p /opt/dartssam /etc/dartssam/ssh
+chown dartssam: /opt/dartssam /etc/dartssam/ssh
+install -d -m 0700 -o dartssam -g dartssam /var/lib/dartssam /var/backups/dartssam
 ```
 
 ```bash
@@ -228,10 +229,9 @@ them next time.
 
 ### Optional emails
 
-Sign-in addresses stay separate. Only a signed-in player can request a subscription
-verification code through **Email preferences** at signup or in **Settings → Account**.
-Both choices start off. The same Resend configuration delivers the separate eight-digit
-verification code. No scheduled messages or campaigns are enabled.
+Sign-in addresses stay separate. Players can request a subscription verification
+code on the welcome screen after registering or in **Settings → Account → Email preferences**.
+Choices start off. Resend delivers the separate eight-digit verification code.
 
 The current notice is `email-v1`. Its two choices are “Email me about new Darts S.A.M
 features and improvements” and “Email me practice reminders and personal progress
@@ -240,10 +240,33 @@ updates”. Keep this wording here for reference and change the notice version i
 records both flags, time, source and notice version. Only current, confirmed
 addresses appear in **Admin → People**, masked until an admin opens a row.
 
-Use `subscriptions.optional_message` immediately before any future optional delivery.
-It checks the selected topic and includes a sign-in-free unsubscribe link. Do not
-queue addresses or send to a saved export. Protect host.db and its backups as
-personal data. After a restore, reconcile withdrawals before enabling any sends.
+Read the current email preference immediately before any optional delivery.
+Each message checks the selected topic and includes a sign-in-free unsubscribe link.
+Do not queue addresses or send to a saved export. Protect host.db and its backups as
+personal data. After a restore, reconcile withdrawals and mailing records before
+enabling release emails again.
+
+### Release emails
+
+The new-account welcome screen offers feature and release updates as a separate,
+unchecked choice. Existing players can change it in **Settings → Account → Email
+preferences**. The job uses the current verified feature-update opt-ins. It
+uses the same Resend sender as sign-in and verification emails.
+
+Leave `release_email_from` blank to disable sending. Set it to the first version
+you want emailed, such as `2.14`, and install this job on the hosted server after
+deploying the code. The job checks that the version has a publication timestamp
+and appears in the public feed before sending. It announces the current version
+only, so older releases are skipped. It can retry through Resend for up to 23
+hours after an attempt. The database records accepted sends by version and
+account. The job logs totals without addresses.
+
+```sh
+sudo -i
+cat > /etc/cron.d/dartssam-release-email <<'EOF'
+*/10 * * * * dartssam cd /opt/dartssam && .venv/bin/python -m server.release_email --settings /etc/dartssam/host.json --data /var/lib/dartssam 2>&1 | logger -t dartssam-release-email
+EOF
+```
 
 ### Sign in with Apple
 
@@ -431,7 +454,8 @@ runuser -u dartssam -- /opt/dartssam/tools/backup.sh
 # /var/backups/dartssam/dartssam-2026-11-23_031500.tar.gz: 12 databases checked, 4 pictures
 ```
 
-It writes a dated `.tar.gz` to `/var/backups/dartssam` and keeps the newest 14.
+It writes a dated, owner-readable and writable `.tar.gz` to
+`/var/backups/dartssam` and keeps the newest 14.
 Each new file is unpacked again and every database in it checked, so a backup
 that couldn't be restored is found the night it is made; anything wrong and it
 stops with a message. Run it every night, its messages going to the system log:
@@ -442,15 +466,40 @@ echo '15 3 * * * dartssam /opt/dartssam/tools/backup.sh 2>&1 | logger -t dartssa
 
 `journalctl -t dartssam-backup` shows what each night's run said.
 
-**A backup that only exists on the server is lost with the server.** After
-making the file the script runs `/etc/dartssam/after-backup`, if there is one,
-with the file's name: make that a small program that sends it somewhere else.
-For example, with [rclone](https://rclone.org) set up for the `dartssam` user:
+### Protecting databases and backups on an existing host
+
+The service uses `UMask=0077` for new database files. To apply the same mask
+to an installed service unit and tighten permissions on files already there,
+run on the hosted server:
 
 ```bash
-printf '#!/bin/sh\nrclone copy "$1" remote:dartssam-backups\n' > /etc/dartssam/after-backup
-chmod 755 /etc/dartssam/after-backup
+sudo -i
+install -d -m 0755 /etc/systemd/system/dartssam-host.service.d
+printf '[Service]\nUMask=0077\n' > /etc/systemd/system/dartssam-host.service.d/20-private-data.conf
+chmod 0700 /var/lib/dartssam /var/backups/dartssam
+find /var/lib/dartssam -maxdepth 1 -type f -name 'host.db*' -exec chmod 0600 {} +
+find /var/backups/dartssam -maxdepth 1 -type f -name 'dartssam-*.tar.gz*' -exec chmod 0600 {} +
+systemctl daemon-reload
+systemctl restart dartssam-host
+systemctl show dartssam-host -p ActiveState -p UMask
+stat -c '%a %U %n' /var/lib/dartssam /var/backups/dartssam /var/lib/dartssam/host.db
 ```
+
+Expect `ActiveState=active`, `UMask=0077`, and modes `700` for the two
+directories and `600` for the database, owned by `dartssam`. Deploy the updated
+`tools/backup.sh` so future archives also get mode `600`.
+
+### Off-server copies
+
+After making the archive, the script runs `/etc/dartssam/after-backup` if
+it exists and is executable. Check whether that hook sends copies off the VM.
+For each destination, verify encryption in transit and at rest, the identities
+allowed to read the backups, and the retention policy. For a Google Cloud
+Storage bucket, check **Protection** for encryption and **Permissions** for
+public access prevention and the bucket's IAM grants. Check who can read any
+separate copies made from the bucket as well. The archive itself is compressed.
+Use encryption before upload if the archive needs to stay encrypted outside
+that destination, and keep the recovery key separately.
 
 ### Restoring
 
@@ -465,6 +514,8 @@ systemctl stop dartssam-host
 mv /var/lib/dartssam /var/lib/dartssam.old
 tar -xzf /var/backups/dartssam/dartssam-DATE.tar.gz -C /var/lib
 chown -R dartssam: /var/lib/dartssam
+chmod 0700 /var/lib/dartssam
+chmod 0600 /var/lib/dartssam/host.db
 systemctl start dartssam-host
 ```
 

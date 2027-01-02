@@ -7,7 +7,7 @@
 // out from the history the server sends.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ENOUGH, X01_TILES, x01Tile, doubleForm, x01HubSummary, x01Stats, x01Legs, x01Trend, x01Daily, x01Brackets, headToHead, isFinished, matchSummary, statsCsv, visitsOf, dartTable, visitsWith, setsSideBySide, boardsSideBySide } from '../web/stats.js';
+import { ENOUGH, X01_TILES, x01Tile, doubleForm, doubleClockBreakdown, doubleIntentBreakdown, filterAimSamples, fitDispersion, optimalAim, targetAccuracyBreakdown, x01HubSummary, x01PhaseSplit, x01Stats, x01Legs, x01Trend, x01Daily, x01Brackets, headToHead, isFinished, matchSummary, statsCsv, visitsOf, dartTable, visitsWith, setsSideBySide, boardsSideBySide } from '../web/stats.js';
 import { createWarmup, practiceStreak, recordPracticeDay, warmupDart, warmupNext, warmupUndo } from '../web/routine.js';
 
 const T20 = 203, S20 = 201, D20 = 202, D16 = 162, S1 = 11, MISS = 0;
@@ -485,4 +485,91 @@ test('GME-01 stats rules: Custom Bullseye X01 is excluded from standard X01 stat
   assert.equal(st.legs.length, 1);
   assert.equal(st.legs[0].winner, 1);
   assert.equal(st.legs[0].won, false);
+});
+
+test('ANA-01: fitDispersion gates at 60 darts and computes 2D Gaussian spread, bias and optimalAim', () => {
+  const few = fitDispersion([[5, -3], [7, -1]]);
+  assert.equal(few.ready, false);
+  assert.equal(few.n, 2);
+  assert.equal(few.need, ENOUGH.dispersion - 2);
+
+  // 60 tight camera darts centred near target (sigma ~ 6 mm) -> T20 should be optimal
+  const tightSamples = Array.from({ length: 60 }, (_, i) => [
+    ((i % 5) - 2) * 3,
+    ((Math.floor(i / 5) % 5) - 2) * 3,
+  ]);
+  const tight = fitDispersion(tightSamples);
+  assert.equal(tight.ready, true);
+  assert.equal(tight.need, 0);
+  assert.ok(tight.sigmaX > 3 && tight.sigmaX < 10);
+  assert.ok(tight.sigmaY > 3 && tight.sigmaY < 10);
+  const tightAim = optimalAim(tight);
+  assert.equal(tightAim.best.label, 'T20');
+  assert.ok(tightAim.best.ev > 30);
+
+  // Wide thrower (sigma ~ 45 mm): Tibshirani model shifts away from T20 (higher EV than T20)
+  const wide = { n: 60, sigmaX: 45, sigmaY: 45, covXY: 0 };
+  const wideAim = optimalAim(wide);
+  assert.notEqual(wideAim.best.label, 'T20');
+  assert.ok(wideAim.best.ev > wideAim.t20Ev);
+
+  // The scores are what throwing at the spot gives (simulated, 400,000 darts each): a treble is only 8 mm deep
+  const usual = optimalAim({ n: 60, sigmaX: 17.5, sigmaY: 24.3, covXY: 0 });
+  assert.ok(Math.abs(usual.t20Ev - 17.69) < 0.15, `T20 ${usual.t20Ev}`);
+  // ...and only the big trebles are ever advised, however wide the darts go
+  for (let s = 4; s <= 80; s += 4) for (const k of [.6, 1, 1.6]) {
+    const aim = optimalAim({ n: 60, sigmaX: s, sigmaY: s * k, covXY: 0 });
+    assert.ok(['T20', 'T19', 'T18'].includes(aim.best.label), `${s} ${k}: ${aim.best.label}`);
+  }
+
+  // Time / dart-count range filtering
+  const now = 1_800_000_000_000;
+  const timed = [
+    [1, 1, now - 5 * 86400e3],
+    [2, 2, now - 45 * 86400e3],
+    [3, 3, now - 120 * 86400e3],
+  ];
+  assert.equal(filterAimSamples(timed, 'all', now).length, 3);
+  assert.equal(filterAimSamples(timed, '30d', now).length, 1);
+  assert.equal(filterAimSamples(timed, '90d', now).length, 2);
+  assert.equal(filterAimSamples(Array.from({ length: 1200 }, () => [0, 0, now]), '1000', now).length, 1000);
+
+  // Per-target best & worst accuracy (e.g. sharp on T19, wide on T20)
+  const targetSamples = [
+    ...Array.from({ length: 8 }, () => [3, 4, now, 193]),   // T19: 5 mm avg miss
+    ...Array.from({ length: 8 }, () => [20, 15, now, 203]), // T20: 25 mm avg miss
+  ];
+  const acc = targetAccuracyBreakdown(targetSamples);
+  assert.equal(acc.best[0].label, 'T19');
+  assert.equal(acc.worst[0].label, 'T20');
+});
+
+test('ANA-01: X01 phase split (>170 vs <=170), clock-angle doubles, and intentional vs rescue doubles', () => {
+  // Leg 1: 501 -> 321 (180, scoring >170) -> 181 (140, scoring >170) -> 41 (140, scoring >170)
+  //        -> 41 left (checkout <=170): S9 leaves 32, misses inside D16 with S16 (leaves 16), hits D8!
+  const m = match('ana1', [
+    [0, 1, 1001, 0, [T20, T20, T20]],
+    [0, 2, 1002, 0, [T20, T20, S20]],
+    [0, 3, 1003, 0, [T20, T20, S20]],
+    [0, 4, 1004, 0, [91, 161, 82]],
+  ]);
+  const s = x01Stats([m]);
+  const phase = x01PhaseSplit(s);
+  assert.equal(phase.scoring.visits, 3);
+  assert.equal(phase.checkout.visits, 1);
+  assert.ok(phase.scoring.avg > 150);
+  assert.equal(phase.checkout.avg, 41);
+
+  const clockB = doubleClockBreakdown(s);
+  // D16 (miss) and D8 (hit) are both diagonals
+  assert.equal(clockB.diagonal.darts, 2);
+  assert.equal(clockB.diagonal.hit, 1);
+  assert.equal(clockB.vertical.darts, 0);
+
+  const intent = doubleIntentBreakdown(s);
+  // D16 was intentional (0/1); D8 was a missed-inside rescue save (1/1)
+  assert.equal(intent.intentional.darts, 1);
+  assert.equal(intent.intentional.hit, 0);
+  assert.equal(intent.rescue.darts, 1);
+  assert.equal(intent.rescue.hit, 1);
 });

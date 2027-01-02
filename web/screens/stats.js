@@ -10,7 +10,7 @@ import { GAMES, LISTED_GAMES } from '../games/index.js';
 import { guestWall } from './guest.js';
 import { clock, gameById, timeSpent } from '../engine.js';
 import { buildBoard, label } from '../board.js';
-import { ENOUGH, X01_TILES, boardsSideBySide, dartTable, doubleForm, headToHead, isFinished, matchSummary, rivalKey, setsSideBySide, statsCsv, visitsOf, visitsWith, x01Brackets, x01Legs, x01Stats, x01Tile, x01Trend, x01Daily } from '../stats.js';
+import { ENOUGH, X01_TILES, boardsSideBySide, dartTable, doubleClockBreakdown, doubleForm, doubleIntentBreakdown, filterAimSamples, fitDispersion, headToHead, isFinished, matchSummary, optimalAim, rivalKey, setsSideBySide, statsCsv, targetAccuracyBreakdown, visitsOf, visitsWith, x01Brackets, x01Legs, x01PhaseSplit, x01Stats, x01Tile, x01Trend, x01Daily } from '../stats.js';
 import { boardName } from '../boards.js';
 import { renderLanding } from './landing.js';
 import { achTab, achievementView, achievementsPane } from './achievements.js';
@@ -31,11 +31,13 @@ const heatMode = () => HEAT_MODES.some(([id]) => id === settings.heatMode) ? set
 // to see what it was counted from (see "opening up the stats" below).
 // A big screen has room for the stats and the board side by side (see .panes in style.css).
 const BIG = typeof matchMedia === 'function' ? matchMedia('(min-width: 1100px) and (min-height: 750px)') : { matches: false };
-const STAT_TABS = [['stats', 'Stats'], ['games', 'Games'], ['board', 'Board'], ['achievements', 'Achievements']];
+const STAT_TABS = [['stats', 'Stats'], ['games', 'Games'], ['board', 'Board'], ['aim', 'Aim'], ['achievements', 'Achievements']];
+const AIM_RANGES = [['all', 'All time', 'All time'], ['30d', '30 days', 'Last 30 days'], ['90d', '3 months', 'Last 3 months'], ['1000', '1,000 darts', 'Last 1,000 darts']];
 export const statsView = {
   player: null,
   game: null,  // a game id, or null for all games together
   darts: null,  // one of the player's sets of darts, or null for all of them
+  aimRange: 'all',
   board: null,  // one of the boards, or null for all of them
   x01Start: null,  // X01 start-score filter (e.g. 301, 501, 701), or null for all
   tab: 'stats',
@@ -565,6 +567,119 @@ function drawDrill(st, old) {
   return true;
 }
 
+const fmtRate = b => b?.darts ? `${b.rate.toFixed(0)}% (${b.hit}/${b.darts})` : null;
+
+function x01BreakdownsHtml(x) {
+  if (!x) return '';
+  const phase = x01PhaseSplit(x);
+  const clockB = doubleClockBreakdown(x);
+  const intent = doubleIntentBreakdown(x);
+  const hasPhase = phase && (phase.scoring.darts || phase.checkout.darts);
+  const hasDoubles = x.coDarts > 0;
+  if (!hasPhase && !hasDoubles) return '';
+  return `<div class="ana-breakdowns">
+    ${hasPhase ? `<h3>${t('Scoring vs. checkout phase')}</h3>
+    <p class="muted small ana-note">${t('Your 3-dart average while scoring down (>170) compared with setting up and finishing (≤170).')}</p>
+    <div class="tiles">
+      ${tile(t('Scoring phase (>170)'), phase.scoring.avg != null ? phase.scoring.avg.toFixed(1) : null)}
+      ${tile(t('Checkout phase (≤170)'), phase.checkout.avg != null ? phase.checkout.avg.toFixed(1) : null)}
+    </div>` : ''}
+    ${hasDoubles ? `<h3>${t('Doubles by board orientation')}</h3>
+    <p class="muted small ana-note">${t('Whether you finish more cleanly at the top and bottom (D20/D3), the sides (D11/D6), or the diagonals.')}</p>
+    <div class="tiles">
+      ${tile(t('Vertical (D20 / D3)'), fmtRate(clockB.vertical))}
+      ${tile(t('Horizontal (D11 / D6)'), fmtRate(clockB.horizontal))}
+      ${tile(t('Diagonals'), fmtRate(clockB.diagonal))}
+      ${clockB.bull.darts ? tile(t('Bull'), fmtRate(clockB.bull)) : ''}
+    </div>
+    <h3>${t('Intentional vs. rescue doubles')}</h3>
+    <p class="muted small ana-note">${t('Doubles you aimed for first vs. save doubles after missing inside (e.g. hitting 16 and dropping to D8).')}</p>
+    <div class="tiles">
+      ${tile(t('Intentional doubles'), fmtRate(intent.intentional))}
+      ${tile(t('Missed-inside saves'), fmtRate(intent.rescue))}
+    </div>` : ''}
+  </div>`;
+}
+
+// The games whose camera darts have a known target (server/db.py _camera_aim_samples).
+const AIM_GAMES = ['lineweight', 'd99', 'segment', 'bullseye', 'clock', 'x01'];
+const aimRow = (name, val, note = '') => `<div class="aim-row"><span>${name}${note ? `<small>${note}</small>` : ''}</span><b>${val}</b></div>`;
+const aimBar = (name, val, width, tone = '') => `<div class="barrow aim-bar"><b>${name}</b>
+  <span class="bartrack"><i class="barfill ${tone}" style="width:${Math.max(2, width).toFixed(1)}%"></i></span><span class="barval">${val}</span></div>`;
+
+// The darts themselves round the spot they were thrown at (a treble 20, for size), and their middle.
+function groupPlot(samples, disp) {
+  const reach = Math.min(120, Math.max(40, Math.ceil((2.6 * disp.major + Math.hypot(disp.meanX, disp.meanY)) / 10) * 10));
+  const n = v => v.toFixed(1), arm = reach * .06;
+  const dots = samples.slice(0, 300).filter(([dx, dy]) => Math.hypot(dx, dy) < reach * .97)
+    .map(([dx, dy]) => `<circle cx="${n(dx)}" cy="${n(-dy)}" r="${n(reach * .015)}"/>`).join('');
+  return `<svg viewBox="${-reach} ${-reach} ${2 * reach} ${2 * reach}" role="img" aria-label="${esc(t('Your darts around the target'))}">
+    <circle class="g-ground" r="${n(reach - .5)}"/><g class="g-dots">${dots}</g>
+    <rect class="g-bed" x="-16" y="-4" width="32" height="8"/>
+    <path class="g-mid" d="M${n(disp.meanX - arm)} ${n(-disp.meanY)}h${n(2 * arm)}M${n(disp.meanX)} ${n(-disp.meanY - arm)}v${n(2 * arm)}"/>
+  </svg>`;
+}
+
+function groupingAimCard(st) {
+  const range = AIM_RANGES.some(([id]) => id === statsView.aimRange) ? statsView.aimRange : 'all';
+  const samples = filterAimSamples(st.camAim, range), disp = fitDispersion(samples), need = ENOUGH.dispersion;
+  const all = st.camAim?.length ?? 0;
+  const head = `<div class="aim-head"><h2>${t('Grouping & Aim')}</h2>${disp.ready ? `<span class="muted small">${t('{n} camera darts', { n: disp.n })}</span>` : ''}
+    ${all >= need ? `<div class="row heatmode aim-ranges">${AIM_RANGES.map(([id, name, long]) =>
+      `<button class="${range === id ? 'on' : ''}" aria-pressed="${range === id}" aria-label="${esc(t(long))}" data-aimrange="${id}">${t(name)}</button>`).join('')}</div>` : ''}</div>`;
+  if (!disp.ready) {
+    if (all >= need) return { disp, opt: null, html: `<section class="aim-card">${head}
+      <p>${t('Not enough darts in this time: {n} of the {need} needed. Choose a longer one.', { n: disp.n, need })}</p></section>` };
+    return { disp, opt: null, html: `<section class="aim-card aim-few">${head}
+      <p>${t('After {need} camera darts at a known target, this page shows how your darts group and the best spot for you to aim at.', { need })}</p>
+      <div class="aim-count"><b>${t('{n} of {need} darts', { n: disp.n, need })}</b>
+        <span class="bartrack" role="progressbar" aria-label="${esc(t('Darts that count'))}" aria-valuemin="0" aria-valuenow="${disp.n}" aria-valuemax="${need}"><i class="barfill" style="width:${(disp.n / need * 100).toFixed(1)}%"></i></span></div>
+      <h3>${t('Darts that count')}</h3>
+      ${AIM_GAMES.map(id => gameById(id)).filter(Boolean).map(g => aimRow(t(g.name), g.id === 'x01' ? t('Darts at a double') : t('Every dart'))).join('')}
+      <p class="muted small">${t('Only darts the cameras scored: a tapped dart has no exact place on the board.')}</p>
+    </section>` };
+  }
+  const opt = optimalAim(disp), best = opt.best;
+  const bx = Math.round(Math.abs(disp.meanX)), by = Math.round(Math.abs(disp.meanY)), drift = [];
+  if (bx >= 2) drift.push(t(disp.meanX > 0 ? '{n} mm right' : '{n} mm left', { n: bx }));
+  if (by >= 2) drift.push(t(disp.meanY > 0 ? '{n} mm high' : '{n} mm low', { n: by }));
+  const acc = targetAccuracyBreakdown(samples), far = Math.max(...acc.rows.map(r => r.avgMm));
+  const targets = (title, rows, tone) => `<div class="chart-card"><h3>${title}</h3>${
+    rows.map(r => aimBar(t(r.label), `${Math.round(r.avgMm)} mm`, r.avgMm / far * 100, tone)).join('')}</div>`;
+  return {
+    disp, opt,
+    html: `<section class="aim-card">${head}
+      <div class="aim-pair">
+        <div class="chart-card aim-main">
+          <h3>${t('Where to aim')}</h3>
+          <p class="aim-lead"><b>${best.label}</b></p>
+          <p>${best.label !== 'T20' ? t('Scores you about {n} a dart, against {t20} at treble 20.', { n: best.ev.toFixed(1), t20: opt.t20Ev.toFixed(1) })
+            : t('Scores you about {n} a dart. Treble 19 or 18 would be no better.', { n: best.ev.toFixed(1) })}</p>
+          <div class="aim-pic"><svg id="aimboard" role="img" aria-label="${esc(`${t('Best spot to aim')}: ${best.label}`)}"></svg></div>
+          <p class="muted small">${t('Aim at the +. Most of your darts should then land inside the ring.')}</p>
+        </div>
+        <div class="chart-card aim-main">
+          <h3>${t('Where your darts land')}</h3>
+          <p class="aim-lead"><b>${drift.join(' · ') || t('Centred')}</b></p>
+          <p>${esc(t(disp.cue))}</p>
+          <div class="aim-pic">${groupPlot(samples, disp)}</div>
+          <p class="muted small">${t('Each dot is one of your darts. The box is the target, and + is the middle of your darts.')}</p>
+        </div>
+      </div>
+      ${acc.best.length && acc.worst.length ? `<h2>${t('How far you miss by')}</h2>
+      <div class="aim-pair">${targets(t('Sharpest targets'), acc.best, '')}${targets(t('Needs practice'), acc.worst, 'gold')}</div>` : ''}
+      <details class="aim-help">
+        <summary>${t('Show the numbers')}</summary>
+        ${aimRow(t('Side-to-side spread'), `±${disp.sigmaX.toFixed(1)} mm`, t('Your line: stance and elbow. Under 15 mm is tight.'))}
+        ${aimRow(t('Up-and-down spread'), `±${disp.sigmaY.toFixed(1)} mm`, t('Your weight: when you let go. Under 15 mm is tight.'))}
+        ${opt.spots.map(s => aimRow(t('Aiming at {target}', { target: s.label }), t('{n} a dart', { n: s.ev.toFixed(1) }))).join('')}
+        <p class="small">${t('We pick from treble 20, 19 and 18, by your spread alone. If your darts also drift to one side, put that right first.')}</p>
+        <p class="small">${t('Why not always treble 20? It sits between 5 and 1. If your darts spread wider, treble 19 or 18 can score you more.')}</p>
+      </details>
+    </section>`,
+  };
+}
+
 export function drawPlayers() {
   const st = statsData;
   const xView = st ? x01ForView(st) : { starts: [], active: null, x: null };
@@ -578,7 +693,7 @@ export function drawPlayers() {
   })}</p>`
     : !st ? `<p class="muted">${t('Loading…')}</p>` : '';
   const none = wait || (st.darts || st.detail || x ? '' : `<p class="muted">${game ? t('No throws recorded yet in {game}.', { game: t(game.name) }) : t('No throws recorded yet.')}</p>`);
-  const message = tab === 'games' || tab === 'achievements' ? wait : none;
+  const message = tab === 'games' || tab === 'achievements' || tab === 'aim' ? wait : none;
   const owed = data.waitingGames();
   const old = st?.saved ? `<p class="muted small stale">${t("{Machine} can't be reached: these are the stats from {date}{owed}.", {
     Machine: Machine(),
@@ -588,15 +703,16 @@ export function drawPlayers() {
   // Where a tile leads: the darts tiles to the numbers hit, a game's own tiles to its games.
   const numbers = st?.darts && deep(st).mine.some(v => v.darts) ? { v: 'numbers' } : null;
   const gamesOf = name => deep(st).matches.some(m => m.name === name && isFinished(m)) ? { v: 'matches', name } : null;
+  const aimCard = st && tab === 'aim' ? groupingAimCard(st) : null;
   const panes = () => `<div class="p-stats">
-    ${game?.id === 'x01' ? (x ? `${x01StartFilterHtml(xView.starts, xView.active)}${x01ChartsHtml(x)}${x01Tiles(x)}` : '')
+    ${game?.id === 'x01' ? (x ? `${x01StartFilterHtml(xView.starts, xView.active)}${x01ChartsHtml(x)}${x01Tiles(x)}${x01BreakdownsHtml(x)}` : '')
       : game && st.detail ? `<h2>${t('{game} averages', { game: t(game.name) })}</h2><div class="tiles">${gameTiles(game.id, st.detail, gamesOf(game.name))}</div>` : ''}
     <h2>${game ? t('{game} darts', { game: t(game.name) }) : t('All games')}${st.since ? ` · ${t('since {date}', { date: new Date(st.since).toLocaleDateString(loc, { day: 'numeric', month: 'short', year: 'numeric' }) })}` : ''}</h2>
     <div class="tiles">${tile(t('Darts thrown'), st.darts, numbers)}${tile(t('Time played'), st.played_ms ? timeSpent(st.played_ms) : null)}${tile(t('Trebles'), pct(st.trebles, st.darts), numbers)}
       ${tile(t('Doubles'), pct(st.doubles, st.darts), numbers)}${tile(t('Bulls and 25s'), st.bulls, numbers)}${tile(t('Misses'), pct(st.misses, st.darts), numbers)}
       ${tile(t('Most hit'), st.segments.slice(0, 3).map(g => g.seg === 25 ? t('Bull') : g.seg).join(', ') || null, numbers)}</div>
     <p class="muted small stat-hint">${t('Dart figures count each dart thrown, in unfinished games too; a visit typed as one total has no darts to count. Finished games leaves unfinished games out.')}</p>
-    ${x && !game ? `<h2>X01</h2>${x01StartFilterHtml(xView.starts, xView.active)}${x01ChartsHtml(x)}<div class="tiles">${x01Tiles(x, X01_HEADLINES)}</div>` : ''}
+    ${x && !game ? `<h2>X01</h2>${x01StartFilterHtml(xView.starts, xView.active)}${x01ChartsHtml(x)}<div class="tiles">${x01Tiles(x, X01_HEADLINES)}</div>${x01BreakdownsHtml(x)}` : ''}
     ${h2hHtml(deep(st).matches)}</div>
     <div class="p-games">${st.games.length ? `<div class="row games-head"><h2>${t('Finished games')}</h2>${deep(st).matches.length ? `<button class="ghost export-csv" data-act="export-csv" title="${esc(t('Download filtered visit history as CSV'))}">${t('Export CSV')}</button>` : ''}</div>
     <table class="plain"><tr><th>${t('Game')}</th><th>${t('Played')}</th><th>${t('Won (2+ players)')}</th><th>${t('Average time')}</th><th>${t('Quickest')}</th><th class="wide">${t('Total time')}</th></tr>${st.games.map(g =>
@@ -612,6 +728,7 @@ export function drawPlayers() {
     ${heatMode() === 'dots' ? `<div class="heatkey"><span>${t('Each dot is one dart')}</span></div>`
       : `<div class="heatkey"><span>${t('Fewer darts')}</span><i></i><span>${t('More')}</span></div>`}`
       : `<p class="muted">${game ? t('No dart positions recorded yet in {game}.', { game: t(game.name) }) : t('No dart positions recorded yet.')}</p>`}</div>
+    <div class="p-aim">${aimCard ? aimCard.html : ''}</div>
     ${tab === 'achievements' ? achievementsPane(game) : ''}`;
   const lit = id => id === tab || (id === 'stats' && tab === 'board' && BIG.matches);
   if (statsFailed) statsView.drill = [];
@@ -636,6 +753,8 @@ export function drawPlayers() {
   </div>`;
   const svg = document.getElementById('statboard');
   if (svg) buildBoard(svg).showHeat(st.recent, heatMode());
+  const aimSvg = document.getElementById('aimboard');
+  if (aimSvg && aimCard?.disp?.ready && aimCard.opt) buildBoard(aimSvg).showDispersion(aimCard.disp, aimCard.opt);
   wireChartTips();
   wireStartFilter();
   refreshStatus();

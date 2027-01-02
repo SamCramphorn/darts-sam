@@ -33,6 +33,19 @@ const SPLIT = matchMedia('(pointer: coarse) and (orientation: landscape) and (mi
 export const listShown = () => STACKED.matches && (SPLIT.matches || !settingsView.open);  // is the settings' list on screen?
 export const sectShown = id => settingsView.tab === id && (!STACKED.matches || SPLIT.matches || settingsView.open);  // and this section of them?
 
+// How long the remaining score and checkout hint stay hidden after a dart, for mental subtraction practice.
+const MENTAL_MATH_CHOICES = [0, 3, 4, 5];
+const mentalMathVal = () => {
+  const n = Math.round(Number(settings.mentalMath ?? 0));
+  return MENTAL_MATH_CHOICES.includes(n) ? n : 0;
+};
+function mentalMathPicker() {
+  const now = mentalMathVal();
+  return `<div class="setfield"><div class="picks"><label class="pick"><span>${t('Mental math pause')}</span><select data-mentalmath>
+      ${MENTAL_MATH_CHOICES.map(n =>
+    `<option value="${n}" ${n === now ? 'selected' : ''}>${n ? tp(n, '{n} second', '{n} seconds') : t('Off')}</option>`).join('')}</select></label></div>
+    <p class="muted small">${t('Briefly hides the remaining score and checkout hint after each dart so you can work out the subtraction in your head (tap the score to reveal early).')}</p></div>`;
+}
 // How long a person's darts stay up after their visit, to be put right: a drop-down of seconds.
 function visitHoldPicker() {
   const now = visitHoldSecs();
@@ -164,7 +177,8 @@ export function renderSettings(jump) {
       ${settings.voice ? `<div class="setsub">
         ${switchRow(t('Call each dart'), !!settings.eachDart, `data-eachdart="${settings.eachDart ? 'off' : 'on'}"`, t('Say every dart as it lands too, not just the total. Cricket, Killer and the practice games call each dart anyway.'))}
         ${voicePicker()}
-      </div>` : ''}`)}
+      </div>` : ''}
+      ${switchRow(t('Visual callout captions'), settings.captions === true, `data-captions="${settings.captions === true ? 'off' : 'on'}"`, t('Show an on-screen caption banner for caller announcements, helpful in noisy rooms or with sound off.'))}`)}
     ${setGroup(t('Visits and turns'), `
       ${switchRow(t('Advance after three darts'), settings.advanceAfterThree === true, `data-advanceafterthree="${settings.advanceAfterThree === true ? 'off' : 'on'}"`, t('With camera scoring, start the next turn without waiting for dart removal. You can save the replay while play continues.'))}
       ${switchRow(t('Show each visit\'s score large'), flashOn(), `data-visitflash="${flashOn() ? 'off' : 'on'}"`, t('For a couple of seconds after a visit, what it scored takes over the scores, for when the voice can\'t be heard.'))}
@@ -174,12 +188,14 @@ export function renderSettings(jump) {
       ${featureOn('reactionClips') ? reactionPicker() : ''}
       ${visitHoldPicker()}
       ${turnHoldPicker()}
+      ${mentalMathPicker()}
       ${switchRow(t('Simple mode'), simpleOn(), `data-simple="${simpleOn() ? 'off' : 'on'}"`, t('Show only your visit score, what is remaining, and checkout hints. Off uses Detailed mode with full stats.'))}`)}
     ${setGroup(t('Checkouts'), `
       ${switchRow(t('Checkout hints'), hints, `data-checkouts="${hints ? 'off' : 'on'}"`, t('Show checkout routes and suggested shots in supported World of Sports games.'))}
       ${hints ? `<div class="setsub">
         ${switchRow(t('Highlight checkout bed on the board'), settings.checkoutHighlight !== false, `data-checkouthighlight="${settings.checkoutHighlight !== false ? 'off' : 'on'}"`, t('Pulse the next suggested target on the board.'))}
-      </div>` : ''}`)}
+      </div>` : ''}
+      ${switchRow(t('Guided Learn 501 hints'), settings.learn501 === true, `data-learn501="${settings.learn501 === true ? 'off' : 'on'}"`, t('Show step-by-step beginner tips during X01 matches for scoring, doubling out, bogey numbers and busts.'))}`)}
     ${setGroup(t('Against the computer'), `
       ${switchRow(t('Show the bot\'s darts landing'), settings.flight !== false, `data-flight="${settings.flight !== false ? 'off' : 'on'}"`, t('Against the computer, each of its darts flies in to where it lands on the board.'))}
       ${switchRow(t('Wait for darts to be pulled'), botPullWaitOn(), `data-botpullwait="${botPullWaitOn() ? 'off' : 'on'}"`, t('When using a camera, wait until you pull your darts out before the bot throws.'))}

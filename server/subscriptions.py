@@ -68,17 +68,25 @@ def record(c, aid, updates, practice, source):
         c.execute("DELETE FROM subscriptions WHERE account_id=?", (aid,))
 
 
-def optional_message(store, aid, topic, site, subject, text):
-    """Build immediately before delivery. No background sender or campaign is enabled."""
-    if topic not in ("practice", "updates"):
-        raise ValueError("Unknown email topic")
+def optional_message(store, aid, topic, site, subject, text, *, read_more=None):
+    """Build immediately before delivery, using the current email choices."""
     with store.connect() as c:
         row = current(c, aid)
-        if not row or not row[topic]:
-            return None
-        link = site.rstrip("/") + "/api/email-preferences/stop#" + row["unsubscribe"]
-        return row["address"], {"subject": subject, "text": text + "\n\nUnsubscribe from all optional emails: " + link,
-                                "html": f'<p>{escape(text)}</p><a href="{escape(link)}">Unsubscribe from all optional emails</a>'}
+    return format_optional_message(row, topic, site, subject, text, read_more=read_more)
+
+
+def format_optional_message(row, topic, site, subject, text, *, read_more=None):
+    if topic not in ("practice", "updates"):
+        raise ValueError("Unknown email topic")
+    if not row or not row[topic]:
+        return None
+    link = site.rstrip("/") + "/api/email-preferences/stop#" + row["unsubscribe"]
+    page = "".join(f"<p>{escape(part)}</p>" for part in text.split("\n\n"))
+    if read_more:
+        text += f"\n\nRead the full release notes: {read_more}"
+        page += f'<p><a href="{escape(read_more)}">Read the full release notes</a></p>'
+    return row["address"], {"subject": subject, "text": text + "\n\nUnsubscribe from all optional emails: " + link,
+                            "html": f'{page}<a href="{escape(link)}">Unsubscribe from all optional emails</a>'}
 
 
 def router(store, signed_in, send_email, limits):

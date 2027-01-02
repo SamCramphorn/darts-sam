@@ -408,6 +408,7 @@ export default {
       sets: Array(n).fill(0),    // sets won
       legStarter: 0,
       equalizer: null,
+      bustReason: null,
     };
   },
 
@@ -415,6 +416,7 @@ export default {
 
   dart(s, d) {
     const p = s.current, outMode = s.opts.out ?? 'double', bullRule = s.opts.bull ?? 'standard';
+    s.bustReason = null;
     s.thrown[p]++;
     s.legThrown[p]++;
     if (!s.opened[p]) {
@@ -436,6 +438,10 @@ export default {
       s.legThrown[p] += rem;
       s.score[p] = s.turnStartScore;
       s.note = 'BUST';
+      s.bustReason = (bullRule !== 'bullout' && outMode !== 'straight' && left === 1) ? 'one'
+        : badOut ? 'out'
+        : badLeave ? 'bull'
+        : 'over';
       s.turnOver = true;
       if (!finishEqualizerTurn(s, p)) checkCap(s);
       return;
@@ -455,6 +461,7 @@ export default {
 
   bust(s) {
     const p = s.current;
+    s.bustReason = 'manual';
     s.points[p] -= s.turnStartScore - s.score[p];
     const rem = 3 - s.turn.length;  // a bust uses up the whole visit
     s.thrown[p] += rem;
@@ -468,6 +475,7 @@ export default {
   // A whole visit typed in as one number.
   visit(s, total, n) {
     const p = s.current, outMode = s.opts.out ?? 'double', bullRule = s.opts.bull ?? 'standard';
+    s.bustReason = null;
     if (!s.opened[p] && total > 0) s.opened[p] = true;
     const left = s.score[p] - total;
     const badLeave = bullRule === 'bullout' ? (left > 0 && left < 50) : (outMode !== 'straight' && left === 1);
@@ -475,6 +483,8 @@ export default {
       s.thrown[p] += 3;
       s.legThrown[p] += 3;
       s.note = 'BUST';
+      s.bustReason = (bullRule !== 'bullout' && outMode !== 'straight' && left === 1) ? 'one'
+        : badLeave ? 'bull' : 'over';
       if (!finishEqualizerTurn(s, p)) checkCap(s);
       return;
     }
@@ -597,6 +607,53 @@ export default {
     if (!tip) return '';
     const dbl = rem => rem === 50 ? tr('Bull') : `D${rem / 2}`;
     return tr('Aim {a}/{b} wire ({a} → {da}, {b} → {db})', { a: tip.a, b: tip.b, da: dbl(tip.leaveA), db: dbl(tip.leaveB) });
+  },
+
+  // Guided beginner hints for "Learn 501" mode (toggleable in Settings > In game).
+  learnHint(s) {
+    if (s.winner != null) return '';
+    const p = s.current;
+    const score = s.score[p];
+    const outMode = s.opts.out ?? 'double';
+    const bullRule = s.opts.bull ?? 'standard';
+    if (s.bust != null && s.bustReason === 'one') {
+      return tr('You left 1 — in Double Out you must finish on a double, so 1 is impossible and your score resets.');
+    }
+    if (s.note === 'BUST' || s.bust != null) {
+      return tr('Bust! Going below 0 or not finishing on a double resets your score to the start of the visit.');
+    }
+    if (!s.opened[p]) {
+      return tr('Double in: hit any outer narrow ring (a double) before your score starts counting down.');
+    }
+    if (s.legThrown[p] === 0 && s.turn.length === 0) {
+      return tr('Welcome to {start}! Count down to 0 and finish on a double. Aim at 20 (or Treble 20 for 60) to build your score.', { start: s.opts.start ?? 501 });
+    }
+    if (bullRule === 'bullout') {
+      return score <= 50
+        ? tr('Bull out: hit the inner bullseye (50) to win the leg.')
+        : tr('Score down to 50, then finish on the inner bullseye.');
+    }
+    if (outMode === 'straight') {
+      return score <= 60
+        ? tr('Straight out: hit {n} on any bed to win the leg.', { n: score })
+        : tr('Scoring phase: aim for high numbers (20, 19 or 18) to bring your score down to 0.');
+    }
+    if (score === 50) {
+      return tr('Double out! Hit the inner bullseye (50) to win the leg, or hit 18 to leave D16.');
+    }
+    if (score <= 40 && score % 2 === 0) {
+      return tr('Double out! Hit the outer narrow ring (D{n}) to win the leg.', { n: score / 2 });
+    }
+    if (score < 40 && score % 2 === 1) {
+      return tr('Odd number left ({n}) — hit Single 1 (or any odd single) first to leave an even double.', { n: score });
+    }
+    if (score <= 170) {
+      return tr('Checkout range! Follow the route above to set up a double on the outer narrow ring.');
+    }
+    if (score <= 200) {
+      return tr('Approaching a finish — avoid leaving a bogey number (169, 168, 166, 165, 163, 162, 159) that cannot be finished in 3 darts.');
+    }
+    return tr('Scoring phase: aim for high numbers (20, 19 or 18) to bring your score under 170.');
   },
 
   // The first recommended bed of the current checkout route (or setup shot), to highlight subtly on the board.

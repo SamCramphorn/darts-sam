@@ -9,13 +9,59 @@ import html
 import io
 import tempfile
 import time
+from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import patch
+from xml.etree.ElementTree import fromstring
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from server import release
+from server import db, hoststore, mail, release, release_email, release_feed, subscriptions
 
 NOTES = {"1.0": ["First"], "1.1": ["Fixed the 501 checkout"], "1.2": ["Cricket", "Quicker cameras"]}
+
+
+def check_release_email():
+    with tempfile.TemporaryDirectory() as root:
+        store = hoststore.Store(Path(root))
+        updates = store.create_account("u", "Updates", False)["id"]
+        duplicate = store.create_account("d", "Duplicate", False)["id"]
+        practice = store.create_account("p", "Practice", False)["id"]
+        withdraw = store.create_account("w", "Withdraw", False)["id"]
+        with store.connect() as c:
+            c.executescript(subscriptions.SCHEMA)
+            c.executemany("INSERT INTO subscriptions VALUES (?, ?, ?, ?, 'revision', ?)", [
+                (updates, "news@example.org", 1, 0, "news-token"),
+                (duplicate, "news@example.org", 1, 0, "duplicate-token"),
+                (practice, "practice@example.org", 0, 1, "practice-token"),
+                (withdraw, "leave@example.org", 1, 0, "leave-token"),
+            ])
+        attempts = []
+
+        def fake_send(address, message, *, idempotency_key):
+            assert "https://darts.example.org/releases.html#v1.2" in message["html"]
+            assert "https://app.example.org/api/email-preferences/stop#" in message["text"]
+            assert "&lt;new&gt;" in message["html"]
+            attempts.append((address, idempotency_key))
+            if len(attempts) <= 2:
+                raise mail.NotSent("temporary failure")
+
+        def run():
+            return release_email.send_release(store.connect, fake_send, "1.2", ["<new>"],
+                                              "https://app.example.org", "https://darts.example.org")
+
+        assert run()["retry"] == 2
+        with store.connect() as c:
+            subscriptions.record(c, withdraw, False, False, "link")
+        assert run() == dict(sent=1, retry=0, skipped=1, expired=0)
+        assert run() == dict(sent=0, retry=0, skipped=0, expired=0)
+        assert sorted(address for address, _ in attempts) == ["leave@example.org", "news@example.org", "news@example.org"]
+        assert attempts[-1] in attempts[:2]
+        with store.connect() as c:
+            c.execute("""UPDATE release_mail_recipients SET status='pending', started=?
+                         WHERE status='sent'""", (db.now_ms() - release_email.RETRY_MS,))
+        assert run()["expired"] == 1
+        assert len(attempts) == 3
 
 
 def wait(cond):
@@ -33,10 +79,29 @@ class Answer(io.BytesIO):
 
 
 def main():
+    check_release_email()
     # the release.json in the code is a good one
     mine = release.load()
     assert release.VERSION.match(mine["version"]) and isinstance(mine["notes"], dict)
     assert "unreleased" in mine
+    assert mine["version"] in mine["published"], "Add this release's UTC publication timestamp to release.json"
+    for version, date in mine["published"].items():
+        assert version in mine["notes"] and release.key(version) <= release.key(mine["version"])
+        assert datetime.fromisoformat(date).utcoffset() == timezone.utc.utcoffset(None)
+
+    fixture = {"version": "1.2", "unreleased": ["Work in progress"],
+               "notes": {**NOTES, "1.2": ["Practice & games", "<new>", "Third", "Fourth"], "1.3": ["Future"]},
+               "published": {"1.1": "2999-01-01T00:00:00+00:00", "1.2": "2020-01-02T03:04:05+00:00",
+                             "1.3": "2020-01-03T04:05:06+00:00"}}
+    with patch.object(release, "load", return_value=fixture):
+        raw = release_feed.rss("https://darts.example.org")
+        items = fromstring(raw).findall("channel/item")
+    assert len(items) == 1
+    item = items[0]
+    assert item.findtext("guid") == "urn:dartssam:release:1.2"
+    assert item.findtext("link") == "https://darts.example.org/releases.html#v1.2"
+    assert item.findtext("pubDate") == "Thu, 02 Jan 2020 03:04:05 GMT"
+    assert item.findtext("description") == "Practice & games <new> Third"
     # the release notes page has every version, and every note of each word for word
     page = (Path(release.__file__).parent.parent / "web" / "releases.html").read_text(encoding="utf-8")
     for version, notes in mine["notes"].items():

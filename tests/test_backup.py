@@ -9,6 +9,7 @@ note where they aren't (Windows)."""
 import os
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 import tarfile
@@ -83,8 +84,11 @@ def main():
         assert "3 databases checked, 1 pictures" in r.stdout, r.stdout
         made = sorted(out.glob("dartssam-*.tar.gz"))
         assert len(made) == 1 and not list(out.glob("*.part")), made
+        assert stat.S_IMODE(out.stat().st_mode) == 0o700
+        assert stat.S_IMODE(made[0].stat().st_mode) == 0o600
         with tarfile.open(made[0]) as t:
             names = set(t.getnames())
+            assert t.getmember("dartssam/host.db").mode == 0o600
         assert {"dartssam/host.db", "dartssam/accounts/aaaaaaaaaaaaaaaa/darts.db",
                 "dartssam/accounts/bbbbbbbbbbbbbbbb/darts.db",
                 "dartssam/accounts/aaaaaaaaaaaaaaaa/darts.photos/m1/3.jpg"} <= names, names

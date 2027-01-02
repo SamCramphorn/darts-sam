@@ -5,7 +5,7 @@
 // Settings → Account (the hosted version only, see account.js): signing out,
 // deleting the account, and the feedback box.
 
-import { account, appVersion, call, cameraCount, data, esc, throwsKept } from '../app.js';
+import { account, appVersion, call, cameraCount, data, esc, fit, throwsKept } from '../app.js';
 import { dataExportEnabled } from './home.js';
 import { onAccountTab, renderSettings } from './settings.js';
 import { t, tp } from '../i18n.js';
@@ -91,26 +91,37 @@ export async function emailPreferences() {
     <h2>${t('Email preferences')}</h2><p role="status">${t('Loading…')}</p>`;
   box.onclose = () => box.remove();
   box.showModal();
+  await renderEmailChoices(box, owner);
+}
+
+export function signupEmailPreferences(box) {
+  return renderEmailChoices(box, account.account?.id, true);
+}
+
+async function renderEmailChoices(box, owner, signup = false) {
   const url = '/api/email-preferences', note = box.querySelector('[role=status]');
+  const active = () => box.isConnected && owner === account.account?.id && (signup || box.open);
   const error = e => { note.textContent = e.status ? e.message : t('Could not reach the site. Try again.'); };
   let state;
   try { state = await call(url); } catch (e) { return error(e); }
-  if (!box.open || owner !== account.account?.id) return box.close();
+  if (!active()) return;
   const form = document.createElement('form');
-  form.innerHTML = `<p>${t('Optional. We only keep a contact address for the emails you choose. Site admins can view it. Turn both off to remove it.')}</p>
+  form.innerHTML = `${signup ? '' : `<p>${t('Optional. We only keep a contact address for the emails you choose. Site admins can view it. Turn both off to remove it.')}</p>`}
     <label><input type="checkbox" name="updates"> ${t('Email me about new Darts S.A.M features and improvements.')}</label>
-    <label><input type="checkbox" name="practice"> ${t('Email me practice reminders and personal progress updates.')}</label>
+    ${signup ? '' : `<label><input type="checkbox" name="practice"> ${t('Email me practice reminders and personal progress updates.')}</label>`}
+    <div data-email-fields>
     <p><a href="privacy.html#optional-email" target="_blank" rel="noopener">${t('What is stored about you')}</a></p>
     ${state.address ? `<p>${esc(state.address)}</p>` :
       `<label>${t('Your email address')} <input name="address" type="email" maxlength="254" autocomplete="email" required></label>
        <label hidden>${t('Confirmation code')} <input name="code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="one-time-code" disabled required></label>`}
-    <button class="primary" type="submit">${state.address ? t('Save') : t('Email me a code')}</button>`;
+    <button class="primary" type="submit">${state.address ? t('Save') : t('Email me a code')}</button></div>`;
   box.insertBefore(form, note);
   note.textContent = '';
   const { updates, practice, address, code } = form.elements;
   const save = form.querySelector('.primary');
+  const fields = form.querySelector('[data-email-fields]');
   updates.checked = state.updates;
-  practice.checked = state.practice;
+  if (practice) practice.checked = state.practice;
   function reset() {
     if (code) {
       code.disabled = true;
@@ -118,30 +129,34 @@ export async function emailPreferences() {
       code.parentElement.hidden = true;
       save.textContent = t('Email me a code');
     }
-    save.disabled = !state.address && !updates.checked && !practice.checked;
+    save.disabled = !state.address && !updates.checked && !practice?.checked;
+    fields.hidden = signup && save.disabled;
+    if (signup) fit();
   }
   reset();
   form.oninput = e => { if (e.target !== code) reset(); };
   form.onsubmit = async e => {
     e.preventDefault();
-    if (account.account?.id !== owner) return box.close();
-    const body = { updates: updates.checked, practice: practice.checked, revision: state.revision,
+    if (!active()) return;
+    const body = { updates: updates.checked, practice: practice?.checked ?? state.practice, revision: state.revision,
       address: address?.value.trim() ?? '', code: code?.value ?? '' };
     save.disabled = true;
     try {
       const result = await call(url, 'POST', body);
-      if (!box.open) return;
+      if (!active()) return;
       if (result.pending) {
         code.disabled = false;
         code.parentElement.hidden = false;
         save.textContent = t('Save');
         note.textContent = t('Enter the eight-digit code we sent. It expires in 15 minutes.');
+        if (signup) fit();
         code.focus();
       } else {
         form.remove();
         note.textContent = t('Email preferences saved.');
+        if (signup) fit();
       }
     } catch (err) { error(err); }
-    finally { save.disabled = false; }
+    finally { if (active()) save.disabled = !state.address && !updates.checked && !practice?.checked; }
   };
 }

@@ -553,3 +553,10 @@ test('dailyCard off: Home as released, the reminder always there', async () => {
   assert.match(html, /practice-box[^]*Daily challenge · 139 points in 15 darts[^]*Best today: 121[^]*Weekly leaderboard[^]*data-act="practice-reminder"/);
   assert.equal(over, 0);
 });
+
+test('Home offers Quit game only while a match is in progress', async () => {
+  const paused = { ...newMatch('x01', ['Sam', 'Alex'], { start: 501, out: 'double', legs: 1, sets: 1 }), id: 'p1' };
+  const quit = /data-act="quit" aria-label="Quit game"/;
+  assert.match((await dailyHome({ paused })).html, quit);
+  assert.doesNotMatch((await dailyHome()).html, quit, 'nothing to quit');
+});

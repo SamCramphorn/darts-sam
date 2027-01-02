@@ -197,7 +197,7 @@ export function renderHome() {
   // A tournament going: the way back to it, with the match being played, or else its next one.
   const cup = currentTournament(), cupNext = cup && tourMarked(cup);
   const going = [
-    match ? `<button class="start resume" data-act="resume"><span class="resume-main"><span class="resume-top"><span class="resume-dot" aria-hidden="true"></span><b>${t('Resume game in progress')}</b></span><small>${esc(resumeSummary(match))}</small></span><span class="resume-go" aria-hidden="true">›</span></button>` : '',
+    match ? `<div class="resume-slot"><button class="start resume" data-act="resume"><span class="resume-main"><span class="resume-top"><span class="resume-dot" aria-hidden="true"></span><b>${t('Resume game in progress')}</b></span><small>${esc(resumeSummary(match))}</small></span><span class="resume-go" aria-hidden="true">›</span></button><button class="resume-close" data-act="quit" aria-label="${t('Quit game')}" title="${t('Quit game')}">✕</button></div>` : '',
     cup ? `<button class="start" data-act="tournament">${t('Back to the tournament: {name}', { name: esc(cup.name) })}${cupNext != null ? `, ${esc(slotTitle(cup, cupNext))}` : ''}</button>` : '',
     cupBarHtml(),
   ].join('');

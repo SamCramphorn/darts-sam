@@ -39,10 +39,12 @@ def sender(settings: dict):
     email = settings.get("email") or {}
     key, sent_from = email.get("resend_key"), email.get("from")
     if key and sent_from:
-        def send(to: str, message: dict):
+        def send(to: str, message: dict, *, idempotency_key: str = ""):
             # A plain "Python-urllib" caller is turned away by the service's front door.
             ask = urllib.request.Request(RESEND, data=json.dumps({"from": sent_from, "to": [to], **message}).encode(), headers={
                 "Authorization": f"Bearer {key}", "Content-Type": "application/json", "User-Agent": "dartssam-host"})
+            if idempotency_key:
+                ask.add_header("Idempotency-Key", idempotency_key)
             try:
                 with urllib.request.urlopen(ask, timeout=10):
                     pass
@@ -50,5 +52,5 @@ def sender(settings: dict):
                 raise NotSent(str(e))
         return send
     if settings.get("dev"):
-        return lambda to, message: print(f"--- email to {to} ---\n{message['text']}", flush=True)
+        return lambda to, message, **_: print(f"--- email to {to} ---\n{message['text']}", flush=True)
     return None

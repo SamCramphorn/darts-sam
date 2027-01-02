@@ -38,7 +38,7 @@ from starlette.websockets import WebSocketState
 from . import admin, auth, build, data_api, dataexport, db, featurecounts, features, headers, hoststore, leagues, limits, mail, matchmaking, onlinesafety, playerreports, reportsync, rooms, seo, subscriptions, syncdata, tournaments
 from .relay import FORGOTTEN, NoHelper, Relay, TimedOut
 from .version import NOT_FOUND, Compress, WebFiles, vision_files, web_stamp
-from . import onlineform
+from . import onlineform, release_feed
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -1536,6 +1536,12 @@ def create(folder: Path, settings: dict, check_google=auth.check_google, check_a
     search = seo.Search(WEB, site, home)  # robots.txt, the sitemap, and which address is listed
     search.install(app)
     vision_files(app)
+
+    @app.get("/releases.xml", include_in_schema=False)
+    def release_rss():
+        return Response(release_feed.rss(search.base), media_type="application/rss+xml",
+                        headers={"Cache-Control": "public, max-age=300"})
+
     files = WebFiles(directory=WEB, html=True, head=lambda scope: page_head(scope) + search.head(scope))
 
     @app.get("/terms.html", include_in_schema=False)

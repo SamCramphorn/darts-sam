@@ -6,6 +6,8 @@
 import { t } from './i18n.js';
 
 export const SEGMENTS = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
+// A group's ring that about nine in ten of its darts land in, in standard deviations (2D Gaussian).
+const NINE_IN_TEN = 2.146;
 export const R = { bull: 6.35, outer: 15.9, tIn: 99, tOut: 107, dIn: 162, dOut: 170 };
 
 function segmentAt(x, y) {
@@ -493,6 +495,20 @@ export function buildBoard(svg, onHit, { onPan, still } = {}) {
       if (mode !== 'dots') marks.before(
         el('image', { href: heatPicture(points), x: -226, y: -226, width: 452, height: 452, class: 'b-heat' + (mode === 'both' ? ' faint' : '') }));
       if (mode !== 'heat') marks.replaceChildren(...points.map(([x, y]) => el('circle', { cx: x, cy: -y, r: 2.6, class: 'b-dot' })));
+    },
+    // ANA-01: the best spot to aim at (stats.js optimalAim), and the ring most darts aimed there land in.
+    showDispersion(disp, opt) {
+      svg.classList.add('heat');
+      const nodes = [];
+      const ax = opt?.best?.x ?? 0, ay = -(opt?.best?.y ?? 0);
+      const rot = `rotate(${(-disp.angleDeg).toFixed(1)} ${ax.toFixed(1)} ${ay.toFixed(1)})`;
+      nodes.push(
+        el('ellipse', { cx: ax, cy: ay, rx: (Math.max(2, disp.major) * NINE_IN_TEN).toFixed(1), ry: (Math.max(2, disp.minor) * NINE_IN_TEN).toFixed(1), transform: rot, class: 'b-ellipse' }),
+        el('line', { x1: ax - 9, y1: ay, x2: ax + 9, y2: ay, class: 'b-crosshair' }),
+        el('line', { x1: ax, y1: ay - 9, x2: ax, y2: ay + 9, class: 'b-crosshair' }),
+        el('circle', { cx: ax, cy: ay, r: 3.2, class: 'b-crosshair-dot' }),
+      );
+      marks.replaceChildren(...nodes);
     },
     // Multi-target segment highlights for arcade modes (kept separate from showTarget's aimAt).
     showHighlights(list = []) {

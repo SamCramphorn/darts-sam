@@ -85,6 +85,10 @@ export default {
         : tr('A single counts anywhere in its number, inside the treble ring or outside it.') },
     { key: 'goes', label: 'Goes', min: 5, max: 50, default: 20, brief: v => tr('{n} goes', { n: v }),
       help: v => tr('{n} visits each. The most points after the last one wins.', { n: v }) },
+    { key: 'shotClock', label: 'Shot clock', choices: [[0, 'Off'], [1.5, '1.5s'], [2, '2s'], [3, '3s'], [4, '4s'], [5, '5s']], default: 0,
+      brief: v => Number(v) > 0 ? tr('{n}s shot clock', { n: v }) : '',
+      help: v => Number(v) > 0 ? tr('{n} seconds to hit each target before it counts as a miss.', { n: v })
+        : tr('No time limit per target.') },
   ],
 
   init(n, opts) {
