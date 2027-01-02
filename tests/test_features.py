@@ -110,7 +110,7 @@ def everything_on():
 
 def the_released():
     # what waits for the owner's word is not among them, nor what is nothing without it
-    waiting = {"online", "career", "zombies", "throwAnalyser", "tvLogin", "siegeModels", "featureCounts", "cameraIds", "reactionClips", *features.NEEDS_ONLINE, *features.NEEDS, *features.NEEDS["matchmaking"][0]}
+    waiting = {"online", "career", "zombies", "throwAnalyser", "tvLogin", "siegeModels", "featureCounts", "cameraIds", "reactionClips", "gameSettingsFirst", *features.NEEDS_ONLINE, *features.NEEDS, *features.NEEDS["matchmaking"][0]}
     assert features.RELEASED == features.NAMES.keys() - waiting
     # the app goes by the same list until it is told
     app = (Path(features.__file__).parent.parent / "web" / "account.js").read_text(encoding="utf-8")

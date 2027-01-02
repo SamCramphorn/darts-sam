@@ -86,10 +86,53 @@ function dealGames() {
   new IntersectionObserver((es, o) => { called = true; if (es.some(e => e.isIntersecting)) { grid.classList.add('dealt'); o.disconnect(); } }, { threshold: 0.2 }).observe(grid);
   setTimeout(() => { if (!called) grid.classList.add('dealt'); }, 3000);  // an observer that never answers must not leave the tiles hidden
 }
+// The score cartoons, one at a time (the same as the script in web/home.html).
+function wireClips(signal) {
+  const box = document.querySelector('.fun-carousel');
+  if (box) {
+    const clips = [...box.querySelectorAll('video')], still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let at = 0;
+    const go = step => {
+      at = (at + step + clips.length) % clips.length;
+      clips[at].scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'nearest', inline: 'start' });
+    };
+    box.querySelector('.fun-prev').addEventListener('click', () => go(-1));
+    box.querySelector('.fun-next').addEventListener('click', () => go(1));
+    box.addEventListener('keydown', e => {
+      const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+      if (step && e.target.tagName !== 'VIDEO') { e.preventDefault(); go(step); }
+    });
+    // Only the clip in view plays, and only while the carousel is on screen. Sound is on by default; a browser that
+    // won't play sound before the visitor has done something gets it muted, and the first click or key turns it on.
+    let shown = false, blocked = false;
+    const play = () => clips.forEach((v, i) => {
+      if (!shown || i !== at) return v.pause();
+      if (!still) v.play().catch(e => {
+        if (e.name !== 'NotAllowedError' || v.muted) return;
+        blocked = v.muted = true;
+        v.play().catch(() => {});
+      });
+    });
+    const unblock = () => {
+      if (!blocked) return;
+      blocked = false;
+      clips.forEach(v => { v.muted = false; });
+      play();
+    };
+    ['pointerup', 'keydown'].forEach(type => document.addEventListener(type, unblock, { capture: true, signal }));
+    const inView = (root, fn) => new IntersectionObserver(es => es.forEach(fn), { root, threshold: 0.6 });
+    const slides = inView(box.querySelector('.fun-clips'), ({ target, isIntersecting }) => {
+      if (isIntersecting) { at = clips.indexOf(target); play(); }
+    });
+    clips.forEach(v => slides.observe(v));
+    inView(null, ({ isIntersecting }) => { shown = isIntersecting; play(); }).observe(box);
+  }
+}
 function wireLandingExtras() {
   extrasAbort?.abort();
   extrasAbort = new AbortController();
   const { signal } = extrasAbort;
+  wireClips(signal);
   const site = document.querySelector('.site');
   const siteHeadEl = site?.querySelector('.site-head');
   const navBtn = siteHeadEl?.querySelector('.nav-toggle');
@@ -284,6 +327,21 @@ export function renderLanding() {
         <li>${t('Tap anywhere in the <b>20</b> so Darts S.A.M fits every wire.')}</li>
       </ol>
       <p class="steps-note">${t('Scoring real darts works, but wires, shadows and flights still fool it now and then, so expect to tune it for your own board.')} <a href="download.html">${t('Download for Mac, Windows and Linux')}</a> · <a href="autoscoring.html">${t('How autoscoring works')}</a></p>
+    </section>
+
+    <section id="fun" class="scr">
+      <div class="scr-head"><h2>${t('Hit a ton, get a show')}</h2>
+      <p class="lead">${t('Coming soon, including bowling-like animations: a short cartoon after a big score. It stays off unless you switch it on.')}</p></div>
+      <div class="fun-carousel">
+      <button type="button" class="btn fun-prev" aria-label="${esc(t('Previous clip'))}">&#8249;</button>
+      <div class="fun-clips" tabindex="0">
+      <video src="shots/clip-100.mp4" poster="shots/clip-100.png" width="640" height="360" loop playsinline controls preload="none" aria-label="${esc(t('Cartoon of a dart lifting a barbell weighted with two tons, for a score of 100'))}"></video>
+      <video src="shots/clip-150.mp4" poster="shots/clip-150.png" width="640" height="360" loop playsinline controls preload="none" aria-label="${esc(t('Cartoon of three bulls charging in, for a score of 150'))}"></video>
+      <video src="shots/clip-170.mp4" poster="shots/clip-170.png" width="640" height="360" loop playsinline controls preload="none" aria-label="${esc(t('Cartoon of a dart in a boat reeling in a huge fish, for a score of 170'))}"></video>
+      <video src="shots/clip-180.mp4" poster="shots/clip-180.png" width="640" height="360" loop playsinline controls preload="none" aria-label="${esc(t('Cartoon of three darts dancing under confetti, for a score of 180'))}"></video>
+      </div>
+      <button type="button" class="btn fun-next" aria-label="${esc(t('Next clip'))}">&#8250;</button>
+    </div>
     </section>
 
     <section id="live" class="scr scr-split">

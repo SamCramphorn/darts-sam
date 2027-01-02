@@ -74,6 +74,21 @@
     <p class="steps-note">Scoring real darts works, but wires, shadows and flights still fool it now and then, so expect to tune it for your own board. <a href="download.html">Download for Mac, Windows and Linux</a> · <a href="autoscoring.html">How autoscoring works</a></p>
   </section>
 
+  <section id="fun" class="scr">
+    <div class="scr-head"><h2>Hit a ton, get a show</h2>
+    <p class="lead">Coming soon, including bowling-like animations: a short cartoon after a big score. It stays off unless you switch it on.</p></div>
+    <div class="fun-carousel">
+      <button type="button" class="btn fun-prev" aria-label="Previous clip">&#8249;</button>
+      <div class="fun-clips" tabindex="0">
+      <video src="shots/clip-100.mp4" poster="shots/clip-100.png" width="640" height="360" loop playsinline controls preload="none" aria-label="Cartoon of a dart lifting a barbell weighted with two tons, for a score of 100"></video>
+      <video src="shots/clip-150.mp4" poster="shots/clip-150.png" width="640" height="360" loop playsinline controls preload="none" aria-label="Cartoon of three bulls charging in, for a score of 150"></video>
+      <video src="shots/clip-170.mp4" poster="shots/clip-170.png" width="640" height="360" loop playsinline controls preload="none" aria-label="Cartoon of a dart in a boat reeling in a huge fish, for a score of 170"></video>
+      <video src="shots/clip-180.mp4" poster="shots/clip-180.png" width="640" height="360" loop playsinline controls preload="none" aria-label="Cartoon of three darts dancing under confetti, for a score of 180"></video>
+      </div>
+      <button type="button" class="btn fun-next" aria-label="Next clip">&#8250;</button>
+    </div>
+  </section>
+
   <section id="live" class="scr scr-split">
     <div class="scr-text">
       <h2>Live on your phone too</h2>
@@ -157,6 +172,48 @@
   </footer>
 </div></div>
 <script src="site-toc.js"></script>
+<script>
+// The score cartoons, one at a time. The one in view plays by itself, unless less motion is asked for.
+const box = document.querySelector('.fun-carousel');
+if (box) {
+  const clips = [...box.querySelectorAll('video')], still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let at = 0;
+  const go = step => {
+    at = (at + step + clips.length) % clips.length;
+    clips[at].scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'nearest', inline: 'start' });
+  };
+  box.querySelector('.fun-prev').addEventListener('click', () => go(-1));
+  box.querySelector('.fun-next').addEventListener('click', () => go(1));
+  box.addEventListener('keydown', e => {
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (step && e.target.tagName !== 'VIDEO') { e.preventDefault(); go(step); }
+  });
+  // Only the clip in view plays, and only while the carousel is on screen. Sound is on by default; a browser that
+  // won't play sound before the visitor has done something gets it muted, and the first click or key turns it on.
+  let shown = false, blocked = false;
+  const play = () => clips.forEach((v, i) => {
+    if (!shown || i !== at) return v.pause();
+    if (!still) v.play().catch(e => {
+      if (e.name !== 'NotAllowedError' || v.muted) return;
+      blocked = v.muted = true;
+      v.play().catch(() => {});
+    });
+  });
+  const unblock = () => {
+    if (!blocked) return;
+    blocked = false;
+    clips.forEach(v => { v.muted = false; });
+    play();
+  };
+  ['pointerup', 'keydown'].forEach(type => document.addEventListener(type, unblock, { capture: true }));
+  const inView = (root, fn) => new IntersectionObserver(es => es.forEach(fn), { root, threshold: 0.6 });
+  const slides = inView(box.querySelector('.fun-clips'), ({ target, isIntersecting }) => {
+    if (isIntersecting) { at = clips.indexOf(target); play(); }
+  });
+  clips.forEach(v => slides.observe(v));
+  inView(null, ({ isIntersecting }) => { shown = isIntersecting; play(); }).observe(box);
+}
+</script>
 <script>
 /* The one dealt moment: the games grid deals in as it scrolls into view. Tiles are hidden only once this has run
    (style.css .deal-on), so with no script, no IntersectionObserver or reduced motion they are simply there. */

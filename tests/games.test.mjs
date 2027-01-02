@@ -7,7 +7,7 @@ import { sportProgress } from '../web/games/sportProgress.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newMatch, compute, gameById, canStart, needsMore, elapsed, pauseMatch, resumeMatch, pausedBefore, clock, timeSpent, previousVisit } from '../web/engine.js';
-import { checkout } from '../web/games/x01.js';
+import { bogeyAdvice, checkout, safeTip } from '../web/games/x01.js';
 import { ghostDarts, ghostDartsOn } from '../web/engine.js';
 import { scoreAt, scoreTapAt, value, label, spoken, half, heatGrid, bullUp, bullFar } from '../web/board.js';
 import { GAMES, LISTED_GAMES } from '../web/games/index.js';
@@ -1952,4 +1952,59 @@ test('GME-01: X01 Equal Darts gives trailing player one final visit to steal in 
     { t: 'dart', seg: 20, mult: 2, ts: 4 },  // P1 also checks out in 2 darts (not fewer)
   );
   assert.equal(compute(tie).winner, 0);
+});
+
+test('CHK-01: favourite double & dynamic solver adapt checkout routes per player and remapped rings', () => {
+  // On 52: D20 fan gets 12 D20, D16 fan gets 20 D16
+  assert.deepEqual(checkout(52, 2, 'double', 'standard', { favDouble: 20 }).map(label), ['12', 'D20']);
+  assert.deepEqual(checkout(52, 2, 'double', 'standard', { favDouble: 16 }).map(label), ['20', 'D16']);
+  // On 80: D10 fan gets T20 D10, D20 fan gets D20 D20
+  assert.deepEqual(checkout(80, 2, 'double', 'standard', { favDouble: 10 }).map(label), ['T20', 'D10']);
+  assert.deepEqual(checkout(80, 2, 'double', 'standard', { favDouble: 20 }).map(label), ['D20', 'D20']);
+  // Remapped ring (VBD-01): dynamic solver finds valid finish
+  const customRing = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
+  const r = checkout(92, 2, 'double', 'standard', { ring: customRing, favDouble: 16 });
+  assert.equal(r.length, 2);
+  assert.equal(r.reduce((t, d) => t + value(d), 0), 92);
+  assert.equal(r.at(-1).mult, 2);
+});
+
+test('CHK-01: setup-phase bogey avoidance dodges 169/168/166/165/163/162/159 in 171-350 range', () => {
+  // 229 with 1 dart left: T20 leaves 169 (bogey) -> suggests T19 (leaves 172)
+  const b1 = bogeyAdvice(229, 1);
+  assert.ok(b1 && b1.avoids === 169 && b1.target.seg === 19 && b1.target.mult === 3);
+  // 189 with 1 dart left: S20 leaves 169 (bogey) -> suggests T19
+  const b2 = bogeyAdvice(189, 1);
+  assert.ok(b2 && b2.avoids === 169 && b2.target.seg === 19);
+  // 289 with 2 darts left: 2xT20 leaves 169 (bogey) -> suggests T19
+  const b3 = bogeyAdvice(289, 2);
+  assert.ok(b3 && b3.avoids === 169 && b3.target.seg === 19);
+  // Normal non-bogey setup score returns null
+  assert.equal(bogeyAdvice(240, 1), null);
+  // Integrated into x01.hint() and x01.setupTarget()
+  const g = gameById('x01');
+  const m = newMatch('x01', ['Sam'], { start: 301, out: 'double' });
+  m.log.push(D(20, 3), D(12, 1));  // 301 - 72 = 229 with 1 dart left
+  const s = compute(m);
+  assert.match(g.hint(s), /Avoid 169: aim T19/);
+  assert.deepEqual(g.setupTarget(s), { seg: 19, mult: 3 });
+  assert.deepEqual(g.tvCamera(s).target, { seg: 19, mult: 3 });
+});
+
+test('CHK-01: miss-safe adjacent-wire tips identify 16/8 on 48 and 8/16 on 44', () => {
+  const t48 = safeTip(48, 2);
+  assert.ok(t48);
+  assert.deepEqual([t48.a, t48.b].sort((x, y) => x - y), [8, 16]);
+  assert.equal(t48.leaveA === 32 || t48.leaveB === 32, true);
+  assert.equal(t48.leaveA === 40 || t48.leaveB === 40, true);
+
+  const t44 = safeTip(44, 2);
+  assert.ok(t44);
+  assert.deepEqual([t44.a, t44.b].sort((x, y) => x - y), [8, 16]);
+
+  const g = gameById('x01');
+  const m = newMatch('x01', ['Sam'], { start: 48, out: 'double' });
+  assert.match(g.safeHint(compute(m)), /Aim 16\/8 wire \(16 → D16, 8 → D20\)/);
+  // 1 dart left: no 2-dart wire tip
+  assert.equal(safeTip(48, 1), null);
 });

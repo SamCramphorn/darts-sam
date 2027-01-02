@@ -1441,18 +1441,26 @@ def _segment(db, player_id: int, dart_set: str | None = None, board: str | None 
     player's segment games, whichever bed they aimed at; best session counts
     finished games only."""
     ring = {"single": 1, "double": 2, "treble": 3}
-    darts = hits = points = 0
+    darts = hits = points = best_run = 0
     best = []
     for m, _ids, throws in (_matches(db, player_id, "segment", dart_set, board) if loaded is None else loaded):
         o = json.loads(m["opts"])
         want = ring.get(o.get("counts"))
-        if o.get("seg", 20) == 25 and want == 3:  # the bull has no treble: Trebles means the inner bull
+        seg = o.get("seg", 20)
+        if seg == 25 and want == 3:  # the bull has no treble: Trebles means the inner bull
             want = 2
-        got = [t for t in throws
-               if t["player_id"] == player_id and t["mult"] and t["seg"] == o.get("seg", 20) and want in (None, t["mult"])]
-        darts += sum(t["player_id"] == player_id for t in throws)
-        hits += len(got)
-        mine = sum(t["mult"] for t in got)
+        mine = run = 0
+        for t in throws:
+            if t["player_id"] != player_id:
+                continue
+            darts += 1
+            if t["mult"] and t["seg"] == seg and want in (None, t["mult"]):
+                hits += 1
+                mine += t["mult"]
+                run += 1
+                best_run = max(best_run, run)
+            else:
+                run = 0
         points += mine
         if m["finished"]:
             best.append(mine)
@@ -1460,6 +1468,9 @@ def _segment(db, player_id: int, dart_set: str | None = None, board: str | None 
         return None
     return {
         "hit_rate": round(hits / darts * 100, 1),
+        "hits": hits,
+        "points": points,
+        "best_run": best_run,
         "points_per_dart": round(points / darts, 2),
         "best_points": max(best, default=None),
     }
@@ -1470,7 +1481,7 @@ def _d99(db, player_id: int, dart_set: str | None = None, board: str | None = No
     rates are of all darts thrown, over every 99 Darts game whatever the number
     or the darts. Runs span visits within one game. Best rate and points
     come from finished games only."""
-    darts = hits = best_run = 0
+    darts = hits = total_points = best_run = 0
     by = [0, 0, 0, 0]
     best, scores = [], []
     for m, _ids, throws in (_matches(db, player_id, "d99", dart_set, board) if loaded is None else loaded):
@@ -1490,6 +1501,7 @@ def _d99(db, player_id: int, dart_set: str | None = None, board: str | None = No
                 run = 0
         darts += thrown
         hits += got
+        total_points += points
         if m["finished"] and thrown:
             best.append(got / thrown * 100)
             scores.append(points)
@@ -1498,6 +1510,7 @@ def _d99(db, player_id: int, dart_set: str | None = None, board: str | None = No
     rate = lambda n: round(n / darts * 100, 1)
     return {
         "hit_rate": rate(hits), "single_rate": rate(by[1]), "double_rate": rate(by[2]), "treble_rate": rate(by[3]),
+        "hits": hits, "points": total_points,
         "best_rate": round(max(best), 1) if best else None, "darts": darts,
         "best_run": best_run, "best_points": max(scores, default=None),
     }
@@ -1701,13 +1714,22 @@ def _rcheckout(db, player_id: int, dart_set: str | None = None, board: str | Non
 def _bullseye(db, player_id: int, dart_set: str | None = None, board: str | None = None, *, loaded=None):
     """Bullseye: 2 points for the bull (seg 25, mult 2), 1 for the outer bull
     (seg 25, mult 1)."""
-    darts = bulls = outer = points = 0
+    darts = bulls = outer = points = best_run = 0
     best = []
     for m, _ids, throws in (_matches(db, player_id, "bullseye", dart_set, board) if loaded is None else loaded):
         mine = [t for t in throws if t["player_id"] == player_id]
         darts += len(mine)
-        b = sum(1 for t in mine if t["seg"] == 25 and t["mult"] == 2)
-        o = sum(1 for t in mine if t["seg"] == 25 and t["mult"] == 1)
+        b = o = run = 0
+        for t in mine:
+            if t["seg"] == 25 and t["mult"] in (1, 2):
+                if t["mult"] == 2:
+                    b += 1
+                else:
+                    o += 1
+                run += 1
+                best_run = max(best_run, run)
+            else:
+                run = 0
         pts = b * 2 + o
         bulls += b
         outer += o
@@ -1718,6 +1740,9 @@ def _bullseye(db, player_id: int, dart_set: str | None = None, board: str | None
         return None
     return {
         "hit_rate": round((bulls + outer) / darts * 100, 1),
+        "hits": bulls + outer,
+        "points": points,
+        "best_run": best_run,
         "bulls": bulls,
         "outer": outer,
         "points_per_dart": round(points / darts, 2),

@@ -51,6 +51,7 @@ NAMES = {
     "dailyCard": "Home's daily challenge as a card like Play Now; the tour, demo and reminder for new players only",
     "newDefaults": "somebody new starts with the TV view, Simple mode and a caller who says each dart; Simple mode has Cricket's marks",
     "reactionClips": "a short cartoon after an X01 visit; each player's setting, off until chosen",
+    "gameSettingsFirst": "In game first in Settings, and the section it opens on",
 }
 # On for everybody, wherever nothing is said about them. The app has the same list (RELEASED in web/account.js),
 # for when it opens before the server has answered, or with no network.
@@ -67,7 +68,7 @@ NEEDS = {
 }
 HOME = {"career", "zombies", "siegeModels", "cameraIds", "phoneScoring", "phoneGame", "throwAnalyser", "pullOut", "shotClock", "typedDarts",
         "easierStart", "tournamentDesk", "dailyCard", "newDefaults",
-        "reactionClips"}  # what a server at home has: no accounts there, so nothing online
+        "reactionClips", "gameSettingsFirst"}  # what a server at home has: no accounts there, so nothing online
 
 
 def parse(value) -> frozenset:

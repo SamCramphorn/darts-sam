@@ -199,13 +199,16 @@ export function renderSettings(jump) {
   </div>`;
   const soundStatus = `${settings.voice && !voice.none() ? (settings.eachDart ? t('Sound on, each dart') : t('Sound on')) : t('Sound off')} · ${hints ? t('checkout hints on') : t('checkout hints off')}`;
   // [id, its name, its name on a tab, how it is set (the list says), the section]: in the list's groups
+  const inGame = ['game', t('In game'), t('In game'), soundStatus, game];
+  const gameFirst = featureOn('gameSettingsFirst');  // then it leads, and so is the one Settings opens on
   const groups = [
+    gameFirst ? [inGame] : [],
     account.hosted && account.account ? [['acct', t('Account'), t('Account'), esc(account.account.nickname ?? ''), accountPanel()]] : [],
     [['players', t('Players, darts and boards'), t('Players'), esc([players.map(p => p.name).join(', ') || t('Nobody yet'), wallName()].filter(Boolean).join(' · ')),
       playersPanel() + boardsPanel()]],
     [['look', t('Theme'), t('Theme'), t(theme.name), look],
       ['lang', t('Language'), t('Language'), langInfo().native, langSec],
-      ['game', t('In game'), t('In game'), soundStatus, game]],
+      ...(gameFirst ? [] : [inGame])],
     [...(account.hosted ? [] : [['online', t('Online account'), t('Online account'), linkStatus(), linkPanel()]]),
       ...(!account.hosted && share ? [['share', t('Sharing'), t('Sharing'), share.on ? t('On') : t('Off'), sharePanel()]] : []),
       ...(canFeedBack() ? [['feedback', t('Send feedback'), t('Feedback'), '', `<div class="settings">${feedbackBox()}</div>`]] : []),

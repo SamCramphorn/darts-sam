@@ -119,6 +119,7 @@ export async function load(url, ctx, next) {
     wallName: '() => ""',
     refreshLink: 'async () => false',
     dailyCardEnabled: '() => !!globalThis.__settingsTestState.dailyCard',
+    featureOn: 'name => !!globalThis.__settingsTestState[name]',
   };
   return {
     format: 'module',
@@ -223,6 +224,22 @@ test('Settings desktop tabs expose WAI-ARIA tablist, tab, aria-selected, tabinde
   assert.match(html, /<section class="sect on" id="sect-game" role="tabpanel" aria-labelledby="stab-game">/);
   assert.match(html, /<section class="sect " id="sect-look"><h2>Theme<\/h2>/);
   assert.equal((html.match(/role="tabpanel"/g) || []).length, 1);
+});
+
+test('In game leads the tabs and the list, and is what Settings opens on (gameSettingsFirst)', () => {
+  state.account.hosted = false;
+  const first = () => {
+    Object.assign(settingsView, { tab: '', open: false });
+    renderSettings();
+    return [settingsView.tab, appEl.innerHTML.match(/data-stab="(\w+)"/)[1], appEl.innerHTML.match(/data-sopen="(\w+)"/)[1], settingsView.open];
+  };
+  assert.deepEqual(first(), ['players', 'players', 'players', false]);
+  try {
+    state.gameSettingsFirst = true;
+    assert.deepEqual(first(), ['game', 'game', 'game', false]);
+    assert.equal(appEl.innerHTML.match(/data-stab="game"/g).length, 1);
+    assert.match(appEl.innerHTML, /data-stab="players"[\s\S]*data-stab="look"/);
+  } finally { delete state.gameSettingsFirst; }
 });
 
 test('Players and Boards panels mark errors with role="alert" and confirmations with role="status"', () => {

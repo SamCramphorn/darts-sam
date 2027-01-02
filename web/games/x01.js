@@ -2,9 +2,9 @@
 // AGPL v3: see LICENSE and NOTICE, or https://github.com/SonicSamShop/darts-sam
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { value, label } from '../board.js';
+import { SEGMENTS, value, label } from '../board.js';
 import { throwAt } from '../bot.js';
-import { tvCameraFor, unblockedTarget } from '../tv-camera.js';
+import { tvCameraFor, tvCameraForTarget, unblockedTarget } from '../tv-camera.js';
 import { t as tr, tp } from '../i18n.js';
 
 // Every dart worth throwing, best setup darts first.
@@ -79,19 +79,54 @@ function maxCheckout(outMode = 'double', bullRule = 'standard') {
   return outMode === 'double' ? 170 : 180;
 }
 
+export const BOGEYS = new Set([169, 168, 166, 165, 163, 162, 159]);
+const DOUBLE_RANK = { 16: 22, 20: 21, 18: 19, 12: 18, 10: 17, 8: 17, 14: 15, 6: 14, 4: 13, 2: 11, 25: 10 };
+
+function halvingChain(seg) {
+  const out = new Set();
+  let cur = seg;
+  while (cur && cur !== 25 && cur % 2 === 0) {
+    cur /= 2;
+    out.add(cur);
+  }
+  return out;
+}
+
+function ringDistance(ring, a, b) {
+  if (a === b) return 0;
+  if (a === 25 || b === 25) return 4;
+  const ia = ring.indexOf(a), ib = ring.indexOf(b);
+  if (ia < 0 || ib < 0) return 5;
+  const diff = Math.abs(ia - ib);
+  return Math.min(diff, ring.length - diff);
+}
+
+function handSideBonus(seg, hand, ring) {
+  if (!hand || seg === 25) return 0;
+  const idx = ring.indexOf(seg);
+  if (idx < 0) return 0;
+  // Indices 1..9 are right side of the board; 11..19 are left side.
+  if (hand === 'left') return idx >= 11 ? 3 : 0;
+  return idx >= 1 && idx <= 9 ? 1 : 0;
+}
+
 // The route to show for `score` with `darts` left in this visit, or null if
 // it can't be finished. `outMode` is 'double' (or true), 'master', or 'straight' (or false).
 // `bullRule` is 'standard', '50_100', '75', or 'bullout'.
-export function checkout(score, darts, outMode = 'double', bullRule = 'standard') {
+// `prefs` is optional { favDouble?: number, hand?: 'right'|'left', ring?: number[] }.
+export function checkout(score, darts, outMode = 'double', bullRule = 'standard', prefs = null) {
   const mode = outMode === true ? 'double' : outMode === false ? 'straight' : outMode;
+  const hasCustomPrefs = !!(prefs?.ring || prefs?.favDouble || prefs?.hand === 'left');
   if (bullRule === 'standard' && mode === 'double') {
-    if (darts >= 3 && THREE[score]) return THREE[score];
-    if (darts === 2 && TWO[score]) return TWO[score];
-    if (darts === 2 && THREE[score]?.length <= 2) return THREE[score];
-    if (darts === 1 && score === 50) return [{ seg: 25, mult: 2 }];
-    if (darts === 1 && score <= 40 && score % 2 === 0) return [{ seg: score / 2, mult: 2 }];
+    const curated = darts >= 3 ? THREE[score]
+      : darts === 2 ? (TWO[score] ?? (THREE[score]?.length <= 2 ? THREE[score] : null))
+      : score === 50 ? [{ seg: 25, mult: 2 }]
+      : score <= 40 && score % 2 === 0 ? [{ seg: score / 2, mult: 2 }] : null;
+    if (!hasCustomPrefs) return curated ?? search(score, darts, mode, bullRule, prefs);
+    // Keep the curated PDC route when it already finishes on the player's favourite double.
+    if (!prefs.ring && prefs.favDouble && curated?.length && curated.at(-1).seg === prefs.favDouble) return curated;
   }
-  return search(score, darts, mode, bullRule);
+  return search(score, darts, mode, bullRule, prefs);
 }
 
 // Whether a dart `d` thrown with `left` remaining (k = 0, 1, 2 in the visit)
@@ -104,24 +139,134 @@ export function doubleAttempt(left, d, k) {
   return aim ? { aim, hit: d.mult === 2 && value(d) === left } : null;
 }
 
-function search(score, darts, mode, bullRule = 'standard') {
+// Dynamic checkout solver: finds the shortest finish and ranks candidates by
+// favourite double, halving chain, single-dart setup simplicity, handedness, and board travel.
+function search(score, darts, mode, bullRule = 'standard', prefs = null) {
   const val = d => x01Value(d, bullRule);
+  const ring = prefs?.ring ?? SEGMENTS;
+  const fav = prefs?.favDouble ?? null;
+  const chain = fav ? halvingChain(fav) : null;
+  const hand = prefs?.hand ?? 'right';
   const lasts = bullRule === 'bullout' ? [{ seg: 25, mult: 2 }] : mode === 'double' ? DOUBLES : mode === 'master' ? MASTERS : SETUP;
+
+  const scoreRoute = route => {
+    const last = route.at(-1);
+    let pts = (DOUBLE_RANK[last.seg] ?? 4) + handSideBonus(last.seg, hand, ring);
+    if (fav && last.mult === 2) {
+      if (last.seg === fav) pts += 120;
+      else if (chain.has(last.seg)) pts += 45;
+    }
+    for (let i = 0; i < route.length - 1; i++) {
+      const d = route[i];
+      // Singles are far safer setup darts than trebles or doubles.
+      pts += d.mult === 1 ? 14 : d.mult === 3 ? 5 : 2;
+      if (d.seg !== 25) pts += d.seg * 0.08;
+      pts -= ringDistance(ring, d.seg, route[i + 1].seg) * 0.4;
+    }
+    return pts;
+  };
+
+  // Pre-index setup darts by value for O(1) 3-dart lookup (best setup dart per value).
+  const byVal = new Map();
+  for (const d of SETUP) {
+    const v = val(d);
+    const prev = byVal.get(v);
+    if (!prev || (d.mult === 1 && prev.mult !== 1)) byVal.set(v, d);
+  }
+
   for (let n = 1; n <= darts; n++) {
+    let best = null, bestPts = -Infinity;
     for (const last of lasts) {
       const rest = score - val(last);
       if (rest < 0) continue;
-      if (n === 1) { if (rest === 0) return [last]; continue; }
+      if (n === 1) {
+        if (rest === 0) {
+          const pts = scoreRoute([last]);
+          if (pts > bestPts) { best = [last]; bestPts = pts; }
+        }
+        continue;
+      }
+      if (n === 2) {
+        for (const a of SETUP) {
+          if (rest - val(a) !== 0) continue;
+          const cand = [a, last], pts = scoreRoute(cand);
+          if (pts > bestPts) { best = cand; bestPts = pts; }
+        }
+        continue;
+      }
       for (const a of SETUP) {
         const r2 = rest - val(a);
-        if (r2 < 0) continue;
-        if (n === 2) { if (r2 === 0) return [a, last]; continue; }
-        const b = SETUP.find(b => val(b) === r2);
-        if (b) return [a, b, last];
+        if (r2 <= 0) continue;
+        const b = byVal.get(r2);
+        if (!b) continue;
+        const cand = [a, b, last], pts = scoreRoute(cand);
+        if (pts > bestPts) { best = cand; bestPts = pts; }
+      }
+    }
+    if (best) return best;
+  }
+  return null;
+}
+
+// Setup-phase bogey avoidance (171–350): alerts when the default T20 line risks leaving
+// a bogey number (169, 168, 166, 165, 163, 162, 159) and suggests a clean switch bed.
+export function bogeyAdvice(score, dartsLeft, outMode = 'double', bullRule = 'standard', prefs = null) {
+  if (outMode !== 'double' || bullRule !== 'standard' || prefs?.ring) return null;
+  if (score < 171 || score > 350 || dartsLeft < 1 || dartsLeft > 3) return null;
+  let avoids = null;
+  if (dartsLeft === 1) {
+    if (BOGEYS.has(score - 60)) avoids = score - 60;
+    else if (BOGEYS.has(score - 20)) avoids = score - 20;
+  } else if (dartsLeft === 2 && BOGEYS.has(score - 120)) {
+    avoids = score - 120;
+  } else if (dartsLeft === 3 && BOGEYS.has(score - 180)) {
+    avoids = score - 180;
+  }
+  if (avoids == null) return null;
+
+  // Prefer the highest-scoring switch treble (19 down to 14) whose treble & single both dodge bogeys.
+  for (const seg of [19, 18, 17, 16, 15, 14]) {
+    const tRem = score - seg * 3, sRem = score - seg;
+    if (dartsLeft === 1) {
+      if (!BOGEYS.has(tRem) && !BOGEYS.has(sRem)) {
+        return { target: { seg, mult: 3 }, avoids, leaves: tRem };
+      }
+    } else {
+      const remAfter = tRem - (dartsLeft - 1) * 60;
+      if (!BOGEYS.has(remAfter) && !BOGEYS.has(tRem)) {
+        return { target: { seg, mult: 3 }, avoids, leaves: tRem };
       }
     }
   }
   return null;
+}
+
+// Miss-safe / border-aiming tip: for 2-dart finishes (21–60), finds an adjacent wire
+// pair (a/b) on the board where hitting either single leaves a clean 1-dart double.
+export function safeTip(score, dartsLeft, outMode = 'double', bullRule = 'standard', prefs = null) {
+  if (outMode !== 'double' || bullRule !== 'standard' || dartsLeft < 2 || score < 21 || score > 60) return null;
+  const ring = prefs?.ring ?? SEGMENTS;
+  const fav = prefs?.favDouble ?? null;
+  const isDbl = rem => rem === 50 || (rem >= 2 && rem <= 40 && rem % 2 === 0);
+  const dblScore = rem => {
+    const seg = rem === 50 ? 25 : rem / 2;
+    return (DOUBLE_RANK[seg] ?? 4) + (fav && seg === fav ? 40 : 0);
+  };
+  let best = null, bestPts = -Infinity;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length];
+    const leaveA = score - a, leaveB = score - b;
+    if (!isDbl(leaveA) || !isDbl(leaveB)) continue;
+    const pts = dblScore(leaveA) + dblScore(leaveB);
+    if (pts > bestPts) {
+      bestPts = pts;
+      // Order higher-scoring double leave first so the tip reads naturally (e.g. 16/8 on 48).
+      best = dblScore(leaveA) >= dblScore(leaveB)
+        ? { a, b, leaveA, leaveB }
+        : { a: b, b: a, leaveA: leaveB, leaveB: leaveA };
+    }
+  }
+  return best;
 }
 
 // Matches saved before there were legs and sets have neither option: one leg.
@@ -405,54 +550,75 @@ export default {
     return throwAt(aim, finishing ? skill.finish : skill.spread, random);
   },
 
-  checkoutRoute(s, { checkouts = true } = {}) {
+  checkoutRoute(s, { checkouts = true, prefs = null } = {}) {
     if (s.turnOver || !checkouts || s.winner != null || !s.opened[s.current]) return null;
-    const route = checkout(s.score[s.current], 3 - s.turn.length, s.opts.out ?? 'double', s.opts.bull ?? 'standard');
+    const route = checkout(s.score[s.current], 3 - s.turn.length, s.opts.out ?? 'double', s.opts.bull ?? 'standard', prefs);
     return route ? route.map(label) : null;
   },
 
-  // When you can't check out with the darts left in hand, the bed from the 3-dart
-  // chart that sets up the next visit (respecting blocked T20/T19 cover shots).
-  setupTarget(s, { checkouts = true } = {}) {
+  // When you can't check out with the darts left in hand, either bogey-avoidance setup
+  // (171–350) or the bed from the 3-dart chart that sets up the next visit.
+  setupTarget(s, { checkouts = true, prefs = null } = {}) {
     if (s.turnOver || !checkouts || s.winner != null || !s.opened[s.current]) return null;
     const p = s.current, n = s.score[p], outMode = s.opts.out ?? 'double', bullRule = s.opts.bull ?? 'standard';
     const dartsLeft = 3 - s.turn.length;
+    if (dartsLeft <= 0) return null;
+    const bogey = bogeyAdvice(n, dartsLeft, outMode, bullRule, prefs);
+    if (bogey) return unblockedTarget(bogey.target, s.turn);
     const max = maxCheckout(outMode, bullRule);
-    if (n > max || dartsLeft >= 3 || dartsLeft <= 0) return null;
+    if (n > max || dartsLeft >= 3) return null;
     if (s.opts.maxDarts && s.opts.maxDarts - s.legThrown[p] <= dartsLeft) return null;
-    if (checkout(n, dartsLeft, outMode, bullRule)) return null;
-    const bed = checkout(n, 3, outMode, bullRule)?.[0] ?? null;
+    if (checkout(n, dartsLeft, outMode, bullRule, prefs)) return null;
+    const bed = checkout(n, 3, outMode, bullRule, prefs)?.[0] ?? null;
     return bed ? unblockedTarget(bed, s.turn) : null;
   },
 
-  hint(s, { checkouts = true } = {}) {
+  hint(s, { checkouts = true, prefs = null } = {}) {
     if (s.turnOver) return '';
     const eqPrefix = s.equalizer ? tr('Equal darts: finish in under {n} darts to steal', { n: s.equalizer.darts }) : '';
     if (!checkouts) return eqPrefix;
     if (!s.opened[s.current]) return tr('Double in: hit any double to start');
-    const route = this.checkoutRoute(s, { checkouts });
+    const route = this.checkoutRoute(s, { checkouts, prefs });
     if (route) return eqPrefix ? `${eqPrefix} · ${route.join('  ')}` : tr('Checkout: {route}', { route: route.join('  ') });
-    const setup = this.setupTarget(s, { checkouts });
+    const bogey = bogeyAdvice(s.score[s.current], 3 - s.turn.length, s.opts.out ?? 'double', s.opts.bull ?? 'standard', prefs);
+    if (bogey) {
+      const msg = tr('Avoid {bogey}: aim {target}', { bogey: bogey.avoids, target: label(bogey.target) });
+      return eqPrefix ? `${eqPrefix} · ${msg}` : msg;
+    }
+    const setup = this.setupTarget(s, { checkouts, prefs });
     if (setup) return eqPrefix ? `${eqPrefix} · ${label(setup)}` : tr('Setup: {target}', { target: label(setup) });
     return eqPrefix;
   },
 
+  // Optional miss-safe border-aiming tip for Detailed mode (e.g. 16/8 wire on 48).
+  safeHint(s, { checkouts = true, prefs = null } = {}) {
+    if (s.turnOver || !checkouts || s.winner != null || !s.opened[s.current]) return '';
+    const tip = safeTip(s.score[s.current], 3 - s.turn.length, s.opts.out ?? 'double', s.opts.bull ?? 'standard', prefs);
+    if (!tip) return '';
+    const dbl = rem => rem === 50 ? tr('Bull') : `D${rem / 2}`;
+    return tr('Aim {a}/{b} wire ({a} → {da}, {b} → {db})', { a: tip.a, b: tip.b, da: dbl(tip.leaveA), db: dbl(tip.leaveB) });
+  },
+
   // The first recommended bed of the current checkout route (or setup shot), to highlight subtly on the board.
-  checkoutTarget(s, { checkouts = true } = {}) {
+  checkoutTarget(s, { checkouts = true, prefs = null } = {}) {
     if (s.turnOver || !checkouts || s.winner != null) return null;
     if (!s.opened[s.current]) return { seg: 20, mult: 2 };
-    return checkout(s.score[s.current], 3 - s.turn.length, s.opts.out ?? 'double', s.opts.bull ?? 'standard')?.[0]
-      ?? this.setupTarget(s, { checkouts });
+    return checkout(s.score[s.current], 3 - s.turn.length, s.opts.out ?? 'double', s.opts.bull ?? 'standard', prefs)?.[0]
+      ?? this.setupTarget(s, { checkouts, prefs });
   },
 
   // Dynamic TV broadcast camera framing for TV view (top 20s scoring, switch beds, double & bull zooms).
-  tvCamera(s) {
+  tvCamera(s, { prefs = null } = {}) {
     if (s.winner != null) return tvCameraFor(0);
     const p = s.current, n = s.score[p], outMode = s.opts.out ?? 'double', bullRule = s.opts.bull ?? 'standard';
     const dartsLeft = Math.max(1, 3 - s.turn.length);
+    if (s.opened[p]) {
+      const bogey = bogeyAdvice(n, dartsLeft, outMode, bullRule, prefs);
+      if (bogey) return tvCameraForTarget(unblockedTarget(bogey.target, s.turn));
+    }
     const max = maxCheckout(outMode, bullRule);
-    const liveRoute = n <= max ? checkout(n, dartsLeft, outMode, bullRule) : null;
-    const route = liveRoute ?? (n <= max && dartsLeft < 3 ? checkout(n, 3, outMode, bullRule) : null);
+    const liveRoute = n <= max ? checkout(n, dartsLeft, outMode, bullRule, prefs) : null;
+    const route = liveRoute ?? (n <= max && dartsLeft < 3 ? checkout(n, 3, outMode, bullRule, prefs) : null);
     return tvCameraFor(n, route, { opened: s.opened[p], turn: s.turn, canFinish: !!liveRoute });
   },
 };

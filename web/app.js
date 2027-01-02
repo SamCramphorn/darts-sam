@@ -601,6 +601,17 @@ export function setPlayerFlag(id, code) {
     globalThis.navigator?.serviceWorker?.controller?.postMessage({ cache: [url] });
   }
 }
+export const playerPref = id => settings.playerPrefs?.[id] ?? {};
+export function setPlayerPref(id, patch) {
+  const next = { ...(settings.playerPrefs ?? {}) };
+  const cur = { ...(next[id] ?? {}), ...patch };
+  if (!cur.favDouble) delete cur.favDouble;
+  if (!cur.hand || cur.hand === 'right') delete cur.hand;
+  if (Object.keys(cur).length) next[id] = cur;
+  else delete next[id];
+  settings.playerPrefs = next;
+  saveSettings();
+}
 export function saveSettings() { data.saveSetting('settings', settings); data.sync(); }
 // Somebody new starts with the TV view, Simple mode and each dart called (newdefaults.js). Asked again whenever what
 // it goes by has just been heard: who is here, what is switched on, and what the server at home has.
@@ -665,6 +676,11 @@ function synced({ remapped, pulled, sent, tournaments }) {
     if (settings.flags?.[old]) {
       settings.flags = { ...settings.flags, [id]: settings.flags[old] };
       delete settings.flags[old];
+      saveSettings();
+    }
+    if (settings.playerPrefs?.[old]) {
+      settings.playerPrefs = { ...settings.playerPrefs, [id]: settings.playerPrefs[old] };
+      delete settings.playerPrefs[old];
       saveSettings();
     }
   }
@@ -2657,6 +2673,14 @@ $app.addEventListener('change', e => {
   }
   if (e.target.dataset?.flag !== undefined) {
     setPlayerFlag(+e.target.dataset.flag, e.target.value);
+    return keepFocus(renderSettings, focusSelectorFor(e.target));
+  }
+  if (e.target.dataset?.favdouble !== undefined) {
+    setPlayerPref(+e.target.dataset.favdouble, { favDouble: e.target.value ? +e.target.value : null });
+    return keepFocus(renderSettings, focusSelectorFor(e.target));
+  }
+  if (e.target.dataset?.hand !== undefined) {
+    setPlayerPref(+e.target.dataset.hand, { hand: e.target.value });
     return keepFocus(renderSettings, focusSelectorFor(e.target));
   }
   if (e.target.dataset?.actLimit !== undefined) {

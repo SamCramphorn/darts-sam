@@ -258,14 +258,14 @@ def main():
         sg = [throw(0, 1, 25, 2), throw(0, 1, 25, 1), throw(0, 1, 25, 2)]
         assert db.save_match("sg3", match(3, [alex["id"]], sg, game="segment", opts={"seg": 25, "counts": "treble", "darts": 30}))
         d = db.stats(alex["id"], "segment")["detail"]
-        assert d["hit_rate"] == 55.6 and d["points_per_dart"] == 1.22, d
+        assert d["hit_rate"] == 55.6 and d["points_per_dart"] == 1.22 and d["hits"] == 5 and d["points"] == 11 and d["best_run"] == 2, d
 
         # 99 Darts: any ring of the number is a hit; the rates are of every dart thrown
         dd = [throw(0, 1, 20, 1), throw(0, 1, 20, 3), throw(0, 1, 5, 1), throw(0, 2, 20, 2)]
         assert db.save_match("dd1", match(1, [alex["id"]], dd, winner=0, game="d99", opts={"seg": 20, "darts": 33}))
         d = db.stats(alex["id"], "d99")["detail"]
         assert d == {"hit_rate": 75.0, "single_rate": 25.0, "double_rate": 25.0, "treble_rate": 25.0,
-                     "best_rate": 75.0, "darts": 4, "best_run": 2, "best_points": 6}, d
+                     "hits": 3, "points": 6, "best_rate": 75.0, "darts": 4, "best_run": 2, "best_points": 6}, d
         # A new game starts a fresh run. A different player's visit doesn't break it.
         bulls = [throw(0, 1, 25, 2)] * 3 + [throw(1, 1, 1, 1)] * 3 + [throw(0, 2, 25, 1)]
         assert db.save_match("dd2", match(1, [alex["id"], sam["id"]], bulls, game="d99", opts={"seg": 25}))
@@ -276,7 +276,7 @@ def main():
         bull_throws = [throw(0, 1, 25, 2), throw(0, 1, 25, 1), throw(0, 1, 20, 3), throw(0, 2, 25, 2)]
         assert db.save_match("bull1", match(1, [alex["id"]], bull_throws, winner=0, game="bullseye", opts={"mode": "darts", "darts": 30}))
         d = db.stats(alex["id"], "bullseye")["detail"]
-        assert d == {"hit_rate": 75.0, "bulls": 2, "outer": 1, "points_per_dart": 1.25, "best_points": 5}, d
+        assert d == {"hit_rate": 75.0, "hits": 3, "points": 5, "best_run": 2, "bulls": 2, "outer": 1, "points_per_dart": 1.25, "best_points": 5}, d
 
         # Random Checkout: the server makes the same targets from the seed as the app.
         # Expected lists are the output of

@@ -52,7 +52,7 @@ import {
   loadBases, photoAsk, photosOn, slipHtml
 } from './earned.js';
 import {
-  $app, account, atmosphereOn, autoScoreOn, boardClaim, boardScoring, cameraCount, careerOpt, castButtonHtml, connected, countError, dartsName, data, esc, fit, flagHtml, flagHtmlFor, flagOf, gameEvent, goHome, guestGameWon, icon, mark, markQuit, match, online, phone, publishTv, queueSync, quitElsewhere,
+  $app, account, atmosphereOn, autoScoreOn, boardClaim, boardScoring, cameraCount, careerOpt, castButtonHtml, connected, countError, dartsName, data, esc, fit, flagHtml, flagHtmlFor, flagOf, gameEvent, goHome, guestGameWon, icon, mark, markQuit, match, online, phone, playerPref, publishTv, queueSync, quitElsewhere,
   wsSend, refreshStatus, replayStatus, rtc, saveSettings, say, sayBanter, screen, setMatch, setScreen, setsOf, settings, setup, sfx, sfxOn, speakingNow, speech, store, tracker, voice, whenQuiet
 } from '../app.js';
 
@@ -1829,7 +1829,7 @@ const simpleHtml = (game, s, { tv, pad, inSlots, total, noteText, hintText, coCl
   </div>`;
   return `<div class="simple-board">
     <div class="simple-rem${nobar ? ' nobar' : ''}${marks ? ` marked" style="--rows:${s.players.length};--len:${Math.max(...s.players.map(p => p.length))}` : '" role="status'}">
-      ${head || isOnlineMatch(match) ? `<div class="name">${head}${onlineTurnPill(s)}</div>` : ''}
+      ${head || avgHtml || isOnlineMatch(match) ? `<div class="name">${head ? `<span class="simple-head">${head}</span>` : ''}${onlineTurnPill(s)}${avgHtml}</div>` : ''}
       <div class="big">${sum.big}</div>
       ${need}${meta}${others}${marks && `<div class="simple-marks">${marks}</div>`}
     </div>
@@ -3613,9 +3613,11 @@ export function renderGame() {
     !turnWaiting() && !view.turn.length && !view.turnOver && view.lastVisit?.auto;
   const slotStage = splitVisit && inlineRecap ? flash.stage : view;
   // On a phone the finish is in the boxes of the darts still in hand; the bed that leaves one, where there is none yet.
+  const curPrefs = st => { const pid = match?.playerIds?.[st.current]; return pid != null ? playerPref(pid) : null; };
+  const coOpts = { checkouts: settings.checkouts !== false, prefs: curPrefs(view) };
   const aiming = phoneUi && !warming && !held && !pulling && !flashing && view.winner == null && settings.checkouts !== false;
-  const route = (aiming && game.checkoutRoute?.(view)) || [];
-  const leave = aiming && !route.length ? game.setupTarget?.(view) ?? null : null;
+  const route = (aiming && game.checkoutRoute?.(view, coOpts)) || [];
+  const leave = aiming && !route.length ? game.setupTarget?.(view, coOpts) ?? null : null;
   const slots = [0, 1, 2].slice(0, Math.max(splitVisit && inlineRecap ? shown.length : inSlots.length, game.visitLimit?.(slotStage) ?? 3)).map(i => {
     if (splitVisit && inlineRecap) return sportSlot(game, flash.stage, shown[i], i);
     const k = i - inSlots.length;
@@ -3788,9 +3790,11 @@ export function renderGame() {
       next: inlineRecap ? flash.next : '', pull: !landingPreview && (pulling || flash?.onPull),
     });
   };
-  const hintText = !sportCard && !warming && view.winner == null && game.hint && !cameraWaiting() ? game.hint(view, { checkouts: coHints }) : '';
-  const onFinish = !warming && view.winner == null && !!game.checkoutRoute?.(view, { checkouts: coHints });
-  const onSetup = !warming && view.winner == null && !onFinish && !!game.setupTarget?.(view, { checkouts: coHints });
+  const hintOpts = { checkouts: coHints, prefs: curPrefs(view) };
+  const hintText = !sportCard && !warming && view.winner == null && game.hint && !cameraWaiting() ? game.hint(view, hintOpts) : '';
+  const safeAlt = !simple && !sportCard && !warming && view.winner == null && !cameraWaiting() ? (game.safeHint?.(view, hintOpts) ?? '') : '';
+  const onFinish = !warming && view.winner == null && !!game.checkoutRoute?.(view, hintOpts);
+  const onSetup = !warming && view.winner == null && !onFinish && !!game.setupTarget?.(view, hintOpts);
   const coClass = onFinish ? ' checkout-on' : onSetup ? ' checkout-on setup-on' : '';  // checkout or setup suggestion: made to stand out
   const showTvRemain = !simple && tv && !phoneUi && !sports && !warming && !flashing && view.winner == null;
   const inlineCardCo = !simple && !tv && !warming && !flashing && (onFinish || onSetup) && s.players.length === 1;
@@ -3846,7 +3850,7 @@ export function renderGame() {
         : game.summary(view, i, summaryView());
       const cur = warming ? i === w.current : view.winner == null && i === curSeat;
       const big = inlineCardCo && cur
-        ? `<div class="score-row"><div class="big">${v.big}</div><div class="pcard-co${coClass}">${esc(hintText)}</div></div>`
+        ? `<div class="score-row"><div class="big">${v.big}</div><div class="pcard-co${coClass}">${esc(hintText)}${safeAlt ? `<details class="safe-alt"><summary>${t('Safe / alt')}</summary><span>${esc(safeAlt)}</span></details>` : ''}</div></div>`
         : `<div class="big">${v.big}</div>`;
       return `<div class="pcard ${!warming && !onlineDisputed && view.winner != null && view.winner >= 0 && view.winner === i ? 'win' : cur ? 'cur' : ''}${v.out ? ' out' : ''}${warming ? '' : moved(i)}">
         <div class="name">${playerFlag(i)}${esc(p)}${playingWith(i)}${onlineSeatBadge(i)}</div>${cur && !warming ? onlineTurnPill(view) : ''}${big}<div class="small${game.id === 'free' && freeAvgOn() ? ' twoline' : ''}">${careerActive() ? thrownApart(v.small) : v.small}</div></div>`;
@@ -3896,7 +3900,7 @@ export function renderGame() {
     ${!sports && !phoneUi && (!simple || game.needsChoice?.(view)) && game.panel ? game.panel(review ?? view, isRealtimeGame(match) ? rtStatus(s) : null) : ''}
     ${(simple && !splitVisit) || sportFinish || review || phoneUi ? '' : renderTray(visit)}
     ${!sports && !simple && !phoneUi && game.hint && !(view.opts.teams && view.winner != null) && !showTvRemain && !inlineCardCo && !(s.players.length === 1 && game.checkoutRoute && !hintText)
-      ? `<div class="hint${coClass}${hintText.length > 32 ? ' long' : ''}">${esc(hintText)}</div>` : ''}
+      ? `<div class="hint${coClass}${hintText.length > 32 ? ' long' : ''}">${esc(hintText)}${safeAlt ? `<details class="safe-alt"><summary>${t('Safe / alt')}</summary><span>${esc(safeAlt)}</span></details>` : ''}</div>` : ''}
     ${s.winner != null && match.opts?.career ? careerResultHtml(match) : ''}${s.winner != null ? earnedLine() : ''}
     <div class="statusslot${s.winner != null && banner && !sportFinish && !phoneUi ? ' won' : ''}"><div class="statusslot-in">
     ${phoneUi && !seeks ? findLine('game') : ''}
@@ -4104,10 +4108,10 @@ export function renderGame() {
   const target = sportFinish ? null : game.target?.(boardState) ?? null;
   const framing = sports && !warming && !pad && !grid && !summary && (!tv || tvCamOn()) ? sportCamera(game, boardState, suggested) : null;
   const coOn = settings.checkouts !== false && settings.checkoutHighlight !== false;
-  const coTarget = !target && !botUp(s) ? game.checkoutTarget?.(view, { checkouts: coOn }) ?? null : null;
+  const coTarget = !target && !botUp(s) ? game.checkoutTarget?.(view, { checkouts: coOn, prefs: curPrefs(view) }) ?? null : null;
   // On a phone's own layout "Full board" is all of it, in either view, and so is the board a dart is put right on: a finger doesn't drag it there.
   const wholeBoard = phoneUi && (localEdit?.index != null || !tvCamOn());
-  let tvCam = tv && !pad && !grid && !summary && tvCamOn() && !wholeBoard ? framing ?? withNeighbours(game.tvCamera?.(boardState) ?? (target ? cameraForBed(target) : null)) : null;
+  let tvCam = tv && !pad && !grid && !summary && tvCamOn() && !wholeBoard ? framing ?? withNeighbours(game.tvCamera?.(boardState, { prefs: curPrefs(boardState) }) ?? (target ? cameraForBed(target) : null)) : null;
   const autoCamKey = tvCam ? tvCam.viewBox.map(n => Math.round(n)).join(',') : '';
   if (!tvCam || view.winner != null || arrive || ((grew || shrank) && !view.turn.length) || autoCamKey !== lastAutoCamKey) tvPanned = false;
   lastAutoCamKey = autoCamKey;

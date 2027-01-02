@@ -6,7 +6,7 @@
 // of darts, removing them), and the box for a new player, which the menu has too.
 
 import {
-  account, addToLineup, MAX_PLAYERS, cleanSetup, countriesFor, data, esc, flagCode, flagHtml, grams, loadPlayers, nameOf, players, saveSetup, screen, seats, setDarts,
+  account, addToLineup, MAX_PLAYERS, cleanSetup, countriesFor, data, esc, flagCode, flagHtml, grams, loadPlayers, nameOf, playerPref, players, saveSetup, screen, seats, setDarts,
   setPlayerFlag, setsOf, setup, store, throwsKept
 } from '../app.js';
 import { DARTS_DETAILS } from '../sync.js';
@@ -42,6 +42,11 @@ const CHOICES = {
     ['Small flight', 'small'], ['Other flight', 'other']],
 };
 const PICKED = ['tungsten', 'shape', 'grip', 'shaft', 'flight'];
+const FAV_DOUBLES = [
+  ['', 'Standard (PDC)'], [16, 'D16'], [20, 'D20'], [18, 'D18'], [12, 'D12'],
+  [10, 'D10'], [8, 'D8'], [14, 'D14'], [6, 'D6'], [4, 'D4'], [25, 'Bull'],
+];
+const HANDS = [['right', 'Right-handed'], ['left', 'Left-handed']];
 const choiceText = (key, v) => {
   const found = CHOICES[key].find(([, value]) => value === v)?.[0] ?? '';
   return found ? (key === 'tungsten' ? found : t(found)) : '';
@@ -176,6 +181,15 @@ export function playersPanel() {
         <option value="">${t('None')}</option>
         ${countries.map(([code, , name]) => `<option value="${code}" ${code === flagCode(p.id) ? 'selected' : ''}>${esc(name)}</option>`).join('')}
       </select>
+      <h3>${t('Checkout preferences')}</h3>
+      <div class="picks">
+        <label class="pick"><select class="plain" data-favdouble="${p.id}" aria-label="${esc(t('Favourite double for {name}', { name: p.name }))}">
+          ${FAV_DOUBLES.map(([v, lbl]) => `<option value="${v}" ${(playerPref(p.id)?.favDouble ?? '') === v ? 'selected' : ''}>${v === '' || v === 25 ? t(lbl) : lbl}</option>`).join('')}
+        </select></label>
+        <label class="pick"><select class="plain" data-hand="${p.id}" aria-label="${esc(t('Handedness for {name}', { name: p.name }))}">
+          ${HANDS.map(([v, lbl]) => `<option value="${v}" ${(playerPref(p.id)?.hand ?? 'right') === v ? 'selected' : ''}>${t(lbl)}</option>`).join('')}
+        </select></label>
+      </div>
       <h3>${t('Darts')}</h3>
       ${sets.length || roster.dartsForm === 'new' ? '' : `<p class="muted small">${t('Add the darts they throw to see stats for each set.')}</p>`}
       ${sets.map(d => roster.dartsForm === d.id ? form(p, d) : `<button class="pline ${d.retired ? 'away' : ''}" data-act="editdarts" data-id="${esc(d.id)}">

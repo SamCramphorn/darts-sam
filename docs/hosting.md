@@ -170,6 +170,7 @@ nano /etc/dartssam/host.json
   | `zombies` | Zombie Siege |
   | `siegeModels` | Zombie Siege's new 3D models |
   | `cameraIds` | Windows and macOS cameras named by the system's own id (the server at home only) |
+  | `gameSettingsFirst` | Settings: In game comes first among the tabs and in the phone's list, and is the one Settings opens on |
   | `throwAnalyser` | A video of your throw, looked at on your own device |
   | `tvLogin` | Signing in on a TV by scanning a QR code with a phone: the LG launcher, 1.1.0 or later (the hosted site only) |
 

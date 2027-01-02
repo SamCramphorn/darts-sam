@@ -2684,6 +2684,13 @@ input[type=date], input[type=datetime-local] { color-scheme: dark; }
 .wear-custom { gap: 8px; flex-wrap: wrap; align-items: center; }
 .wear-postmatch { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 10px auto 0; padding: 9px 14px; max-width: 680px; border-radius: 10px; font-size: 14px; background: color-mix(in srgb, var(--panel, #181a1f) 85%, transparent); border: 1px solid var(--line); }
 .wear-postmatch .row { gap: 8px; align-items: center; }
+/* Detailed-mode expandable miss-safe / border-aiming tip (CHK-01) */
+.safe-alt { margin-top: 4px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.safe-alt summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 4px; opacity: .85; }
+.safe-alt summary::-webkit-details-marker { display: none; }
+.safe-alt summary::before { content: '▸'; font-size: 10px; }
+.safe-alt[open] summary::before { content: '▾'; }
+.safe-alt span { display: block; margin-top: 2px; color: var(--ink, var(--fg, #fff)); opacity: .9; }
 @media (max-width: 480px) {
   .wear-card { flex-direction: column; align-items: center; }
   .wear-info { width: 100%; }
@@ -5470,3 +5477,8 @@ html .leftask .mm-rate, html .mm-last .mm-rate { margin: 0; padding: 0; backgrou
 /* Reaction clips (reactions.js): over the game for a couple of seconds, and taps go through it. */
 .reaction-clip { position: fixed; left: 50%; bottom: calc(12px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(440px, 86vw);
   aspect-ratio: 16 / 9; border-radius: 14px; box-shadow: 0 10px 30px rgb(0 0 0 / .45); z-index: 60; pointer-events: none; }
+
+/* The score cartoons on the home page (home.html and screens/landing.js). */
+.site .fun-carousel { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; width: min(760px, 100%); margin: 0 auto; }
+.site .fun-clips { display: flex; gap: 16px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.site .fun-clips video { flex: 0 0 100%; min-width: 0; height: auto; aspect-ratio: 16 / 9; scroll-snap-align: start; box-sizing: border-box; border: 1px solid var(--line); border-radius: 18px; background: #000; }
