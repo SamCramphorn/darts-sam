@@ -838,7 +838,7 @@ test('roomToMatch backfills multi-game options and groupSeatsByBoard groups 2v2 
     log: [],
   }, 'a1');
   assert.equal(cricketMatch.gameId, 'cricket');
-  assert.deepEqual(cricketMatch.opts, {});
+  assert.deepEqual(cricketMatch.opts, { targets: 'standard', alternate: false });
   assert.equal(compute(cricketMatch).players.length, 2);
 
   const killerMatch = roomToMatch({
@@ -1211,12 +1211,15 @@ test('ONL-09: onlineOptionsForGame filters mode-specific options accurately', ()
     seats: [{ displayName: 'Ann' }, { displayName: 'Ben' }] });
   assert.ok(!gameById('snooker').needsChoice(compute(room)), 'the next dart can be thrown');
   const x01 = onlineOptionsForGame(gameById('x01'), {});
-  assert.deepEqual(x01.map(e => e.opt.key), ['start', 'legs', 'sets', 'in', 'out', 'maxDarts']);
+  assert.deepEqual(x01.map(e => e.opt.key), ['start', 'legs', 'sets', 'in', 'out', 'maxDarts', 'equalDarts', 'bull', 'alternate']);
   assert.equal(x01.every(e => e.locked === false), true);
   assert.equal(x01.find(e => e.opt.key === 'maxDarts').opt.zero, 'Unlimited');
 
+  // Cricket options
+  assert.deepEqual(onlineOptionsForGame(gameById('cricket'), {}).map(e => e.opt.key), ['targets', 'alternate']);
+
   // Zero-option games return empty array
-  for (const id of ['cricket', 'bermuda', 'free']) {
+  for (const id of ['bermuda', 'free']) {
     assert.deepEqual(onlineOptionsForGame(gameById(id), {}), [], `${id} has no options`);
   }
 
