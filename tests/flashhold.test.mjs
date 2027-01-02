@@ -774,7 +774,7 @@ test('Simple mode shows only remaining, checkout and visit score across Card and
   appStub.__setCam(true, 2);
   state.autoScore = true;
   state.settings.simple = true;
-  delete state.settings.view;
+  state.settings.view = 'cards';
 
   // Card view in Simple mode (X01)
   setupMatch(['Sam', 'Bot'], [null, 5], 'x01', { start: 141, out: 'double' });
@@ -789,7 +789,7 @@ test('Simple mode shows only remaining, checkout and visit score across Card and
   assert.ok(!sideEl.innerHTML.includes('Last visit'));
   assert.ok(!sideEl.innerHTML.includes('quick-acts'));
 
-  // TV view in Simple mode simplifies tvbar too and still shows remaining + checkout + visit score
+  // TV view in Simple mode simplifies tvbar too, shows remaining + checkout + visit score, and keeps avg in-bar for mobile
   state.settings.view = 'tv';
   game.renderGame();
   assert.equal(gameEl.classes.has('simple'), true);
@@ -797,6 +797,7 @@ test('Simple mode shows only remaining, checkout and visit score across Card and
   assert.ok(sideEl.innerHTML.includes('<div class="big">81</div>'));
   assert.ok(sideEl.innerHTML.includes('Checkout: T19  D12'));
   assert.ok(sideEl.innerHTML.includes('simple-visit-score">60</div>'));
+  assert.ok(sideEl.innerHTML.includes('class="in-bar simple-avg">avg '));
   assert.ok(!tvBarEl.innerHTML.includes('100+'));
   assert.ok(!tvBarEl.innerHTML.includes('Average'));
   assert.ok(tvBarEl.innerHTML.includes('81'));

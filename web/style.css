@@ -1616,6 +1616,9 @@ table.tv tr.win td.name { opacity: 1; background: var(--gold); }
 /* While the card is up, the lines under it (an award, "Fix last visit", who throws next) have room of their own: they lay
    over the score. The card has what is left of the side, and its words fit that (--n: how long the score is, flashHtml()). */
 @media (orientation: landscape) and (min-height: 601px) {
+  .side > .statusslot:has(+ .actions) { margin-top: auto; }
+  .side > .statusslot + .actions { margin-top: 0; }
+  .game.tv:not(.simple, .flashing) .side:where(:not(:has(.sport-progress))) > .statusslot:where(:not(.won)) { height: 52px; }
   .game.flashing .side:not(:has(.sports-visit)) > :is(.flashwrap, .tv-flash) { flex: 1 1 0; min-height: 60px; }
   .game.flashing .side:not(:has(.sports-visit)) > .statusslot { display: flex; flex-direction: column; justify-content: flex-end; height: auto; }
   .game.flashing:not(.tv) .side:not(:has(.sports-visit)) > .statusslot { min-height: 52px; }
@@ -1649,7 +1652,7 @@ table.tv tr.win td.name { opacity: 1; background: var(--gold); }
 }
 /* With the board the TV view holds no line empty, and "Fix last visit" lay across the next visit's empty boxes. It waits in their place until the first dart. */
 @media (min-width: 601px) and (min-height: 601px) {
-  .game.tv.simple .side:has(> .statusslot [data-act="local-fix-open"]) .simple-visit { visibility: hidden; }
+  .game.tv.simple .side:has(> .statusslot .online-correct-prompt) .simple-visit { visibility: hidden; }
 }
 @container flash-card (min-height: 0) {
   .game.flashing .vflash .big { font-size: clamp(60px, min(22vh, 100cqh - 104px - 8.8vh, 158cqw / var(--n, 3)), 220px); }
@@ -4375,6 +4378,9 @@ button.online-step:hover { border-color: var(--accent); color: var(--text); }
   .game.tv:has(.nobar) .tvbar { display: none; }
   .nobar .simple-others { display: flex; margin: 0; gap: 0 14px; }
   .nobar .simple-others .in-bar { display: inline; }
+  .nobar .name:has(> .simple-avg) { display: flex; align-items: baseline; justify-content: center; gap: 8px; width: 100%; }
+  .nobar .name:has(> .simple-avg) > .simple-head { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .nobar .name > .simple-avg { display: inline; flex: none; color: var(--muted); font-weight: 600; font-size: .85em; font-variant-numeric: tabular-nums; }
   .game.simple .simple-board:has(> .nobar), .game.simple .simple-rem.nobar { flex-shrink: 0; }
   .simple-board:has(> .nobar) { gap: 6px; }
   .simple-rem.nobar { gap: 0; padding: 4px 12px; }

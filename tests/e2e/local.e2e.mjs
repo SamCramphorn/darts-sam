@@ -125,3 +125,28 @@ test('the switches on Career\'s settings can be pressed', async () => {
   await page.click('[data-act="career-opt"][data-key="coughing"]');
   await until(async () => await on() !== was, 'the switch to turn');
 });
+
+test('on desktop TV view, "Fix last visit" sits below the visit box and right above the buttons', async () => {
+  const page = await e2e.page('/', { size: [1920, 1080] });
+  await startLocal(page, ['Ann', 'Bob']);
+  await page.ev(async () => {
+    const app = await import('/app.js'), g = await import('/screens/game.js');
+    app.settings.view = 'tv';
+    app.settings.simple = false;
+    app.saveSettings();
+    g.renderGame();
+  });
+  await page.throw('T20', 'S20', 'S5');
+  await page.wait('.online-correct-prompt');
+  for (const [width, height] of [[1920, 1080], [1280, 800], [1366, 650]]) {
+    await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    await page.ev(async () => { (await import('/app.js')).fit(); });
+    const pos = await page.ev(() => {
+      const r = s => document.querySelector(s).getBoundingClientRect();
+      const visit = r('.side > .visit'), prompt = r('.online-correct-prompt'), actions = r('.side > .actions');
+      return { visitBottom: Math.round(visit.bottom), promptTop: Math.round(prompt.top), promptBottom: Math.round(prompt.bottom), actionsTop: Math.round(actions.top) };
+    });
+    assert.ok(pos.promptTop >= pos.visitBottom, `${width}x${height}: prompt overlaps visit (${JSON.stringify(pos)})`);
+    assert.ok(pos.actionsTop >= pos.promptBottom && pos.actionsTop - pos.promptBottom <= 20, `${width}x${height}: prompt should sit right above actions (${JSON.stringify(pos)})`);
+  }
+});

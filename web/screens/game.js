@@ -1808,6 +1808,8 @@ const simpleHtml = (game, s, { tv, pad, inSlots, total, noteText, hintText, coCl
   // layout of their own for all that.
   const nobar = game.collection !== 'world-of-sports';
   const rows = tv && nobar && game.tv ? s.players.map((_, i) => game.tv(s, i)) : [];
+  const curAvg = rows[s.current]?.average;
+  const avgHtml = curAvg != null ? `<span class="in-bar simple-avg">${esc(t('avg {avg}', { avg: curAvg }))}</span>` : '';
   const won = (label, key) => `<span class="in-bar">${label}: ${rows.map((r, i) => `${esc(s.players[i])} <b>${r[key]}</b>`).join(', ')}</span>`;
   const sets = rows[0]?.sets != null, legs = rows.length > 0 && (sets || s.opts.legs > 1);
   const others = !marks && (!tv || nobar) && s.players.length > 1
@@ -3806,7 +3808,11 @@ export function renderGame() {
       const mark = game.visitMark?.(view, i) ?? '';
       const thrown = !warming && !flashing && prev?.player === i ? { darts: prev.typed ? [] : prev.darts.map(dartLabel), bust: prev.bust || !!mark, mark, fix: localPrevDarts.length > 0,
         total: prev.bust ? t('Bust') : game.showTotal === false ? mark : prev.darts.reduce((n, d) => n + value(d), 0) } : null;
-      return { name: `${playerFlag(i)}${esc(p)}${playingWith(i)}`, big: v.big, small: (!warming && !won && game.phone?.(view, i)) || v.small, out: v.out, lives: warming ? null : game.phoneLives?.(view, i), sets: sets ? view.sets?.[i] : null, legs: legs ? view.legs?.[i] : null, now: i === seat, last: thrown };
+      const rawSmall = (!warming && !won && game.phone?.(view, i)) || v.small;
+      const smallParts = typeof rawSmall === 'string' ? rawSmall.split(' · ') : [];
+      const small = !warming && !won && smallParts.length > 1 && (game.tv || (game.id === 'free' && freeAvgOn()))
+        ? [smallParts.at(-1), ...smallParts.slice(0, -1)].join(' · ') : rawSmall;
+      return { name: `${playerFlag(i)}${esc(p)}${playingWith(i)}`, big: v.big, small, out: v.out, lives: warming ? null : game.phoneLives?.(view, i), sets: sets ? view.sets?.[i] : null, legs: legs ? view.legs?.[i] : null, now: i === seat, last: thrown };
     });
     // The visit took a target out, or used up its darts: what came of it, and the next one, which the figure is by now.
     const next = flashing && !view.legWon ? game.freshTarget?.({ ...view, current: seat, turn: [], turnOver: false }) : null;
