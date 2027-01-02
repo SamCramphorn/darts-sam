@@ -229,6 +229,7 @@ def _track_changes(db):
                                 # a match's board_rev when its games are moved to another board; a tombstone says what it is
                                 ("boards", "retired", "INTEGER NOT NULL DEFAULT 0"),
                                 ("boards", "chg", "INTEGER"), ("boards", "rev", "INTEGER NOT NULL DEFAULT 0"),
+                                ("boards", "rotations", "TEXT"), ("boards", "wear_limit", "INTEGER"),
                                 ("matches", "board_rev", "INTEGER NOT NULL DEFAULT 0"), ("tournaments", "chg", "INTEGER"),
                                 ("tombstones", "what", "TEXT NOT NULL DEFAULT 'match'")):
         if column not in [c["name"] for c in db.execute(f"PRAGMA table_info({table})")]:
@@ -479,6 +480,42 @@ def save_darts(darts_id: str, d: dict) -> dict:
 # wall at a time, and each game is on the board that was up when it started (matches.board),
 # so the stats can be seen board by board. The same checks are in web/sync.js (cleanBoard).
 BOARD_MAX = {"brand": 40, "model": 40, "notes": 120}
+BOARD_SEGMENTS = (20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5)
+_SEG_INDEX = {s: i for i, s in enumerate(BOARD_SEGMENTS)}
+WEAR_DEFAULT = 1500
+WEAR_MIN, WEAR_MAX = 100, 50000
+ROTATIONS_MAX = 500
+
+
+def clean_rotations(rotations) -> list[dict] | None:
+    """A board's physical rotation log: [{at: ms, steps: int}] sorted by time.
+    steps is clockwise wedges turned (-19..19, non-zero)."""
+    if rotations is None or rotations == []:
+        return None
+    if not isinstance(rotations, list):
+        raise Invalid("rotations must be a list")
+    if len(rotations) > ROTATIONS_MAX:
+        raise Invalid(f"at most {ROTATIONS_MAX} rotations can be recorded")
+    out = []
+    for entry in rotations:
+        if not isinstance(entry, dict):
+            raise Invalid("each rotation needs a time and steps")
+        at, steps = entry.get("at"), entry.get("steps")
+        if not isinstance(at, (int, float)) or isinstance(at, bool) or at < 0:
+            raise Invalid("a rotation needs a valid time")
+        if not isinstance(steps, int) or isinstance(steps, bool) or steps == 0 or not -19 <= steps <= 19:
+            raise Invalid("rotation steps must be between -19 and 19 (not 0)")
+        out.append({"at": int(at), "steps": steps})
+    out.sort(key=lambda r: r["at"])
+    return out
+
+
+def clean_wear_limit(limit) -> int | None:
+    if limit is None or limit == "":
+        return None
+    if not isinstance(limit, int) or isinstance(limit, bool) or not WEAR_MIN <= limit <= WEAR_MAX:
+        raise Invalid(f"wear threshold must be between {WEAR_MIN} and {WEAR_MAX}")
+    return limit
 
 
 def clean_board(b: dict | None, year: int | None = None) -> dict | None:
@@ -505,7 +542,9 @@ def clean_board(b: dict | None, year: int | None = None) -> dict | None:
 
 def _board(row) -> dict:
     return {**{k: row[k] for k in ("id", "brand", "model", "bought", "notes", "up", "down", "created")},
-            "retired": bool(row["retired"])}
+            "retired": bool(row["retired"]),
+            "rotations": json.loads(row["rotations"]) if row["rotations"] else [],
+            "wear_limit": row["wear_limit"]}
 
 
 def _first_board(db):
@@ -547,18 +586,24 @@ def save_board(board_id: str, b: dict) -> dict:
         raise Invalid("a board needs an id of letters, numbers, - and _")
     details = clean_board({k: b.get(k) for k in ("brand", "model", "bought", "notes") if k in b}) or {}
     for key in b:
-        if key not in ("brand", "model", "bought", "notes", "up", "down", "created", "id", "retired"):
+        if key not in ("brand", "model", "bought", "notes", "up", "down", "created", "id", "retired", "rotations", "wear_limit"):
             raise Invalid(f"a board has no detail called {key}")
     placed = "up" in b or "down" in b
     up, down = _int_or_none(b.get("up")), _int_or_none(b.get("down"))
+    has_rot = "rotations" in b
+    has_lim = "wear_limit" in b
+    rotations = clean_rotations(b.get("rotations")) if has_rot else None
+    wear_limit = clean_wear_limit(b.get("wear_limit")) if has_lim else None
     with connect() as db:
-        before = db.execute("SELECT brand, model, bought, notes, up, down, retired FROM boards WHERE id = ?", (board_id,)).fetchone()
+        before = db.execute("SELECT brand, model, bought, notes, up, down, retired, rotations, wear_limit FROM boards WHERE id = ?", (board_id,)).fetchone()
         if not placed:
             up, down = (before["up"], before["down"]) if before else (None, 0)
         if before and "retired" in b:
             for key in ("brand", "model", "bought", "notes"):
                 if key not in b:
                     details[key] = before[key]
+        rot_json = json.dumps(rotations) if has_rot and rotations else (None if has_rot else (before["rotations"] if before else None))
+        lim_val = wear_limit if has_lim else (before["wear_limit"] if before else None)
         retired = int(bool(b.get("retired", before["retired"] if before and down is not None else False)))
         if retired and down is None:
             raise Invalid("take the board down before putting it away")
@@ -566,15 +611,78 @@ def save_board(board_id: str, b: dict) -> dict:
             for r in db.execute("SELECT id FROM boards WHERE down IS NULL AND id <> ?", (board_id,)).fetchall():
                 db.execute("UPDATE boards SET down = ?, rev = rev + 1, chg = ? WHERE id = ?",
                            (up if up is not None else now_ms(), _tick(db), r["id"]))
-        fields = (details.get("brand"), details.get("model"), details.get("bought"), details.get("notes"), up, down, retired)
+        fields = (details.get("brand"), details.get("model"), details.get("bought"), details.get("notes"), up, down, retired, rot_json, lim_val)
         db.execute(
-            "INSERT INTO boards (id, brand, model, bought, notes, up, down, retired, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "INSERT INTO boards (id, brand, model, bought, notes, up, down, retired, rotations, wear_limit, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(id) DO UPDATE SET brand = excluded.brand, model = excluded.model, bought = excluded.bought, "
-            "notes = excluded.notes, up = excluded.up, down = excluded.down, retired = excluded.retired",
+            "notes = excluded.notes, up = excluded.up, down = excluded.down, retired = excluded.retired, "
+            "rotations = excluded.rotations, wear_limit = excluded.wear_limit",
             (board_id, *fields, int(b.get("created") or now_ms())))
         if before is None or tuple(before) != fields:  # (saved as it was: nothing new to tell)
             db.execute("UPDATE boards SET rev = rev + 1, chg = ? WHERE id = ?", (_tick(db), board_id))
         return _board(db.execute("SELECT * FROM boards WHERE id = ?", (board_id,)).fetchone())
+
+
+def _board_wear_for(db, row) -> dict:
+    """Physical wedge wear (0..19) for one board row, preserving lifetime wear across rotations."""
+    rots = sorted(json.loads(row["rotations"]) if row["rotations"] else [], key=lambda r: r["at"])
+    # Cumulative clockwise offset after each rotation event
+    cum = []
+    acc = 0
+    for r in rots:
+        acc = (acc + r["steps"]) % 20
+        cum.append((r["at"], acc))
+    last_rotated = cum[-1][0] if cum else None
+    offset = cum[-1][1] if cum else 0
+    wedges = [0] * 20
+    since = [0] * 20
+    total = 0
+    since_total = 0
+    for t in db.execute(
+        "SELECT t.seg, COALESCE(t.ts, m.started) AS ts FROM throws t "
+        "JOIN matches m ON m.id = t.match_id "
+        "WHERE m.board = ? AND t.mult > 0 AND t.seg BETWEEN 1 AND 20 "
+        "AND COALESCE(t.src, '') NOT IN ('bot', 'visit')",
+        (row["id"],),
+    ):
+        c = _SEG_INDEX.get(t["seg"])
+        if c is None:
+            continue
+        ts = t["ts"] or 0
+        rot = 0
+        for at, off in cum:
+            if at <= ts:
+                rot = off
+            else:
+                break
+        p = (c - rot) % 20
+        wedges[p] += 1
+        total += 1
+        if last_rotated is None or ts >= last_rotated:
+            since[p] += 1
+            since_total += 1
+    return {
+        "board": row["id"],
+        "offset": offset,
+        "wedges": wedges,
+        "since": since,
+        "total": total,
+        "since_total": since_total,
+        "last_rotated": last_rotated,
+        "rotations": len(rots),
+        "wear_limit": row["wear_limit"] or WEAR_DEFAULT,
+    }
+
+
+def board_wear(board_id: str | None = None) -> dict:
+    """Physical wedge wear for one board (if board_id is given) or all boards ({id: wear})."""
+    with connect() as db:
+        if board_id is not None:
+            row = db.execute("SELECT * FROM boards WHERE id = ?", (board_id,)).fetchone()
+            if row is None:
+                raise NotFound("no such board")
+            return _board_wear_for(db, row)
+        return {r["id"]: _board_wear_for(db, r) for r in db.execute("SELECT * FROM boards ORDER BY created, rowid")}
 
 
 def delete_board(board_id: str):
@@ -1116,7 +1224,9 @@ def _cricket(db, player_id: int, dart_set: str | None = None, board: str | None 
     """Marks per round, the usual Cricket average. A mark counts if it went
     towards closing a number or scored points; darts at a dead number don't."""
     marks = rounds = best = big = 0
-    for _m, ids, throws in (_matches(db, player_id, "cricket", dart_set, board) if loaded is None else loaded):
+    for m, ids, throws in (_matches(db, player_id, "cricket", dart_set, board) if loaded is None else loaded):
+        if json.loads(m["opts"]).get("targets") == "random":
+            continue  # Random Cricket is excluded from standard Cricket career stats
         got = {p: dict.fromkeys(CRICKET, 0) for p in ids}
         for visit in _visits(throws):
             n = 0
@@ -1147,10 +1257,12 @@ def _clock(db, player_id: int, dart_set: str | None = None, board: str | None = 
         opts = json.loads(m["opts"])
         ring = {"double": 2, "treble": 3}.get(opts.get("hit"))  # Round the World; None = any part
         skip = opts.get("skip") == "yes" and ring is None
-        target, n, run = 1, 0, 0
+        seq = (*BOARD_SEGMENTS, 25) if opts.get("order") == "spatial" else (*range(1, 21), 25)
+        idx, n, run = 0, 0, 0
         for t in throws:
-            if t["player_id"] != player_id or target is None:
+            if t["player_id"] != player_id or idx is None:
                 continue
+            target = seq[idx]
             n += 1
             if not t["mult"] or t["seg"] != target:
                 run = 0
@@ -1162,12 +1274,10 @@ def _clock(db, player_id: int, dart_set: str | None = None, board: str | None = 
             run += 1
             best_run = max(best_run, run)
             if target == 25:
-                target = None
+                idx = None
                 finishes.append(n)
             else:
-                target += t["mult"] if skip else 1
-                if target > 20:
-                    target = 25
+                idx = min(20, idx + (t["mult"] if skip else 1))
         darts += n
     if not darts:
         return None

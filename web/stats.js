@@ -55,15 +55,17 @@ export function visitsOf(m) {
 // the history belongs to (m.me): first says they had the throw, won that they
 // took the leg.
 export function x01Legs(m) {
-  const start = m.opts.start ?? 501, dbl = m.opts.out !== 'straight';
+  const start = m.opts.start ?? 501, dbl = m.opts.out !== 'straight', equalDarts = !!m.opts.equalDarts && m.players.length > 1;
   const legs = [];
-  let leg = null, left, no;
+  let leg = null, left, no, thrown, eq;
   for (const v of visitsOf(m)) {
     if (!leg) {
       leg = { m, n: legs.length + 1, start, dbl, when: v.ts, starter: v.p, winner: null, visits: [] };
       legs.push(leg);
       left = m.players.map(() => start);
       no = m.players.map(() => 0);
+      thrown = m.players.map(() => 0);
+      eq = null;
     }
     const before = left[v.p], atDouble = [];
     if (dbl && v.darts) {
@@ -75,12 +77,26 @@ export function x01Legs(m) {
       });
     }
     const score = v.bust ? 0 : v.total;
+    const darts = v.bust ? 3 : v.n;
+    thrown[v.p] += darts;
     left[v.p] = before - score;
     const checkout = !v.bust && left[v.p] === 0;
     leg.visits.push({
-      ...v, leg: leg.n, no: ++no[v.p], before, score, after: left[v.p], thrown: v.bust ? 3 : v.n, atDouble, checkout,
+      ...v, leg: leg.n, no: ++no[v.p], before, score, after: left[v.p], thrown: darts, atDouble, checkout,
     });
-    if (checkout) { leg.winner = v.p; leg = null; }  // the next visit begins a new leg
+    if (equalDarts) {
+      if (eq) {
+        if (checkout && thrown[v.p] < eq.darts) { eq.leader = v.p; eq.darts = thrown[v.p]; }
+        eq.pending = eq.pending.filter(x => x !== v.p);
+        if (!eq.pending.length) { leg.winner = eq.leader; leg = null; }
+      } else if (checkout) {
+        const n = m.players.length;
+        const order = Array.from({ length: n }, (_, i) => (leg.starter + i) % n);
+        const pending = order.slice(order.indexOf(v.p) + 1);
+        if (!pending.length) { leg.winner = v.p; leg = null; }
+        else eq = { leader: v.p, darts: thrown[v.p], pending };
+      }
+    } else if (checkout) { leg.winner = v.p; leg = null; }  // the next visit begins a new leg
   }
   return legs.map(l => {
     const sides = m.players.map((_, p) => {
@@ -105,7 +121,9 @@ export function x01Legs(m) {
 //   doubles  [{aim, hit, darts}] per double thrown at, most thrown at first
 // A start score keeps averages comparable instead of mixing games such as 301 and 501.
 export function x01Stats(matches, start = null) {
-  const legs = matches.filter(m => m.game === 'x01' && (start == null || (m.opts?.start ?? 501) === start))
+  const legs = matches.filter(m => m.game === 'x01'
+    && (m.opts?.bull ?? 'standard') === 'standard'
+    && (start == null || (m.opts?.start ?? 501) === start))
     .flatMap(x01Legs).filter(l => l.mine.length);
   if (!legs.length) return null;
   const visits = legs.flatMap(l => l.mine);

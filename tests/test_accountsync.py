@@ -314,7 +314,7 @@ def what_is_sent():
                     assert set(r) == {"kind", "id", "player", "rev", "name", "grams", "created", "retired", "details"}
                     assert isinstance(r["player"], str)
                 elif r["kind"] == "board":
-                    assert set(r) == {"kind", "id", "rev", "brand", "model", "bought", "notes", "up", "down", "created", "retired"}
+                    assert set(r) == {"kind", "id", "rev", "brand", "model", "bought", "notes", "up", "down", "created", "retired", "rotations", "wear_limit"}
                 elif r["kind"] == "name":
                     assert set(r) == {"kind", "name", "rev"}
                 elif r["kind"] == "match":

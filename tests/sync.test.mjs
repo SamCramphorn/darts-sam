@@ -805,6 +805,40 @@ test('putting away a linked duplicate keeps a wall board and leaves earlier game
   assert.equal(data.wallBoard(), 'online');
 });
 
+test('adding a board and making it active turns all other active boards off so only one is on at once', async () => {
+  const { store, srv, data } = rig();
+  for (const id of ['b1', 'b2']) srv.boards.set(id, { id, brand: 'Blade', up: 100, down: null, created: 100 });
+  srv.up = true;
+  await data.sync(true);
+  srv.up = false;
+
+  // Adding a new board and putting it up takes down BOTH previously active boards
+  const b3 = data.addBoard({ brand: 'Target', model: 'Tor' });
+  data.putUp(b3.id, 500);
+  const active = store.get('boards').filter(b => b.down == null);
+  assert.deepEqual(active.map(b => b.id), [b3.id]);
+  assert.equal(store.get('boards').find(b => b.id === 'b1').down, 500);
+  assert.equal(store.get('boards').find(b => b.id === 'b2').down, 500);
+
+  // Making an existing board active via changeBoard({ down: null }) also turns the current one off
+  data.changeBoard('b1', { up: 900, down: null });
+  const activeAfter = store.get('boards').filter(b => b.down == null);
+  assert.deepEqual(activeAfter.map(b => b.id), ['b1']);
+  assert.equal(store.get('boards').find(b => b.id === b3.id).down, 900);
+
+  // Backdating the already-active board carries games from that start date across to it
+  srv.players.push({ id: 1, name: 'Sam' });
+  store.set('players', [{ id: 1, name: 'Sam' }]);
+  srv.matches.set('past', { players: [1], seq: 1, started: 600, board: b3.id, winner: 0 });
+  srv.matches.set('older', { players: [1], seq: 1, started: 200, board: 'b2', winner: 0 });
+  data.putUp('b1', 500);
+  srv.up = true;
+  assert.equal(await data.sync(true), true);
+  assert.equal(srv.boards.get('b1').up, 500);
+  assert.equal(srv.matches.get('past').board, 'b1');
+  assert.equal(srv.matches.get('older').board, 'b2');
+});
+
 test('a game carries the board it was played on', () => {
   const { data } = rig();
   const m = { ...game('m1', [1], ['Sam'], [D(20)]), board: 'b1' };

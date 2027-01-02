@@ -17,7 +17,7 @@ import {
   $app, THEMES, account, applyTheme, cast, depth, esc, fit, icon, mark, pageFoot, pageHead, players, refreshStatus, replayStatus,
   screen, setScreen, settings, sfxOn, store, voice
 } from '../app.js';
-import { dailyCardEnabled } from './home.js';
+import { dailyCardEnabled, featureOn } from './home.js';
 import { BOT_HOLD_MAX, BOT_HOLD_USUAL, TURN_HOLD_MAX, TURN_HOLD_USUAL, VISIT_HOLD_MAX, botHoldSecs, botPullWaitOn, flashHoldOn, flashOn, simpleOn, turnHoldSecs, visitHoldSecs } from './game.js';
 import { achievementsOn, photosOn } from './earned.js';
 import { aboutPanel, appRelease, whatsNewPanel } from './release.js';
@@ -117,6 +117,12 @@ function replaySetting() {
 }
 
 // jump: open the section asked for, for someone sent to it from elsewhere.
+function reactionPicker() {
+  const now = settings.reactionClips ?? 'off';
+  return `<div class="setfield"><div class="picks"><label class="pick"><span>${t('Reaction clips after an X01 visit')}</span><select data-reactionclips>
+    ${[['off', t('Off')], ['big', t('Big moments')], ['all', t('Everything')]].map(([v, name]) => `<option value="${v}" ${v === now ? 'selected' : ''}>${name}</option>`).join('')}</select></label></div></div>`;
+}
+
 export function renderSettings(jump) {
   if (account.locked) return renderLanding();
   if (account.guest) return guestWall('settings');
@@ -165,6 +171,7 @@ export function renderSettings(jump) {
       ${flashOn() ? `<div class="setsub">
         ${switchRow(t('Keep score up until darts are pulled'), flashHoldOn(), `data-flashhold="${flashHoldOn() ? 'off' : 'on'}"`, t('When using a camera, keep the visit\'s score on screen until you pull your darts out (not for bots).'))}
       </div>` : ''}
+      ${featureOn('reactionClips') ? reactionPicker() : ''}
       ${visitHoldPicker()}
       ${turnHoldPicker()}
       ${switchRow(t('Simple mode'), simpleOn(), `data-simple="${simpleOn() ? 'off' : 'on'}"`, t('Show only your visit score, what is remaining, and checkout hints. Off uses Detailed mode with full stats.'))}`)}

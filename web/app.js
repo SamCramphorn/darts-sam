@@ -34,7 +34,7 @@ import { deleteShared, loadShare, openDetail, setShare, share, sharing } from '.
 import { accountDo, acct, emailPreferences, sendFeedback } from './screens/accountpanel.js';
 import {
   addCamera, autoCalibrate, calibTap, camScreen, camStatus, alertKnock, cameraKnocked, cameraLineup, knockAlert, cameraLineupDone, changeCameras, checkKnocked, drawCameras, knocked, lineUpKnocked,
-  cameraSettings, findAll, setAutoLowAcc, setAutoStart, nudgeCalibPoint, pairCameras, pairing, placeCamera, refreshCameras, renderCameras, resetCameraControls, resetDetection, saveManualCalib, selectCalibPoint, undoCalibPoint, unpairCameras, updateCameraControl, usbChosen
+  cameraSettings, findAll, relineCameras, setAutoLowAcc, setAutoStart, nudgeCalibPoint, pairCameras, pairing, placeCamera, refreshCameras, renderCameras, resetCameraControls, resetDetection, saveManualCalib, selectCalibPoint, undoCalibPoint, unpairCameras, updateCameraControl, usbChosen
 } from './screens/cameras.js';
 import { askUnlink, linkHooks, linkPair, openChoice } from './screens/linkflow.js';
 import { appleSignIn, facebookSignIn, landing, mailTo, renderLanding, sendCode, signIn } from './screens/landing.js';
@@ -43,7 +43,7 @@ import {
   addDarts, addPlayer, changeDarts, nameGuest, removePlayer, renamePlayer, roster, saveDarts
 } from './screens/playerspanel.js';
 import { closeSection, listShown, openSection, renderSettings, sectShown, settingsView } from './screens/settings.js';
-import { boardAct } from './screens/boardspanel.js';
+import { boardAct, openBoardCard, openWearNotice, wallBoardWear } from './screens/boardspanel.js';
 import { loadRelease } from './screens/release.js';
 import { deep, deleteMatchAct, drawPlayers, exportStatsCsv, renderPlayers, renderSheet, sheet, statsData, statsView } from './screens/stats.js';
 import { avgAsked, careerEnabled, featureOn, findMatchEnabled, followSuggestion, limitLineup, loadAverages, loadRules, loadTotals, menu, cupsEnabled, onlineEnabled, onlineFeature, renderHome, switchHomeTab, tabOfGame, throwEnabled, warmupPlayer } from './screens/home.js';
@@ -60,13 +60,13 @@ import {
 import { slipTapped } from './screens/earned.js';
 import {
   applyOnlineChat, applyOnlineCorrectReq, applyOnlineCorrectRes, applyOnlineDropped, applyOnlineError, applyOnlineEvent, applyOnlineReact, applyOnlineRematch, applyOnlineSnap, applyOnlineState,
-  askQuit, botThrow, botTimer, botUp, bustVisit, cameraPhase, cameraReadiness, cameraRemoval, cameraWaitMessage, syncHelperReadiness, closeGameRules, closeQuit, confirmNewGame, endHold, finishWarmup, handleVoice, leaveQuit,
+  askQuit, botThrow, botTimer, botUp, bustVisit, cameraPhase, cameraReadiness, cameraRemoval, cameraWaitMessage, syncHelperReadiness, closeGameRules, closeQuit, confirmNewGame, dismissWearPrompt, endHold, finishWarmup, handleVoice, leaveQuit,
   isOnlineMatch, localEditing, localGameAct, micState, noScore, numPad, onBounce, onlineGameAct, onlineHolding, onlineWait, onTakeout, padCommit, padKey, padQuick,
   entryMode, gridDart, gridRing, overFresh, setEntry, startTurnNow, thirdFresh, usingPad,
   gameBoard, typeDart, typesDarts, startNextEnd, openGameRules, pullWaiting, push, renderGame, showGameToast, toggleArcadeBoard, toggleMatchStats, toggleRealtime, toggleTv, undo, unmountArcade, viewOptions, viewTitle, canTv, tvCamOn, pauseSiege, toggleStreet3d
 } from './screens/game.js';
 import {
-  askFirst, bull, bullDart, bullRandom, bullStart, closeBull, closeFirst, dropBull, homePlay, playRemapped, renderBull, startMatch
+  askFirst, bull, bullDart, bullRandom, bullStart, closeBull, closeFirst, dropBull, homePlay, playRemapped, rematchPlay, renderBull, startMatch
 } from './screens/start.js';
 import { reportProblem } from './screens/report.js';
 import { labEvent, renderAccuracy } from './screens/accuracy.js';
@@ -162,7 +162,8 @@ let darts = store.get('darts', []);  // every player's sets of darts: [{id, play
 export const setDarts = v => { darts = v; };  // for screens/playerspanel.js
 // The household's boards (see sync.js and screens/boardspanel.js), in the order they were added.
 export let boards = store.get('boards', []);
-export const loadBoards = () => { boards = store.get('boards', []); };
+let boardWearSnap = store.get('boardWear', {});
+export const loadBoards = () => { boards = store.get('boards', []); boardWearSnap = store.get('boardWear', {}); };
 // players: ids in throwing order. darts: {player id: the set of darts they are throwing}
 export let setup = store.get('setup', { gameId: 'x01', players: [], opts: {} });
 // Sound starts off; once on, the visit's total is called, and each dart only if asked for.
@@ -634,7 +635,7 @@ function synced({ remapped, pulled, sent, tournaments }) {
   tracker.flush();  // the site was just reached: send the trial's notes too
   // (tournaments are read from the saved copy wherever they are drawn, and the sync has written that
   // already: it says itself whether one changed, as started or played on another screen)
-  const shown = () => JSON.stringify([players, darts, boards, setup, settings]);
+  const shown = () => JSON.stringify([players, darts, boards, boardWearSnap, setup, settings]);
   const before = shown();
   loadPlayers();
   darts = store.get('darts', []);
@@ -1745,25 +1746,36 @@ const sideNav = on => `<aside class="side-nav" aria-label="Darts S.A.M">
   </div>
 </aside>`;
 // The top and the bottom of a screen: `on` is the place it belongs to.
-// The bell: invites that can still be answered, on every screen with the header (never a guest or the home server).
-const bellShown = () => onlineFeature('inviteBell') && !!account.hosted && !!account.account;
-const bellCount = () => online.invites.filter(i => !i.gone).length + leagueNews().length + cupNews().length;
+// The bell: invites that can still be answered (hosted + inviteBell), plus board rotation reminders.
+const onlineBellShown = () => onlineFeature('inviteBell') && !!account.hosted && !!account.account;
+const wearBellCount = () => (wallBoardWear()?.summary?.due ? 1 : 0);
+const bellShown = () => onlineBellShown() || wearBellCount() > 0;
+const bellCount = () => (onlineBellShown() ? online.invites.filter(i => !i.gone).length + leagueNews().length + cupNews().length : 0) + wearBellCount();
 const bellBadge = n => n ? `<span class="online-tab-badge" aria-hidden="true">${n > 9 ? '9+' : n}</span>` : '';
 const BELL_ICO = icon('<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>');
 function bellHtml(side) {
   if (!bellShown()) return '';
-  const n = bellCount();
-  return `<button class="${side ? 'side-util' : 'shell-icon-btn'} bell-btn" data-act="online-bell" aria-label="${esc(t('Invites ({n})', { n }))}">${
-    side ? `<span class="side-util-left">${BELL_ICO}<span>${t('Invites')}</span></span>` : BELL_ICO}${bellBadge(n)}</button>`;
+  const n = bellCount(), onlineOn = onlineBellShown();
+  const lbl = onlineOn ? t('Invites ({n})', { n }) : t('Notifications ({n})', { n });
+  const text = onlineOn ? t('Invites') : t('Notifications');
+  return `<button class="${side ? 'side-util' : 'shell-icon-btn'} bell-btn" data-act="online-bell" aria-label="${esc(lbl)}">${
+    side ? `<span class="side-util-left">${BELL_ICO}<span>${text}</span></span>` : BELL_ICO}${bellBadge(n)}</button>`;
 }
 // Only the count changes: the screen is not drawn again for it.
 export function refreshBell() {
-  const n = bellCount();
+  const n = bellCount(), onlineOn = onlineBellShown();
+  const lbl = onlineOn ? t('Invites ({n})', { n }) : t('Notifications ({n})', { n });
   for (const el of $app.querySelectorAll?.('.bell-btn') ?? []) {
-    el.setAttribute('aria-label', t('Invites ({n})', { n }));
+    el.setAttribute('aria-label', lbl);
     el.querySelector('.online-tab-badge')?.remove();
     el.insertAdjacentHTML('beforeend', bellBadge(n));
   }
+}
+export function openWallBoard() {
+  const wall = boards.find(o => o.down == null && !o.retired);
+  openBoardCard(wall?.id ?? null);
+  openSection('players');
+  mark(true);
 }
 export const pageHead = on => `${sideNav(on)}<header class="row head">
   <button class="brand-btn" data-nav="hub" aria-label="${esc(t('Darts S.A.M Home'))}"><span class="brand-name">Darts S.A.M${BRAND_DART}</span></button>
@@ -1984,7 +1996,7 @@ $app.addEventListener('click', e => {
       goPlay: () => { menu.gameGroup = null; renderHome(); mark(true); },
     });
   }
-  if (d.act === 'online-bell') return openInvites(b);
+  if (d.act === 'online-bell') return onlineBellShown() ? openInvites(b) : openWearNotice(b, openWallBoard);
   if (d.act === 'online-report') return openPlayerReport(b);
   if (d.act === 'online-block') return openBlock(b);
   if (d.act === 'online-safety') return openSafety(b);
@@ -2316,9 +2328,11 @@ $app.addEventListener('click', e => {
     case 'players': statsView.drill = []; renderPlayers(); return mark(true);
     case 'up': return goBack();
     case 'start':
-    case 'rematch':
+    case 'rematch': {
       cleanSetup();
-      return confirmNewGame(() => (seats().length > 1 ? askFirst(d.act, homePlay()) : startMatch(d.act, homePlay())));
+      const play = d.act === 'rematch' ? rematchPlay() : homePlay();
+      return confirmNewGame(() => (seats().length > 1 ? askFirst(d.act, play) : startMatch(d.act, play)));
+    }
     case 'practice-share':
       return shareChallenge(Number(d.score), account.hosted ? location.origin : 'https://app.dartssam.co.uk');
     case 'feature-tour': return featureTour();
@@ -2551,7 +2565,12 @@ $app.addEventListener('click', e => {
     case 'sback': return closeSection();
     case 'openboard': return keepFocus(() => boardAct(d.act, d.id), focusSelectorFor(b));
     case 'newboard': case 'closeboard': case 'askputup': case 'askbefore': case 'closeask':
-    case 'saveboard': case 'putup': case 'playedbefore': case 'retireboard': case 'restoreboard': case 'removeboard': return boardAct(d.act, d.id);
+    case 'saveboard': case 'putup': case 'putupnow': case 'playedbefore': case 'retireboard': case 'restoreboard': case 'removeboard': return boardAct(d.act, d.id);
+    case 'rotateboard': return boardAct('rotateboard', d.id, +d.steps);
+    case 'rotatecustom': return boardAct('rotatecustom', d.id);
+    case 'wear-reline': relineCameras(); return mark(true);
+    case 'wear-open-boards': return openWallBoard();
+    case 'wear-dismiss': return dismissWearPrompt();
     case 'email-preferences': return emailPreferences();
     case 'acct-signout': acct.signingOut = true; acct.note = ''; return keepFocus(renderSettings, '[data-act="acct-signout-no"]');
     case 'acct-signout-no': acct.signingOut = false; return keepFocus(renderSettings, '[data-act="acct-signout"]');
@@ -2622,6 +2641,10 @@ $app.addEventListener('change', e => {
     saveSettings();
     return;
   }
+  if (e.target.dataset?.reactionclips !== undefined) {
+    settings.reactionClips = e.target.value;
+    return void saveSettings();
+  }
   if (e.target.dataset?.turnhold !== undefined) {
     settings.turnHold = +e.target.value;
     saveSettings();
@@ -2635,6 +2658,9 @@ $app.addEventListener('change', e => {
   if (e.target.dataset?.flag !== undefined) {
     setPlayerFlag(+e.target.dataset.flag, e.target.value);
     return keepFocus(renderSettings, focusSelectorFor(e.target));
+  }
+  if (e.target.dataset?.actLimit !== undefined) {
+    return boardAct('wearlimit', e.target.dataset.actLimit, +e.target.value);
   }
   if (e.target.dataset?.tapnumber !== undefined) { camScreen.number = +e.target.value; return renderCameras(); }
   if (e.target.dataset?.place !== undefined) return placeCamera(+e.target.dataset.place, e.target.value);

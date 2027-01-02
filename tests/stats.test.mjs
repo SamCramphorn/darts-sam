@@ -466,3 +466,23 @@ test('headToHead keys rivals by id, skips stand-ins, counts household players', 
   assert.equal(house.length, 1);
   assert.equal(house[0].key, 'p2');
 });
+
+test('GME-01 stats rules: Custom Bullseye X01 is excluded from standard X01 stats while Equal Darts is included', () => {
+  const mkX01 = (id, opts, visits) => ({
+    id, game: 'x01', name: 'X01', opts: { start: 100, out: 'double', ...opts },
+    started: 1000, finished: 2000, me: 0, winner: 0, players: ['Sam', 'Jo'], visits,
+  });
+  const bull100 = mkX01('b1', { bull: '50_100' }, [[0, 1, 1001, 0, [252]]]);
+  assert.equal(x01Stats([bull100]), null);
+
+  // Equal Darts: P0 checks out in 3 darts, P1 steals in 2 darts -> stays one leg, winner is P1
+  const eq = mkX01('e1', { equalDarts: true }, [
+    [0, 1, 1001, 0, [201, 163, 162]],
+    [1, 1, 1002, 0, [203, 202]],
+  ]);
+  const st = x01Stats([eq]);
+  assert.ok(st);
+  assert.equal(st.legs.length, 1);
+  assert.equal(st.legs[0].winner, 1);
+  assert.equal(st.legs[0].won, false);
+});

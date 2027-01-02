@@ -2,8 +2,13 @@
 // AGPL v3: see LICENSE and NOTICE, or https://github.com/SonicSamShop/darts-sam
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { SEGMENTS } from '../board.js';
 import { tvCameraForTarget } from '../tv-camera.js';
 import { t, tp } from '../i18n.js';
+
+const NUMERIC_SEQ = [...Array.from({ length: 20 }, (_, i) => i + 1), 25];
+const SPATIAL_SEQ = [...SEGMENTS, 25];
+const seqFor = opts => (opts?.order === 'spatial' ? SPATIAL_SEQ : NUMERIC_SEQ);
 
 const name = tgt => (tgt === 25 ? t('Bull') : String(tgt));
 const RING = { double: 2, treble: 3 };
@@ -24,10 +29,16 @@ export default {
     { key: 'hit', label: 'What counts', choices: [['any', 'Any part'], ['double', 'Doubles only'], ['treble', 'Trebles only']], default: 'any', brief: v => v === 'double' ? t('Doubles only') : v === 'treble' ? t('Trebles only') : '',
       help: v => v === 'any' ? t('Any part of the number counts: single, double or treble.')
         : t('Only the {ring} of each number counts, from 1 to 20. Any part of the bull finishes.', { ring: t(v) }) },
+    { key: 'order', label: 'Order', choices: [['numeric', '1 to 20'], ['spatial', 'Clockwise']], default: 'numeric',
+      brief: v => v === 'spatial' ? t('Clockwise') : '',
+      help: v => v === 'spatial'
+        ? t('Work clockwise around the board from 20 (20, 1, 18, 4, …, 5), then finish on the bull.')
+        : t('Hit the numbers in numerical order from 1 through 20, then the bull.') },
   ],
 
-  init(n) {
-    return { target: Array(n).fill(1), hits: Array(n).fill(0), thrown: Array(n).fill(0) };
+  init(n, opts) {
+    const seq = seqFor(opts);
+    return { idx: Array(n).fill(0), target: Array(n).fill(seq[0]), hits: Array(n).fill(0), thrown: Array(n).fill(0) };
   },
 
   dart(s, d) {
@@ -39,8 +50,10 @@ export default {
     if (d.seg !== 25 && hit !== 'any' && d.mult !== (hit === 'double' ? 2 : 3)) return;
     s.hits[p]++;
     if (d.seg === 25) { s.winner = p; return; }
+    const seq = seqFor(s.opts);
     const step = hit === 'any' && s.opts.skip === 'yes' ? d.mult : 1;
-    s.target[p] = s.target[p] + step > 20 ? 25 : s.target[p] + step;
+    s.idx[p] = Math.min(20, s.idx[p] + step);
+    s.target[p] = seq[s.idx[p]];
   },
 
   summary(s, i) {

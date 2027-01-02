@@ -306,6 +306,18 @@ export async function findAll(ask) {
       : "Couldn't find the board on {cams}, so it keeps the line-up from before. Open it to try again or mark it by hand.", { cams: missed.join(', ') });
   if (onCamerasTab()) renderCameras();
 }
+// 1-tap camera re-lineup after physically rotating the board: opens Cameras and
+// runs Find the board on all already-aligned cameras.
+export async function relineCameras() {
+  camScreen.one = false;
+  camScreen.adding = false;
+  camScreen.step = '';
+  camScreen.note = '';
+  await renderCameras();
+  if (screen === 'cameras' && (camStatus?.cameras ?? []).some(c => c.ok && c.points)) {
+    await findAll(false);
+  }
+}
 // A camera chosen for a place side by side, or the picture size, rate or standby changed.
 export function placeCamera(place, name) {
   return changeCameras('/cameras/place', { place, name: name || null });

@@ -180,7 +180,7 @@ export function renderHome() {
   const modesTabLabel = TOURNAMENT_ON_MENU || careerEnabled() ? t('Modes') : t('Daily warm-up');
 
   const steps = [['game', t('Game'), esc(t(game.name))]];
-  if (game.options.length) steps.push(['options', t('Options'), esc(optsBrief(game))]);
+  if (game.options.some(visibleOption)) steps.push(['options', t('Options'), esc(optsBrief(game))]);
   steps.push(['players', t('Players'), playersBrief(), averagesLine()]);
   if (menu.step === undefined) menu.step = seats().length ? null : 'players';
   if (!steps.some(s => s[0] === menu.step)) menu.step = null;
@@ -260,7 +260,7 @@ export function renderHome() {
       ${pickBody}
     </div>
     ${activeTab !== 'modes' && showGameDetails ? `<div class="setup">
-    ${game.options.length ? step('options', `${setupOptions(game)}
+    ${game.options.some(visibleOption) ? step('options', `${setupOptions(game)}
     <button class="step-next" data-step="${after('options')[0]}">${t('Next: {step}', { step: getLang() === 'en' ? after('options')[1].toLowerCase() : after('options')[1] })}</button>`) : ''}
     ${step('players', `${supportsTeams(game.id) ? `<div class="choices team-format">
       <button data-format="individual" aria-pressed="${!doubles}" class="${doubles ? '' : 'on'}">${t('Individual')}</button>
@@ -377,6 +377,7 @@ function warmupHtml() {
   </button>`;
 }
 function visibleOption(o) {
+  if (o.feature && !featureOn(o.feature)) return false;
   return !o.visible || o.visible(teamSetup(setup) && setup.gameId === 'golf'
     ? { ...setup.opts, teams: true, teamMode: setup.teamModes?.golf } : setup.opts);
 }
@@ -386,8 +387,8 @@ function setupOptions(game) {
       `<button class="${setup.opts[o.key] === v ? 'on' : ''}" aria-pressed="${setup.opts[o.key] === v}" data-opt="${o.key}" data-val="${esc(JSON.stringify(v))}"${
         o.help ? ` title="${esc(o.help(v, { ...setup.opts, [o.key]: v }))}"` : ''}>${t(l)}</button>`).join('')}</div>`
       : stepper(o)}</div>`).join('');
-  if (!game.options.some(o => o.house)) return rows(game.options);
   const options = game.options.filter(visibleOption);
+  if (!game.options.some(o => o.house)) return rows(options);
   const house = options.filter(o => o.house);
   const preset = game.houseDefaults?.(setup.opts);
   const changed = house.filter(o => setup.opts[o.key] !== (preset?.[o.key] ?? o.default)).length;

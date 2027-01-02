@@ -40,6 +40,8 @@ class BoardIn(BaseModel):
     up: int | None = None  # ms: when it went up
     down: int | None = None  # ms: when it came down; None while it is on the wall
     created: int | None = None
+    rotations: list[dict] | None = None
+    wear_limit: int | None = None
 
 
 class MoveIn(BaseModel):
@@ -173,6 +175,16 @@ def make_router(db_file: Callable[[Request], Path | None], reports: Callable[[],
     def boards(request: Request):
         with db.at(db_file(request)):
             return db.list_boards()
+
+    @router.get("/api/boards/wear")
+    def boards_wear(request: Request):
+        with db.at(db_file(request)):
+            return db.board_wear()
+
+    @router.get("/api/boards/{board_id}/wear")
+    def board_wear(request: Request, board_id: str):
+        with db.at(db_file(request)):
+            return _db(db.board_wear, board_id)
 
     @router.put("/api/boards/{board_id}")
     def save_board(request: Request, board_id: str, body: BoardIn):

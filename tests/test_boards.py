@@ -246,6 +246,57 @@ def test_history_says_board(tmp):
         assert {m["id"]: m["board"] for m in db.stats(sam)["matches"]} == {"o1": old, "o2": old, "n1": "new"}
 
 
+def test_board_wear_and_rotations(tmp):
+    with db.at(tmp / "wear.db"):
+        db.prepare(db.file())
+        [wall] = db.list_boards()
+        sam = db.add_player("Sam")
+
+        # Validation of rotations and wear_limit
+        expect(db.Invalid, db.save_board, wall["id"], {"wear_limit": 50})
+        expect(db.Invalid, db.save_board, wall["id"], {"wear_limit": 100000})
+        expect(db.Invalid, db.save_board, wall["id"], {"rotations": [{"at": 1000, "steps": 0}]})
+        expect(db.Invalid, db.save_board, wall["id"], {"rotations": [{"at": 1000, "steps": 25}]})
+
+        # Throw 3 darts at 20 (ts=1000), plus bot/visit/miss/bull darts that must NOT count toward wedges
+        t1 = [
+            {**throw(0, 1, 20, 3, src="cam"), "ts": 1000},
+            {**throw(0, 1, 20, 1, src="tap"), "ts": 1100},
+            {**throw(0, 1, 20, 1, src="cam"), "ts": 1200},
+            {**throw(0, 1, 20, 1, src="bot"), "ts": 1300},
+            {**throw(0, 1, 20, 1, src="visit"), "ts": 1400},
+            {**throw(0, 1, 0, 0, src="miss"), "ts": 1500},
+            {**throw(0, 1, 25, 2, src="cam"), "ts": 1600},
+        ]
+        db.save_match("m1", match(1, [sam["id"]], t1, started=1000, board=wall["id"]))
+        w1 = db.board_wear(wall["id"])
+        assert w1["offset"] == 0 and w1["total"] == 3 and w1["since_total"] == 3
+        assert w1["wedges"][0] == 3 and w1["since"][0] == 3
+        assert w1["wear_limit"] == db.WEAR_DEFAULT
+
+        # Rotate 2 wedges clockwise at ts=2000 (physical wedge 18 moves to 20; physical wedge 0 moves to 18)
+        saved = db.save_board(wall["id"], {"rotations": [{"at": 2000, "steps": 2}], "wear_limit": 1000})
+        assert saved["rotations"] == [{"at": 2000, "steps": 2}] and saved["wear_limit"] == 1000
+        # Saving details without rotations/wear_limit keeps them intact
+        kept = db.save_board(wall["id"], {"brand": "Winmau"})
+        assert kept["rotations"] == [{"at": 2000, "steps": 2}] and kept["wear_limit"] == 1000
+
+        # Throw 2 darts at 20 (hits physical wedge 18) and 1 dart at 18 (hits physical wedge 0) at ts=3000
+        t2 = [
+            {**throw(0, 1, 20, 3, src="cam"), "ts": 3000},
+            {**throw(0, 1, 20, 1, src="cam"), "ts": 3100},
+            {**throw(0, 1, 18, 1, src="cam"), "ts": 3200},
+        ]
+        db.save_match("m2", match(1, [sam["id"]], t2, started=3000, board=wall["id"]))
+        w2 = db.board_wear(wall["id"])
+        assert w2["offset"] == 2 and w2["total"] == 6 and w2["since_total"] == 3
+        assert w2["wedges"][0] == 4 and w2["since"][0] == 1  # physical 0: 3 before + 1 after
+        assert w2["wedges"][18] == 2 and w2["since"][18] == 2  # physical 18: 2 after rotation
+        assert w2["wear_limit"] == 1000 and w2["rotations"] == 1 and w2["last_rotated"] == 2000
+        assert db.board_wear()[wall["id"]] == w2
+        expect(db.NotFound, db.board_wear, "nonesuch")
+
+
 def main():
     with tempfile.TemporaryDirectory() as t:
         tmp = Path(t)

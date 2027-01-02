@@ -5,7 +5,8 @@
 // The bell's list: the invites that can still be answered. A row whose room goes while the list
 // is open stays where it is, without its buttons, so nothing moves under a finger.
 import { fmtTime, t } from '../i18n.js';
-import { connected, esc, match, online, refreshBell } from '../app.js';
+import { connected, esc, match, online, openWallBoard, refreshBell } from '../app.js';
+import { wearBellHtml } from './boardspanel.js';
 import { confirmNewGame, isOnlineMatch } from './game.js';
 import { leagueNewsAct, leagueNewsHtml, loadLeagueNews } from './leagues.js';
 import { acceptInvite, roomOptsSummary } from './online.js';
@@ -51,6 +52,10 @@ export function openInvites(from) {
       const { cup: id, slot } = button.dataset;
       closeInvites();
       return cupAct('tour-cup-ready', { id, slot });
+    }
+    if (button?.dataset.wearOpen) {
+      closeInvites();
+      return openWallBoard();
     }
     if (button) answer(button.dataset.answer, button.dataset.id);
   };
@@ -130,11 +135,11 @@ function rowHtml({ invite, state, error }) {
 
 function draw() {
   const focused = sheet.contains(document.activeElement) ? document.activeElement.dataset : null;
-  const cups = cupNewsHtml(), league = leagueNewsHtml();
+  const cups = cupNewsHtml(), league = leagueNewsHtml(), wear = wearBellHtml();
   sheet.innerHTML = `<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="invTitle">
     <h1 id="invTitle">${t('Invites')}</h1>
     ${!connected && rows.length ? `<p class="muted">${t('You are offline. You can answer when you are back.')}</p>` : ''}
-    ${rows.length || cups || league ? `<ul class="online-friends-list">${cups}${league}${rows.map(rowHtml).join('')}</ul>`
+    ${rows.length || cups || league || wear ? `<ul class="online-friends-list">${wear}${cups}${league}${rows.map(rowHtml).join('')}</ul>`
     : `<p class="muted">${t('No invites. When a friend invites you, it waits here until their room closes.')}</p>`}
     <div class="modal-actions"><button type="button" data-answer="close">${t('Close')}</button></div></div>`;
   if (focused?.answer) sheet.querySelector(`[data-answer="${focused.answer}"]${focused.id ? `[data-id="${focused.id}"]` : ''}`)?.focus();

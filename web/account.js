@@ -19,7 +19,7 @@
 // One person's data is also kept on the device (see sync.js) so the app works
 // offline. DEVICE_KEYS is that data: it is cleared when they sign out, so the
 // next person to sign in here starts empty instead of inheriting it.
-export const DEVICE_KEYS = ['players', 'ops', 'renumbered', 'pending', 'dirty', 'darts', 'dartsq', 'boards', 'boardsq', 'boardsup', 'moves', 'settingsSent', 'settingsRev', 'settingsChanged', 'settingsNoted', 'recent', 'settings', 'newDefaults', 'setup', 'match', 'liveSnapshot', 'totals', 'events', 'tournaments', 'tournamentsq', 'tourSeen', 'careerUndo', 'practiceResults', 'dailyDoubles', 'practiceDays', 'onlinePlayers', 'banterSaid', 'lastRandom', 'onlineTab'];
+export const DEVICE_KEYS = ['players', 'ops', 'renumbered', 'pending', 'dirty', 'darts', 'dartsq', 'boards', 'boardsq', 'boardsup', 'boardWear', 'moves', 'settingsSent', 'settingsRev', 'settingsChanged', 'settingsNoted', 'recent', 'settings', 'newDefaults', 'setup', 'match', 'liveSnapshot', 'totals', 'events', 'tournaments', 'tournamentsq', 'tourSeen', 'careerUndo', 'practiceResults', 'dailyDoubles', 'practiceDays', 'onlinePlayers', 'banterSaid', 'lastRandom', 'onlineTab'];
 
 // On for everybody (RELEASED in server/features.py, which has the same). It is here too for an app that opens before the
 // server has answered, or with no network: a feature is not off meanwhile.

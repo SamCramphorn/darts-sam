@@ -582,3 +582,84 @@ See the [collection roadmap and design checks](docs/world-of-sports-roadmap.md) 
   - All 5 themes, 360px mobile layout, and `de/it/nl/ja` locales pass; Phone Cam remains clearly labelled **Beta** everywhere.
 - **Dependencies:** `PHN-02`
 - **Autonomy:** `safe`
+
+---
+
+## Track 6: Camera-Unlocked Boards, Analytics & Training
+
+**Source:** Ideas distilled from Stand-up Maths' *"I asked a darts pro what they hate. Then I built it."* community comments (2027-01-02), scoped with Sam.  
+**Priority Order (Sam, 2027-01-02):** `BRD-01` → `GME-01` → `CHK-01` → `TRN-01` → `ANA-01` → `VBD-01` (quick wins first).
+
+### `BRD-01` — Physical Board Wear Tracker & Rotation Reminder
+- **Status:** `[ ]` scoped with Sam (2027-01-02), not in a phase yet
+- **Goal & Player Value:** Track cumulative dart hits per physical wedge on the active wall board, show a wear-ring visual on the Boards card, alert players when a bed reaches a wear threshold so they rotate their sisal board evenly, and guide them to their freshest black bed with a 1-tap camera re-lineup flow.
+- **Decisions (Sam, 2027-01-02):**
+  - **Wear model:** Track per-physical-sector wear (`0–19`) + current rotation offset per board, preserving true lifetime wear across rotations and identifying the freshest black bed.
+  - **Reminders & UI:** Wear-ring heatmap visual on the Boards card + calm badge on the Boards card + subtle post-match prompt (never mid-leg) at a configurable threshold (default ~1,500 hits on hottest wedge). Suggest exact rotation direction (e.g. *"Turn 2 wedges clockwise to your freshest black bed"*) with a 1-tap camera re-lineup prompt.
+  - **Rotation scope:** Physical rotation only (player moves the wire number ring back to 20); virtual-ring remapping stays in `VBD-01`.
+- **Scope & Key Files:** `web/boards.js`, `web/screens/boardspanel.js`, `web/stats.js` / `server/db.py` (physical-wedge hit counters + rotation log), `web/locales/{de,it,nl,ja}.js`, tests.
+- **Dependencies:** None
+- **Autonomy:** `safe` to build once scheduled
+
+### `GME-01` — Quick Game Mode Variants
+- **Status:** `[ ]` scoped with Sam (2027-01-02), not in a phase yet
+- **Goal & Player Value:** High-value options for existing games that add variety and pub-night fairness without cluttering the main menu.
+- **Decisions (Sam, 2027-01-02):**
+  - **Included variants:**
+    - **Random Cricket** (option inside Cricket: 6 random targets instead of 15–20).
+    - **Equalizer / "Equal Darts"** (X01 option: trailing player gets one final visit to steal the leg in fewer total darts).
+    - **Spatial Around the World** (option inside Around the Clock: clockwise around the board instead of `1→20`).
+    - **Custom Bullseye house rules** in X01 (`50/100` Bull, `75` Triple Bull, or Bull-Out Only).
+    - **Alternate X01 & Cricket** (simple toggle inside Match setup).
+  - **Stats rule:** Standard career stats only count standard rules (`25/50` Bull, normal Cricket `15–20`); **Equal Darts** still counts for standard X01 stats since every dart and checkout is standard.
+- **Scope & Key Files:** `web/games/cricket.js`, `web/games/x01.js`, `web/games/clock.js`, `web/screens/start.js`, `web/stats.js`, `web/locales/{de,it,nl,ja}.js`, tests.
+- **Dependencies:** None
+- **Autonomy:** `safe` to build once scheduled
+
+### `CHK-01` — Upgraded Checkout & Setup Advisor
+- **Status:** `[ ]` scoped with Sam (2027-01-02), not in a phase yet
+- **Goal & Player Value:** Upgrade X01 checkout guidance with a dynamic solver for custom/remapped boards, per-player favourite double & handedness preferences (e.g., D16 vs. D20 vs. D10, 1D vs. 2D travel), setup-phase advice to dodge bogey numbers (169, 168, 166, 165, 163, 162, 159), and miss-safe / border-aiming tips.
+- **Decisions (Sam, 2027-01-02):**
+  - **Favourite Double & Handedness:** Stored per player in `Settings → Players` (so two players at the same board can prefer different doubles).
+  - **Setup Phase / Bogey avoidance:** Shown in **both Simple and Detailed mode** whenever a bogey number is in play (171–350 setup range).
+  - **Miss-safe / border-aiming tips:** Primary route stays clean; subtle secondary line or tap-to-expand `"Safe / alt"` in Detailed mode (e.g., `8/16` border on 48/44).
+  - **Dynamic solver:** Keep the curated PDC / favourite-double table on Standard boards; switch seamlessly to the dynamic solver whenever a remapped `VBD-01` board layout is active.
+- **Scope & Key Files:** `web/games/x01.js`, `web/screens/game.js`, `web/screens/playerspanel.js`, `web/locales/{de,it,nl,ja}.js`, tests.
+- **Dependencies:** None (`VBD-01` uses the dynamic solver)
+- **Autonomy:** `safe` to build once scheduled
+
+### `TRN-01` — Training Drills & Accessibility Toggles
+- **Status:** `[ ]` scoped with Sam (2027-01-02), not in a phase yet
+- **Goal & Player Value:** Help players sharpen mental arithmetic, reaction speed, and throw consistency while making 501 clearer for beginners and muted/hard-of-hearing rooms.
+- **Decisions (Sam, 2027-01-02):**
+  - **Mental Math Pause:** `Settings → In a game` toggle that hides the remaining score and checkout hint for 3–5 seconds (or until tap/next dart) so camera-scoring players keep doing subtraction in their head.
+  - **Drills:** Add **Shot-Clock** (1.5–5s target timer) as an option inside `Random Targets`, and build **Line & Weight** (vertical `20–Bull–3` vs. diagonal switching with horizontal/vertical drift readout) as a dedicated new Training drill.
+  - **Terminology:** Keep UK darts terminology everywhere (no US toggle).
+  - **Clarity & Accessibility:** Inline *"Why is 1 a bust?"* brief explanation when a double-out visit leaves 1, on-screen visual captions/banner for voice callouts, and toggleable Guided *"Learn 501"* first-match hints for beginners.
+- **Scope & Key Files:** `web/games/random.js`, new `web/games/lineweight.js`, `web/screens/game.js`, `web/screens/settings.js`, `web/locales/{de,it,nl,ja}.js`, tests.
+- **Dependencies:** None
+- **Autonomy:** `safe` to build once scheduled
+
+### `ANA-01` — 2D Shot-Dispersion Analytics & Personal Optimal Aim Advisor
+- **Status:** `[ ]` scoped with Sam (2027-01-02), not in a phase yet
+- **Goal & Player Value:** Turn raw camera `(x, y)` dart coordinates into actionable coaching: fit each player's 2D Gaussian dispersion in millimetres (horizontal "line" spread $\sigma_x$ vs. vertical "weight/gravity" spread $\sigma_y$ and directional bias), recommend their statistically highest-EV aim point (Tibshirani model), group double hit rates by clock orientation (vertical vs. horizontal vs. diagonal), split Scoring Phase (>170) vs. Checkout Phase (≤170), and distinguish intentional doubles from "missed-inside save" doubles.
+- **Decisions (Sam, 2027-01-02):**
+  - **Intended target source:** Both explicit-target training games (99 Darts, Segment, Bullseye, Clock) and clear-intent X01 shots (e.g. double attempts).
+  - **Where it lives:** Stats screen only (dedicated "Grouping & Aim" card with ellipse + EV heatmap — keeps the game screen calm).
+  - **Data gate:** Honest `ENOUGH` gate of ~60 camera-scored darts at known targets (with progress indicator until ready); **camera `(x, y)` darts only** for dispersion math (exclude tapped darts).
+  - **Included supporting stats:** Scoring Phase (>170) vs. Checkout Phase (≤170) 3DA split, clock-angle double hit rate (vertical D20/D3 vs. horizontal D11/D6 vs. diagonals), and intentional vs. "missed-inside save" double breakdown (D16/D20 vs. rescue D8/D4/D2).
+- **Scope & Key Files:** `web/stats.js`, `web/screens/stats.js`, `web/board.js` (dispersion ellipse & EV overlay), `web/locales/{de,it,nl,ja}.js`, tests.
+- **Dependencies:** None
+- **Autonomy:** `safe` to build once scheduled
+
+### `VBD-01` — Virtual Board Remapping (Board Layouts & Darts 960)
+- **Status:** `[ ]` scoped with Sam (2027-01-02), not in a phase yet
+- **Goal & Player Value:** Let players throw on a standard physical board while the app scores a remapped number ring using camera `(x, y)` coordinates or the interactive SVG board — unlocking Parker, Percy, Singmaster, Pi, Easy/Beginner ("Speed"), Bottom-Lock, Lefty-Mirrored, whole-wedge rotations, and Chess960-style randomized rings ("Darts 960") with shareable seeds.
+- **Decisions (Sam, 2027-01-02):**
+  - **v1 scope:** Number-ring remapping only (presets + Darts 960 + whole-wedge rotations/mirroring) so physical wires still match segments. Virtual ring-geometry scaling, 9° half-wedge rotation, and concentric archery are deferred to a follow-up (`VBD-02`).
+  - **Where it lives:** Per-game `"Board layout"` option in Start/Setup (e.g. X01 & Cricket, defaulting to Standard).
+  - **Stats:** Excluded from standard X01/Cricket career stats; tagged by layout and viewable in match history.
+  - **At-the-oche aids:** High-contrast remapped SVG board + target highlight on screen/TV, printable paper/velcro number-ring PDF export, and voice caller announcing the virtual score and target bed.
+- **Scope & Key Files:** `web/board.js` (ring-mapping layer + remapped SVG rendering), `web/games/x01.js`, `web/games/cricket.js`, `web/screens/start.js`, `web/screens/game.js`, printable PDF ring generator, `web/locales/{de,it,nl,ja}.js`, tests.
+- **Dependencies:** `CHK-01` (dynamic checkout solver for remapped layouts)
+- **Autonomy:** `safe` to build once scheduled; `needs-sam` for real-board try

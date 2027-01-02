@@ -6,7 +6,10 @@
 // How a board is named and described (web/boards.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boardName, boardState, dayStart } from '../web/boards.js';
+import {
+  WEAR_DEFAULT, boardName, boardState, dayStart, mergeLocalWear, physicalWedge,
+  rotationAdviceText, rotationOffset, suggestRotation, wearRingSvg, wearSummary,
+} from '../web/boards.js';
 
 const b = (id, more = {}) => ({ id, brand: null, model: null, bought: null, notes: null, up: null, down: 0, created: id.charCodeAt(0), ...more });
 
@@ -36,4 +39,65 @@ test('a date picked is the start of that day here', () => {
   const d = new Date(t);
   assert.deepEqual([d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes()], [2026, 2, 3, 0, 0]);
   assert.equal(dayStart(''), null);
+});
+
+test('physicalWedge and rotationOffset track physical sectors across clockwise and anticlockwise turns', () => {
+  assert.equal(rotationOffset([]), 0);
+  assert.equal(rotationOffset([{ at: 10, steps: 2 }, { at: 20, steps: -4 }]), 18);
+  assert.equal(physicalWedge(20, 0), 0);
+  assert.equal(physicalWedge(20, 2), 18);  // after +2 cw, physical 18 sits under 20
+  assert.equal(physicalWedge(18, 2), 0);   // physical 0 moved clockwise to 18
+  assert.equal(physicalWedge(25, 0), -1);  // bull is not a wedge
+});
+
+test('suggestRotation picks the freshest black bed and shortest direction', () => {
+  // Fresh board with worn 20 bed (physical 0): ties broken by shortest distance (2 wedges), cw before ccw (12 -> 20)
+  const w1 = new Array(20).fill(0);
+  w1[0] = 1600;
+  const s1 = suggestRotation(w1, 0);
+  assert.equal(s1.physical, 18);
+  assert.equal(s1.currentSeg, 12);
+  assert.equal(s1.dir, 'cw');
+  assert.equal(s1.wedgesToTurn, 2);
+  assert.equal(s1.steps, 2);
+  assert.match(rotationAdviceText(s1), /Turn 2 wedges clockwise.*12 → 20/);
+
+  // Only physical 2 (currently at 18) is fresh: shortest turn is 2 wedges anticlockwise
+  const w2 = new Array(20).fill(1500);
+  w2[2] = 10;
+  const s2 = suggestRotation(w2, 0);
+  assert.equal(s2.physical, 2);
+  assert.equal(s2.currentSeg, 18);
+  assert.equal(s2.dir, 'ccw');
+  assert.equal(s2.wedgesToTurn, 2);
+  assert.equal(s2.steps, -2);
+  assert.match(rotationAdviceText(s2), /Turn 2 wedges anticlockwise.*18 → 20/);
+});
+
+test('mergeLocalWear combines server wear with pending throws and resets since on local rotation', () => {
+  const board = b('a', { rotations: [{ at: 2000, steps: 2 }], wear_limit: 1000 });
+  const server = {
+    board: 'a', offset: 0,
+    wedges: [1500, ...new Array(19).fill(0)],
+    since: [1500, ...new Array(19).fill(0)],
+    total: 1500, since_total: 1500, last_rotated: null, rotations: 0, wear_limit: 1000,
+  };
+  const merged = mergeLocalWear(board, server, [
+    { seg: 20, mult: 3, src: 'cam', ts: 3000 },
+    { seg: 20, mult: 1, src: 'bot', ts: 3100 },
+  ]);
+  assert.equal(merged.offset, 2);
+  assert.equal(merged.wedges[0], 1500);
+  assert.equal(merged.wedges[18], 1);
+  assert.equal(merged.since[0], 0);
+  assert.equal(merged.since[18], 1);
+  assert.equal(merged.since_total, 1);
+
+  const summary = wearSummary(board, merged);
+  assert.equal(summary.due, false);
+  assert.equal(summary.hottestSince, 1);
+  assert.equal(summary.limit, 1000);
+  const svg = wearRingSvg(summary);
+  assert.ok(svg.includes('<svg') && (svg.match(/<path /g) ?? []).length === 20);
+  assert.equal(WEAR_DEFAULT, 1500);
 });

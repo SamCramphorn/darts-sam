@@ -64,18 +64,34 @@ function chart(text) {
   return routes;
 }
 
+export function x01Value(d, bullRule = 'standard') {
+  if (d.seg === 25) {
+    if (bullRule === '50_100') return d.mult === 2 ? 100 : d.mult === 1 ? 50 : 0;
+    if (bullRule === '75') return d.mult === 2 ? 75 : d.mult === 1 ? 25 : 0;
+  }
+  return value(d);
+}
+
+function maxCheckout(outMode = 'double', bullRule = 'standard') {
+  if (bullRule === '50_100') return 300;
+  if (bullRule === '75') return 225;
+  if (bullRule === 'bullout') return 170;
+  return outMode === 'double' ? 170 : 180;
+}
+
 // The route to show for `score` with `darts` left in this visit, or null if
 // it can't be finished. `outMode` is 'double' (or true), 'master', or 'straight' (or false).
-export function checkout(score, darts, outMode = 'double') {
+// `bullRule` is 'standard', '50_100', '75', or 'bullout'.
+export function checkout(score, darts, outMode = 'double', bullRule = 'standard') {
   const mode = outMode === true ? 'double' : outMode === false ? 'straight' : outMode;
-  if (mode === 'double') {
+  if (bullRule === 'standard' && mode === 'double') {
     if (darts >= 3 && THREE[score]) return THREE[score];
     if (darts === 2 && TWO[score]) return TWO[score];
     if (darts === 2 && THREE[score]?.length <= 2) return THREE[score];
     if (darts === 1 && score === 50) return [{ seg: 25, mult: 2 }];
     if (darts === 1 && score <= 40 && score % 2 === 0) return [{ seg: score / 2, mult: 2 }];
   }
-  return search(score, darts, mode);
+  return search(score, darts, mode, bullRule);
 }
 
 // Whether a dart `d` thrown with `left` remaining (k = 0, 1, 2 in the visit)
@@ -88,18 +104,19 @@ export function doubleAttempt(left, d, k) {
   return aim ? { aim, hit: d.mult === 2 && value(d) === left } : null;
 }
 
-function search(score, darts, mode) {
-  const lasts = mode === 'double' ? DOUBLES : mode === 'master' ? MASTERS : SETUP;
+function search(score, darts, mode, bullRule = 'standard') {
+  const val = d => x01Value(d, bullRule);
+  const lasts = bullRule === 'bullout' ? [{ seg: 25, mult: 2 }] : mode === 'double' ? DOUBLES : mode === 'master' ? MASTERS : SETUP;
   for (let n = 1; n <= darts; n++) {
     for (const last of lasts) {
-      const rest = score - value(last);
+      const rest = score - val(last);
       if (rest < 0) continue;
       if (n === 1) { if (rest === 0) return [last]; continue; }
       for (const a of SETUP) {
-        const r2 = rest - value(a);
+        const r2 = rest - val(a);
         if (r2 < 0) continue;
         if (n === 2) { if (r2 === 0) return [a, last]; continue; }
-        const b = SETUP.find(b => value(b) === r2);
+        const b = SETUP.find(b => val(b) === r2);
         if (b) return [a, b, last];
       }
     }
@@ -115,6 +132,7 @@ const sum = list => list.reduce((t, n) => t + n, 0);
 // match goes on, everyone starts again and the engine is told who throws first.
 // cap: true when the leg ended because the maxDarts per-leg limit was reached.
 function wonLeg(s, p, cap = false) {
+  s.equalizer = null;
   s.legs[p]++;
   const set = s.legs[p] >= legsTo(s);
   if (set) s.sets[p]++;
@@ -125,7 +143,49 @@ function wonLeg(s, p, cap = false) {
   s.legThrown.fill(0);
   // The throw passes round with each leg, and with each set: the player who
   // threw first in one set throws second in the next, however many legs it took.
-  s.newLeg = { starter: (sum(s.sets) + sum(s.legs)) % s.players.length, set, winner: p, ...(cap ? { cap: true } : {}) };
+  const starter = (sum(s.sets) + sum(s.legs)) % s.players.length;
+  s.legStarter = starter;
+  s.newLeg = { starter, set, winner: p, ...(cap ? { cap: true } : {}) };
+}
+
+// Handle a checkout under Equal Darts: trailing players in the current round get one final
+// visit to steal the leg in strictly fewer total darts.
+function finishCheckout(s, p) {
+  if (!s.opts.equalDarts || s.players.length < 2) { wonLeg(s, p); return; }
+  if (!s.equalizer) {
+    const n = s.players.length;
+    const order = Array.from({ length: n }, (_, i) => (s.legStarter + i) % n);
+    const pending = order.slice(order.indexOf(p) + 1);
+    if (!pending.length) { wonLeg(s, p); return; }
+    s.equalizer = { leader: p, darts: s.legThrown[p], pending };
+    s.visitComplete = true;
+    return;
+  }
+  if (s.legThrown[p] < s.equalizer.darts) {
+    s.equalizer.leader = p;
+    s.equalizer.darts = s.legThrown[p];
+  }
+  s.equalizer.pending = s.equalizer.pending.filter(x => x !== p);
+  if (!s.equalizer.pending.length) {
+    const win = s.equalizer.leader;
+    s.equalizer = null;
+    wonLeg(s, win);
+  } else {
+    s.visitComplete = true;
+  }
+}
+
+// Resolve Equal Darts when a trailing player finishes their equalizing visit without checking out.
+function finishEqualizerTurn(s, p) {
+  if (!s.equalizer) return false;
+  s.equalizer.pending = s.equalizer.pending.filter(x => x !== p);
+  if (!s.equalizer.pending.length) {
+    const win = s.equalizer.leader;
+    s.equalizer = null;
+    wonLeg(s, win);
+    return true;
+  }
+  return false;
 }
 
 // If a per-leg dart cap is set and everyone has thrown that many darts in this
@@ -172,6 +232,23 @@ export default {
       brief: v => v ? tr('max {n} darts', { n: v }) : '',
       help: v => v ? tr('Each player gets up to {n} darts per leg. If nobody checks out in time, the lowest score left wins the leg.', { n: v })
         : tr('No dart limit: legs play until someone checks out on zero.') },
+    { key: 'equalDarts', label: 'Equal darts', choices: [[false, 'Off'], [true, 'On']], default: false,
+      brief: v => v ? tr('Equal darts') : '',
+      help: v => v
+        ? tr('When the first thrower checks out, trailing players get one final visit to steal the leg in fewer total darts.')
+        : tr('Standard rules: the first player to reach zero wins the leg immediately.') },
+    { key: 'bull', label: 'Bullseye',
+      choices: [['standard', '25 / 50'], ['50_100', '50 / 100'], ['75', '25 / 75'], ['bullout', 'Bull out']], default: 'standard',
+      brief: v => v === '50_100' ? tr('50/100 Bull') : v === '75' ? tr('75 Bull') : v === 'bullout' ? tr('Bull out') : '',
+      help: v => v === '50_100' ? tr('Outer bull scores 50 and inner bull scores 100. Excluded from standard X01 career stats.')
+        : v === '75' ? tr('Outer bull scores 25 and inner bull scores 75. Excluded from standard X01 career stats.')
+        : v === 'bullout' ? tr('You must finish every leg on the inner bullseye (50). Excluded from standard X01 career stats.')
+        : tr('Standard bullseye scoring: 25 for outer bull, 50 for bullseye.') },
+    { key: 'alternate', label: 'Alternate X01 & Cricket', choices: [[false, 'Off'], [true, 'On']], default: false,
+      brief: v => v ? tr('Alternate X01 & Cricket') : '',
+      help: v => v
+        ? tr('Play again switches to Cricket with the same players, then back to X01 after that.')
+        : tr('Play again starts another game of X01.') },
   ],
 
   init(n, opts) {
@@ -184,22 +261,29 @@ export default {
       legThrown: Array(n).fill(0),
       legs: Array(n).fill(0),    // legs won in the set being played
       sets: Array(n).fill(0),    // sets won
+      legStarter: 0,
+      equalizer: null,
     };
   },
 
   turnStart(s) { s.turnStartScore = s.score[s.current]; },
 
   dart(s, d) {
-    const p = s.current, outMode = s.opts.out ?? 'double';
+    const p = s.current, outMode = s.opts.out ?? 'double', bullRule = s.opts.bull ?? 'standard';
     s.thrown[p]++;
     s.legThrown[p]++;
     if (!s.opened[p]) {
-      if (d.mult !== 2) { checkCap(s); return; }
+      if (d.mult !== 2) {
+        if (s.turn.length >= 3 && finishEqualizerTurn(s, p)) return;
+        checkCap(s);
+        return;
+      }
       s.opened[p] = true;
     }
-    const left = s.score[p] - value(d);
-    const badLeave = outMode !== 'straight' && left === 1;
-    const badOut = left === 0 && ((outMode === 'double' && d.mult !== 2) || (outMode === 'master' && d.mult < 2));
+    const pts = x01Value(d, bullRule);
+    const left = s.score[p] - pts;
+    const badLeave = bullRule === 'bullout' ? (left > 0 && left < 50) : (outMode !== 'straight' && left === 1);
+    const badOut = left === 0 && (bullRule === 'bullout' ? !(d.seg === 25 && d.mult === 2) : ((outMode === 'double' && d.mult !== 2) || (outMode === 'master' && d.mult < 2)));
     if (left < 0 || badLeave || badOut) {
       s.points[p] -= s.turnStartScore - s.score[p];
       const rem = 3 - s.turn.length;  // a bust uses up the whole visit
@@ -208,16 +292,21 @@ export default {
       s.score[p] = s.turnStartScore;
       s.note = 'BUST';
       s.turnOver = true;
-      checkCap(s);
+      if (!finishEqualizerTurn(s, p)) checkCap(s);
       return;
     }
     s.score[p] = left;
-    s.points[p] += value(d);
-    if (left === 0) wonLeg(s, p);
+    s.points[p] += pts;
+    if (left === 0) finishCheckout(s, p);
+    else if (s.turn.length >= 3 && finishEqualizerTurn(s, p)) return;
     else checkCap(s);
   },
 
-  canBust(s) { return s.score[s.current] <= (3 - s.turn.length) * 60; },
+  canBust(s) {
+    const bullRule = s.opts.bull ?? 'standard';
+    const maxDart = bullRule === '50_100' ? 100 : bullRule === '75' ? 75 : 60;
+    return s.score[s.current] <= (3 - s.turn.length) * maxDart;
+  },
 
   bust(s) {
     const p = s.current;
@@ -228,34 +317,35 @@ export default {
     s.score[p] = s.turnStartScore;
     s.note = 'BUST';
     s.turnOver = true;
-    checkCap(s);
+    if (!finishEqualizerTurn(s, p)) checkCap(s);
   },
 
   // A whole visit typed in as one number.
   visit(s, total, n) {
-    const p = s.current, outMode = s.opts.out ?? 'double';
+    const p = s.current, outMode = s.opts.out ?? 'double', bullRule = s.opts.bull ?? 'standard';
     if (!s.opened[p] && total > 0) s.opened[p] = true;
     const left = s.score[p] - total;
-    if (left < 0 || (outMode !== 'straight' && left === 1)) {
+    const badLeave = bullRule === 'bullout' ? (left > 0 && left < 50) : (outMode !== 'straight' && left === 1);
+    if (left < 0 || badLeave) {
       s.thrown[p] += 3;
       s.legThrown[p] += 3;
       s.note = 'BUST';
-      checkCap(s);
+      if (!finishEqualizerTurn(s, p)) checkCap(s);
       return;
     }
     s.score[p] = left;
     s.points[p] += total;
     s.thrown[p] += n;
     s.legThrown[p] += n;
-    if (left === 0) wonLeg(s, p);
-    else checkCap(s);
+    if (left === 0) finishCheckout(s, p);
+    else if (!finishEqualizerTurn(s, p)) checkCap(s);
   },
 
   // If `total` would finish the leg: how many darts that could have taken.
   visitDarts(s, total) {
     const n = s.score[s.current];
     if (total !== n) return null;
-    return [1, 2, 3].filter(d => checkout(n, d, s.opts.out ?? 'double'));
+    return [1, 2, 3].filter(d => checkout(n, d, s.opts.out ?? 'double', s.opts.bull ?? 'standard'));
   },
 
   summary(s, i, { tally: counted = true } = {}) {  // tally: false where the legs and sets are shown beside it
@@ -307,16 +397,17 @@ export default {
   // treble or the bull on the way to a finish.
   bot(s, skill, random) {
     if (!s.opened[s.current]) return throwAt({ seg: 20, mult: 2 }, skill.finish, random);
-    const n = s.score[s.current], outMode = s.opts.out ?? 'double';
-    const route = n > 180 ? null : checkout(n, 3 - s.turn.length, outMode) ?? checkout(n, 3, outMode);
-    const aim = route?.[0] ?? { seg: 20, mult: 3 };
+    const n = s.score[s.current], outMode = s.opts.out ?? 'double', bullRule = s.opts.bull ?? 'standard';
+    const max = maxCheckout(outMode, bullRule);
+    const route = n > max ? null : checkout(n, 3 - s.turn.length, outMode, bullRule) ?? checkout(n, 3, outMode, bullRule);
+    const aim = route?.[0] ?? (bullRule === '50_100' || bullRule === '75' ? { seg: 25, mult: 2 } : { seg: 20, mult: 3 });
     const finishing = route?.length === 1 || (route?.length === 2 && aim.mult === 1 && aim.seg !== 25);
     return throwAt(aim, finishing ? skill.finish : skill.spread, random);
   },
 
   checkoutRoute(s, { checkouts = true } = {}) {
     if (s.turnOver || !checkouts || s.winner != null || !s.opened[s.current]) return null;
-    const route = checkout(s.score[s.current], 3 - s.turn.length, s.opts.out ?? 'double');
+    const route = checkout(s.score[s.current], 3 - s.turn.length, s.opts.out ?? 'double', s.opts.bull ?? 'standard');
     return route ? route.map(label) : null;
   },
 
@@ -324,41 +415,44 @@ export default {
   // chart that sets up the next visit (respecting blocked T20/T19 cover shots).
   setupTarget(s, { checkouts = true } = {}) {
     if (s.turnOver || !checkouts || s.winner != null || !s.opened[s.current]) return null;
-    const p = s.current, n = s.score[p], outMode = s.opts.out ?? 'double';
+    const p = s.current, n = s.score[p], outMode = s.opts.out ?? 'double', bullRule = s.opts.bull ?? 'standard';
     const dartsLeft = 3 - s.turn.length;
-    const max = outMode === 'double' ? 170 : 180;
+    const max = maxCheckout(outMode, bullRule);
     if (n > max || dartsLeft >= 3 || dartsLeft <= 0) return null;
     if (s.opts.maxDarts && s.opts.maxDarts - s.legThrown[p] <= dartsLeft) return null;
-    if (checkout(n, dartsLeft, outMode)) return null;
-    const bed = checkout(n, 3, outMode)?.[0] ?? null;
+    if (checkout(n, dartsLeft, outMode, bullRule)) return null;
+    const bed = checkout(n, 3, outMode, bullRule)?.[0] ?? null;
     return bed ? unblockedTarget(bed, s.turn) : null;
   },
 
   hint(s, { checkouts = true } = {}) {
-    if (s.turnOver || !checkouts) return '';
+    if (s.turnOver) return '';
+    const eqPrefix = s.equalizer ? tr('Equal darts: finish in under {n} darts to steal', { n: s.equalizer.darts }) : '';
+    if (!checkouts) return eqPrefix;
     if (!s.opened[s.current]) return tr('Double in: hit any double to start');
     const route = this.checkoutRoute(s, { checkouts });
-    if (route) return tr('Checkout: {route}', { route: route.join('  ') });
+    if (route) return eqPrefix ? `${eqPrefix} · ${route.join('  ')}` : tr('Checkout: {route}', { route: route.join('  ') });
     const setup = this.setupTarget(s, { checkouts });
-    return setup ? tr('Setup: {target}', { target: label(setup) }) : '';
+    if (setup) return eqPrefix ? `${eqPrefix} · ${label(setup)}` : tr('Setup: {target}', { target: label(setup) });
+    return eqPrefix;
   },
 
   // The first recommended bed of the current checkout route (or setup shot), to highlight subtly on the board.
   checkoutTarget(s, { checkouts = true } = {}) {
     if (s.turnOver || !checkouts || s.winner != null) return null;
     if (!s.opened[s.current]) return { seg: 20, mult: 2 };
-    return checkout(s.score[s.current], 3 - s.turn.length, s.opts.out ?? 'double')?.[0]
+    return checkout(s.score[s.current], 3 - s.turn.length, s.opts.out ?? 'double', s.opts.bull ?? 'standard')?.[0]
       ?? this.setupTarget(s, { checkouts });
   },
 
   // Dynamic TV broadcast camera framing for TV view (top 20s scoring, switch beds, double & bull zooms).
   tvCamera(s) {
     if (s.winner != null) return tvCameraFor(0);
-    const p = s.current, n = s.score[p], outMode = s.opts.out ?? 'double';
+    const p = s.current, n = s.score[p], outMode = s.opts.out ?? 'double', bullRule = s.opts.bull ?? 'standard';
     const dartsLeft = Math.max(1, 3 - s.turn.length);
-    const max = outMode === 'double' ? 170 : 180;
-    const liveRoute = n <= max ? checkout(n, dartsLeft, outMode) : null;
-    const route = liveRoute ?? (n <= max && dartsLeft < 3 ? checkout(n, 3, outMode) : null);
+    const max = maxCheckout(outMode, bullRule);
+    const liveRoute = n <= max ? checkout(n, dartsLeft, outMode, bullRule) : null;
+    const route = liveRoute ?? (n <= max && dartsLeft < 3 ? checkout(n, 3, outMode, bullRule) : null);
     return tvCameraFor(n, route, { opened: s.opened[p], turn: s.turn, canFinish: !!liveRoute });
   },
 };

@@ -38,6 +38,23 @@ export function homePlay() {
   return { gameId: setup.gameId, ids: seats(), opts };
 }
 
+// For Play again: same as homePlay(), except Alternate X01 & Cricket switches between the two.
+export function rematchPlay() {
+  const play = homePlay();
+  if (!match?.opts?.alternate || (match.gameId !== 'x01' && match.gameId !== 'cricket')) return play;
+  const nextId = match.gameId === 'x01' ? 'cricket' : 'x01';
+  const nextGame = gameById(nextId);
+  const saved = setup.gameOpts?.[nextId] ?? {};
+  const opts = {};
+  for (const o of nextGame.options) opts[o.key] = saved[o.key] ?? o.default;
+  opts.alternate = true;
+  if (play.opts.teams) {
+    opts.teams = play.opts.teams;
+    if (play.opts.teamNames) opts.teamNames = play.opts.teamNames;
+  }
+  return { ...play, gameId: nextId, opts };
+}
+
 // With two or more playing, Start asks how to settle who throws first: a dart each at
 // the bull (see renderBull), or at random. Play again rotates the actual throwing
 // order. Change still offers both ways of choosing a new starter.
@@ -48,7 +65,8 @@ function playerId(id) {
 
 function nextOrder(play) {
   const previous = match?.playerIds;
-  if (!previous || match.gameId !== play.gameId || previous.length !== play.ids.length ||
+  const sameSeries = match && (match.gameId === play.gameId || (match.opts?.alternate && play.opts?.alternate));
+  if (!previous || !sameSeries || previous.length !== play.ids.length ||
       match.online || play.tournament || play.opts.practice || play.opts.career) return null;
   // Map saved bot players back to menu seats before doublesOrder checks partners.
   const seatsById = new Map(play.ids.map(id => [playerId(id), id]));

@@ -32,6 +32,9 @@ import { knockFlashing, knockedBanner } from './cameras.js';
 import { knockHold } from '../knockhold.js';
 import { boardAskBanner } from '../boardclaim.js';
 import { featureOn, findMatchEnabled, loadRules, menu, noRulesHtml, onlineFeature, phoneGameEnabled, phoneScoringEnabled, renderHome } from './home.js';
+import { allowed, hideReaction, reactionFor, showReaction } from '../reactions.js';
+import { wallBoardWear } from './boardspanel.js';
+import { rotationAdviceText } from '../boards.js';
 import { PHONE, onPhone, oneMessage, phoneFits, phoneMarks, phoneScores, zoomHtml } from './phonegame.js';
 import { summaryHtml } from './stats.js';
 import { onMatchQuit, onMatchUndone, onMatchWon, openTournament, quitTerms } from './tournament.js';
@@ -54,6 +57,24 @@ import {
 } from '../app.js';
 
 // ---------- online match turn ownership & live sync ----------
+let wearDismissedFor = null;
+export function dismissWearPrompt() {
+  wearDismissedFor = match?.id ?? true;
+  renderGame();
+}
+function wearPostMatchBanner(s, warming, tv) {
+  if (s.winner == null || warming || tv || wearDismissedFor === match?.id) return '';
+  const info = wallBoardWear();
+  if (!info?.summary?.due) return '';
+  const advice = rotationAdviceText(info.summary.suggestion);
+  return `<div class="wear-postmatch" role="status">
+    <span><b>${t('Time to rotate your board')}</b>${advice ? ` · ${esc(advice)}` : ''}</span>
+    <span class="row">
+      <button class="ghost" data-act="wear-open-boards">${t('Board wear')}</button>
+      <button class="link" data-act="wear-dismiss">${t('Dismiss')}</button>
+    </span>
+  </div>`;
+}
 export const isOnlineMatch = (m = match) => !!m?.online?.roomId;
 export const onlineHolding = (m = match) => !!m?.online?.holdUntil && m.online.holdUntil > Date.now();
 const onlineHoldLeft = (m = match) => (m?.online?.holdUntil ? Math.max(1, Math.ceil((m.online.holdUntil - Date.now()) / 1000)) : 0);
@@ -2421,6 +2442,12 @@ export function push(ev, fromPreviousVisit = false) {
   // every dart regardless: there the dart is the score.
   const game = gameById(match.gameId);
   const outcome = sportOutcome(game, before, after);
+  hideReaction();
+  const clips = featureOn('reactionClips') ? settings.reactionClips : 'off';
+  if (match.gameId === 'x01' && !isOnlineMatch(match) && !warmupActive(match) && !match.bots?.[before.current]) {
+    const reaction = reactionFor(before, after, ev);
+    if (allowed(reaction, clips, match.id, before.legStart)) showReaction(reaction.clip);
+  }
   const mineHere = !isOnlineMatch(match) || mySeat(before.current);  // (the turn may have been handed on with this dart)
   const visitEnded = after.turnOver || !after.turn.length;
   const waitForPull = !advanceNow && mineHere && ev.t === 'dart' && ev.src === 'cam' && after.winner == null && visitEnded && usingCamera();
@@ -3931,7 +3958,9 @@ export function renderGame() {
                 ? `<button class="primary" data-act="career-back">${t('Back to Career')}</button>`
                 : nextWarmup
                   ? `<button class="primary" data-act="warmup-next">${t('Next: {name} ›', { name: esc(t(nextWarmup.short)) })}</button>`
-                  : `<button class="primary" data-act="${match.opts.practice ? 'practice-again' : 'rematch'}">${t('Play again')}</button>`}`
+                  : `<button class="primary" data-act="${match.opts.practice ? 'practice-again' : 'rematch'}">${match.opts?.alternate && (match.gameId === 'x01' || match.gameId === 'cricket')
+                    ? t('Next: {name}', { name: match.gameId === 'x01' ? t('Cricket') : t('X01') })
+                    : t('Play again')}</button>`}`
           : review ? `<button class="primary" data-act="next-end">${game.nextLabel(s)}</button>`
           : pad && phoneUi ? (() => {
             const off = botUp(s) || (view.turn.length && !view.turnOver) || numPad.ask;
@@ -3941,6 +3970,7 @@ export function renderGame() {
              ${third === 'noscore' ? `<button data-act="noscore" ${botUp(s) || s.chooser != null ? 'disabled' : ''}>${t('No score')}</button>` : `<button class="${view.turnOver || (game.keep && (view.turn.length || game.canKeep?.(view))) ? 'primary ready ' : ''}end" data-act="next"${emptyVisit ? ` data-empty-visit="${match.log.length}"` : ''} ${botUp(s) || onlineWait(match, s) || s.chooser != null ? 'disabled' : ''}>${game.endTurnLabel?.(view) ?? t('End turn')}</button>`}`}
     </div>
     ${againLine}
+    ${wearPostMatchBanner(s, warming, tv)}
     ${!sports && !phoneUi && !review && !simple && !warming && s.winner == null && !pad ? `<div class="quick-acts${game.bust ? '' : ' solo'}">
       <button data-act="noscore" ${botUp(s) || onlineWait(match, s) || view.turn.length || view.turnOver ? 'disabled' : ''}>${t('No score')}</button>${
       game.bust ? `<button class="bust-btn" data-act="bust" ${botUp(s) || onlineWait(match, s) || view.turnOver || !game.canBust?.(view) ? 'disabled' : ''}>${t('Bust')}</button>` : ''}

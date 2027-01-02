@@ -252,11 +252,11 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
   const wallBoard = () => boardsNow().find(b => b.down == null)?.id ?? null;
   // A new board: not up yet (see putUp). fields: brand, model, bought, notes.
   function addBoard(fields = {}) {
-    const b = { id: newId(), brand: null, model: null, bought: null, notes: null, ...cleanBoard(fields), retired: false, up: null, down: 0, created: Date.now() };
+    const b = { id: newId(), brand: null, model: null, bought: null, notes: null, ...cleanBoard(fields), retired: false, up: null, down: 0, rotations: [], wear_limit: null, created: Date.now() };
     queueBoard(b, true);
     return b;
   }
-  // Change a board's details (brand, model, bought, notes), or its up and down.
+  // Change a board's details (brand, model, bought, notes), wear settings, or its up and down.
   function changeBoard(id, changes) {
     const b = boardsNow().find(o => o.id === id);
     if (!b) throw new Error('no such board');
@@ -268,8 +268,44 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
     }
     const details = cleanBoard({ brand: next.brand, model: next.model, bought: next.bought, notes: next.notes }) ?? {};
     for (const k of ['brand', 'model', 'bought', 'notes']) next[k] = details[k] ?? null;
+    if ('wear_limit' in changes) {
+      const lim = changes.wear_limit;
+      if (lim == null || lim === '') next.wear_limit = null;
+      else if (!Number.isInteger(lim) || lim < 100 || lim > 50000) throw new Error('wear threshold must be between 100 and 50000');
+      else next.wear_limit = lim;
+    }
+    if ('rotations' in changes) {
+      next.rotations = Array.isArray(changes.rotations) ? [...changes.rotations].sort((a, b) => a.at - b.at) : [];
+    }
+    // Only one board can be active on the wall at once: making this one active takes all others down.
+    if ('down' in changes && next.down == null) {
+      const at = next.up ?? Date.now();
+      for (const other of boardsNow().filter(o => o.id !== id && o.down == null)) {
+        const downChanges = other.up != null && other.up > at ? { up: null, down: 0 } : { down: at };
+        queueBoard({ ...other, ...downChanges }, true);
+      }
+    }
     queueBoard(next, 'up' in changes || 'down' in changes || 'retired' in changes);
     return next;
+  }
+  // Record a physical rotation of a board (steps: clockwise wedges turned, -19..19, non-zero).
+  function rotateBoard(id, steps, at = Date.now()) {
+    const b = boardsNow().find(o => o.id === id);
+    if (!b) throw new Error('no such board');
+    if (!Number.isInteger(steps) || steps === 0 || steps < -19 || steps > 19) throw new Error('rotation steps must be between -19 and 19 (not 0)');
+    const rotations = [...(b.rotations ?? []), { at: Math.round(at), steps }];
+    return changeBoard(id, { rotations });
+  }
+  const boardWear = () => get('boardWear', {});
+  // Throws from locally pending matches (not yet synced to the server) on `boardId`.
+  function pendingBoardThrows(boardId) {
+    if (!boardId) return [];
+    const out = [];
+    for (const item of Object.values(get('pending', {}))) {
+      if (!item?.m || item.quit || item.m.board !== boardId) continue;
+      for (const th of compute(item.m).throws) out.push(th);
+    }
+    return out;
   }
   function removeBoard(id) {
     const b = boardsNow().find(o => o.id === id);
@@ -294,18 +330,20 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
     const moves = get('moves', []);
     set('moves', [...moves, { n: Math.max(0, ...moves.map(o => o.n)) + 1, id, start, end, only }]);
   }
-  // This board goes on the wall from `since` (ms), or from now if null, and the one up there
-  // comes down at the same moment. From a date, the games since then that were on the board
-  // coming down (or on none) move to this one.
+  // This board goes on the wall from `since` (ms), or from now if null, and every board
+  // currently up comes down at the same moment so only one board is active at once.
+  // From a date, the games since then that were on the boards coming down (or on none) move to this one.
+  // Calling putUp with a date on the board already on the wall backdates its start and carries every
+  // game from that date onward across to it.
   function putUp(id, since = null) {
-    const at = since ?? Date.now(), was = wallBoard();
-    if (was === id) return;
-    // (one that went up after `at` has no games from before it, and those since move off it:
-    // it never really stood, as with the first board a new account is given)
-    const old = boardsNow().find(b => b.id === was);
-    if (old) changeBoard(was, old.up != null && old.up > at ? { up: null, down: 0 } : { down: at });
-    changeBoard(id, { up: at, down: null, retired: false });
-    if (since != null) moveGames(id, since, null, [was, null]);
+    const target = boardsNow().find(b => b.id === id);
+    if (!target) throw new Error('no such board');
+    const at = since ?? Date.now();
+    const others = boardsNow().filter(b => b.id !== id && b.down == null);
+    const alreadyWall = target.down == null;
+    if (alreadyWall && !others.length && since == null) return;
+    changeBoard(id, { up: since != null ? at : (alreadyWall && target.up != null ? target.up : at), down: null, retired: false });
+    if (since != null) moveGames(id, since, null, alreadyWall ? null : [...others.map(o => o.id), null]);
   }
   // This board was the one played on before `until`: every game from before then moves to it.
   function playedBefore(id, until) {
@@ -547,7 +585,7 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
       const b = now(id);
       try {
         const placed = get('boardsup', []).includes(id);
-        if (b) await api(`/boards/${id}`, 'PUT', { brand: b.brand, model: b.model, bought: b.bought, notes: b.notes, created: b.created, ...(placed && { up: b.up, down: b.down, retired: !!b.retired }) });
+        if (b) await api(`/boards/${id}`, 'PUT', { brand: b.brand, model: b.model, bought: b.bought, notes: b.notes, created: b.created, rotations: b.rotations ?? [], wear_limit: b.wear_limit ?? null, ...(placed && { up: b.up, down: b.down, retired: !!b.retired }) });
         else await api(`/boards/${id}`, 'DELETE');
       } catch (e) {
         if (!refused(e)) throw e;  // refused: the server's list puts it right
@@ -704,8 +742,9 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
   async function pull() {
     let cupsChanged = false;
     const older = e => { if (refused(e)) return null; throw e; };  // (a server too old to know them: keep ours)
-    const [players, saved, games, darts, boards, cups] = await Promise.all([api('/players'), api('/settings'), api('/matches?limit=8'),
-      api('/darts').catch(older), api('/boards').catch(older), api('/tournaments').catch(older)]);
+    const [players, saved, games, darts, boards, cups, wear] = await Promise.all([api('/players'), api('/settings'), api('/matches?limit=8'),
+      api('/darts').catch(older), api('/boards').catch(older), api('/tournaments').catch(older), api('/boards/wear').catch(() => null)]);
+    if (wear && typeof wear === 'object') set('boardWear', wear);
     if (!get('ops', []).length) set('players', players);
     if (darts) {
       const q = get('dartsq', []), mine = get('darts', []).filter(d => q.includes(d.id));
@@ -898,5 +937,5 @@ export function createSync({ store, api, changed = () => {}, renumbered = () => 
     return running;
   }
 
-  return { addPlayer, renamePlayer, renameUnsent, removePlayer, addDarts, changeDarts, addBoard, changeBoard, removeBoard, putUp, playedBefore, wallBoard, saveTournament, tournaments, tournament, saveSetting, saveMatch, quitMatch, waiting, waitingGames, waitingSheets, recent, sheet, sync };
+  return { addPlayer, renamePlayer, renameUnsent, removePlayer, addDarts, changeDarts, addBoard, changeBoard, rotateBoard, boardWear, pendingBoardThrows, removeBoard, putUp, playedBefore, wallBoard, saveTournament, tournaments, tournament, saveSetting, saveMatch, quitMatch, waiting, waitingGames, waitingSheets, recent, sheet, sync };
 }

@@ -1875,3 +1875,81 @@ test('World of Sports recaps reward achievements and explain missed targets', ()
   assert.equal(recap('aussie-rules', Array(12).fill(D(0, 0))).text, 'Half time');
   assert.equal(recap('aussie-rules', Array(18).fill(D(0, 0))).text, 'Three-quarter time');
 });
+
+test('GME-01: Random Cricket uses 6 deterministic seeded targets plus bull', () => {
+  const m1 = newMatch('cricket', ['A', 'B'], { targets: 'random', seed: 42 });
+  const m2 = newMatch('cricket', ['A', 'B'], { targets: 'random', seed: 42 });
+  const s1 = compute(m1), s2 = compute(m2);
+  assert.deepEqual(s1.targets, s2.targets);
+  assert.equal(s1.targets.length, 7);
+  assert.equal(s1.targets.at(-1), 25);
+  assert.equal(new Set(s1.targets).size, 7);
+  assert.notDeepEqual(s1.targets, [20, 19, 18, 17, 16, 15, 25]);
+  // Hitting the first random target marks it
+  m1.log.push({ t: 'dart', seg: s1.targets[0], mult: 3, ts: 1 });
+  assert.equal(compute(m1).marks[0][s1.targets[0]], 3);
+});
+
+test('GME-01: Spatial Around the Clock follows clockwise board order from 20 to 5 then bull', () => {
+  const m = newMatch('clock', ['Sam'], { order: 'spatial', skip: 'no', hit: 'any' });
+  assert.equal(compute(m).target[0], 20);
+  m.log.push({ t: 'dart', seg: 20, mult: 1, ts: 1 });
+  assert.equal(compute(m).target[0], 1);
+  m.log.push({ t: 'dart', seg: 1, mult: 1, ts: 2 });
+  assert.equal(compute(m).target[0], 18);
+  m.log.push({ t: 'dart', seg: 18, mult: 1, ts: 3 });
+  assert.equal(compute(m).target[0], 4);
+});
+
+test('GME-01: X01 Custom Bullseye house rules (50/100, 75, Bull-Out Only)', () => {
+  // 50/100 Bull: outer bull = 50, inner bull = 100
+  const m100 = newMatch('x01', ['Sam'], { start: 301, out: 'double', bull: '50_100' });
+  m100.log.push({ t: 'dart', seg: 25, mult: 2, ts: 1 }, { t: 'dart', seg: 25, mult: 1, ts: 2 });
+  assert.equal(compute(m100).score[0], 151);
+
+  // 75 Triple Bull: outer bull = 25, inner bull = 75
+  const m75 = newMatch('x01', ['Sam'], { start: 301, out: 'double', bull: '75' });
+  m75.log.push({ t: 'dart', seg: 25, mult: 2, ts: 1 }, { t: 'dart', seg: 25, mult: 1, ts: 2 });
+  assert.equal(compute(m75).score[0], 201);
+
+  // Bull-Out Only: leaving < 50 or finishing on D20 busts; finishing on Bull wins
+  const mb = newMatch('x01', ['Sam'], { start: 100, out: 'double', bull: 'bullout' });
+  mb.log.push({ t: 'dart', seg: 20, mult: 3, ts: 1 });  // leaves 40 (< 50) -> bust!
+  assert.equal(compute(mb).score[0], 100);
+  const mb2 = newMatch('x01', ['Sam'], { start: 100, out: 'double', bull: 'bullout' });
+  mb2.log.push({ t: 'dart', seg: 25, mult: 2, ts: 1 }, { t: 'dart', seg: 25, mult: 2, ts: 2 });
+  assert.equal(compute(mb2).winner, 0);
+});
+
+test('GME-01: X01 Equal Darts gives trailing player one final visit to steal in fewer darts', () => {
+  // P0 checks out in 2 darts (from 100: T20 D20); P1 steals in 1 dart (from 50? both start 100 -> P0 checks out in 3 darts, P1 steals in 2 darts!)
+  const m = newMatch('x01', ['A', 'B'], { start: 100, out: 'double', equalDarts: true });
+  // P0 checks out in 3 darts: 20, T16 (48), D16 (32) -> total 3 darts
+  m.log.push(
+    { t: 'dart', seg: 20, mult: 1, ts: 1 },
+    { t: 'dart', seg: 16, mult: 3, ts: 2 },
+    { t: 'dart', seg: 16, mult: 2, ts: 3 },
+  );
+  let s = compute(m);
+  assert.equal(s.winner, null);  // not won yet: P1 gets equalizing visit
+  assert.equal(s.current, 1);
+  assert.ok(s.equalizer && s.equalizer.leader === 0 && s.equalizer.darts === 3);
+
+  // P1 steals in 2 darts: T20 (60), D20 (40) -> 2 < 3 darts!
+  m.log.push(
+    { t: 'dart', seg: 20, mult: 3, ts: 4 },
+    { t: 'dart', seg: 20, mult: 2, ts: 5 },
+  );
+  s = compute(m);
+  assert.equal(s.winner, 1);
+
+  // Tie on dart count goes to the first checkout (P0)
+  const tie = newMatch('x01', ['A', 'B'], { start: 100, out: 'double', equalDarts: true });
+  tie.log.push(
+    { t: 'dart', seg: 20, mult: 3, ts: 1 },
+    { t: 'dart', seg: 20, mult: 2, ts: 2 },  // P0 checks out in 2 darts
+    { t: 'dart', seg: 20, mult: 3, ts: 3 },
+    { t: 'dart', seg: 20, mult: 2, ts: 4 },  // P1 also checks out in 2 darts (not fewer)
+  );
+  assert.equal(compute(tie).winner, 0);
+});
