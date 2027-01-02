@@ -58,8 +58,9 @@ export default {
 
   summary(s, i) {
     const n = s.thrown[i];
-    const rate = n ? `${t('{pct}% hit', { pct: Math.round(s.hits[i] / n * 100) })} · ${tp(n, '{n} dart', '{n} darts')}` : '';
-    return { big: s.winner === i ? '✓' : s.target[i] !== 25 && RING[s.opts.hit] ? `${s.opts.hit === 'double' ? 'D' : 'T'}${s.target[i]}` : name(s.target[i]), small: rate };
+    const rate = n ? t('{pct}% hit', { pct: Math.round(s.hits[i] / n * 100) }) : '';
+    const small = rate ? `${rate} · ${tp(n, '{n} dart', '{n} darts')}` : '';
+    return { big: s.winner === i ? '✓' : s.target[i] !== 25 && RING[s.opts.hit] ? `${s.opts.hit === 'double' ? 'D' : 'T'}${s.target[i]}` : name(s.target[i]), small, detail: rate };
   },
 
   // The number needed, as the caller says it at the start of each visit and

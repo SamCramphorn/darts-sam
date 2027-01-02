@@ -3816,7 +3816,7 @@ export function renderGame() {
       const smallParts = typeof rawSmall === 'string' ? rawSmall.split(' · ') : [];
       const small = !warming && !won && smallParts.length > 1 && (game.tv || (game.id === 'free' && freeAvgOn()))
         ? [smallParts.at(-1), ...smallParts.slice(0, -1)].join(' · ') : rawSmall;
-      return { name: `${playerFlag(i)}${esc(p)}${playingWith(i)}`, big: v.big, small, out: v.out, lives: warming ? null : game.phoneLives?.(view, i), sets: sets ? view.sets?.[i] : null, legs: legs ? view.legs?.[i] : null, now: i === seat, last: thrown };
+      return { name: `${playerFlag(i)}${esc(p)}${playingWith(i)}`, big: v.big, small, detail: v.detail, out: v.out, lives: warming ? null : game.phoneLives?.(view, i), sets: sets ? view.sets?.[i] : null, legs: legs ? view.legs?.[i] : null, now: i === seat, last: thrown };
     });
     // The visit took a target out, or used up its darts: what came of it, and the next one, which the figure is by now.
     const next = flashing && !view.legWon ? game.freshTarget?.({ ...view, current: seat, turn: [], turnOver: false }) : null;
@@ -3831,6 +3831,7 @@ export function renderGame() {
       me.big = esc(String(flash.text));
     }
     else if (won) me.big = banner.replace(/<[^>]*>/g, '');
+    if (me.detail) note = [esc(me.detail), note].filter(Boolean).join(' · ');
     if (game.simplePanel && !warming && !won) return phoneMarks({ rows, turn: boxes, slip: slipHtml(), table: names => game.simplePanel(view, names, false) });
     return phoneScores({ rows, note, arrive: arrive && !flashing, slip: slipHtml(),
       state: warming ? 'warm' : lost ? 'bust' : legWon || (flashing && flash.text >= 100) ? 'ton' : flashing ? 'flash' : won ? 'win' : '',

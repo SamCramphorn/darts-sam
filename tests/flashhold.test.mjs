@@ -826,6 +826,33 @@ test('Simple mode shows only remaining, checkout and visit score across Card and
   appStub.__setCam(false, 0);
 });
 
+test('Round the World keeps the hit percentage beside the aim hint in Simple mode', t => {
+  const was = { ...state.settings };
+  t.after(() => {
+    state.onPhone = state.phoneGameEnabled = false;
+    delete state.settings.simple;
+    delete state.settings.view;
+    Object.assign(state.settings, was);
+  });
+  Object.assign(state.settings, { simple: true, view: 'cards' });
+  const m = setupMatch(['Sam'], null, 'clock', { hit: 'double' });
+  game.renderGame();
+  assert.match(sideEl.innerHTML, /Aim for Double 1/);
+  assert.doesNotMatch(sideEl.innerHTML, /% hit/);
+
+  m.log.push({ t: 'dart', seg: 1, mult: 2 }, { t: 'dart', seg: 2, mult: 1 });
+  for (const view of ['cards', 'tv']) {
+    state.settings.view = view;
+    game.renderGame();
+    assert.match(sideEl.innerHTML, /Aim for Double 2/);
+    assert.match(sideEl.innerHTML, /class="simple-meta">50% hit<\/div>/);
+  }
+
+  state.onPhone = state.phoneGameEnabled = true;
+  game.renderGame();
+  assert.match(sideEl.innerHTML, /class="pg-small">50% hit · Aim for Double 2<\/span>/);
+});
+
 test('121 checkout announces "Check Out <number>" on finish (1-visit, multi-visit, typed, final round, multiplayer)', () => {
   appStub.__setCam(false, 0);
   state.autoScore = false;
