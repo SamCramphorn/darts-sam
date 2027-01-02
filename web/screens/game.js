@@ -3533,7 +3533,13 @@ export function renderGame() {
       const tag = document.querySelector('.tvcam-tag');
       if (tag && !tag.hidden) {
         tag.classList.add('panned');
-        tag.innerHTML = `<span class="dot"></span><b>${t('Manual view')}</b><span class="muted"> · ${t('Reset')}</span>`;
+        if (document.querySelector('.game.phone')) {
+          if (!tag.querySelector('.pg-zoom.panned')) {
+            tag.insertAdjacentHTML('beforeend', `<button type="button" class="pg-zoom panned">${t('Reset')}</button>`);
+          }
+        } else {
+          tag.innerHTML = `<span class="dot"></span><b>${t('Manual view')}</b><span class="muted"> · ${t('Reset')}</span>`;
+        }
       }
     };
     document.querySelector('.tvcam-tag')?.addEventListener('click', () => {
@@ -4287,7 +4293,7 @@ export function renderGame() {
     if (phoneUi) {  // (what it is framing can be read off the board: the tag is the way to the rest of it)
       const zoom = !pad && !grid && !summary && localEdit?.index == null && !!(tv ? game.tvCamera || game.target : target);
       camTag.toggleAttribute('hidden', !zoom);
-      camTag.innerHTML = zoom ? zoomHtml(tvCamOn(), !!tvCam?.finishing) : '';
+      camTag.innerHTML = zoom ? zoomHtml(tvCamOn(), !!tvCam?.finishing, !!tvCam && tvPanned) : '';
     }
   }
   const on180 = !pad && !grid && !summary && view.winner == null && game.id === 'x01'

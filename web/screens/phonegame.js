@@ -98,5 +98,6 @@ export function oneMessage(slot) {
 }
 
 // The button on the board where it has a close-up (TV view, and a game after one bed): between that and all of it.
-export const zoomHtml = (on, finish) => `<button type="button" class="pg-zoom${finish ? ' finish' : ''}" data-act="tvcam" aria-pressed="${on}">
-  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21${on ? '' : 'M10.5 7.5v6'}M7.5 10.5h6"/></svg>${on ? t('Full board') : t('Close-up')}</button>`;
+export const zoomHtml = (on, finish, panned = false) => `<button type="button" class="pg-zoom${finish ? ' finish' : ''}" data-act="tvcam" aria-pressed="${on}">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21${on ? '' : 'M10.5 7.5v6'}M7.5 10.5h6"/></svg>${on ? t('Full board') : t('Close-up')}</button>${
+    panned ? `<button type="button" class="pg-zoom panned">${t('Reset')}</button>` : ''}`;

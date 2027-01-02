@@ -144,6 +144,22 @@ describe('the phone layout under a finger', () => {
     await until(async () => await darts(page) === 1, 'the tap to count');
   });
 
+  test('in TV view, dragging the zoomed-in board pans it and Reset snaps it back', async () => {
+    const page = await phone(e2e, [360, 640]);
+    await tv(page);
+    await until(async () => await enlarged(page) > 1.5, 'the TV close-up');
+    const c = await middle(page, '#board');
+    const before = await page.ev(() => document.querySelector('#board').style.transform);
+    await drag(page, { x: c.x, y: c.y }, { x: c.x - 60, y: c.y + 60 });
+    await pause(150);
+    const afterPan = await page.ev(() => document.querySelector('#board').style.transform);
+    assert.notEqual(afterPan, before, 'dragging pans the zoomed-in TV view board');
+    assert.equal(await darts(page), 0, 'dragging does not score a dart');
+    assert.equal(await page.has('.tvcam-tag .pg-zoom.panned'), true, 'Reset button appears when panned');
+    await page.click('.tvcam-tag .pg-zoom.panned');
+    await until(async () => !(await page.has('.tvcam-tag .pg-zoom.panned')), 'Reset clears manual view');
+  });
+
   test('End turn tapped twice ends one turn', async () => {
     const page = await phone(e2e, [360, 640]);
     await page.throw('T20');

@@ -7,7 +7,7 @@
 // How it fits a screen is in tests/e2e/phonegame.e2e.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { oneMessage, phoneFits, phoneMarks, phoneScores } from '../web/screens/phonegame.js';
+import { oneMessage, phoneFits, phoneMarks, phoneScores, zoomHtml } from '../web/screens/phonegame.js';
 import { compute, gameById } from '../web/engine.js';
 import x01 from '../web/games/x01.js';
 
@@ -189,4 +189,9 @@ test('phone game: one message at a time, what waits for an answer first', () => 
   assert.deepEqual(shown(el('banner'), el('modal', true)), ['banner,modal', false], 'a question over everything is left alone');
   assert.deepEqual(shown(), ['', false]);
   assert.equal(oneMessage(null), false);
+});
+
+test('phone game: zoomHtml shows a Reset button when the close-up has been panned', () => {
+  assert.doesNotMatch(zoomHtml(true, false), /pg-zoom panned/);
+  assert.match(zoomHtml(true, false, true), /<button type="button" class="pg-zoom panned">Reset<\/button>/);
 });

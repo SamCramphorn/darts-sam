@@ -357,6 +357,7 @@ html #app > .game.phone .mm-line > .online-banner { flex: 1; min-width: 0; min-h
 }
 .pg-zoom svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 #app > .game.phone .pg-zoom.finish { border-color: var(--gold); }
+#app > .game.phone .pg-zoom.panned { border-color: var(--accent); }
 /* "Pull darts out to continue" stands clear of a message under it */
 #app > .game.phone.close:has(.statusslot-in > :not([hidden]):not(.modal)) .takeout-status { bottom: 46px; }
 @container app (max-height: 739px) or (orientation: landscape) {

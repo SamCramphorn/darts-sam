@@ -211,7 +211,7 @@ export function settledBox(rect, m, view) {
   return { left: cx + ex - W * s / 2, top: cy + ey - W * s / 2, width: W * s, height: W * s };
 }
 const RIM = 225;  // the edge of the round board, past its numbers
-// leave onHit out for a display-only board. still(): true where a swipe is only a swipe, and neither pans nor scores (phonegame.js)
+// leave onHit out for a display-only board. still(): true where a swipe on the full board is ignored rather than scoring (phonegame.js)
 export function buildBoard(svg, onHit, { onPan, still } = {}) {
   svg.setAttribute('viewBox', '-226 -226 452 452');
   svg.append(el('circle', { r: RIM - 1, class: 'b-surround' }));  // (its ring is 2 mm, half of it outside)
@@ -356,10 +356,6 @@ export function buildBoard(svg, onHit, { onPan, still } = {}) {
       if (e.pointerId !== press?.id) return;
       press.last = e;
       if (press.zoomed) return moveAim(e);
-      if (still?.()) {
-        if (Math.hypot(e.clientX - press.startX, e.clientY - press.startY) >= SWIPE) { clearTimeout(press.timer); press.panned = true; }
-        return;
-      }
       if (press.startView[2] < 451) {
         const dx = e.clientX - press.startX, dy = e.clientY - press.startY;
         if (!press.panned && Math.hypot(dx, dy) >= DRAG) {
@@ -377,6 +373,11 @@ export function buildBoard(svg, onHit, { onPan, still } = {}) {
           look(next, 0);
           onPan?.(next);
         }
+        return;
+      }
+      if (still?.() && Math.hypot(e.clientX - press.startX, e.clientY - press.startY) >= SWIPE) {
+        clearTimeout(press.timer);
+        press.panned = true;
       }
     });
     // After a finger's tap the browser sends a click too, to whatever is under the finger by then: a button of the card this
