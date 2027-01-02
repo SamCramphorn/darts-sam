@@ -2601,6 +2601,9 @@ body:has(.game) :is(.install, .consent) { display: none; }  /* never cover the s
   padding: 10px 16px; border-radius: 10px; background: var(--s-charcoal-3, var(--panel)); color: var(--s-cream, var(--text)); border: 1px solid var(--s-hair-strong, var(--line));
   font: 700 15px/1.3 var(--s-ui, var(--font)); box-shadow: 0 8px 30px rgba(0, 0, 0, .5); }
 
+/* accuracy test (screens/accuracy.js): scrolls inside .page between head and foot */
+.accuracy-body { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding-bottom: 16px; }
+
 /* a problem report: lies over the game and, unlike the rest of the app, scrolls (reportProblem() in screens/report.js) */
 .report { position: fixed; inset: 0; z-index: 50; overflow: auto; -webkit-overflow-scrolling: touch; background: var(--bg); padding: 16px; }
 .report-in { max-width: 1200px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }

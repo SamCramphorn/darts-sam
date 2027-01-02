@@ -63,11 +63,12 @@ function tally(rows) {
 const pctText = x => (x.of ? `${t('{right} of {of}', { right: x.right, of: x.of })} · ${x.pct}%` : '–');
 
 export function renderAccuracy() {
+  const scrolled = $app.querySelector('.accuracy-body')?.scrollTop ?? 0;
   setScreen('accuracy');
   load();
   if (!allowed()) {
-    $app.innerHTML = `<div class="page">${pageHead('')}<h2>${t('Accuracy test')}</h2>
-      <p class="muted">${t('Only an admin can open this.')}</p>${pageFoot('')}</div>`;
+    $app.innerHTML = `<div class="page accuracy">${pageHead('')}<div class="fill accuracy-body"><h2>${t('Accuracy test')}</h2>
+      <p class="muted">${t('Only an admin can open this.')}</p></div>${pageFoot('')}</div>`;
     return;
   }
   const src = source();
@@ -84,39 +85,43 @@ export function renderAccuracy() {
   };
   $app.innerHTML = `<div class="page accuracy">
     ${pageHead('')}
-    <h2>${t('Accuracy test')}</h2>
-    <p class="muted">${t('Push a dart into the board by hand and let go: it is counted as in a game. Mark each one right or wrong. Pull the darts out (or press Board is empty) before the next lot.')}</p>
-    <p>${src ? `${t('Scoring with:')} <b>${t(src)}</b>${src === 'Phone camera' ? ' <span class="beta">Beta</span>' : ''}`
-      : `<span class="warn">${t('No cameras are scoring.')}</span>`}${!src && account.hosted && phone.offeredNow()
-      ? ` <button data-lab="phone">${t("Use this phone's camera")}</button>` : ''}</p>
+    <div class="fill accuracy-body">
+      <h2>${t('Accuracy test')}</h2>
+      <p class="muted">${t('Push a dart into the board by hand and let go: it is counted as in a game. Mark each one right or wrong. Pull the darts out (or press Board is empty) before the next lot.')}</p>
+      <p>${src ? `${t('Scoring with:')} <b>${t(src)}</b>${src === 'Phone camera' ? ' <span class="beta">Beta</span>' : ''}`
+        : `<span class="warn">${t('No cameras are scoring.')}</span>`}${!src && account.hosted && phone.offeredNow()
+        ? ` <button data-lab="phone">${t("Use this phone's camera")}</button>` : ''}</p>
 
-    <p class="muted small">${t('What you are trying:')}</p>
-    <div class="row">${TAGS.map(([id, name]) =>
-      `<button class="${lab.tag === id ? 'primary' : ''}" data-lab="tag" data-tag="${id}">${t(name)}</button>`).join('')}</div>
+      <p class="muted small">${t('What you are trying:')}</p>
+      <div class="row">${TAGS.map(([id, name]) =>
+        `<button class="${lab.tag === id ? 'primary' : ''}" data-lab="tag" data-tag="${id}">${t(name)}</button>`).join('')}</div>
 
-    <h3>${t('In the board now')}</h3>
-    ${lab.visit.length ? `<table class="ways"><tbody>${lab.visit.map(row).join('')}</tbody></table>`
-      : `<p class="muted">${t('Waiting for a dart…')}</p>`}
-    ${lab.wrong !== null ? `<div class="row">
-      <label>${t(lab.wrong === 'miss' ? "A dart it didn't count: what was it?" : 'What was it really?')}
-        <input type="text" id="lab-truth" placeholder="T20, D16, 5, Bull, 25…" autocomplete="off"></label>
-      <button class="primary" data-lab="truth">${t('Save')}</button><button data-lab="cancel">${t('Cancel')}</button></div>` : ''}
-    <div class="row">
-      <button data-lab="missed">${t("It didn't count one")}</button>
-      ${src === 'USB cameras' ? `<button data-lab="empty">${t('Board is empty')}</button>` : ''}
+      <h3>${t('In the board now')}</h3>
+      ${lab.visit.length ? `<table class="ways"><tbody>${lab.visit.map(row).join('')}</tbody></table>`
+        : `<p class="muted">${t('Waiting for a dart…')}</p>`}
+      ${lab.wrong !== null ? `<div class="row">
+        <label>${t(lab.wrong === 'miss' ? "A dart it didn't count: what was it?" : 'What was it really?')}
+          <input type="text" id="lab-truth" placeholder="T20, D16, 5, Bull, 25…" autocomplete="off"></label>
+        <button class="primary" data-lab="truth">${t('Save')}</button><button data-lab="cancel">${t('Cancel')}</button></div>` : ''}
+      <div class="row">
+        <button data-lab="missed">${t("It didn't count one")}</button>
+        ${src === 'USB cameras' ? `<button data-lab="empty">${t('Board is empty')}</button>` : ''}
+      </div>
+      ${lab.note ? `<p class="muted">${esc(lab.note)}</p>` : ''}
+
+      <h3>${t('So far: {text}', { text: pctText(all) })}</h3>
+      ${byTag.length ? `<table class="ways"><tbody>${byTag.map(([name, val]) =>
+        `<tr><th scope="row">${esc(name)}</th><td>${pctText(val)}</td></tr>`).join('')}</tbody></table>` : ''}
+      ${lab.results.some(r => r.right === false) ? `<h3>${t('Wrong ones')}</h3><table class="ways"><tbody>${lab.results
+        .filter(r => r.right === false).slice(-20).reverse().map(r =>
+          `<tr><th scope="row">${esc(r.said ?? t('Not counted'))}</th><td>${t('was {truth}', { truth: esc(r.truth || '?') })}</td>
+            <td class="muted small">${esc(tagName(r.tag))}${r.source ? ` · ${esc(t(r.source))}` : ''}</td></tr>`).join('')}</tbody></table>` : ''}
+      <div class="row"><button class="ghost danger" data-lab="clear">${t('Clear the results')}</button></div>
     </div>
-    ${lab.note ? `<p class="muted">${esc(lab.note)}</p>` : ''}
-
-    <h3>${t('So far: {text}', { text: pctText(all) })}</h3>
-    ${byTag.length ? `<table class="ways"><tbody>${byTag.map(([name, val]) =>
-      `<tr><th scope="row">${esc(name)}</th><td>${pctText(val)}</td></tr>`).join('')}</tbody></table>` : ''}
-    ${lab.results.some(r => r.right === false) ? `<h3>${t('Wrong ones')}</h3><table class="ways"><tbody>${lab.results
-      .filter(r => r.right === false).slice(-20).reverse().map(r =>
-        `<tr><th scope="row">${esc(r.said ?? t('Not counted'))}</th><td>${t('was {truth}', { truth: esc(r.truth || '?') })}</td>
-          <td class="muted small">${esc(tagName(r.tag))}${r.source ? ` · ${esc(t(r.source))}` : ''}</td></tr>`).join('')}</tbody></table>` : ''}
-    <div class="row"><button class="ghost danger" data-lab="clear">${t('Clear the results')}</button></div>
     ${pageFoot('')}
   </div>`;
+  const body = $app.querySelector('.accuracy-body');
+  if (body && scrolled) body.scrollTop = scrolled;
   document.getElementById('lab-truth')?.focus();
 }
 

@@ -164,6 +164,7 @@ def library(paths, broken=False):
     import sys
     from types import SimpleNamespace
     from unittest.mock import patch
+    import cv2  # noqa: F401  (first imported inside the patch, it is unloaded again after, and numpy can't load twice)
 
     def enumerate_cameras(api):
         if broken:
