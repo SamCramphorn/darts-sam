@@ -36,6 +36,35 @@ export const allowed = () => !account.hosted || !!account.account?.admin;
 
 const source = () => (connected && cameraCount > 0 ? 'USB cameras' : phone.scoring() ? 'Phone camera' : null);
 
+// Call out each dart using the browser's built-in default system voice (no audio pack, lowest overhead).
+function speakDart(ev) {
+  const synth = typeof window !== 'undefined' ? window.speechSynthesis : null;
+  const Utterance = typeof window !== 'undefined' ? window.SpeechSynthesisUtterance : null;
+  if (!synth || !Utterance) return;
+  const text = !ev.mult ? 'Miss'
+    : ev.seg === 25 ? (ev.mult === 2 ? 'Bull' : '25')
+    : ev.mult === 3 ? `Treble ${ev.seg}`
+    : ev.mult === 2 ? `Double ${ev.seg}`
+    : String(ev.seg);
+  try {
+    synth.cancel();
+    synth.speak(new Utterance(text));
+  } catch {}
+}
+
+// Pulling the darts out assumes any unmarked darts in the board were scored right.
+function acceptUnmarked() {
+  let n = 0;
+  for (const i of lab.visit) {
+    if (lab.results[i]?.right === null) {
+      lab.results[i].right = true;
+      n++;
+    }
+  }
+  if (n) keep();
+  return n;
+}
+
 // From app.js, while this screen is up: what the cameras saw.
 export function labEvent(ev) {
   load();
@@ -45,10 +74,12 @@ export function labEvent(ev) {
     lab.visit.push(lab.results.length - 1);
     lab.note = '';
     keep();
+    speakDart(ev);
   } else if (ev.type === 'takeout') {
+    const n = acceptUnmarked();
     lab.visit = [];
     lab.wrong = null;
-    lab.note = t('Darts out: the board is taken as empty.');
+    lab.note = n ? t('Darts out: {n} marked right.', { n }) : t('Darts out: the board is taken as empty.');
   } else if (ev.type === 'removed') {
     lab.note = t('One dart came out.');
   } else return;
@@ -87,7 +118,7 @@ export function renderAccuracy() {
     ${pageHead('')}
     <div class="fill accuracy-body">
       <h2>${t('Accuracy test')}</h2>
-      <p class="muted">${t('Push a dart into the board by hand and let go: it is counted as in a game. Mark each one right or wrong. Pull the darts out (or press Board is empty) before the next lot.')}</p>
+      <p class="muted">${t('Push a dart into the board by hand and let go: it is counted and called out. Mark any wrong ones; pulling the darts out (or pressing Board is empty) marks the rest right.')}</p>
       <p>${src ? `${t('Scoring with:')} <b>${t(src)}</b>${src === 'Phone camera' ? ' <span class="beta">Beta</span>' : ''}`
         : `<span class="warn">${t('No cameras are scoring.')}</span>`}${!src && account.hosted && phone.offeredNow()
         ? ` <button data-lab="phone">${t("Use this phone's camera")}</button>` : ''}</p>
@@ -161,6 +192,7 @@ function act(what, b) {
     report(r);
   }
   if (what === 'empty') {
+    acceptUnmarked();
     lab.visit = []; lab.wrong = null;
     lab.note = t('Telling the cameras the board is empty…');
     api('/reset', 'POST', undefined, 5000).then(() => { lab.note = t('Done: the board is taken as empty.'); },
