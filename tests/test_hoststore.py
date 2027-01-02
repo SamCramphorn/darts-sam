@@ -174,7 +174,7 @@ def main():
         assert said[1]["text"] == "Love it <3" and said[1]["detail"] == {"version": "v1"} and said[1]["account_id"] == b["id"]
 
         # problem reports: an index here, the files in a folder per account
-        assert s.report_room(b["id"]) == 2**30
+        assert s.report_room(b["id"]) == 10 * 2**30
         folder = s.report_folder(b["id"], "2026-11-16_101500")
         assert folder == Path(tmp) / "reports" / b["id"] / "2026-11-16_101500"
         for bad in ["../x", "a/b", "", ".."]:
@@ -189,7 +189,7 @@ def main():
         s.save_report(b["id"], "2026-11-16_101500", 1200, {"expected": "T20", "note": "bounced", "summary": "3 darts"})
         rep = s.report(b["id"], "2026-11-16_101500")
         assert rep["bytes"] == 1200 and rep["expected"] == "T20" and rep["note"] == "bounced" and rep["summary"] == "3 darts"
-        assert s.report_room(b["id"]) == 2**30 - 1200
+        assert s.report_room(b["id"]) == 10 * 2**30 - 1200
         assert s.report(a["id"], "2026-11-16_101500") is None and s.report(b["id"], "nope") is None
         assert [r["nickname"] for r in s.reports()] == ["Bob"] and s.reports(a["id"]) == []
         assert len(s.reports(b["id"])) == 1

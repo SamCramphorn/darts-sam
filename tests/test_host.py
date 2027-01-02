@@ -429,7 +429,7 @@ def main():
         r = nobody.post("/api/helper/reports/r2", content=b"x", headers={**bearer, "Content-Length": str(129 * 2**20)})
         assert r.status_code == 413
         with store.connect() as c:
-            c.execute("UPDATE reports SET bytes = ? WHERE id = 'r1'", (2**30,))
+            c.execute("UPDATE reports SET bytes = ? WHERE id = 'r1'", (hoststore.REPORT_ROOM,))
         assert nobody.post("/api/helper/reports/r2", content=body, headers=bearer).status_code == 413  # the account's room is full
         assert not (Path(tmp) / "reports" / acc["id"] / "r2").exists()
         ann.delete("/api/helper")
